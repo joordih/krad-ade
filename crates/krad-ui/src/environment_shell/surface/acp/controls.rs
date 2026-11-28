@@ -201,11 +201,18 @@ impl EnvironmentShell {
         if !structured.acp.chose(&choice) {
             return;
         }
+        let chosen_mode = match &choice {
+            AcpChoice::Mode(mode) => Some(mode.clone()),
+            AcpChoice::Option(..) => None,
+        };
         if let Some(live) = structured.live() {
             match choice {
                 AcpChoice::Mode(mode) => live.set_acp_mode(mode),
                 AcpChoice::Option(option, value) => live.set_acp_option(option, value),
             }
+        }
+        if let Some(mode) = chosen_mode {
+            self.remember_agent_mode(id, &mode, cx);
         }
         cx.notify();
     }

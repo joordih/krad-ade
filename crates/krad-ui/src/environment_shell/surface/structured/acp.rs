@@ -98,9 +98,11 @@ impl EnvironmentShell {
             AcpSecretsPrep::Unread | AcpSecretsPrep::Reading => return Err(StartError::Waiting),
         };
         structured.notices.extend(launch.problems);
+        let chosen = structured.acp.wanted();
         let wanted = AcpWanted {
+            mode: chosen.mode.or_else(|| structured.agent_mode.clone()),
             effort: structured.effort,
-            ..structured.acp.wanted()
+            ..chosen
         };
         Ok(AcpConfig {
             runner,

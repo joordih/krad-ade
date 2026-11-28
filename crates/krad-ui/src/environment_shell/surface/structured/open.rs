@@ -143,10 +143,13 @@ impl EnvironmentShell {
                 ChatChoice {
                     model: choices.model,
                     effort: choices.effort,
+                    mode,
+                    agent_mode: None,
                 },
             );
             self.keep_choice(env, id, choice.clone());
-            structured.permission_mode = mode;
+            structured.permission_mode = choice.mode;
+            structured.agent_mode.clone_from(&choice.agent_mode);
             structured.chosen_model = choice.model;
             structured.mcp_servers = choices.mcp_servers;
             structured.effort = choice.effort;

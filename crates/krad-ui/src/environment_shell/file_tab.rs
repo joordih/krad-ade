@@ -1,6 +1,7 @@
 mod agent_buffers;
 mod disk;
 mod editor_area;
+mod image_view;
 mod line_numbers;
 mod minimap;
 mod problem_lens;
@@ -10,12 +11,13 @@ mod problem_underlines;
 
 use gpui_kit::component::input::{EditorState, InputEvent};
 use gpui_kit::{
-    div, px, rgb, AnyElement, AppContext as _, Context, Entity, InteractiveElement, IntoElement,
-    ParentElement, Styled, Subscription, Window,
+    div, px, rgb, AnyElement, AppContext as _, Context, Entity, Image, InteractiveElement,
+    IntoElement, ParentElement, Styled, Subscription, Window,
 };
 use krad_domain::{EnvironmentName, FileOpening, FileView, TerminalId, TextScale};
 use krad_host::HostLink;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use super::disk_text::{read_file, ReadError, ReadFile};
@@ -26,6 +28,7 @@ use crate::components::{Button, ButtonVariant, EmptyState, IconName};
 use crate::highlight::Syntax;
 use crate::language::editor_id;
 use crate::theme::{palette, LINE_SM, SPACE_1, SPACE_2, TEXT_SM};
+use image_view::{image_format, image_view};
 use minimap::{new_minimap, Minimap};
 use problem_list::ProblemList;
 
@@ -41,6 +44,7 @@ enum Load {
     Reading,
     Read(ReadFile),
     Ready,
+    Image(Arc<Image>),
     Failed(ReadError),
 }
 
@@ -208,7 +212,10 @@ impl EnvironmentShell {
         match std::mem::replace(&mut editor.load, Load::Ready) {
             Load::Pending => {
                 editor.load = Load::Reading;
-                Self::read_into_tab(link, env, id, path, cx);
+                match image_format(&path) {
+                    Some(format) => Self::read_image_into_tab(link, env, id, path, format, cx),
+                    None => Self::read_into_tab(link, env, id, path, cx),
+                }
                 return;
             }
             Load::Read(file) => self.fill_editor(&env, id, file, window, cx),
@@ -375,9 +382,13 @@ impl EnvironmentShell {
         let Some(editor) = live.editors.get(&id) else {
             return div().flex_1().into_any_element();
         };
-        if let Load::Failed(error) = &editor.load {
-            return EmptyState::new(IconName::File, OPEN_FAILED_TITLE, error.text().to_owned())
-                .into_any_element();
+        match &editor.load {
+            Load::Failed(error) => {
+                return EmptyState::new(IconName::File, OPEN_FAILED_TITLE, error.text().to_owned())
+                    .into_any_element();
+            }
+            Load::Image(image) => return image_view(image),
+            Load::Pending | Load::Reading | Load::Read(_) | Load::Ready => {}
         }
         let Some(state) = &editor.state else {
             return div().flex_1().into_any_element();

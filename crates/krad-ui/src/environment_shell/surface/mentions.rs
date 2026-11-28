@@ -79,11 +79,18 @@ fn added(attached: &mut Vec<Mention>, mentions: Vec<Mention>) {
     }
 }
 
-fn thumbnail(path: &Path, size: f32) -> gpui_kit::Img {
-    img(path.to_path_buf())
+fn thumbnail(path: &Path, size: f32) -> gpui_kit::Div {
+    div()
+        .flex_none()
         .size(px(size))
         .rounded(px(RADIUS_MD))
-        .object_fit(ObjectFit::Cover)
+        .overflow_hidden()
+        .child(
+            img(path.to_path_buf())
+                .size_full()
+                .rounded(px(RADIUS_MD))
+                .object_fit(ObjectFit::Cover),
+        )
 }
 
 fn file_chip(path: &Path, pal: &Palette, cx: &App) -> gpui_kit::Div {

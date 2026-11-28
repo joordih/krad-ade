@@ -13,8 +13,9 @@ use krad_chat::{
     ResumeRefused, SlashCommand,
 };
 use krad_domain::{
-    AgentPreset, AgentState, AttentionKind, ChatEntry, Effort, EffortSnap, EnvironmentName,
-    McpServerName, Mention, ModelId, PermissionMode, Prompt, ResumeId, TerminalId, UsageReport,
+    AcpModeId, AgentPreset, AgentState, AttentionKind, ChatEntry, Effort, EffortSnap,
+    EnvironmentName, McpServerName, Mention, ModelId, PermissionMode, Prompt, ResumeId, TerminalId,
+    UsageReport,
 };
 use krad_store::{acp_transcript_file, AcpTranscript};
 use std::time::Instant;
@@ -75,6 +76,7 @@ pub(in crate::environment_shell) struct StructuredChat {
     outstanding: usize,
     pub(in crate::environment_shell) asks: AskQueue,
     pub(in crate::environment_shell) permission_mode: Option<PermissionMode>,
+    pub(super) agent_mode: Option<AcpModeId>,
     pub(in crate::environment_shell) catalog: Option<Catalog>,
     pub(super) model: Option<String>,
     pub(super) chosen_model: Option<ModelId>,
@@ -108,6 +110,7 @@ impl StructuredChat {
             outstanding: 0,
             asks: AskQueue::default(),
             permission_mode: None,
+            agent_mode: None,
             catalog: None,
             model: None,
             chosen_model: None,
