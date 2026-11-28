@@ -56,8 +56,13 @@ struct Batch {
 }
 
 impl Batch {
-    fn results(&self) -> usize {
-        self.commands.len() + usize::from(self.message.is_some())
+    fn results(&self, harness: AgentPreset) -> usize {
+        let answered = if harness.answers_slash_commands() {
+            self.commands.len()
+        } else {
+            0
+        };
+        answered + usize::from(self.message.is_some())
     }
 }
 
@@ -219,7 +224,7 @@ impl StructuredChat {
     }
 
     fn handed_over(&mut self, batch: Batch) {
-        self.outstanding += batch.results();
+        self.outstanding += batch.results(self.harness);
         self.working |= batch.message.is_some();
         self.last_batch = Some(batch);
     }
@@ -409,7 +414,7 @@ impl EnvironmentShell {
         id: TerminalId,
         harness: AgentPreset,
     ) -> Option<AcpTranscript> {
-        if !matches!(harness, AgentPreset::Acp(_)) {
+        if !harness.keeps_app_transcript() {
             return None;
         }
         self.acp_transcripts

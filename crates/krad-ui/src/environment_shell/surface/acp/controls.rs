@@ -158,6 +158,14 @@ impl EnvironmentShell {
         for choice in choices {
             self.choose_acp(id, choice, cx);
         }
+        if let Some(structured) = self
+            .envs
+            .get_mut(&self.active)
+            .and_then(|live| live.chats.get_mut(&id))
+            .and_then(SurfaceChat::structured_mut)
+        {
+            structured.effort = Some(effort);
+        }
         true
     }
 

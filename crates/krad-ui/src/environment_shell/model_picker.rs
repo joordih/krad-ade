@@ -111,7 +111,8 @@ impl Choosing {
             .iter()
             .find(|group| group.models.iter().any(|choice| choice.current))
             .or(groups.first())?
-            .harness;
+            .harness
+            .adapted_harness();
         let mut choosing = Self {
             groups,
             harness,
@@ -121,6 +122,28 @@ impl Choosing {
         };
         choosing.show_harness(harness);
         Some(choosing)
+    }
+
+    pub(super) fn rail(&self) -> Vec<(AgentPreset, SharedString)> {
+        let mut rail: Vec<(AgentPreset, SharedString)> = Vec::new();
+        for group in &self.groups {
+            let shown = group.harness.adapted_harness();
+            let named_by_it = group.harness == shown;
+            match rail.iter_mut().find(|(harness, _)| *harness == shown) {
+                Some(entry) if named_by_it => entry.1.clone_from(&group.name),
+                Some(_) => {}
+                None if named_by_it => rail.push((shown, group.name.clone())),
+                None => rail.push((shown, shown.display_name().into())),
+            }
+        }
+        rail
+    }
+
+    pub(super) fn group_name(&self, harness: AgentPreset) -> Option<&SharedString> {
+        self.groups
+            .iter()
+            .find(|group| group.harness == harness)
+            .map(|group| &group.name)
     }
 
     fn entries(&self) -> Vec<(AgentPreset, &ModelChoice)> {
@@ -137,12 +160,23 @@ impl Choosing {
                     .as_ref()
                     .is_some_and(|id| id.as_str().to_lowercase().contains(&query))
         };
-        let mut entries: Vec<(usize, AgentPreset, &ModelChoice)> = self
+        let rail = self.rail();
+        let rail_rank = |harness: AgentPreset| {
+            let shown = harness.adapted_harness();
+            rail.iter()
+                .position(|(entry, _)| *entry == shown)
+                .unwrap_or_default()
+        };
+        let mut entries: Vec<((usize, bool, usize), AgentPreset, &ModelChoice)> = self
             .groups
             .iter()
             .enumerate()
-            .filter(|(_, group)| self.scope != Scope::Harness || group.harness == self.harness)
+            .filter(|(_, group)| {
+                self.scope != Scope::Harness || group.harness.adapted_harness() == self.harness
+            })
             .flat_map(|(rank, group)| {
+                let over_acp = group.harness.acp_agent().is_some();
+                let rank = (rail_rank(group.harness), over_acp, rank);
                 group
                     .models
                     .iter()
@@ -175,7 +209,7 @@ impl Choosing {
     }
 
     fn show_harness(&mut self, harness: AgentPreset) {
-        self.harness = harness;
+        self.harness = harness.adapted_harness();
         self.scope = Scope::Harness;
         self.query.clear();
         self.highlighted = self
@@ -186,11 +220,11 @@ impl Choosing {
     }
 
     fn step_harness(&mut self, forward: bool) {
-        let count = self.groups.len();
-        let Some(at) = self
-            .groups
+        let rail = self.rail();
+        let count = rail.len();
+        let Some(at) = rail
             .iter()
-            .position(|group| group.harness == self.harness)
+            .position(|(harness, _)| *harness == self.harness)
         else {
             return;
         };
@@ -199,7 +233,7 @@ impl Choosing {
         } else {
             (at + count - 1) % count
         };
-        self.show_harness(self.groups[next].harness);
+        self.show_harness(rail[next].0);
     }
 
     fn step_row(&mut self, down: bool) {
@@ -485,6 +519,69 @@ mod tests {
         picker.step_row(false);
         assert_eq!(picker.highlighted, 1);
         assert_eq!(Choosing::new(Vec::new()), None);
+    }
+
+    #[test]
+    fn an_acp_adapter_shows_under_its_native_harness_after_the_native_models() {
+        let acp = |id: &str| {
+            AgentPreset::Acp(
+                id.parse()
+                    .unwrap_or_else(|_| unreachable!("{id} is a valid id")),
+            )
+        };
+        let (antigravity_acp, gemini_cli) = (acp("antigravity"), acp("gemini-cli"));
+        let mut groups = grouped([
+            (
+                antigravity_acp,
+                choice("gemini-4-high", "Gemini 4 (High)", false),
+            ),
+            (gemini_cli, choice("gemini-pro", "Gemini Pro", false)),
+            (
+                AgentPreset::Antigravity,
+                choice("gemini-4", "Gemini 4", true),
+            ),
+        ]);
+        for (group, name) in
+            groups
+                .iter_mut()
+                .zip(["Antigravity (ACP)", "Gemini CLI (ACP)", "Antigravity"])
+        {
+            group.name = name.into();
+        }
+        let mut picker = Choosing::new(groups).unwrap_or_else(|| unreachable!("there are models"));
+        let rail: Vec<(AgentPreset, String)> = picker
+            .rail()
+            .into_iter()
+            .map(|(harness, name)| (harness, name.to_string()))
+            .collect();
+        assert_eq!(
+            rail,
+            [
+                (AgentPreset::Antigravity, "Antigravity".to_owned()),
+                (gemini_cli, "Gemini CLI (ACP)".to_owned())
+            ]
+        );
+        assert_eq!(picker.harness, AgentPreset::Antigravity);
+        let shown: Vec<(AgentPreset, &str)> = picker
+            .entries()
+            .into_iter()
+            .map(|(harness, choice)| (harness, choice.label.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (AgentPreset::Antigravity, "Gemini 4"),
+                (antigravity_acp, "Gemini 4 (High)")
+            ]
+        );
+        assert_eq!(
+            picker.picked(1).map(|(harness, _)| harness),
+            Some(antigravity_acp)
+        );
+        picker.step_harness(true);
+        assert_eq!(picker.harness, gemini_cli);
+        picker.show_harness(antigravity_acp);
+        assert_eq!(picker.harness, AgentPreset::Antigravity);
     }
 
     #[test]

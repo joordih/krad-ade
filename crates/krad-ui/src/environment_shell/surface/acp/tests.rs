@@ -254,6 +254,7 @@ fn choices_made_before_the_session_opened_are_wanted_once_each_and_resent_on_its
         AcpWanted {
             mode: Some(AcpModeId("plan".to_owned())),
             options: vec![high.clone()],
+            effort: None,
         }
     );
     offers.seed(&claude_seed("low"));

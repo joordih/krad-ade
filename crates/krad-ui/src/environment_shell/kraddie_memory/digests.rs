@@ -75,6 +75,13 @@ fn quiet_backend(backend: ChatBackend) -> Option<ChatBackend> {
             config.permission_mode = Some(DIGEST_MODE);
             Some(ChatBackend::Codex(config))
         }
+        ChatBackend::Antigravity(mut config) => {
+            config.live.system_prompt = None;
+            config.live.bus_vars = BusVars(Vec::new());
+            config.live.permission_mode = Some(DIGEST_MODE);
+            config.trusted_commands = Vec::new();
+            Some(ChatBackend::Antigravity(config))
+        }
         ChatBackend::Opencode(server, mut config) => {
             config.system_prompt = None;
             config.bus_vars = BusVars(Vec::new());

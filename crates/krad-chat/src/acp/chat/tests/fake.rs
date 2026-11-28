@@ -161,6 +161,24 @@ pub(super) fn start_choosing(
     model: Option<AcpModelId>,
     wanted: AcpWanted,
 ) -> Started {
+    start_with(session, model, wanted, None)
+}
+
+pub(super) fn start_instructed(session: &LiveSession, instructions: &str) -> Started {
+    start_with(
+        session,
+        None,
+        AcpWanted::default(),
+        Some(instructions.to_owned()),
+    )
+}
+
+fn start_with(
+    session: &LiveSession,
+    model: Option<AcpModelId>,
+    wanted: AcpWanted,
+    instructions: Option<String>,
+) -> Started {
     let pipe = || std::io::pipe().unwrap_or_else(|error| unreachable!("no pipe: {error}"));
     let (agent_in, client_out) = pipe();
     let (client_in, agent_out) = pipe();
@@ -182,6 +200,7 @@ pub(super) fn start_choosing(
         mcp: Vec::new(),
         model,
         wanted,
+        instructions,
     };
     let buffers = Arc::new(FakeBuffers::default());
     let serving = Serving {

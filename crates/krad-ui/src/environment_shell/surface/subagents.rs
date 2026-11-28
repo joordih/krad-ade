@@ -1,7 +1,8 @@
 use gpui_kit::{Context, ScrollHandle, Task};
 use krad_chat::{
-    claude_conversation_file, claude_subagents, engine_subagents, read_engine_subagent,
-    read_subagent_meta, read_subagent_record, SubagentFiles, SubagentMeta, TranscriptChunk,
+    antigravity_subagent_file, antigravity_subagents, claude_conversation_file, claude_subagents,
+    engine_subagents, read_antigravity_subagent, read_engine_subagent, read_subagent_meta,
+    read_subagent_record, SubagentFiles, SubagentMeta, TranscriptChunk,
 };
 use krad_domain::{
     AgentPreset, ChatEntry, ChatEvent, EnvironmentName, ResumeId, TerminalId, ToolKind, ToolUseId,
@@ -82,6 +83,11 @@ enum SubagentSource {
         sessions: PathBuf,
         cwd: PathBuf,
     },
+    Antigravity {
+        link: HostLink,
+        root: Option<PathBuf>,
+        home: Option<PathBuf>,
+    },
 }
 
 struct SubagentJob {
@@ -106,6 +112,37 @@ enum Look {
     Gone,
     Idle,
     Read(SubagentJob),
+}
+
+fn antigravity_updates(
+    link: &HostLink,
+    home: &Path,
+    parent: &ResumeId,
+    known: &[(PathBuf, u64, bool)],
+) -> Vec<SubagentUpdate> {
+    let found = antigravity_subagents(link, home, parent).unwrap_or_else(|error| {
+        tracing::debug!(%error, "agy's subagents are unreadable");
+        Vec::new()
+    });
+    found
+        .into_iter()
+        .filter_map(|subagent| {
+            let record = antigravity_subagent_file(home, &subagent);
+            let (from, done) = known
+                .iter()
+                .find(|(seen, _, _)| *seen == record)
+                .map_or((0, false), |(_, read, done)| (*read, *done));
+            if done {
+                return None;
+            }
+            let chunk = read_antigravity_subagent(link, &record, from).ok()?;
+            Some(SubagentUpdate {
+                meta: subagent.meta,
+                record,
+                chunk,
+            })
+        })
+        .collect()
 }
 
 fn updates(
@@ -148,6 +185,17 @@ impl SubagentJob {
                         &HostLink::Local,
                         |record, from| read_engine_subagent(record, &cwd, from),
                     ),
+                };
+            }
+            SubagentSource::Antigravity { link, root, home } => {
+                let home = home.or_else(|| workplace_home(&link, root.as_deref()).ok().flatten());
+                let updates = home.as_deref().map_or_default(|home| {
+                    antigravity_updates(&link, home, &self.resume, &self.known)
+                });
+                return SubagentRead {
+                    home,
+                    conversation: None,
+                    updates,
                 };
             }
             SubagentSource::Claude {
@@ -251,7 +299,7 @@ impl EnvironmentShell {
         let (true, Some(resume)) = (following, resume) else {
             return Look::Idle;
         };
-        let source = match chat.harness() {
+        let source = match chat.harness().history_harness() {
             AgentPreset::Gateway => {
                 let Some(sessions) = gateway_sessions_dir() else {
                     return Look::Idle;
@@ -266,6 +314,11 @@ impl EnvironmentShell {
                 root: live.data.group_of(id).map(|group| group.root.clone()),
                 home: subagents.home.clone(),
                 conversation: subagents.conversation.clone(),
+            },
+            AgentPreset::Antigravity => SubagentSource::Antigravity {
+                link: live.link.clone(),
+                root: live.data.group_of(id).map(|group| group.root.clone()),
+                home: subagents.home.clone(),
             },
             AgentPreset::Codex
             | AgentPreset::Opencode

@@ -156,3 +156,25 @@ fn a_harness_installed_off_path_is_found_where_it_lives() -> std::io::Result<()>
     assert_eq!(health, HarnessHealth::OffPath { program });
     Ok(())
 }
+
+#[test]
+fn antigravity_is_signed_in_when_it_lists_its_models() {
+    let listed =
+        printed("Fetching available models...\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n");
+    assert_eq!(antigravity_sign_in(&listed), SignIn::SignedIn);
+    let signed_out = ProbeOutput {
+        stdout: String::new(),
+        stderr: "Error: please log in with agy first".to_owned(),
+    };
+    assert_eq!(antigravity_sign_in(&signed_out), SignIn::SignedOut);
+    assert_eq!(antigravity_sign_in(&printed("")), SignIn::Unknown);
+    let (health, asked) = health_with(AgentPreset::Antigravity, "1.5.19\n", Some(""));
+    assert_eq!(asked, Some(SignInProbe::AntigravityModels));
+    assert_eq!(
+        health,
+        HarnessHealth::Found {
+            version: Some(HarnessVersion::new(1, 5, 19)),
+            sign_in: SignIn::Unknown,
+        }
+    );
+}

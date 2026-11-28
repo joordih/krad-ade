@@ -280,16 +280,15 @@ impl EnvironmentShell {
             cx,
         );
         let harnesses: Vec<AnyElement> = choosing
-            .groups
-            .iter()
+            .rail()
+            .into_iter()
             .enumerate()
-            .map(|(index, group)| {
-                let harness = group.harness;
+            .map(|(index, (harness, name))| {
                 let (glyph, color) = harness_icon(harness, pal);
                 chip(
                     element_index(index) + 2,
                     choosing.scope == Scope::Harness && choosing.harness == harness,
-                    group.name.clone(),
+                    name,
                     icon(glyph, ICON_SM, color).into_any_element(),
                     Box::new(move |this, cx| this.show_picker_harness(harness, cx)),
                     cx,

@@ -8,7 +8,7 @@ mod translate;
 mod worker;
 
 use krad_domain::{
-    AcpAgentStart, AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpModelId, ChatEvent,
+    AcpAgentStart, AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpModelId, ChatEvent, Effort,
     McpServerStart,
 };
 use krad_host::HostLink;
@@ -45,12 +45,14 @@ pub struct AcpConfig {
     pub buffers: Arc<dyn OpenBuffers>,
     pub model: Option<AcpModelId>,
     pub wanted: AcpWanted,
+    pub system_prompt: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AcpWanted {
     pub mode: Option<AcpModeId>,
     pub options: Vec<(AcpConfigOptionId, AcpConfigValue)>,
+    pub effort: Option<Effort>,
 }
 
 #[derive(Debug, Error)]
@@ -129,6 +131,7 @@ struct Launch {
     mcp: Vec<McpServerStart>,
     model: Option<AcpModelId>,
     wanted: AcpWanted,
+    instructions: Option<String>,
 }
 
 struct Serving {
@@ -207,6 +210,7 @@ pub(crate) fn spawn_acp(
         mcp: config.mcp.clone(),
         model: config.model.clone(),
         wanted: config.wanted.clone(),
+        instructions: config.system_prompt.clone(),
     };
     let serving = Serving {
         host: config.runner.link(),
@@ -231,6 +235,12 @@ where
     S: FnMut(LiveEvent) + Send + 'static,
     C: FnOnce(Forward) -> Result<AcpConnection, Unstarted> + Send + 'static,
 {
+    let launch = Launch {
+        instructions: launch
+            .instructions
+            .filter(|_| !session.continues_conversation()),
+        ..launch
+    };
     let (orders, inbox) = channel();
     let running = Arc::new(AtomicBool::new(true));
     let alive = Arc::clone(&running);

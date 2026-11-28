@@ -11,7 +11,7 @@ use crate::theme::{palette, LINE_SM, SPACE_2, SPACE_5, SPACE_6, TEXT_SM};
 const SHEET_W: f32 = 560.0;
 const TITLE: &str = "Set up a coding agent";
 const SUBTITLE: &str = "None of the agents the app runs is ready on this computer yet.";
-const INTRO: &str = "Krad ADE runs Claude Code, Codex and opencode in chats and terminals. Fix one of them below, then check again. The same checks stay in Settings, under Harnesses.";
+const INTRO: &str = "Krad ADE runs Claude Code, Codex, opencode and Antigravity in chats and terminals. Fix one of them below, then check again. The same checks stay in Settings, under Harnesses.";
 const CHECK_AGAIN: &str = "Check again";
 const LATER: &str = "Not now";
 const BTN_CLOSE: &str = "harness-onboarding-close";
@@ -75,5 +75,18 @@ impl EnvironmentShell {
             .child(body)
             .child(footer);
         Some(sheet_overlay(sheet, dismiss, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use krad_domain::CHECKED_HARNESSES;
+
+    #[test]
+    fn the_intro_names_every_checked_harness() {
+        for harness in CHECKED_HARNESSES {
+            assert!(INTRO.contains(harness.display_name()), "{harness:?}");
+        }
     }
 }

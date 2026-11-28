@@ -107,6 +107,8 @@ impl EnvironmentShell {
                             Launch::Resume {
                                 preset,
                                 resume: node.resume.clone(),
+                                model: None,
+                                effort: None,
                             }
                         });
                         (node.id, launch, cwd, prefill)
@@ -360,6 +362,7 @@ impl EnvironmentShell {
         };
         session.killer = Some(killer);
         session.cwd = cwd;
+        self.note_antigravity_start(env, id);
         true
     }
 
@@ -404,6 +407,7 @@ impl EnvironmentShell {
         let now = Instant::now();
         let mut changed = self.expire_toasts(now);
         self.service_agent_bus(now);
+        self.retry_antigravity_lookups(now);
         self.reconcile_agent_feed();
         let names: Vec<EnvironmentName> = self.envs.keys().cloned().collect();
         for env in names {
@@ -471,6 +475,9 @@ impl EnvironmentShell {
             if *env != self.active {
                 self.unseen.insert(env.clone());
             }
+        }
+        if waiting {
+            self.note_antigravity_turn(env, id);
         }
         self.observe_attention(env, id, previous, state);
         self.publish_agent(env, id, None);

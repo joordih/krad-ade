@@ -22,6 +22,7 @@ impl UsageCadence {
             AgentPreset::ClaudeCode => Self::SharedBudget,
             AgentPreset::Codex
             | AgentPreset::Opencode
+            | AgentPreset::Antigravity
             | AgentPreset::Gateway
             | AgentPreset::Shell
             | AgentPreset::Acp(_) => Self::Standard,

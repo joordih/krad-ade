@@ -236,9 +236,10 @@ impl EnvironmentShell {
             AgentPreset::Opencode => self.opencode_usage_source(link, cx),
             AgentPreset::ClaudeCode => self.runner_source(link, harness, UsageSource::Claude),
             AgentPreset::Codex => self.runner_source(link, harness, UsageSource::Codex),
-            AgentPreset::Gateway | AgentPreset::Shell | AgentPreset::Acp(_) => {
-                SourceState::Waiting(UsageNote::HostNotReady)
-            }
+            AgentPreset::Antigravity
+            | AgentPreset::Gateway
+            | AgentPreset::Shell
+            | AgentPreset::Acp(_) => SourceState::Waiting(UsageNote::HostNotReady),
         }
     }
 

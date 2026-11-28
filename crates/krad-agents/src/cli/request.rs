@@ -16,7 +16,7 @@ use std::time::Duration;
 pub(crate) const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_mins(10);
 pub(crate) const DEFAULT_READ_LINES: usize = 40;
 const UNKNOWN_AGENT: &str =
-    "Unknown agent; use a harness program such as claude, codex or opencode, or an ACP agent id";
+    "Unknown agent; use a harness program such as claude, codex, opencode or agy, or an ACP agent id";
 
 const FLAG_JSON: &str = "--json";
 const FLAG_WAIT: &str = "--wait";
@@ -37,7 +37,7 @@ const FLAG_STREAM: &str = "--stream";
 const FLAG_SHOW_TOKEN: &str = "--show-token";
 const SEQ: &str = "sequence number";
 const UNKNOWN_HARNESS: &str =
-    "Unknown harness; use a program such as claude, codex or opencode, or a name such as \"Claude Code\"";
+    "Unknown harness; use a program such as claude, codex, opencode or agy, or a name such as \"Claude Code\"";
 const AGENT_ID: &str = "agent id";
 const TERMINAL_ID: &str = "terminal id";
 const SESSION_ID: &str = "session id";

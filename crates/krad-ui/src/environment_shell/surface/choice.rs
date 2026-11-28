@@ -111,6 +111,9 @@ impl EnvironmentShell {
         else {
             return;
         };
+        if harness.acp_agent().is_some() {
+            return;
+        }
         let Some(allowed) = self.model_efforts(harness, &model) else {
             return;
         };
@@ -153,6 +156,7 @@ impl EnvironmentShell {
         env: &EnvironmentName,
         id: TerminalId,
         harness: AgentPreset,
+        resumed: bool,
         explicit: ChatChoice,
     ) -> ChatChoice {
         let kept = self
@@ -166,6 +170,9 @@ impl EnvironmentShell {
             .get(&harness)
             .cloned()
             .unwrap_or_default();
+        if resumed && harness.resumes_with_its_own_model() {
+            return explicit.or(&kept);
+        }
         let preferred = ChatChoice {
             model: self.new_chat_model(harness, remembered.model.as_ref()),
             effort: remembered.effort,

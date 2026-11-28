@@ -1,7 +1,7 @@
 use krad_chat::{new_opencode_session_id, OpencodeServer};
 use krad_domain::{
-    parse_wsl_path, resume_line, AgentPreset, EnvironmentName, ModelId, ProjectTask, ResumeId,
-    TerminalId, WslPath,
+    parse_wsl_path, quote_for_shell, resume_line, AgentPreset, Effort, EnvironmentName, ModelId,
+    ProjectTask, ResumeId, TerminalId, WslPath,
 };
 use krad_host::{HostError, HostLink};
 use krad_session::{default_shell, wsl_shell_in, PtyOpener};
@@ -23,6 +23,8 @@ pub(in crate::environment_shell) enum Launch {
     Resume {
         preset: AgentPreset,
         resume: Option<ResumeId>,
+        model: Option<ModelId>,
+        effort: Option<Effort>,
     },
     Command {
         program: String,
@@ -218,11 +220,26 @@ impl EnvironmentShell {
                     shell: LaunchShell::Login,
                 }
             }
-            Launch::Resume { preset, resume } => {
+            Launch::Resume {
+                preset,
+                resume,
+                model,
+                effort,
+            } => {
                 let (program, args) = shell();
                 let quoting = site.quoting();
                 let agent = self
-                    .agent_launch_line(env, preset, site, "", None, role)
+                    .agent_launch_line(env, preset, site, "", model.as_ref(), role)
+                    .map(|(line, after_start)| match (preset.effort_flag(), effort) {
+                        (Some(flag), Some(effort)) => (
+                            format!(
+                                "{line} {flag} {}",
+                                quote_for_shell(&effort.to_string(), quoting)
+                            ),
+                            after_start,
+                        ),
+                        _ => (line, after_start),
+                    })
                     .map(|(line, after_start)| match &resume {
                         Some(id) => (resume_line(&line, preset, id, quoting), after_start),
                         None => (line, after_start),

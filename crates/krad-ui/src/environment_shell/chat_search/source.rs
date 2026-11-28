@@ -1,6 +1,7 @@
 use krad_chat::{
-    claude_conversation_file, read_claude_transcript, read_codex_transcript,
-    read_engine_transcript, read_opencode_transcript, OpencodeServer, Runner,
+    claude_conversation_file, read_antigravity_transcript, read_claude_transcript,
+    read_codex_transcript, read_engine_transcript, read_opencode_transcript, OpencodeServer,
+    Runner,
 };
 use krad_domain::{ChatDocument, ChatEntry, ResumeId, TerminalId};
 use krad_host::HostLink;
@@ -12,6 +13,7 @@ use super::super::chat::workplace_home;
 
 const NO_HOME_TEXT: &str = "Cannot find the home folder Claude Code keeps conversations in";
 const NO_CONVERSATION_TEXT: &str = "Cannot find the conversation file of this chat";
+const NO_AGY_HOME_TEXT: &str = "Cannot find the home folder agy keeps conversations in";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct ClaudeCursor {
@@ -44,6 +46,34 @@ pub(super) enum HistorySource {
         server: Arc<OpencodeServer>,
         resume: ResumeId,
     },
+    Antigravity {
+        link: HostLink,
+        root: Option<PathBuf>,
+        resume: ResumeId,
+        kept: Option<PathBuf>,
+    },
+}
+
+pub(in crate::environment_shell) fn read_antigravity_history(
+    link: &HostLink,
+    root: Option<&Path>,
+    resume: &ResumeId,
+    kept: Option<&Path>,
+) -> Result<Vec<ChatEntry>, String> {
+    let read = workplace_home(link, root)
+        .map_err(|error| error.to_string())
+        .and_then(|home| home.ok_or_else(|| NO_AGY_HOME_TEXT.to_owned()))
+        .and_then(|home| {
+            read_antigravity_transcript(link, &home, resume).map_err(|error| error.to_string())
+        });
+    match (read, kept) {
+        (Ok(entries), _) => Ok(entries),
+        (Err(error), Some(kept)) => {
+            tracing::debug!(%error, "agy has no transcript of this chat; reading the app's");
+            read_acp_transcript(kept).map_err(|error| error.to_string())
+        }
+        (Err(error), None) => Err(error),
+    }
 }
 
 pub(super) enum HistoryRead {
@@ -103,6 +133,13 @@ impl HistorySource {
             Self::Opencode { server, resume } => read_opencode_transcript(&server, &resume)
                 .map(HistoryRead::Whole)
                 .map_err(|error| error.to_string()),
+            Self::Antigravity {
+                link,
+                root,
+                resume,
+                kept,
+            } => read_antigravity_history(&link, root.as_deref(), &resume, kept.as_deref())
+                .map(HistoryRead::Whole),
         }
     }
 }

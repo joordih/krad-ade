@@ -2,6 +2,7 @@ mod activity;
 mod agent_bus;
 mod agent_composer;
 mod agent_hooks;
+mod antigravity;
 mod app_events;
 mod app_update;
 mod arcade;
@@ -186,6 +187,7 @@ pub struct EnvironmentShell {
     settings_ui: Option<settings_view::SettingsUi>,
     agent_bus: Option<agent_bus::AgentBus>,
     opencode: opencode::Opencode,
+    antigravity: antigravity::Antigravity,
     gateway: gateway::Gateway,
     listed_models: harness_models::ListedModels,
     acp_adapters: HashMap<krad_domain::AcpAgentId, krad_domain::ManagedAdapter>,
@@ -239,6 +241,7 @@ impl EnvironmentShell {
                     shell.flush_variant_progress(cx);
                     shell.service_hosts(cx);
                     shell.watch_new_opencode_terminals(cx);
+                    shell.find_antigravity_conversations(cx);
                     if changed {
                         cx.notify();
                     }
@@ -337,6 +340,7 @@ impl EnvironmentShell {
             settings_ui: None,
             agent_bus: None,
             opencode: opencode::Opencode::default(),
+            antigravity: antigravity::Antigravity::default(),
             gateway: gateway::Gateway::default(),
             listed_models: harness_models::ListedModels::default(),
             acp_adapters: HashMap::new(),

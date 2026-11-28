@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use super::super::super::chat::{fold_entry, last_permission_mode};
+use super::super::super::chat_search::read_antigravity_history;
 use super::super::super::opencode::OpencodeLink;
 use super::super::super::EnvironmentShell;
 use super::super::transcript::{fold_history, started_at, TailJob, TailRead};
@@ -71,7 +72,10 @@ const CONNECTING_TEXT: &str = "Connecting to";
 const fn reads_history_on_host(harness: AgentPreset) -> bool {
     matches!(
         harness,
-        AgentPreset::ClaudeCode | AgentPreset::Codex | AgentPreset::Opencode
+        AgentPreset::ClaudeCode
+            | AgentPreset::Codex
+            | AgentPreset::Opencode
+            | AgentPreset::Antigravity
     )
 }
 
@@ -135,6 +139,7 @@ impl EnvironmentShell {
                 env,
                 id,
                 harness,
+                history.is_some(),
                 ChatChoice {
                     model: choices.model,
                     effort: choices.effort,
@@ -160,6 +165,9 @@ impl EnvironmentShell {
                 self.seed_acp_chats();
                 self.list_acp_models(agent, cx);
             }
+            if history.is_none() {
+                self.list_offered_acp_models(cx);
+            }
             if let Some(resume) = history {
                 if self.reads_history_now(env, harness) {
                     self.load_history(env.clone(), id, harness, resume, cx);
@@ -174,7 +182,7 @@ impl EnvironmentShell {
     }
 
     fn reads_history_now(&self, env: &EnvironmentName, harness: AgentPreset) -> bool {
-        !reads_history_on_host(harness) || self.host_agents_known(env)
+        !reads_history_on_host(harness.history_harness()) || self.host_agents_known(env)
     }
 
     fn note_history_waits_for_host(&mut self, env: &EnvironmentName, id: TerminalId) {
@@ -221,11 +229,12 @@ impl EnvironmentShell {
         resume: ResumeId,
         cx: &mut Context<Self>,
     ) {
-        match harness {
+        match harness.history_harness() {
             AgentPreset::ClaudeCode => self.load_structured_history(env, id, resume, cx),
             AgentPreset::Opencode => self.load_opencode_history(env, id, resume, cx),
             AgentPreset::Codex => self.load_codex_history(env, id, resume, cx),
             AgentPreset::Gateway => self.load_gateway_history(env, id, resume, cx),
+            AgentPreset::Antigravity => self.load_antigravity_history(env, id, resume, cx),
             AgentPreset::Acp(_) => Self::load_acp_history(env, id, cx),
             AgentPreset::Shell => {}
         }
@@ -317,6 +326,26 @@ impl EnvironmentShell {
         let cwd = self.chat_folder(&env, id);
         let read = cx.background_spawn(async move {
             read_engine_transcript(&sessions, &cwd, &resume).map_err(|error| error.to_string())
+        });
+        Self::show_history_when_read(env, id, read, cx);
+    }
+
+    fn load_antigravity_history(
+        &mut self,
+        env: EnvironmentName,
+        id: TerminalId,
+        resume: ResumeId,
+        cx: &mut Context<Self>,
+    ) {
+        let link = self.env_link(&env);
+        let root = self
+            .envs
+            .get(&env)
+            .and_then(|live| live.data.group_of(id))
+            .map(|group| group.root.clone());
+        let kept = acp_transcript_file(&env, id);
+        let read = cx.background_spawn(async move {
+            read_antigravity_history(&link, root.as_deref(), &resume, kept.as_deref())
         });
         Self::show_history_when_read(env, id, read, cx);
     }
@@ -458,6 +487,19 @@ mod tests {
         assert!(reads_history_on_host(AgentPreset::ClaudeCode));
         assert!(reads_history_on_host(AgentPreset::Codex));
         assert!(reads_history_on_host(AgentPreset::Opencode));
+        assert!(reads_history_on_host(AgentPreset::Antigravity));
         assert!(!reads_history_on_host(AgentPreset::Gateway));
+    }
+
+    #[test]
+    fn antigravity_s_acp_agent_waits_for_its_history_on_the_host_and_other_acp_agents_do_not() {
+        let waits = |id: &str| {
+            id.parse()
+                .map(AgentPreset::Acp)
+                .map(|harness| reads_history_on_host(harness.history_harness()))
+        };
+        assert_eq!(waits("antigravity"), Ok(true));
+        assert_eq!(waits("gemini-cli"), Ok(false));
+        assert_eq!(waits("my-agent"), Ok(false));
     }
 }
