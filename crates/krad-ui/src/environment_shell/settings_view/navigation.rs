@@ -101,7 +101,7 @@ impl SettingsPane {
                 "The tools agents get, the chat composer, what agents may spend and plan usage."
             }
             Self::Harnesses => {
-                "Whether Claude Code, Codex and opencode are installed, current and signed in."
+                "Whether Claude Code, Codex, opencode and Antigravity are installed, current and signed in."
             }
             Self::Gateway => {
                 "Chat with the models of a gateway you run, through the app's own agent."
@@ -190,7 +190,14 @@ impl SettingsPane {
                 "Plan usage",
                 "Usage bar",
             ],
-            Self::Harnesses => &["Agent CLIs", "Claude Code", "Codex", "opencode", "Sign in"],
+            Self::Harnesses => &[
+                "Agent CLIs",
+                "Claude Code",
+                "Codex",
+                "opencode",
+                "Antigravity",
+                "Sign in",
+            ],
             Self::Gateway => &["Connection", "Address", "Key", "Models"],
             Self::Acp => &["Known agents", "Your agents", "Add agent", "Packages"],
             Self::Mcp => &["Servers", "Add server", "Project servers", "Tools"],
@@ -342,6 +349,23 @@ mod tests {
         let hits = search("webhooks");
         assert!(hits.iter().any(|hit| hit.pane == SettingsPane::Webhooks));
         assert_eq!(search("nothing-matches-this"), Vec::<PaneMatch>::new());
+    }
+
+    #[test]
+    fn the_harnesses_page_names_and_finds_every_checked_harness() {
+        for harness in krad_domain::CHECKED_HARNESSES {
+            let name = harness.display_name();
+            assert!(
+                SettingsPane::Harnesses.description().contains(name),
+                "{name}"
+            );
+            assert!(
+                search(name)
+                    .iter()
+                    .any(|hit| hit.pane == SettingsPane::Harnesses),
+                "{name}"
+            );
+        }
     }
 
     #[test]

@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::acp::{spawn_acp, AcpConfig};
+use crate::antigravity::{spawn_antigravity, AntigravityConfig};
 use crate::codex::spawn_codex;
 use crate::control::{AskAnswer, LiveEvent, ToolAsk};
 use crate::engine::{spawn_engine, EngineConfig};
@@ -82,6 +83,11 @@ impl LiveSession {
             Self::Start(_) => None,
             Self::Resume(id) | Self::Fork(id) | Self::Cut(ResumeCut { from: id, .. }) => Some(id),
         }
+    }
+
+    #[must_use]
+    pub(crate) const fn continues_conversation(&self) -> bool {
+        matches!(self, Self::Resume(_) | Self::Cut(_))
     }
 }
 
@@ -199,6 +205,7 @@ pub enum ChatBackend {
     Claude(LiveConfig),
     Codex(LiveConfig),
     Opencode(Arc<OpencodeServer>, LiveConfig),
+    Antigravity(AntigravityConfig),
     Gateway(EngineConfig),
     Acp(AcpConfig),
 }
@@ -217,6 +224,7 @@ pub fn start_chat(
         ChatBackend::Opencode(server, config) => {
             Box::new(spawn_opencode(server, config, session, sink))
         }
+        ChatBackend::Antigravity(config) => Box::new(spawn_antigravity(config, session, sink)),
         ChatBackend::Gateway(config) => Box::new(spawn_engine(config, session, sink)),
         ChatBackend::Acp(config) => Box::new(spawn_acp(config, session, sink)),
     };

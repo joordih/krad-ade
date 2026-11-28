@@ -286,6 +286,7 @@ impl EnvironmentShell {
         if let Some(structured) = self.structured_of_mut(owner) {
             structured.permission_mode = Some(mode);
         }
+        self.remember_mode(owner, mode, cx);
         cx.notify();
     }
 

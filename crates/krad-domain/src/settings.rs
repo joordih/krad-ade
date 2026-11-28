@@ -663,6 +663,7 @@ mod tests {
             ChatChoice {
                 model: ModelId::parse("gpt-6.1-sol"),
                 effort: Some(crate::model::Effort::Ultra),
+                ..ChatChoice::default()
             },
         );
         let back: Settings = serde_json::from_str(&serde_json::to_string(&settings)?)?;

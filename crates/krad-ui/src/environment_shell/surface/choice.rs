@@ -1,7 +1,7 @@
 use gpui_kit::Context;
 use krad_domain::{
-    snap_effort, AgentPreset, ChatChoice, Effort, EffortSnap, EnvironmentName, ModelId, TerminalId,
-    TerminalNode,
+    snap_effort, AcpModeId, AgentPreset, ChatChoice, Effort, EffortSnap, EnvironmentName, ModelId,
+    PermissionMode, TerminalId, TerminalNode,
 };
 
 use super::super::EnvironmentShell;
@@ -88,11 +88,50 @@ impl EnvironmentShell {
             SurfaceCommand::Model(harness, _) => Some(*harness),
             _ => self.chat_harness_of(env, id),
         };
+        self.remember_in(env, id, harness, |choice| chosen.apply(choice), cx);
+    }
+
+    pub(in crate::environment_shell) fn remember_mode(
+        &mut self,
+        id: TerminalId,
+        mode: PermissionMode,
+        cx: &mut Context<Self>,
+    ) {
+        let env = self.active.clone();
+        let harness = self.chat_harness_of(&env, id);
+        self.remember_in(&env, id, harness, |choice| choice.mode = Some(mode), cx);
+    }
+
+    pub(in crate::environment_shell) fn remember_agent_mode(
+        &mut self,
+        id: TerminalId,
+        mode: &AcpModeId,
+        cx: &mut Context<Self>,
+    ) {
+        let env = self.active.clone();
+        let harness = self.chat_harness_of(&env, id);
+        self.remember_in(
+            &env,
+            id,
+            harness,
+            |choice| choice.agent_mode = Some(mode.clone()),
+            cx,
+        );
+    }
+
+    fn remember_in(
+        &mut self,
+        env: &EnvironmentName,
+        id: TerminalId,
+        harness: Option<AgentPreset>,
+        apply: impl Fn(&mut ChatChoice),
+        cx: &mut Context<Self>,
+    ) {
         if let Some(node) = node_mut(self, env, id) {
-            chosen.apply(&mut node.choice);
+            apply(&mut node.choice);
         }
         if let Some(harness) = harness {
-            chosen.apply(self.settings.chat_defaults.entry(harness).or_default());
+            apply(self.settings.chat_defaults.entry(harness).or_default());
             self.save_settings(cx);
         }
         self.store();
@@ -111,6 +150,9 @@ impl EnvironmentShell {
         else {
             return;
         };
+        if harness.acp_agent().is_some() {
+            return;
+        }
         let Some(allowed) = self.model_efforts(harness, &model) else {
             return;
         };
@@ -153,6 +195,7 @@ impl EnvironmentShell {
         env: &EnvironmentName,
         id: TerminalId,
         harness: AgentPreset,
+        resumed: bool,
         explicit: ChatChoice,
     ) -> ChatChoice {
         let kept = self
@@ -166,9 +209,12 @@ impl EnvironmentShell {
             .get(&harness)
             .cloned()
             .unwrap_or_default();
+        if resumed && harness.resumes_with_its_own_model() {
+            return explicit.or(&kept);
+        }
         let preferred = ChatChoice {
             model: self.new_chat_model(harness, remembered.model.as_ref()),
-            effort: remembered.effort,
+            ..remembered
         };
         explicit.or(&kept).or(&preferred)
     }

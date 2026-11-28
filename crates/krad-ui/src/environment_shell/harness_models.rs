@@ -1,6 +1,8 @@
 use gpui_kit::{AppContext as _, Context};
-use krad_chat::{acp_offers, claude_models, codex_models, ModelOffer, Runner};
-use krad_domain::{AcpAgentId, AcpAgentStart, AgentPreset, EnvironmentName, Host, ToastKind};
+use krad_chat::{acp_offers, antigravity_models, claude_models, codex_models, ModelOffer, Runner};
+use krad_domain::{
+    AcpAgentId, AcpAgentStart, AgentPreset, EnvironmentName, Host, OfferedTwin, ToastKind,
+};
 use krad_host::HostLink;
 use std::collections::HashMap;
 use std::path::Path;
@@ -20,6 +22,7 @@ pub(super) enum AcpListing {
 enum Listing {
     Claude,
     Codex,
+    Antigravity,
 }
 
 impl Listing {
@@ -27,6 +30,7 @@ impl Listing {
         match harness {
             AgentPreset::ClaudeCode => Some(Self::Claude),
             AgentPreset::Codex => Some(Self::Codex),
+            AgentPreset::Antigravity => Some(Self::Antigravity),
             AgentPreset::Shell
             | AgentPreset::Opencode
             | AgentPreset::Gateway
@@ -38,6 +42,7 @@ impl Listing {
         match self {
             Self::Claude => claude_models(runner, cwd).map_err(|error| error.to_string()),
             Self::Codex => codex_models(runner, cwd).map_err(|error| error.to_string()),
+            Self::Antigravity => antigravity_models(runner, cwd).map_err(|error| error.to_string()),
         }
     }
 }
@@ -90,7 +95,40 @@ fn acp_agents_of(harnesses: impl IntoIterator<Item = AgentPreset>) -> Vec<AcpAge
     agents
 }
 
+fn unlisted_acp_agents(
+    available: &[AgentPreset],
+    twin: OfferedTwin,
+    is_known: impl Fn(AcpAgentId) -> bool,
+) -> Vec<AcpAgentId> {
+    let offered = available
+        .iter()
+        .copied()
+        .filter(|preset| preset.is_offered(available, twin));
+    acp_agents_of(offered)
+        .into_iter()
+        .filter(|agent| !is_known(*agent))
+        .collect()
+}
+
 impl EnvironmentShell {
+    pub(super) fn list_offered_acp_models(&mut self, cx: &mut Context<Self>) {
+        let host = self.active_link().host();
+        let unlisted = unlisted_acp_agents(
+            self.installed_agents(),
+            self.settings.offered_twin,
+            |agent| {
+                self.listed_models.acp_listing(&host, agent).is_some()
+                    || !self
+                        .listed_models
+                        .of(&host, AgentPreset::Acp(agent))
+                        .is_empty()
+            },
+        );
+        for agent in unlisted {
+            self.list_acp_models(agent, cx);
+        }
+    }
+
     pub(super) fn list_harness_models(&mut self, cx: &mut Context<Self>) {
         for harness in AgentPreset::NATIVE {
             if let Some(listing) = Listing::of(harness) {
@@ -267,6 +305,39 @@ mod tests {
         assert_eq!(
             acp_agents_of([AgentPreset::Codex, AgentPreset::Shell]),
             Vec::new()
+        );
+    }
+
+    #[test]
+    fn a_fresh_chat_lists_the_offered_acp_agents_whose_models_are_not_known_yet() {
+        let id = |id: &str| {
+            id.parse::<AcpAgentId>()
+                .unwrap_or_else(|_| unreachable!("a valid id"))
+        };
+        let (antigravity, claude, gemini) =
+            (id("antigravity"), id("claude-code-acp"), id("gemini-cli"));
+        let available = [
+            AgentPreset::ClaudeCode,
+            AgentPreset::Antigravity,
+            AgentPreset::Acp(claude),
+            AgentPreset::Acp(antigravity),
+            AgentPreset::Acp(gemini),
+        ];
+        let mut both = vec![antigravity, gemini];
+        both.sort_unstable();
+        assert_eq!(
+            unlisted_acp_agents(&available, OfferedTwin::Native, |_| false),
+            both
+        );
+        assert_eq!(
+            unlisted_acp_agents(&available, OfferedTwin::Native, |agent| agent == gemini),
+            vec![antigravity]
+        );
+        let mut with_claude = vec![antigravity, claude, gemini];
+        with_claude.sort_unstable();
+        assert_eq!(
+            unlisted_acp_agents(&available, OfferedTwin::Acp, |_| false),
+            with_claude
         );
     }
 }

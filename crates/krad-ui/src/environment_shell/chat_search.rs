@@ -2,6 +2,7 @@ mod actions;
 mod source;
 
 pub(super) use actions::ChatHitAction;
+pub(super) use source::read_antigravity_history;
 
 use gpui_kit::{AppContext as _, Context, Task};
 use krad_domain::{
@@ -116,7 +117,7 @@ impl EnvironmentShell {
         let resume = chat.resume.clone();
         let root = self.active_group().map(|group| group.root.clone());
         let link = self.env_link(env);
-        match chat.harness {
+        match chat.harness.history_harness() {
             AgentPreset::ClaudeCode => Some(HistorySource::Claude {
                 link,
                 resume,
@@ -131,6 +132,12 @@ impl EnvironmentShell {
                 sessions: gateway_sessions_dir()?,
                 cwd: root.unwrap_or_else(|| self.chat_folder(env, chat.id)),
                 resume,
+            }),
+            AgentPreset::Antigravity => Some(HistorySource::Antigravity {
+                link,
+                root,
+                resume,
+                kept: acp_transcript_file(env, chat.id),
             }),
             AgentPreset::Acp(_) => Some(HistorySource::Acp {
                 file: acp_transcript_file(env, chat.id)?,

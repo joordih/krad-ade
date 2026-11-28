@@ -5,15 +5,15 @@ mod models;
 
 use krad_domain::{
     AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpPermissionKind,
-    AcpPermissionOptionId, AcpSignIn, ChatEvent, Checklist, ChecklistStatus, Prompt, ResumeId,
-    ToolKind,
+    AcpPermissionOptionId, AcpSignIn, ChatEvent, Checklist, ChecklistStatus, ModelId, Prompt,
+    ReportedUsage, ResumeId, TokenUsage, ToolKind, UsageReport,
 };
 use serde_json::json;
 
 use crate::control::{AcpEvent, AskAnswer, AskKind, LiveEvent};
 use crate::live::{AcpOrder, LiveHarness, LiveSession, Order};
 use crate::refused::ResumeRefused;
-use fake::{order, start, Started, CWD, SESSION};
+use fake::{order, start, start_instructed, Started, CWD, SESSION};
 
 fn resume_id(text: &str) -> ResumeId {
     ResumeId::try_from(text.to_owned()).unwrap_or_else(|_| unreachable!("{text} is a resume id"))
@@ -412,4 +412,107 @@ fn a_rewind_is_refused_and_the_chat_ends_when_the_agent_goes_away() {
         matches!(stopped, LiveEvent::Chat(ChatEvent::Error(text)) if text.starts_with("the agent stopped"))
     );
     chat.stop();
+}
+
+#[test]
+fn only_the_first_prompt_carries_the_app_instructions_and_the_chat_never_shows_them() {
+    let mut started = start_instructed(&fresh(), "You lead this session.");
+    opened(&mut started, &json!({"sessionId": SESSION}));
+    let first = prompted(&mut started, "fix it");
+    assert_eq!(
+        first["params"]["prompt"],
+        json!([{"type": "text", "text": "<krad-ade-instructions>\nYou lead this session.\n</krad-ade-instructions>\n\nfix it"}])
+    );
+    started.agent.update(&json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "<krad-ade-instructions>\nYou lead this session.\n</krad-ade-instructions>\n\nfix it"}}));
+    started.agent.update(&json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "done"}}));
+    started
+        .agent
+        .reply(&first, &json!({"stopReason": "end_turn"}));
+    let shown = started.until(|event| matches!(event, LiveEvent::Chat(ChatEvent::Done)));
+    assert!(!format!("{shown:?}").contains("krad-ade-instructions"));
+    let second = prompted(&mut started, "and test it");
+    assert_eq!(
+        second["params"]["prompt"],
+        json!([{"type": "text", "text": "and test it"}])
+    );
+}
+
+#[test]
+fn the_tokens_a_turn_used_reach_the_chat_as_spend_on_the_current_model() {
+    let mut started = start(&fresh());
+    opened(
+        &mut started,
+        &json!({"sessionId": SESSION,
+            "models": {"currentModelId": "flash", "availableModels": [{"modelId": "flash", "name": "Flash"}]}}),
+    );
+    let prompt = prompted(&mut started, "hi");
+    started.agent.reply(
+        &prompt,
+        &json!({"stopReason": "end_turn", "usage": {"inputTokens": 13114, "outputTokens": 296,
+            "cachedReadTokens": 8792, "cachedWriteTokens": 0, "thoughtTokens": 241, "totalTokens": 22202}}),
+    );
+    let turn = started.until(|event| matches!(event, LiveEvent::Chat(ChatEvent::Done)));
+    let spent = turn.iter().find_map(|event| match event {
+        LiveEvent::Spent(UsageReport::Added(usage)) => Some(usage),
+        _ => None,
+    });
+    assert_eq!(
+        spent,
+        Some(&ReportedUsage {
+            tokens: TokenUsage {
+                input: 13114,
+                output: 296,
+                cache_read: 8792,
+                cache_write: 0,
+            },
+            cost: None,
+            model: ModelId::parse("flash"),
+        })
+    );
+}
+
+#[test]
+fn an_agent_that_reports_its_cost_total_does_not_also_add_the_turn_s_tokens() {
+    let mut started = start(&fresh());
+    opened(&mut started, &json!({"sessionId": SESSION}));
+    let prompt = prompted(&mut started, "hi");
+    started.agent.update(
+        &json!({"sessionUpdate": "usage_update", "used": 10, "size": 100,
+        "cost": {"amount": 0.25, "currency": "USD"}}),
+    );
+    started.agent.reply(
+        &prompt,
+        &json!({"stopReason": "end_turn", "usage": {"inputTokens": 100, "outputTokens": 10}}),
+    );
+    let turn = started.until(|event| matches!(event, LiveEvent::Chat(ChatEvent::Done)));
+    let reports: Vec<&UsageReport> = turn
+        .iter()
+        .filter_map(|event| match event {
+            LiveEvent::Spent(report) => Some(report),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(reports.as_slice(), [UsageReport::RunningTotal(_)]),
+        "{reports:?}"
+    );
+}
+
+#[test]
+fn a_resumed_conversation_does_not_get_the_app_instructions_again() {
+    let mut started = start_instructed(
+        &LiveSession::Resume(resume_id(SESSION)),
+        "You lead this session.",
+    );
+    started
+        .agent
+        .initialized(&json!({"loadSession": true}), &json!([]));
+    let load = started.agent.expect("session/load");
+    started.agent.reply(&load, &json!({}));
+    started.until(is_ready);
+    let prompt = prompted(&mut started, "go on");
+    assert_eq!(
+        prompt["params"]["prompt"],
+        json!([{"type": "text", "text": "go on"}])
+    );
 }

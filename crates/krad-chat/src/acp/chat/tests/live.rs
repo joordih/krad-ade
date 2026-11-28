@@ -13,8 +13,8 @@ use crate::live::{AcpOrder, BusVars, LiveHarness, LiveSession, Order};
 use crate::process::Runner;
 
 const AGENT_VAR: &str = "KRAD_ACP_LIVE_AGENT";
+const AGENT_ID_VAR: &str = "KRAD_ACP_LIVE_ID";
 const DEFAULT_AGENT: &str = "opencode";
-const AGENT_ID: &str = "opencode";
 const TURN_WAIT: Duration = Duration::from_mins(3);
 
 struct NoBuffers;
@@ -27,11 +27,12 @@ impl OpenBuffers for NoBuffers {
     fn written(&self, _: &Path, _: &str) {}
 }
 
-fn opencode() -> AcpAgentStart {
+fn built_in() -> AcpAgentStart {
+    let id = std::env::var(AGENT_ID_VAR).unwrap_or_else(|_| DEFAULT_AGENT.to_owned());
     let agent = krad_domain::built_in_acp_agents()
         .into_iter()
-        .find(|agent| agent.id.as_str() == AGENT_ID)
-        .unwrap_or_else(|| unreachable!("opencode is a built-in ACP agent"));
+        .find(|agent| agent.id.as_str() == id)
+        .unwrap_or_else(|| unreachable!("{id} is not a built-in ACP agent"));
     AcpAgentStart {
         agent,
         secrets: HashMap::new(),
@@ -46,7 +47,7 @@ fn next_until(
     loop {
         let event = events
             .recv_timeout(TURN_WAIT)
-            .unwrap_or_else(|_| unreachable!("opencode went quiet after {seen:?}"));
+            .unwrap_or_else(|_| unreachable!("the agent went quiet after {seen:?}"));
         let done = wanted(&event);
         seen.push(event);
         if done {
@@ -56,8 +57,8 @@ fn next_until(
 }
 
 #[test]
-#[ignore = "runs the real opencode acp agent and a model turn"]
-fn opencode_acp_opens_a_session_switches_mode_and_answers_a_prompt() {
+#[ignore = "runs a real built-in ACP agent and a model turn"]
+fn a_built_in_acp_agent_opens_a_session_switches_mode_and_answers_a_prompt() {
     let program = std::env::var(AGENT_VAR).unwrap_or_else(|_| DEFAULT_AGENT.to_owned());
     let cwd = std::env::temp_dir().join(format!("krad-acp-live-{}", std::process::id()));
     std::fs::create_dir_all(&cwd)
@@ -66,13 +67,14 @@ fn opencode_acp_opens_a_session_switches_mode_and_answers_a_prompt() {
     let chat = spawn_acp(
         AcpConfig {
             runner: Runner::Native(PathBuf::from(program)),
-            agent: opencode(),
+            agent: built_in(),
             cwd,
             mcp: Vec::new(),
             bus_vars: BusVars::default(),
             buffers: Arc::new(NoBuffers),
             model: None,
             wanted: AcpWanted::default(),
+            system_prompt: None,
         },
         &LiveSession::Start(crate::live::new_session_id()),
         move |event| drop(sender.send(event)),
@@ -85,13 +87,13 @@ fn opencode_acp_opens_a_session_switches_mode_and_answers_a_prompt() {
         LiveEvent::Acp(AcpEvent::Modes(modes)) => Some(modes.clone()),
         _ => None,
     });
-    let modes = modes.unwrap_or_else(|| unreachable!("opencode offers modes: {opened:?}"));
+    let modes = modes.unwrap_or_else(|| unreachable!("the agent offers modes: {opened:?}"));
     assert!(opened.iter().any(|event| matches!(event, LiveEvent::Acp(AcpEvent::Models(offered)) if !offered.available.is_empty())));
     let other = modes
         .available
         .iter()
         .find(|mode| mode.id != modes.current)
-        .unwrap_or_else(|| unreachable!("opencode offers more than one mode"))
+        .unwrap_or_else(|| unreachable!("the agent offers more than one mode"))
         .id
         .clone();
     chat.order(Order::Acp(AcpOrder::Mode(other.clone())));

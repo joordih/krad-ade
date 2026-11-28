@@ -65,6 +65,28 @@ fn a_turn_ends_with_the_last_result_owed_not_with_a_setting_s() {
 }
 
 #[test]
+fn a_harness_that_applies_settings_silently_owes_only_the_message_s_result() {
+    for harness in [
+        AgentPreset::Antigravity,
+        AgentPreset::Codex,
+        AgentPreset::Opencode,
+    ] {
+        let mut chat = StructuredChat::new(LiveSession::Resume(id("4f2c0b7c-a91e")), harness);
+        chat.handed_over(Batch {
+            commands: vec![SlashCommand::Effort(Effort::ExtraHigh)],
+            message: Some(Prompt::from("Which model are you?")),
+        });
+        assert!(chat.closes_turn(false), "{harness:?}");
+        assert!(!chat.working, "{harness:?}");
+        chat.handed_over(Batch {
+            commands: vec![SlashCommand::Effort(Effort::Low)],
+            message: None,
+        });
+        assert_eq!(chat.outstanding, 0, "{harness:?}");
+    }
+}
+
+#[test]
 fn a_process_that_ended_owes_nothing_more() {
     let mut chat = resumed();
     chat.handed_over(Batch {

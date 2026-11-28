@@ -400,6 +400,8 @@ impl EnvironmentShell {
     ) {
         if let SurfaceCommand::Effort(effort) = command {
             if self.choose_acp_effort(id, effort, cx) {
+                let env = self.active.clone();
+                self.remember_choice(&env, id, &command, cx);
                 return;
             }
         }

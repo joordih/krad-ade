@@ -1,5 +1,5 @@
 use gpui_kit::{AppContext as _, Context};
-use krad_chat::{acp_agent_env, AcpConfig, BusVars, ModelOffer, Variables};
+use krad_chat::{acp_agent_env, AcpConfig, AcpWanted, BusVars, ModelOffer, Variables};
 use krad_domain::{
     AcpAgent, AcpAgentId, AcpAgentStart, AcpModelId, AgentPreset, EnvironmentName, Host, McpSecret,
     McpVariableName, ModelId, TerminalId,
@@ -82,10 +82,13 @@ impl EnvironmentShell {
         let launch = self
             .gateway_mcp(env, id, &folder, cx)
             .ok_or(StartError::Waiting)?;
-        let bus_vars = if runner.on_ssh() && self.remote_bus(env).is_none() {
-            BusVars(Vec::new())
+        let (system_prompt, bus_vars) = if runner.on_ssh() && self.remote_bus(env).is_none() {
+            (self.memory_preamble(env, id), BusVars(Vec::new()))
         } else {
-            BusVars(self.bus_vars(env, id))
+            (
+                self.system_prompt(env, id, runner.in_wsl()),
+                BusVars(self.bus_vars(env, id)),
+            )
         };
         let buffers = Self::tab_buffers(env, cx);
         let model = self.acp_model(env, id, preset);
@@ -95,7 +98,12 @@ impl EnvironmentShell {
             AcpSecretsPrep::Unread | AcpSecretsPrep::Reading => return Err(StartError::Waiting),
         };
         structured.notices.extend(launch.problems);
-        let wanted = structured.acp.wanted();
+        let chosen = structured.acp.wanted();
+        let wanted = AcpWanted {
+            mode: chosen.mode.or_else(|| structured.agent_mode.clone()),
+            effort: structured.effort,
+            ..chosen
+        };
         Ok(AcpConfig {
             runner,
             agent: AcpAgentStart { agent, secrets },
@@ -105,6 +113,7 @@ impl EnvironmentShell {
             buffers,
             model,
             wanted,
+            system_prompt,
         })
     }
 

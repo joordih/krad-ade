@@ -85,6 +85,22 @@ fn section_header(label: &str, pal: &Palette) -> AnyElement {
         .into_any_element()
 }
 
+fn group_header(name: &str, pal: &Palette) -> AnyElement {
+    div()
+        .flex_none()
+        .flex()
+        .items_end()
+        .h(px(SECTION_H))
+        .px(px(SPACE_2))
+        .pb(px(SPACE_1 / 2.0))
+        .text_size(px(TEXT_XS))
+        .line_height(px(LINE_XS))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(pal.text_muted))
+        .child(name.to_owned())
+        .into_any_element()
+}
+
 fn badge(text: &'static str, fill: u32, color: u32) -> AnyElement {
     div()
         .flex_none()
@@ -211,12 +227,10 @@ pub(super) fn search_row(query: &str, pal: &Palette) -> AnyElement {
 impl EnvironmentShell {
     fn picker_rail(choosing: &Choosing, pal: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let buttons: Vec<AnyElement> = choosing
-            .groups
-            .iter()
+            .rail()
+            .into_iter()
             .enumerate()
-            .map(|(index, group)| {
-                let harness = group.harness;
-                let name = group.name.clone();
+            .map(|(index, (harness, name))| {
                 let selected = harness == choosing.harness;
                 let (glyph, color) = harness_icon(harness, pal);
                 div()
@@ -344,10 +358,21 @@ impl EnvironmentShell {
         pal: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let shown = choosing.shown();
+        let shown = choosing.entries();
+        let headed = shown
+            .first()
+            .is_some_and(|(first, _)| shown.iter().any(|(harness, _)| harness != first));
         let mut rows: Vec<AnyElement> = Vec::with_capacity(shown.len());
         let mut shelf = None;
-        for (index, choice) in shown.iter().enumerate() {
+        let mut group = None;
+        for (index, &(harness, choice)) in shown.iter().enumerate() {
+            if headed && group != Some(harness) {
+                if let Some(name) = choosing.group_name(harness) {
+                    rows.push(group_header(name, pal));
+                }
+                group = Some(harness);
+                shelf = None;
+            }
             let current = choice.shelf();
             if shelf != Some(current) {
                 if let Some(label) = shelf_label(current, shelf.is_some()) {

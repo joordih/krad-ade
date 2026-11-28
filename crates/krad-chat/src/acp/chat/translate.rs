@@ -50,6 +50,7 @@ pub(super) struct Translator {
     catalog: Catalog,
     watching: Vec<(ToolUseId, TerminalId)>,
     written: u64,
+    reports_cost: bool,
 }
 
 const fn shown_kind(kind: ToolKind) -> ShownKind {
@@ -131,11 +132,16 @@ impl Translator {
             catalog: Catalog::default(),
             watching: Vec::new(),
             written: 0,
+            reports_cost: false,
         }
     }
 
     pub(super) const fn catalog(&self) -> &Catalog {
         &self.catalog
+    }
+
+    pub(super) const fn reports_cost(&self) -> bool {
+        self.reports_cost
     }
 
     pub(super) fn translate(&mut self, update: SessionUpdate) -> Vec<LiveEvent> {
@@ -170,7 +176,9 @@ impl Translator {
                     LiveEvent::Chat(ChatEvent::ContextTokens(usage.used)),
                     LiveEvent::Chat(ChatEvent::ContextWindow(usage.size)),
                 ]);
-                events.extend(usage_spent(&usage));
+                let spent = usage_spent(&usage);
+                self.reports_cost |= spent.is_some();
+                events.extend(spent);
             }
             SessionUpdate::AgentThoughtChunk(_)
             | SessionUpdate::UserMessageChunk(_)
@@ -301,12 +309,20 @@ impl Translator {
     }
 }
 
+fn shown_summary(state: &ToolState) -> String {
+    let named_by_title = shown_kind(state.kind) == ShownKind::Other;
+    if state.summary.is_empty() && !named_by_title {
+        return state.title.clone();
+    }
+    state.summary.clone()
+}
+
 fn tool_call(id: &ToolCallId, state: &ToolState) -> ToolCall {
     ToolCall {
         id: Some(ToolUseId::from(id.0.as_str())),
         name: state.title.clone(),
         kind: shown_kind(state.kind),
-        summary: state.summary.clone(),
+        summary: shown_summary(state),
         edits: state.edits.clone(),
     }
 }

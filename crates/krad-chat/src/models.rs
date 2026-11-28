@@ -134,6 +134,7 @@ pub fn acp_offers(
         buffers: Arc::new(NoBuffers),
         model: None,
         wanted: AcpWanted::default(),
+        system_prompt: None,
     };
     let (sender, receiver) = channel();
     let chat = start_chat(

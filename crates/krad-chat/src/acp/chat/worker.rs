@@ -1,7 +1,7 @@
 mod choosing;
 mod watching;
 
-use krad_domain::{AcpModelId, ChatEvent, Prompt, ResumeId};
+use krad_domain::{AcpModelId, ChatEvent, ModelId, Prompt, ReportedUsage, ResumeId, UsageReport};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -22,10 +22,13 @@ use super::{settle_later, AcpWanted, Answered, Inbound, Launch};
 use crate::acp::client_side::{ClientSide, FileWritten};
 use crate::acp::connection::{AcpConnection, AcpError};
 use crate::acp::ids::SessionId;
-use crate::acp::prompt::{CancelNotification, PromptRequest, PromptResponse, StopReason};
+use crate::acp::prompt::{
+    CancelNotification, PromptRequest, PromptResponse, StopReason, TurnUsage,
+};
 use crate::acp::setup::{AgentCapabilities, AuthMethod, ProtocolVersion};
 use crate::acp::update::{SessionNotification, SessionUpdate};
 use crate::control::{AcpEvent, LiveEvent};
+use crate::instructions::with_instructions;
 use crate::live::{AcpOrder, LiveSession, Order};
 use crate::refused::ResumeRefused;
 use crate::rewind::RewindError;
@@ -405,8 +408,13 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 return;
             };
             let capabilities = self.capabilities.prompt_capabilities;
+            let prompt = Prompt {
+                text: with_instructions(self.launch.instructions.as_deref(), &prompt.text),
+                mentions: prompt.mentions,
+            };
             match prompt_blocks(&prompt, &self.launch.runner, capabilities) {
                 Ok(blocks) => {
+                    self.launch.instructions = None;
                     self.prompting = true;
                     let pending = self.connection.prompt(&PromptRequest {
                         session_id: session,
@@ -472,6 +480,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         for event in self.translator.turn_ended() {
             (self.sink)(event);
         }
+        let turn_usage = outcome.as_ref().ok().and_then(|response| response.usage);
+        if let Some(usage) = turn_usage.filter(|_| !self.translator.reports_cost()) {
+            self.spent(usage);
+        }
         match outcome {
             Ok(response) => match response.stop_reason {
                 StopReason::EndTurn | StopReason::Cancelled => self.emit(ChatEvent::Done),
@@ -483,6 +495,19 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Err(error) => self.emit(ChatEvent::Error(error.to_string())),
         }
         self.next_prompt();
+    }
+
+    fn spent(&mut self, usage: TurnUsage) {
+        let model = self
+            .choices
+            .models
+            .as_ref()
+            .and_then(|models| ModelId::parse(&models.offer.current.0));
+        (self.sink)(LiveEvent::Spent(UsageReport::Added(ReportedUsage {
+            tokens: usage.into(),
+            cost: None,
+            model,
+        })));
     }
 
     fn ended_early(&mut self, text: &str) {

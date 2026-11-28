@@ -14,12 +14,14 @@ const WINDOWS_EXECUTABLE_SUFFIX: &str = ".exe";
 const CLAUDE_MINIMUM: HarnessVersion = HarnessVersion::new(2, 1, 41);
 const CODEX_MINIMUM: HarnessVersion = HarnessVersion::new(0, 40, 0);
 const OPENCODE_MINIMUM: HarnessVersion = HarnessVersion::new(1, 0, 0);
+const ANTIGRAVITY_MINIMUM: HarnessVersion = HarnessVersion::new(1, 5, 0);
 
 const USER_BIN_FOLDERS: [&str; 3] = [".local/bin", ".npm-global/bin", ".bun/bin"];
 const SYSTEM_BIN_FOLDERS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 const CLAUDE_OWN_FOLDERS: &[&str] = &[".claude/local"];
 const CODEX_OWN_FOLDERS: &[&str] = &[];
 const OPENCODE_OWN_FOLDERS: &[&str] = &[".opencode/bin"];
+const ANTIGRAVITY_OWN_FOLDERS: &[&str] = &["AppData/Local/agy/bin"];
 
 const CLAUDE_SETUP: HarnessSetup = HarnessSetup {
     minimum: CLAUDE_MINIMUM,
@@ -27,6 +29,7 @@ const CLAUDE_SETUP: HarnessSetup = HarnessSetup {
     update: "claude update",
     sign_in: "claude auth login",
     own_folders: CLAUDE_OWN_FOLDERS,
+    windows_install: None,
 };
 
 const CODEX_SETUP: HarnessSetup = HarnessSetup {
@@ -35,6 +38,7 @@ const CODEX_SETUP: HarnessSetup = HarnessSetup {
     update: "npm install -g @openai/codex@latest",
     sign_in: "codex login",
     own_folders: CODEX_OWN_FOLDERS,
+    windows_install: None,
 };
 
 const OPENCODE_SETUP: HarnessSetup = HarnessSetup {
@@ -43,12 +47,23 @@ const OPENCODE_SETUP: HarnessSetup = HarnessSetup {
     update: "opencode upgrade",
     sign_in: "opencode auth login",
     own_folders: OPENCODE_OWN_FOLDERS,
+    windows_install: None,
 };
 
-pub const CHECKED_HARNESSES: [AgentPreset; 3] = [
+const ANTIGRAVITY_SETUP: HarnessSetup = HarnessSetup {
+    minimum: ANTIGRAVITY_MINIMUM,
+    install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    update: "agy update",
+    sign_in: "agy acp --login",
+    own_folders: ANTIGRAVITY_OWN_FOLDERS,
+    windows_install: Some("irm https://antigravity.google/cli/install.ps1 | iex"),
+};
+
+pub const CHECKED_HARNESSES: [AgentPreset; 4] = [
     AgentPreset::ClaudeCode,
     AgentPreset::Codex,
     AgentPreset::Opencode,
+    AgentPreset::Antigravity,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -111,9 +126,18 @@ pub struct HarnessSetup {
     pub update: &'static str,
     pub sign_in: &'static str,
     own_folders: &'static [&'static str],
+    windows_install: Option<&'static str>,
 }
 
 impl HarnessSetup {
+    #[must_use]
+    pub const fn on_windows(self) -> Self {
+        match self.windows_install {
+            Some(install) => Self { install, ..self },
+            None => self,
+        }
+    }
+
     #[must_use]
     pub fn off_path_candidates(&self, program: &str, home: Option<&Path>) -> Vec<PathBuf> {
         let user = home.into_iter().flat_map(|home| {
@@ -141,6 +165,7 @@ impl AgentPreset {
             Self::ClaudeCode => Some(CLAUDE_SETUP),
             Self::Codex => Some(CODEX_SETUP),
             Self::Opencode => Some(OPENCODE_SETUP),
+            Self::Antigravity => Some(ANTIGRAVITY_SETUP),
             Self::Shell | Self::Gateway | Self::Acp(_) => None,
         }
     }
@@ -234,6 +259,25 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_installs_with_powershell_on_windows_and_others_keep_one_command() {
+        let Some(agy) = AgentPreset::Antigravity.setup() else {
+            unreachable!("antigravity is a checked harness");
+        };
+        assert_eq!(
+            agy.install,
+            "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+        );
+        assert_eq!(
+            agy.on_windows().install,
+            "irm https://antigravity.google/cli/install.ps1 | iex"
+        );
+        let Some(claude) = AgentPreset::ClaudeCode.setup() else {
+            unreachable!("claude code is a checked harness");
+        };
+        assert_eq!(claude.on_windows(), claude);
+    }
+
+    #[test]
     fn the_version_is_read_from_what_each_harness_prints() {
         assert_eq!(
             version("2.1.319 (Claude Code)\n"),
@@ -246,6 +290,13 @@ mod tests {
         assert_eq!(
             version("opencode v2.2.6"),
             Some(HarnessVersion::new(2, 2, 6))
+        );
+        assert_eq!(
+            version(
+                "1.5.19
+"
+            ),
+            Some(HarnessVersion::new(1, 5, 19))
         );
         assert_eq!(version("1.4"), Some(HarnessVersion::new(1, 4, 0)));
         assert_eq!(

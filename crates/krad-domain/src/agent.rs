@@ -1,6 +1,6 @@
 mod stored;
 
-use crate::acp::{AcpAgent, AcpAgentId};
+use crate::acp::{acp_adapted_harness, acp_history_kept_with, AcpAgent, AcpAgentId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -52,6 +52,8 @@ pub const AGENT_WAIT_SECS: f32 = 3.0;
 const CLAUDE_SYSTEM_PROMPT_FLAG: &str = "--append-system-prompt";
 const CLAUDE_MODEL_FLAG: &str = "--model";
 const CODEX_MODEL_FLAG: &str = "-m";
+const ANTIGRAVITY_MODEL_FLAG: &str = "--model";
+const ANTIGRAVITY_EFFORT_FLAG: &str = "--effort";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelDelivery {
@@ -66,6 +68,7 @@ pub enum AgentPreset {
     ClaudeCode,
     Codex,
     Opencode,
+    Antigravity,
     Gateway,
     Acp(AcpAgentId),
 }
@@ -73,11 +76,12 @@ pub enum AgentPreset {
 pub const ACP_AGENT_LABEL: &str = "ACP agent";
 
 impl AgentPreset {
-    pub const NATIVE: [Self; 5] = [
+    pub const NATIVE: [Self; 6] = [
         Self::Shell,
         Self::ClaudeCode,
         Self::Codex,
         Self::Opencode,
+        Self::Antigravity,
         Self::Gateway,
     ];
 
@@ -91,8 +95,27 @@ impl AgentPreset {
     pub const fn acp_agent(self) -> Option<AcpAgentId> {
         match self {
             Self::Acp(id) => Some(id),
-            Self::Shell | Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Gateway => None,
+            Self::Shell
+            | Self::ClaudeCode
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Gateway => None,
         }
+    }
+
+    #[must_use]
+    pub fn adapted_harness(self) -> Self {
+        self.acp_agent()
+            .and_then(acp_adapted_harness)
+            .unwrap_or(self)
+    }
+
+    #[must_use]
+    pub fn history_harness(self) -> Self {
+        self.acp_agent()
+            .and_then(acp_history_kept_with)
+            .unwrap_or(self)
     }
 
     #[must_use]
@@ -102,6 +125,7 @@ impl AgentPreset {
             Self::ClaudeCode => "Claude Code",
             Self::Codex => "Codex",
             Self::Opencode => "opencode",
+            Self::Antigravity => "Antigravity",
             Self::Gateway => "Gateway",
             Self::Acp(_) => ACP_AGENT_LABEL,
         }
@@ -114,6 +138,7 @@ impl AgentPreset {
             Self::ClaudeCode => Some("claude"),
             Self::Codex => Some("codex"),
             Self::Opencode => Some("opencode"),
+            Self::Antigravity => Some("agy"),
         }
     }
 
@@ -121,7 +146,12 @@ impl AgentPreset {
     pub const fn system_prompt_flag(self) -> Option<&'static str> {
         match self {
             Self::ClaudeCode => Some(CLAUDE_SYSTEM_PROMPT_FLAG),
-            Self::Shell | Self::Codex | Self::Opencode | Self::Gateway | Self::Acp(_) => None,
+            Self::Shell
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Gateway
+            | Self::Acp(_) => None,
         }
     }
 
@@ -131,14 +161,30 @@ impl AgentPreset {
             Self::ClaudeCode => Some(ModelDelivery::Flag(CLAUDE_MODEL_FLAG)),
             Self::Codex => Some(ModelDelivery::Flag(CODEX_MODEL_FLAG)),
             Self::Opencode => Some(ModelDelivery::AttachedSession),
+            Self::Antigravity => Some(ModelDelivery::Flag(ANTIGRAVITY_MODEL_FLAG)),
             Self::Shell | Self::Gateway | Self::Acp(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn effort_flag(self) -> Option<&'static str> {
+        match self {
+            Self::Antigravity => Some(ANTIGRAVITY_EFFORT_FLAG),
+            Self::Shell
+            | Self::ClaudeCode
+            | Self::Codex
+            | Self::Opencode
+            | Self::Gateway
+            | Self::Acp(_) => None,
         }
     }
 
     #[must_use]
     pub const fn is_agent(self) -> bool {
         match self {
-            Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Acp(_) => true,
+            Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Antigravity | Self::Acp(_) => {
+                true
+            }
             Self::Shell | Self::Gateway => false,
         }
     }
@@ -194,6 +240,42 @@ mod tests {
             .collect();
         let unique: std::collections::HashSet<&&str> = programs.iter().collect();
         assert_eq!(unique.len(), programs.len());
+    }
+
+    #[test]
+    fn antigravity_s_acp_agent_reads_its_history_like_the_native_antigravity() {
+        let acp = |id: &str| id.parse().map(AgentPreset::Acp);
+        assert_eq!(
+            acp("antigravity").map(AgentPreset::history_harness),
+            Ok(AgentPreset::Antigravity)
+        );
+        for other in ["gemini-cli", "codex-acp", "my-agent"] {
+            let preset = acp(other);
+            assert_eq!(preset.map(AgentPreset::history_harness), preset);
+        }
+        for native in AgentPreset::NATIVE {
+            assert_eq!(native.history_harness(), native);
+        }
+    }
+
+    #[test]
+    fn a_built_in_acp_adapter_belongs_to_the_native_harness_it_adapts() {
+        let acp = |id: &str| id.parse().map(AgentPreset::Acp);
+        for (id, native) in [
+            ("claude-code-acp", AgentPreset::ClaudeCode),
+            ("codex-acp", AgentPreset::Codex),
+            ("opencode", AgentPreset::Opencode),
+            ("antigravity", AgentPreset::Antigravity),
+        ] {
+            assert_eq!(acp(id).map(AgentPreset::adapted_harness), Ok(native));
+        }
+        for alone in ["gemini-cli", "my-agent"] {
+            let preset = acp(alone);
+            assert_eq!(preset.map(AgentPreset::adapted_harness), preset);
+        }
+        for native in AgentPreset::NATIVE {
+            assert_eq!(native.adapted_harness(), native);
+        }
     }
 
     #[test]

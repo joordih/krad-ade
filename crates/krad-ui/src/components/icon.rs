@@ -1,9 +1,10 @@
 use gpui_kit::{px, rgb, svg, Styled, Svg};
-use krad_domain::AgentPreset;
+use krad_domain::{acp_mark, AcpMark, AgentPreset};
 
 use crate::theme::Palette;
 
 const CLAUDE_BRAND: u32 = 0x00d9_7757;
+const GEMINI_BRAND: u32 = 0x008e_75b2;
 
 macro_rules! icons {
     ($($(#[$doc:meta])* $name:ident => $file:literal,)+) => {
@@ -114,6 +115,7 @@ icons! {
     Pencil => "pencil-edit-01",
     Lock => "square-lock-02",
     BrandClaude => "brand-claude",
+    BrandGemini => "brand-gemini",
     BrandOpenai => "brand-openai",
     BrandOpencode => "brand-opencode",
 }
@@ -131,9 +133,13 @@ pub(crate) fn harness_icon(preset: AgentPreset, pal: &Palette) -> (IconName, u32
         AgentPreset::ClaudeCode => (IconName::BrandClaude, CLAUDE_BRAND),
         AgentPreset::Codex => (IconName::BrandOpenai, pal.text_strong),
         AgentPreset::Opencode => (IconName::BrandOpencode, pal.text_strong),
+        AgentPreset::Antigravity => (IconName::BrandGemini, GEMINI_BRAND),
         AgentPreset::Gateway => (IconName::Flow, pal.accent),
         AgentPreset::Shell => (IconName::Terminal, pal.text_subtle),
-        AgentPreset::Acp(_) => (IconName::Plug, pal.text_strong),
+        AgentPreset::Acp(id) => match acp_mark(id) {
+            Some(AcpMark::Gemini) => (IconName::BrandGemini, GEMINI_BRAND),
+            None => (IconName::Plug, pal.text_strong),
+        },
     }
 }
 

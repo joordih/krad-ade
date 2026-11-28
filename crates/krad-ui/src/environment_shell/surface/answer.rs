@@ -12,7 +12,7 @@ use std::borrow::Cow;
 
 use super::super::ask::ask_line;
 use super::super::chat::{AnswerPart, ChatMessage};
-use super::super::workers::{spawned_worker, WorkerCard};
+use super::super::workers::{worker_card_spots, WorkerCard};
 use super::super::EnvironmentShell;
 use super::answer_blocks::{answer_blocks, AnswerBlock};
 use super::chat_menu::{ChatSpot, CodeSpot};
@@ -153,12 +153,10 @@ impl EnvironmentShell {
             parts.push(Self::tool_group(id, key, &rows, running, open, &mono, cx));
             calls.clear();
         };
+        let card_spots = worker_card_spots(message, workers);
         for (part_index, part) in message.parts.iter().enumerate() {
             if let AnswerPart::Tool(call) = part {
-                let spawned = (call.kind == ToolKind::Shell)
-                    .then(|| spawned_worker(&call.summary, workers))
-                    .flatten();
-                if let Some(card) = spawned {
+                if let Some(card) = card_spots.get(&part_index).copied() {
                     group(&mut calls, false, &mut parts, cx);
                     parts.push(Self::worker_card(id, card, cx));
                     continue;

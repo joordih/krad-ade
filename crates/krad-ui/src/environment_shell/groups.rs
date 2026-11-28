@@ -392,6 +392,7 @@ mod tests {
         assert_eq!(
             agent_programs(&agents),
             [
+                "agy",
                 "claude",
                 "claude-agent-acp",
                 "codex",
