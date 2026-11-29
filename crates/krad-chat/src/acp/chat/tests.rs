@@ -516,3 +516,54 @@ fn a_resumed_conversation_does_not_get_the_app_instructions_again() {
         json!([{"type": "text", "text": "go on"}])
     );
 }
+
+#[test]
+fn an_agent_that_appends_to_its_system_prompt_gets_the_app_instructions_there() {
+    let mut started = start_instructed(&fresh(), "You lead this session.");
+    started.agent.initialized(
+        &json!({"_meta": {"antigravity": {"systemPrompt": {"append": true}}}}),
+        &json!([]),
+    );
+    let new = started.agent.expect("session/new");
+    assert_eq!(
+        new["params"]["_meta"],
+        json!({"antigravity": {"systemPrompt": {"append": "You lead this session."}}})
+    );
+    started.agent.reply(&new, &json!({"sessionId": SESSION}));
+    started.until(is_ready);
+    let prompt = prompted(&mut started, "fix it");
+    assert_eq!(
+        prompt["params"]["prompt"],
+        json!([{"type": "text", "text": "fix it"}])
+    );
+}
+
+#[test]
+fn a_plain_call_to_the_agents_cli_is_allowed_without_asking_the_user() {
+    let mut started = start(&fresh());
+    opened(&mut started, &json!({"sessionId": SESSION}));
+    let prompt = prompted(&mut started, "orchestrate");
+    started.agent.ask(
+        "perm-bus",
+        "session/request_permission",
+        &json!({
+            "sessionId": SESSION,
+            "toolCall": {"toolCallId": "t1", "title": "krad-ade-agents spawn", "kind": "execute", "rawInput": {"CommandLine": "krad-ade-agents spawn --agent claude \"write hola.txt\""}},
+            "options": [
+                {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "deny", "name": "Deny", "kind": "reject_once"}
+            ]
+        }),
+    );
+    let answer = started.agent.next();
+    assert_eq!(answer["id"], "perm-bus");
+    assert_eq!(
+        answer["result"],
+        json!({"outcome": {"outcome": "selected", "optionId": "allow"}})
+    );
+    started
+        .agent
+        .reply(&prompt, &json!({"stopReason": "end_turn"}));
+    let shown = started.until(|event| matches!(event, LiveEvent::Chat(ChatEvent::Done)));
+    assert!(!shown.iter().any(|event| matches!(event, LiveEvent::Ask(_))));
+}

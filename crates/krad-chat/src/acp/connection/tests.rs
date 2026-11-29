@@ -254,6 +254,7 @@ fn an_error_answer_reaches_the_caller_with_its_code() -> TestResult {
     let pending = connection.new_session(&NewSessionRequest {
         cwd: PathBuf::from("/home/user/project"),
         mcp_servers: Vec::<McpServer>::new(),
+        meta: None,
     });
     let sent = agent.receive()?;
     assert_eq!(

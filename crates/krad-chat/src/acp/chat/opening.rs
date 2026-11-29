@@ -6,6 +6,7 @@ use super::servers::{handed_servers, Variables};
 use super::Launch;
 use crate::acp::connection::{AcpConnection, AcpError};
 use crate::acp::ids::SessionId;
+use crate::acp::meta::SessionMeta;
 use crate::acp::rpc::ErrorCode;
 use crate::acp::setup::{
     AgentCapabilities, AuthCapabilities, AuthMethod, ClientCapabilities, FileSystemCapabilities,
@@ -33,6 +34,7 @@ pub(super) struct Opened {
     pub(super) id: SessionId,
     pub(super) choices: Choices,
     pub(super) loaded: bool,
+    pub(super) instructed: bool,
     pub(super) skipped_servers: Vec<String>,
 }
 
@@ -93,6 +95,19 @@ fn failure(error: AcpError, opening: &Opening, agent: &str) -> OpenFailure {
     }
 }
 
+fn appended_instructions(
+    capabilities: AgentCapabilities,
+    instructions: Option<&str>,
+) -> Option<SessionMeta> {
+    let kept = instructions
+        .map(str::trim)
+        .filter(|kept| !kept.is_empty())?;
+    capabilities
+        .meta
+        .appends_system_prompt()
+        .then(|| SessionMeta::appending(kept))
+}
+
 pub(super) fn open(
     connection: &AcpConnection,
     launch: &Launch,
@@ -105,18 +120,28 @@ pub(super) fn open(
         Variables::from(&launch.runner),
     );
     let opened = match opening {
-        Opening::New => connection
-            .new_session(&NewSessionRequest {
-                cwd: launch.paths.agent_cwd().to_path_buf(),
-                mcp_servers: handed.servers,
-            })
-            .wait_timeout(SETUP_TIMEOUT)
-            .map(|started| Opened {
-                choices: Choices::reported(started.modes, started.models, &started.config_options),
-                id: started.session_id,
-                loaded: false,
-                skipped_servers: Vec::new(),
-            }),
+        Opening::New => {
+            let meta = appended_instructions(capabilities, launch.instructions.as_deref());
+            let instructed = meta.is_some();
+            connection
+                .new_session(&NewSessionRequest {
+                    cwd: launch.paths.agent_cwd().to_path_buf(),
+                    mcp_servers: handed.servers,
+                    meta,
+                })
+                .wait_timeout(SETUP_TIMEOUT)
+                .map(|started| Opened {
+                    choices: Choices::reported(
+                        started.modes,
+                        started.models,
+                        &started.config_options,
+                    ),
+                    id: started.session_id,
+                    loaded: false,
+                    instructed,
+                    skipped_servers: Vec::new(),
+                })
+        }
         Opening::Load(id) => connection
             .load_session(&LoadSessionRequest {
                 session_id: id.clone(),
@@ -128,6 +153,7 @@ pub(super) fn open(
                 choices: Choices::reported(loaded.modes, loaded.models, &loaded.config_options),
                 id: id.clone(),
                 loaded: true,
+                instructed: false,
                 skipped_servers: Vec::new(),
             }),
     };

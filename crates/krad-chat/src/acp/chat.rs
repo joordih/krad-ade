@@ -5,6 +5,7 @@ mod process;
 mod prompt;
 mod servers;
 mod translate;
+mod trusted;
 mod worker;
 
 use krad_domain::{
@@ -46,6 +47,7 @@ pub struct AcpConfig {
     pub model: Option<AcpModelId>,
     pub wanted: AcpWanted,
     pub system_prompt: Option<String>,
+    pub trusted_commands: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -132,6 +134,7 @@ struct Launch {
     model: Option<AcpModelId>,
     wanted: AcpWanted,
     instructions: Option<String>,
+    trusted: Vec<String>,
 }
 
 struct Serving {
@@ -211,6 +214,7 @@ pub(crate) fn spawn_acp(
         model: config.model.clone(),
         wanted: config.wanted.clone(),
         instructions: config.system_prompt.clone(),
+        trusted: config.trusted_commands.clone(),
     };
     let serving = Serving {
         host: config.runner.link(),

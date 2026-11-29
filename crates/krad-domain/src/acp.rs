@@ -251,6 +251,15 @@ pub fn acp_history_kept_with(id: AcpAgentId) -> Option<AgentPreset> {
 }
 
 #[must_use]
+pub fn acp_keeping_history_of(native: AgentPreset) -> Option<AgentPreset> {
+    BUILT_IN_ACP_AGENTS
+        .iter()
+        .find(|built_in| built_in.history_with == Some(native))
+        .and_then(|built_in| built_in.id.parse().ok())
+        .map(AgentPreset::Acp)
+}
+
+#[must_use]
 pub fn acp_stand_in_of(native: AgentPreset) -> Option<AgentPreset> {
     BUILT_IN_ACP_AGENTS
         .iter()

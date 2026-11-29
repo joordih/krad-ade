@@ -148,6 +148,8 @@ impl Started {
     }
 }
 
+pub(super) const TRUSTED_COMMAND: &str = "krad-ade-agents";
+
 pub(super) fn start(session: &LiveSession) -> Started {
     start_wanting(session, None)
 }
@@ -201,6 +203,7 @@ fn start_with(
         model,
         wanted,
         instructions,
+        trusted: vec![TRUSTED_COMMAND.to_owned()],
     };
     let buffers = Arc::new(FakeBuffers::default());
     let serving = Serving {

@@ -1,4 +1,4 @@
-use crate::acp::{is_claude_code_acp, AcpAgent};
+use crate::acp::{acp_keeping_history_of, is_claude_code_acp, AcpAgent};
 use crate::agent::AgentPreset;
 use crate::model::Effort;
 
@@ -23,7 +23,6 @@ enum ChatPreference {
     Second,
     Third,
     Fourth,
-    Fifth,
     AcpAgent,
 }
 
@@ -34,16 +33,23 @@ impl AgentPreset {
             Self::ClaudeCode => Some(ChatPreference::First),
             Self::Opencode => Some(ChatPreference::Second),
             Self::Codex => Some(ChatPreference::Third),
-            Self::Antigravity => Some(ChatPreference::Fourth),
-            Self::Gateway => Some(ChatPreference::Fifth),
+            Self::Gateway => Some(ChatPreference::Fourth),
             Self::Acp(_) => Some(ChatPreference::AcpAgent),
-            Self::Shell => None,
+            Self::Shell | Self::Antigravity => None,
         }
     }
 
     #[must_use]
     pub fn has_structured_chat(self) -> bool {
         self.chat_preference().is_some()
+    }
+
+    #[must_use]
+    pub fn chat_harness(self) -> Self {
+        if self.has_structured_chat() {
+            return self;
+        }
+        acp_keeping_history_of(self).unwrap_or(self)
     }
 
     pub fn sort_by_chat_preference(presets: &mut [Self]) {
@@ -217,10 +223,8 @@ impl AgentPreset {
     #[must_use]
     pub const fn worker_surface(self) -> WorkerSurface {
         match self {
-            Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Antigravity | Self::Acp(_) => {
-                WorkerSurface::Chat
-            }
-            Self::Shell | Self::Gateway => WorkerSurface::Terminal,
+            Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Acp(_) => WorkerSurface::Chat,
+            Self::Shell | Self::Antigravity | Self::Gateway => WorkerSurface::Terminal,
         }
     }
 }
@@ -256,15 +260,14 @@ mod tests {
             AgentPreset::ClaudeCode
             | AgentPreset::Codex
             | AgentPreset::Opencode
-            | AgentPreset::Antigravity
             | AgentPreset::Gateway
             | AgentPreset::Acp(_) => true,
-            AgentPreset::Shell => false,
+            AgentPreset::Shell | AgentPreset::Antigravity => false,
         }
     }
 
     #[test]
-    fn every_agent_harness_chats_and_only_its_terminal_shows_a_chat() {
+    fn every_agent_harness_but_antigravity_s_cli_chats_and_only_its_terminal_shows_a_chat() {
         for preset in every_preset() {
             assert_eq!(
                 preset.has_structured_chat(),
@@ -287,7 +290,6 @@ mod tests {
                 AgentPreset::ClaudeCode,
                 AgentPreset::Opencode,
                 AgentPreset::Codex,
-                AgentPreset::Antigravity,
                 AgentPreset::Gateway
             ]
         );
@@ -298,7 +300,6 @@ mod tests {
                 AgentPreset::ClaudeCode,
                 AgentPreset::Opencode,
                 AgentPreset::Codex,
-                AgentPreset::Antigravity,
                 AgentPreset::Gateway,
                 acp("codex-acp"),
                 acp("opencode"),
@@ -414,17 +415,30 @@ mod tests {
     }
 
     #[test]
-    fn every_agent_worker_opens_as_a_chat() {
+    fn every_agent_worker_opens_as_a_chat_but_antigravity_s_own_cli_stays_a_terminal() {
         for preset in every_preset() {
             let surface = match preset {
                 AgentPreset::ClaudeCode
                 | AgentPreset::Codex
                 | AgentPreset::Opencode
-                | AgentPreset::Antigravity
                 | AgentPreset::Acp(_) => WorkerSurface::Chat,
-                AgentPreset::Shell | AgentPreset::Gateway => WorkerSurface::Terminal,
+                AgentPreset::Shell | AgentPreset::Antigravity | AgentPreset::Gateway => {
+                    WorkerSurface::Terminal
+                }
             };
             assert_eq!(preset.worker_surface(), surface, "{preset:?}");
+        }
+    }
+
+    #[test]
+    fn an_antigravity_chat_runs_over_acp_and_every_other_harness_chats_as_itself() {
+        assert_eq!(AgentPreset::Antigravity.chat_harness(), acp("antigravity"));
+        assert!(!AgentPreset::Antigravity.has_structured_chat());
+        for preset in every_preset()
+            .into_iter()
+            .filter(|preset| *preset != AgentPreset::Antigravity)
+        {
+            assert_eq!(preset.chat_harness(), preset, "{preset:?}");
         }
     }
 }

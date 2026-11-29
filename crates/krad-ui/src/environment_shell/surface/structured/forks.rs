@@ -75,12 +75,13 @@ impl EnvironmentShell {
         let cwd = group
             .and_then(|group| live.data.group(group))
             .map(|group| group.root.clone());
+        let terminal = harness.history_harness();
         if let Some(node) = live.data.nodes.iter_mut().find(|node| node.id == id) {
             node.kind = NodeKind::Terminal;
-            node.harness = Some(harness);
+            node.harness = Some(terminal);
         }
         let launch = Launch::Resume {
-            preset: harness,
+            preset: terminal,
             resume: Some(resume),
             model,
             effort,
@@ -111,7 +112,7 @@ impl EnvironmentShell {
         }
         if let Some(node) = live.data.nodes.iter_mut().find(|node| node.id == id) {
             node.kind = NodeKind::Chat;
-            node.harness = Some(harness);
+            node.harness = Some(harness.chat_harness());
         }
         live.pending_chats.insert(id, LiveSession::Resume(resume));
         self.store();

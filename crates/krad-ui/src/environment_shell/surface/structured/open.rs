@@ -110,12 +110,13 @@ impl EnvironmentShell {
         if live.pending_chats.is_empty() {
             return;
         }
-        let nodes = &live.data.nodes;
+        let nodes = &mut live.data.nodes;
         let pending: Vec<(TerminalId, LiveSession, AgentPreset)> = live
             .pending_chats
             .drain()
             .filter_map(|(id, session)| {
-                let node = nodes.iter().find(|node| node.id == id)?;
+                let node = nodes.iter_mut().find(|node| node.id == id)?;
+                node.harness = node.harness.map(AgentPreset::chat_harness);
                 let harness = node
                     .harness
                     .filter(|preset| preset.has_structured_chat())

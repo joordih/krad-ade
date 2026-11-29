@@ -18,10 +18,12 @@ use super::opening::{
 use super::process::AgentProcess;
 use super::prompt::prompt_blocks;
 use super::translate::Translator;
+use super::trusted::trusted_answer;
 use super::{settle_later, AcpWanted, Answered, Inbound, Launch};
 use crate::acp::client_side::{ClientSide, FileWritten};
 use crate::acp::connection::{AcpConnection, AcpError};
 use crate::acp::ids::SessionId;
+use crate::acp::permission::{RequestPermissionOutcome, RequestPermissionResponse};
 use crate::acp::prompt::{
     CancelNotification, PromptRequest, PromptResponse, StopReason, TurnUsage,
 };
@@ -257,6 +259,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             debug!("the ACP session id cannot be kept as a resume id");
         }
         self.session = Some(opened.id);
+        if opened.instructed {
+            self.launch.instructions = None;
+        }
         self.choices = opened.choices;
         self.settling = self.choose_wanted();
         self.choices_changed();
@@ -299,6 +304,14 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Inbound::Update(notification) => self.updated(notification),
             Inbound::Asked(request) => {
                 if let Some((asked, reply)) = self.client_side.serve(request) {
+                    let trusted =
+                        trusted_answer(&asked.tool_call, &asked.options, &self.launch.trusted);
+                    if let Some(option_id) = trusted {
+                        reply.reply(&RequestPermissionResponse {
+                            outcome: RequestPermissionOutcome::Selected { option_id },
+                        });
+                        return Flow::Go;
+                    }
                     let tool = self.translator.asked_tool(&asked.tool_call);
                     self.watch_new_terminals();
                     let ask = self.asks.asked(tool, asked.options, reply);

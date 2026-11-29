@@ -75,6 +75,7 @@ fn a_built_in_acp_agent_opens_a_session_switches_mode_and_answers_a_prompt() {
             model: None,
             wanted: AcpWanted::default(),
             system_prompt: None,
+            trusted_commands: Vec::new(),
         },
         &LiveSession::Start(crate::live::new_session_id()),
         move |event| drop(sender.send(event)),

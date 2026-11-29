@@ -117,7 +117,10 @@ impl EnvironmentShell {
             return Err(KraddieWakeError::EnvironmentClosed);
         }
         let automation = &entry.automation;
-        let harness = automation.harness.unwrap_or(kraddie.kraddie.harness);
+        let harness = automation
+            .harness
+            .unwrap_or(kraddie.kraddie.harness)
+            .chat_harness();
         if harness.worker_surface() != WorkerSurface::Chat {
             return Err(KraddieWakeError::NotAChatAgent);
         }

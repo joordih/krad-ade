@@ -8,6 +8,7 @@ use krad_host::HostLink;
 use krad_store::find_acp_secret;
 use std::collections::HashMap;
 
+use super::super::super::agent_bus::cli_name;
 use super::super::super::chat::StartError;
 use super::super::super::EnvironmentShell;
 use super::super::SurfaceChat;
@@ -90,6 +91,11 @@ impl EnvironmentShell {
                 BusVars(self.bus_vars(env, id)),
             )
         };
+        let trusted_commands = if bus_vars.0.is_empty() {
+            Vec::new()
+        } else {
+            vec![cli_name(runner.in_wsl()).to_owned()]
+        };
         let buffers = Self::tab_buffers(env, cx);
         let model = self.acp_model(env, id, preset);
         let structured = structured_mut(self, env, id).ok_or(StartError::Waiting)?;
@@ -114,6 +120,7 @@ impl EnvironmentShell {
             model,
             wanted,
             system_prompt,
+            trusted_commands,
         })
     }
 

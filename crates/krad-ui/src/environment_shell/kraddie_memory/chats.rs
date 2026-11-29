@@ -49,7 +49,8 @@ impl EnvironmentShell {
     ) -> Result<OpenedChat, &'static str> {
         let entry = self.kraddies.entry(id).ok_or(NO_KRADDIE)?;
         let kraddie = entry.kraddie.clone();
-        if kraddie.harness.worker_surface() != WorkerSurface::Chat {
+        let harness = kraddie.harness.chat_harness();
+        if harness.worker_surface() != WorkerSurface::Chat {
             return Err(NOT_A_CHAT_KRADDIE);
         }
         let env = self.active.clone();
@@ -67,7 +68,7 @@ impl EnvironmentShell {
             .spawn_chat_as(
                 &env,
                 NodeGroup::Exactly(group),
-                kraddie.harness,
+                harness,
                 LiveSession::Start(new_session_id()),
                 cx,
             )

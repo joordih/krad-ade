@@ -1,7 +1,6 @@
 use gpui_kit::Context;
 use krad_chat::{
-    AntigravityConfig, BusVars, ChatBackend, ChatEvent, EngineConfig, LiveConfig, OpencodeServer,
-    Runner,
+    BusVars, ChatBackend, ChatEvent, EngineConfig, LiveConfig, OpencodeServer, Runner,
 };
 use krad_domain::{AgentPreset, AgentState, AttentionKind, ChatEntry, EnvironmentName, TerminalId};
 use krad_host::HostLink;
@@ -20,18 +19,6 @@ use super::super::super::terminal_card::home_dir;
 use super::super::super::EnvironmentShell;
 use super::super::{Backend, SurfaceChat};
 use super::{add_notice, structured_chat, structured_mut, Batch};
-
-fn antigravity_config(live: LiveConfig) -> AntigravityConfig {
-    let trusted_commands = if live.bus_vars.0.is_empty() {
-        Vec::new()
-    } else {
-        vec![cli_name(live.runner.in_wsl()).to_owned()]
-    };
-    AntigravityConfig {
-        live,
-        trusted_commands,
-    }
-}
 
 impl EnvironmentShell {
     pub(in crate::environment_shell::surface) fn flush_structured(
@@ -199,9 +186,6 @@ impl EnvironmentShell {
         Ok(match harness {
             AgentPreset::ClaudeCode => ChatBackend::Claude(self.live_config(env, id, harness)?),
             AgentPreset::Codex => ChatBackend::Codex(self.live_config(env, id, harness)?),
-            AgentPreset::Antigravity => {
-                ChatBackend::Antigravity(antigravity_config(self.live_config(env, id, harness)?))
-            }
             AgentPreset::Opencode => {
                 let config = self.live_config(env, id, harness)?;
                 let server = self.opencode_for(&config.runner, &config.cwd, harness, cx)?;
@@ -209,7 +193,7 @@ impl EnvironmentShell {
             }
             AgentPreset::Gateway => ChatBackend::Gateway(self.gateway_config(env, id, cx)?),
             AgentPreset::Acp(agent) => ChatBackend::Acp(self.acp_config(env, id, agent, cx)?),
-            AgentPreset::Shell => {
+            AgentPreset::Shell | AgentPreset::Antigravity => {
                 return Err(StartError::NoChat(self.settings.acp.harness_name(harness)))
             }
         })
