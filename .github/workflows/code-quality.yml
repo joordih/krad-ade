@@ -70,18 +70,23 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libfontconfig-dev libfreetype-dev libwayland-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev
+            libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev \
+            libasound2-dev libclang-dev cmake
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
         id: msys2
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-clang
       - name: Use the MSYS2 GNU toolchain
         if: runner.os == 'Windows'
         run: |
           echo '${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin' >> "$GITHUB_PATH"
           echo "PKG_CONFIG=pkgconf" >> "$GITHUB_ENV"
+          echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"
+          echo 'LIBCLANG_PATH=${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin' >> "$GITHUB_ENV"
           rustup set default-host x86_64-pc-windows-gnu
       - uses: taiki-e/install-action@v2
         with:

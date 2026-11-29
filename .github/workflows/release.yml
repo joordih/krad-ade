@@ -13,6 +13,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  GGML_NATIVE: "OFF"
   GH_TOKEN: ${{ github.token }}
   KRAD_GITHUB_CLIENT_ID: ${{ secrets.KRAD_GITHUB_CLIENT_ID }}
 
@@ -130,7 +131,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libfontconfig-dev libfreetype-dev libwayland-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev
+            libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev \
+            libasound2-dev libclang-dev cmake
       - uses: taiki-e/install-action@v2
         with:
           tool: just
@@ -177,6 +179,7 @@ jobs:
         shell: bash
     env:
       PKG_CONFIG: pkgconf
+      CMAKE_GENERATOR: Ninja
     steps:
       - uses: actions/checkout@v4
         with:
@@ -185,8 +188,12 @@ jobs:
         id: msys2
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
-      - run: echo '${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin' >> "$GITHUB_PATH"
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-clang
+      - run: |
+          echo '${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin' >> "$GITHUB_PATH"
+          echo 'LIBCLANG_PATH=${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin' >> "$GITHUB_ENV"
       - run: rustup set default-host x86_64-pc-windows-gnu
       - uses: taiki-e/install-action@v2
         with:

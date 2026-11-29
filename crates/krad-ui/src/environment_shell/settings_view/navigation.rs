@@ -185,6 +185,8 @@ impl SettingsPane {
                 "Extension tools for agents",
                 "Let other programs find the agents API",
                 "Chat composer height",
+                "Dictation model",
+                "Microphone",
                 "Budget per group",
                 "Spending",
                 "Plan usage",
@@ -326,6 +328,18 @@ mod tests {
     fn an_empty_search_lists_every_page() {
         let all: Vec<SettingsPane> = search("  ").into_iter().map(|hit| hit.pane).collect();
         assert_eq!(all, every_pane());
+    }
+
+    #[test]
+    fn a_search_finds_the_dictation_settings_on_the_chat_page() {
+        let hits = search("microphone");
+        assert_eq!(
+            hits,
+            [PaneMatch {
+                pane: SettingsPane::Chat,
+                settings: vec!["Microphone"],
+            }]
+        );
     }
 
     #[test]

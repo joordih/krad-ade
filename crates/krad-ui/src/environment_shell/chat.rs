@@ -93,6 +93,7 @@ pub(super) struct ChatState {
     files: Option<file_index::IndexedFiles>,
     indexing: Option<file_index::IndexKey>,
     skills: Option<Vec<Skill>>,
+    pub(super) voice: super::voice::Voice,
 }
 
 #[cfg(test)]

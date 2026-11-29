@@ -28,6 +28,7 @@ use crate::theme_tuning::{EnvironmentThemes, ThemeTuning};
 use crate::toast::ToastSettings;
 use crate::toolchain::ToolchainActivation;
 use crate::usage::SpendSettings;
+use crate::voice::VoiceSettings;
 use crate::worktree_settings::WorktreeSettings;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -335,6 +336,8 @@ pub struct Settings {
     pub chat_defaults: HashMap<AgentPreset, ChatChoice>,
     #[serde(default, skip_serializing_if = "ModelPreferences::is_empty")]
     pub model_preferences: ModelPreferences,
+    #[serde(default, skip_serializing_if = "VoiceSettings::is_default")]
+    pub voice: VoiceSettings,
     #[serde(default, skip_serializing_if = "GitlabSettings::is_empty")]
     pub gitlab: GitlabSettings,
     #[serde(default, skip_serializing_if = "GatewaySettings::is_empty")]
