@@ -8,6 +8,7 @@ use krad_chat::Speaker;
 use krad_domain::TerminalId;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
+use std::time::SystemTime;
 
 use super::super::chat::{question_bubble, AnswerPart, ChatMessage};
 use super::super::EnvironmentShell;
@@ -42,6 +43,7 @@ enum ThreadItem {
     Pending(usize),
     Status,
     Problem,
+    QuotaWait,
     FilesRestored,
     Runway,
 }
@@ -63,6 +65,9 @@ fn thread_items(chat: &SurfaceChat, now: AgentNow) -> Vec<ThreadItem> {
     if chat.problem.is_some() {
         items.push(ThreadItem::Problem);
     }
+    if quota_resume_at(chat).is_some() {
+        items.push(ThreadItem::QuotaWait);
+    }
     if chat.files_undo.is_some() {
         items.push(ThreadItem::FilesRestored);
     }
@@ -70,6 +75,10 @@ fn thread_items(chat: &SurfaceChat, now: AgentNow) -> Vec<ThreadItem> {
         items.push(ThreadItem::Runway);
     }
     items
+}
+
+fn quota_resume_at(chat: &SurfaceChat) -> Option<SystemTime> {
+    chat.structured()?.quota.resume_at()
 }
 
 fn latest_question(chat: &SurfaceChat, items: &[ThreadItem]) -> Option<usize> {
@@ -365,6 +374,7 @@ impl EnvironmentShell {
                 )
             }
             ThreadItem::Problem => error_line(chat.problem.as_deref()?, pal),
+            ThreadItem::QuotaWait => Self::quota_wait_row(id, quota_resume_at(chat)?, pal, cx),
             ThreadItem::FilesRestored => Self::files_restored_row(id, pal, cx),
             ThreadItem::Runway => div().into_any_element(),
         })

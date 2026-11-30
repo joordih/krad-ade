@@ -59,6 +59,10 @@ enum UsageSource {
     Opencode(Arc<OpencodeServer>),
 }
 
+pub(super) fn tracks_plan_usage(harness: AgentPreset) -> bool {
+    USAGE_HARNESSES.contains(&harness)
+}
+
 fn claims_budget(source: &UsageSource, budget: &UsageBudget, now: Instant) -> bool {
     match source {
         UsageSource::Claude(..) => budget.try_spend(now, UsageCadence::of(AgentPreset::ClaudeCode)),
@@ -138,6 +142,7 @@ impl EnvironmentShell {
         self.usage.ticker = Some(cx.spawn(async move |this, cx| loop {
             let ticked = this.update(cx, |shell, cx| {
                 shell.read_due_usage(UsageTrigger::Timer, cx);
+                shell.resume_held_chats(cx);
                 cx.notify();
             });
             if ticked.is_err() {
@@ -145,6 +150,13 @@ impl EnvironmentShell {
             }
             cx.background_executor().timer(USAGE_TICK).await;
         }));
+    }
+
+    pub(super) fn plan_usage_of(&self, host: Host, harness: AgentPreset) -> Option<&PlanUsage> {
+        self.usage
+            .readings
+            .get(&(host, harness))
+            .and_then(UsageReading::usage)
     }
 
     pub(super) fn claude_usage_budget(&self) -> Arc<UsageBudget> {

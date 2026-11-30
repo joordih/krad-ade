@@ -1,5 +1,6 @@
 mod reading;
 mod reset;
+mod resume;
 mod schedule;
 
 use crate::warn_percent::{lenient_warn_percent, WarnPercent};
@@ -8,6 +9,7 @@ use std::time::{Duration, SystemTime};
 
 pub use reading::{UsageFailure, UsageReading};
 pub use reset::ResetTime;
+pub use resume::{AutoResume, QuotaHold, RESUME_PROMPT};
 pub use schedule::{
     UsageBudget, UsageCadence, UsageSchedule, UsageTrigger, USAGE_REFRESH_INTERVAL,
 };
@@ -158,6 +160,8 @@ pub struct PlanUsageSettings {
         deserialize_with = "lenient_plan_warning"
     )]
     pub warn_at: WarnPercent,
+    #[serde(default)]
+    pub auto_resume: AutoResume,
 }
 
 impl Default for PlanUsageSettings {
@@ -165,6 +169,7 @@ impl Default for PlanUsageSettings {
         Self {
             indicator: UsageIndicator::Shown,
             warn_at: DEFAULT_PLAN_WARNING,
+            auto_resume: AutoResume::Off,
         }
     }
 }
@@ -313,6 +318,7 @@ mod tests {
         let hidden = PlanUsageSettings {
             indicator: UsageIndicator::Hidden,
             warn_at: WarnPercent::known(90),
+            auto_resume: AutoResume::On,
         };
         let saved = serde_json::to_string(&hidden).ok();
         let loaded: Option<PlanUsageSettings> =
@@ -336,6 +342,7 @@ mod tests {
             Some(PlanUsageSettings {
                 indicator: UsageIndicator::Hidden,
                 warn_at: DEFAULT_PLAN_WARNING,
+                auto_resume: AutoResume::Off,
             })
         );
     }

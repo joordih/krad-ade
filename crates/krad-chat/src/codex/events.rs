@@ -1,11 +1,12 @@
 mod diff;
 
 use krad_domain::{
-    ChatEvent, FileEdit, ModelId, ReportedUsage, RewindId, RewindPoint, ToolCall, ToolKind,
-    ToolUseId, UsageReport,
+    ChatEvent, FileEdit, LimitAlert, LimitStatus, ModelId, ReportedUsage, RewindId, RewindPoint,
+    ToolCall, ToolKind, ToolUseId, UsageReport,
 };
 use serde::Deserialize;
 use serde_json::Value;
+use std::time::SystemTime;
 
 use super::limits::{LimitBook, LimitSnapshot, LimitsRead};
 use super::plan::{checklist, PLAN_UPDATED};
@@ -31,6 +32,7 @@ const TURN_COMPLETED: &str = "turn/completed";
 const TOKEN_USAGE: &str = "thread/tokenUsage/updated";
 const SETTINGS_UPDATED: &str = "thread/settings/updated";
 const RATE_LIMITS: &str = "account/rateLimits/updated";
+const USAGE_LIMIT_EXCEEDED: &str = "usageLimitExceeded";
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -231,8 +233,45 @@ enum TurnStatus {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct TurnError {
     message: String,
+    #[serde(default)]
+    codex_error_info: Option<Value>,
+}
+
+impl TurnError {
+    fn spent_quota(&self) -> bool {
+        self.codex_error_info.as_ref().and_then(Value::as_str) == Some(USAGE_LIMIT_EXCEEDED)
+    }
+}
+
+fn turn_completed(turn: TurnInfo, now: SystemTime) -> Vec<LiveEvent> {
+    match turn.status {
+        TurnStatus::Failed => {
+            let limit = turn
+                .error
+                .as_ref()
+                .filter(|error| error.spent_quota())
+                .map(|_| {
+                    LiveEvent::Limit(Some(LimitAlert {
+                        status: LimitStatus::Reached,
+                        resets_at: None,
+                        heard_at: now,
+                    }))
+                });
+            let message = turn
+                .error
+                .map_or_else(|| UNKNOWN_FAILURE.to_owned(), |error| error.message);
+            limit
+                .into_iter()
+                .chain([LiveEvent::Chat(ChatEvent::Error(message))])
+                .collect()
+        }
+        TurnStatus::Completed | TurnStatus::Interrupted | TurnStatus::InProgress => {
+            vec![LiveEvent::Chat(ChatEvent::Done)]
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -343,19 +382,8 @@ impl Translator {
             }
             TURN_COMPLETED => {
                 self.turn = None;
-                parsed::<TurnNotice>(params).map_or_default(|notice| {
-                    chat(vec![match notice.turn.status {
-                        TurnStatus::Failed => ChatEvent::Error(
-                            notice
-                                .turn
-                                .error
-                                .map_or_else(|| UNKNOWN_FAILURE.to_owned(), |error| error.message),
-                        ),
-                        TurnStatus::Completed
-                        | TurnStatus::Interrupted
-                        | TurnStatus::InProgress => ChatEvent::Done,
-                    }])
-                })
+                parsed::<TurnNotice>(params)
+                    .map_or_default(|notice| turn_completed(notice.turn, SystemTime::now()))
             }
             TOKEN_USAGE => parsed::<UsageNotice>(params).map_or_default(|notice| {
                 let usage = notice.token_usage;

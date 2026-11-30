@@ -66,10 +66,22 @@ fn a_failed_execution_carries_the_reason_opencode_gave() {
     let failed = event(
         r#"{"type":"session.execution.failed","data":{"sessionID":"ses_a","error":{"type":"provider.free-limit","message":"Free usage limit reached.","status":429}}}"#,
     );
+    let events = translator.translate(&failed, false);
+    assert!(matches!(
+        events.first(),
+        Some(LiveEvent::Limit(Some(alert))) if alert.status == LimitStatus::Reached
+    ));
     assert_eq!(
-        chat(translator.translate(&failed, false)),
+        chat(events),
         [ChatEvent::Error("Free usage limit reached.".to_owned())]
     );
+    let other = event(
+        r#"{"type":"session.execution.failed","data":{"sessionID":"ses_a","error":{"message":"boom","status":500}}}"#,
+    );
+    assert!(matches!(
+        translator.translate(&other, false).as_slice(),
+        [LiveEvent::Chat(ChatEvent::Error(_))]
+    ));
 }
 
 #[test]
