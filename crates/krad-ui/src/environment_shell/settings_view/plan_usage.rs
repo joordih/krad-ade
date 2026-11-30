@@ -1,5 +1,5 @@
 use gpui_kit::{AnyElement, Context, IntoElement, ParentElement, StatefulInteractiveElement};
-use krad_domain::{UsageIndicator, WarnPercent};
+use krad_domain::{AutoResume, UsageIndicator, WarnPercent};
 
 use super::super::dialog_parts::{segment, SegmentSize};
 use super::spending::WARNINGS;
@@ -12,6 +12,10 @@ const INDICATOR_LABEL: &str = "Usage bar";
 const INDICATOR_HINT: &str = "A strip at the bottom of the window with how much of each harness's subscription is used in each of its windows and when they reset; hover a harness for its plan and every window.";
 const WARNING_LABEL: &str = "Warn at";
 const WARNING_HINT: &str = "A window turns to the warning colour once it reaches this share.";
+const RESUME_PREFIX: &str = "plan-usage-resume";
+const RESUME_LABEL: &str = "Resume after the limit";
+const RESUME_HINT: &str = "When a Claude Code, Codex or opencode chat stops because its plan limit is reached, send \u{201c}continue\u{201d} once the limit resets. The app has to be open.";
+const RESUMES: [(&str, AutoResume); 2] = [("Off", AutoResume::Off), ("On", AutoResume::On)];
 const INDICATORS: [(&str, UsageIndicator); 2] = [
     ("Shown", UsageIndicator::Shown),
     ("Hidden", UsageIndicator::Hidden),
@@ -26,6 +30,12 @@ impl EnvironmentShell {
 
     fn set_plan_warning(&mut self, warning: WarnPercent, cx: &mut Context<Self>) {
         self.settings.plan_usage.warn_at = warning;
+        self.save_settings(cx);
+        cx.notify();
+    }
+
+    fn set_auto_resume(&mut self, resume: AutoResume, cx: &mut Context<Self>) {
+        self.settings.plan_usage.auto_resume = resume;
         self.save_settings(cx);
         cx.notify();
     }
@@ -78,6 +88,31 @@ impl EnvironmentShell {
                 pal,
             )
         });
-        panel_card(std::iter::once(indicator_row).chain(warning_row), pal)
+        let resumes = RESUMES.iter().map(|&(label, resume)| {
+            segment(
+                (RESUME_PREFIX, resume as u64),
+                label,
+                None,
+                current.auto_resume == resume,
+                SegmentSize::Compact,
+                pal,
+                cx,
+            )
+            .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                this.set_auto_resume(resume, cx);
+            }))
+        });
+        let resume_row = form_row(
+            RESUME_LABEL,
+            Some(RESUME_HINT),
+            segmented_track(pal).children(resumes).into_any_element(),
+            pal,
+        );
+        panel_card(
+            std::iter::once(indicator_row)
+                .chain(warning_row)
+                .chain(std::iter::once(resume_row)),
+            pal,
+        )
     }
 }

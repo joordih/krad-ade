@@ -5,6 +5,7 @@ mod forks;
 mod mcp;
 mod open;
 mod orchestrator;
+mod quota;
 mod rewind;
 
 use gpui_kit::Context;
@@ -14,8 +15,8 @@ use krad_chat::{
 };
 use krad_domain::{
     AcpModeId, AgentPreset, AgentState, AttentionKind, ChatEntry, Effort, EffortSnap,
-    EnvironmentName, McpServerName, Mention, ModelId, PermissionMode, Prompt, ResumeId, TerminalId,
-    UsageReport,
+    EnvironmentName, McpServerName, Mention, ModelId, PermissionMode, Prompt, QuotaHold, ResumeId,
+    TerminalId, UsageReport,
 };
 use krad_store::{acp_transcript_file, AcpTranscript};
 use std::time::Instant;
@@ -97,6 +98,7 @@ pub(in crate::environment_shell) struct StructuredChat {
     pending_checkpoints: checkpoint::CheckpointQueue,
     pub(in crate::environment_shell) acp: AcpOffers,
     transcript: Option<AcpTranscript>,
+    pub(super) quota: QuotaHold,
 }
 
 impl StructuredChat {
@@ -128,6 +130,7 @@ impl StructuredChat {
             acp_secrets: AcpSecretsPrep::default(),
             notices: Vec::new(),
             rewinding: None,
+            quota: QuotaHold::Free,
             pending_checkpoints: checkpoint::CheckpointQueue::default(),
             acp: AcpOffers::default(),
             transcript: None,
@@ -245,6 +248,7 @@ impl StructuredChat {
         }
         self.outstanding = 1;
         self.working = true;
+        self.quota.release();
         true
     }
 
@@ -403,7 +407,12 @@ impl EnvironmentShell {
         };
         let news = match event {
             LiveEvent::Usage(usage) => UsageNews::Read(usage),
-            LiveEvent::Limit(alert) => UsageNews::Alert(alert),
+            LiveEvent::Limit(alert) => {
+                if let Some(alert) = alert {
+                    self.quota_heard(env, id, alert);
+                }
+                UsageNews::Alert(alert)
+            }
             _ => return,
         };
         let host = self.env_link(env).host();
@@ -468,6 +477,7 @@ impl EnvironmentShell {
         let mut state = None;
         let mut raised = None;
         let mut reported_models: Option<ReportedModels> = None;
+        let mut ended_turn = None;
         let (event, refused) = split_refusal(event);
         match event {
             LiveEvent::Ready(catalog) => {
@@ -526,6 +536,7 @@ impl EnvironmentShell {
                     for outcome in structured.asks.cancel_all() {
                         structured.fold_kept(messages, &ChatEntry::Asked(outcome));
                     }
+                    ended_turn = Some(matches!(event, ChatEvent::Error(_)));
                     structured.fold_kept(messages, &ChatEntry::Event(event));
                     state = Some(AgentState::Idle);
                 } else if let ChatEvent::Error(error) = event {
@@ -540,16 +551,19 @@ impl EnvironmentShell {
         if let Some((harness, offers)) = reported_models {
             self.keep_harness_models(env, harness, &offers);
         }
-        self.conclude_structured_event(env, id, (state, raised), cx);
+        self.conclude_structured_event(env, id, (state, raised, ended_turn), cx);
     }
 
     fn conclude_structured_event(
         &mut self,
         env: &EnvironmentName,
         id: TerminalId,
-        (state, raised): (Option<AgentState>, Option<AttentionKind>),
+        (state, raised, ended_turn): (Option<AgentState>, Option<AttentionKind>, Option<bool>),
         cx: &mut Context<Self>,
     ) {
+        if let Some(failed) = ended_turn {
+            self.quota_turn_ended(env, id, failed);
+        }
         if let Some(state) = state {
             self.set_agent_state(env, id, state);
         }

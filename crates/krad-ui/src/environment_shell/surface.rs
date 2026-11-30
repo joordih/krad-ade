@@ -20,6 +20,7 @@ mod message_actions;
 mod origin;
 mod outbox;
 mod prose_views;
+mod quota_wait;
 mod status_line;
 mod structured;
 mod subagent_card;

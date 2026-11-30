@@ -1,5 +1,6 @@
 use super::*;
-use krad_domain::AgentPreset;
+use krad_domain::{AgentPreset, LimitAlert, LimitStatus};
+use std::time::SystemTime;
 
 fn missing() -> ResumeRefused {
     ResumeRefused::MissingConversation(
@@ -299,4 +300,18 @@ fn the_start_of_a_sent_message_s_turn_opens_nothing_more() {
     });
     assert!(!chat.opens_turn());
     assert!(chat.closes_turn(false));
+}
+
+#[test]
+fn a_new_turn_drops_the_wait_for_a_plan_limit() {
+    let mut chat = resumed();
+    chat.quota.heard(LimitAlert {
+        status: LimitStatus::Reached,
+        resets_at: None,
+        heard_at: SystemTime::now(),
+    });
+    chat.quota.turn_ended(true, None, SystemTime::now());
+    assert!(chat.quota.resume_at().is_some());
+    assert!(chat.opens_turn());
+    assert_eq!(chat.quota, QuotaHold::Free);
 }
