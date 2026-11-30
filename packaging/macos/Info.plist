@@ -30,5 +30,7 @@
 	<true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Krad ADE listens only while you dictate into a chat, and transcribes on this Mac.</string>
 </dict>
 </plist>

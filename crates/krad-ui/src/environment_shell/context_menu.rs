@@ -54,6 +54,7 @@ pub(super) enum MenuAction {
     NewTabIn(krad_domain::PaneId),
     NewEditorChat,
     SetFont(super::settings_view::FontZone, Option<String>),
+    SetMicrophone(Option<krad_domain::MicrophoneName>),
     RebaseTheme(krad_domain::ThemeId),
     ChooseTheme(krad_domain::ThemeAppearance, krad_domain::ThemeId),
     ChooseEnvironmentTheme(krad_domain::ThemeAppearance, Option<krad_domain::ThemeId>),
@@ -536,6 +537,7 @@ impl EnvironmentShell {
             MenuAction::SetFont(zone, family) => {
                 self.set_font(zone, |choice| choice.family = family, cx);
             }
+            MenuAction::SetMicrophone(microphone) => self.set_microphone(microphone, cx),
             MenuAction::NewGroup => self.prompt_new_group(window, cx),
             MenuAction::OpenSettings => self.open_settings(window, cx),
             MenuAction::ChooseToolchain(choice) => {

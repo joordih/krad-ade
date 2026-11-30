@@ -93,6 +93,7 @@ icons! {
     Note => "note-01",
     Magic => "ai-magic",
     Attach => "attachment-01",
+    Mic => "mic",
     Send => "sent",
     Flash => "flash",
     Repeat => "repeat",

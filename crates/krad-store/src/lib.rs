@@ -30,7 +30,9 @@ pub use backdrop_image::{
 };
 pub use chat_digests::{DigestStoreError, OrdinaryDigests};
 pub use chat_images::{chat_images_dir, delete_chat_images, save_pasted_image, ChatImageError};
-pub use config_dir::{acp_adapters_dir, config_dir, gateway_sessions_dir, APP_NAME};
+pub use config_dir::{
+    acp_adapters_dir, config_dir, gateway_sessions_dir, voice_models_dir, APP_NAME,
+};
 pub use event_journal::{EventJournal, JournalSend};
 pub use extension_secret::{
     delete_extension_secret, find_extension_secret, write_extension_secret,
