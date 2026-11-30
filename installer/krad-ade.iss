@@ -81,3 +81,24 @@ function RelaunchAfterUpdate: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|no}') = 'yes');
 end;
+
+procedure StopProcessesRunningFromApp;
+var
+  Folder: String;
+  Command: String;
+  ResultCode: Integer;
+begin
+  Folder := ExpandConstant('{app}');
+  StringChangeEx(Folder, '''', '''''', True);
+  Command := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$folder = ''' + Folder +
+    '\''; Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($folder, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue"';
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Command, '', SW_HIDE,
+    ewWaitUntilTerminated, ResultCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  if DirExists(ExpandConstant('{app}')) then
+    StopProcessesRunningFromApp;
+  Result := '';
+end;
