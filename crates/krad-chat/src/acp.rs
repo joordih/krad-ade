@@ -7,6 +7,7 @@ mod files;
 mod ids;
 mod lenient;
 mod managed;
+mod meta;
 mod methods;
 mod package;
 mod paths;

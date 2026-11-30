@@ -67,6 +67,7 @@ impl EnvironmentShell {
             spawn,
             mode,
         } = launch;
+        let preset = preset.chat_harness();
         if preset.worker_surface() != WorkerSurface::Chat {
             reply
                 .send(Response::error(ErrorCode::Unsupported, NOT_A_WORKER))

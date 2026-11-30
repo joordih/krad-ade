@@ -135,6 +135,7 @@ pub fn acp_offers(
         model: None,
         wanted: AcpWanted::default(),
         system_prompt: None,
+        trusted_commands: Vec::new(),
     };
     let (sender, receiver) = channel();
     let chat = start_chat(

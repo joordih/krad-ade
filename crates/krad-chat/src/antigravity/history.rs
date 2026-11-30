@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::events::{checklist_of, exit_code, tool_id, tool_kind, tool_summary};
+use super::steps::{checklist_of, exit_code, tool_id, tool_kind, tool_summary};
 use crate::instructions::without_instructions;
 
 const GEMINI_DIR: &str = ".gemini";

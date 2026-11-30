@@ -18,7 +18,7 @@ impl EnvironmentShell {
         let Some(workspace) = entry.kraddie.workspace.clone() else {
             return;
         };
-        let harness = entry.kraddie.harness;
+        let harness = entry.kraddie.harness.chat_harness();
         if !self.envs.contains_key(&workspace.environment)
             || harness.worker_surface() != WorkerSurface::Chat
         {
