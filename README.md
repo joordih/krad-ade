@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <em>Alpha: works with Claude Code, opencode v2, Codex and any Gateway such as CLIProxyAPI.</em>
+  <em>Alpha: works with Claude Code, opencode v2, Codex, Antigravity and any Gateway such as CLIProxyAPI.</em>
 </p>
 
 <p align="center">
@@ -32,11 +32,11 @@
 
 Krad ADE is a native desktop app to work with coding agents. Every group of yours is a folder of a
 repository, and every group holds sessions: lines of work that open on a chat with Claude Code,
-opencode, Codex or your own Gateway, and grow with shells, more agents and files as tabs. Turn a
-chat into the lead that starts and directs other agents, switch to Editor mode to work on the code
-yourself, and keep notes, reviews and the repository's changes one click away, on this computer or
-on a machine you reach over SSH. Kraddies, workers with a name and a memory of their own, run your
-automations while you do something else.
+opencode, Codex, Antigravity or your own Gateway, and grow with shells, more agents and files as
+tabs. Turn a chat into the lead that starts and directs other agents, switch to Editor mode to work
+on the code yourself, and keep notes, reviews and the repository's changes one click away, on this
+computer or on a machine you reach over SSH. Kraddies, workers with a name and a memory of their
+own, run your automations while you do something else.
 
 It is written in Rust on [GPUI](https://www.gpui.rs/), with real terminal emulation from
 [libghostty-vt](https://github.com/ghostty-org/ghostty), ConPTY on Windows, WSL support and no
@@ -57,9 +57,9 @@ Electron.
 - **Readable models, one effort slider.** Model ids show as names (Claude Opus, 1M context), and a
   slider sets the effort from Minimal to Ultra, snapped to what the model allows. Each chat keeps its
   choice, and the last one becomes the harness's default.
-- **Every harness in one picker.** Claude Code, opencode v2 and Codex each behind their own tab,
-  with search and the keyboard. Picking a model before the first message decides which harness
-  runs the chat.
+- **Every harness in one picker.** Claude Code, opencode v2, Codex and Antigravity each behind their
+  own tab, with search and the keyboard. Picking a model before the first message decides which
+  harness runs the chat.
 - **Your own Gateway.** Point the app at a server such as CLIProxyAPI that offers your accounts'
   models behind one Anthropic- and OpenAI-compatible address, and chat with them through the app's
   own agent: files, search, shell, web fetch and search, plans, checklists, subagents and the tools
@@ -257,6 +257,7 @@ minisign.
   - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude` on `PATH`)
   - [opencode](https://opencode.ai) v2 (`opencode` on `PATH`; 1.x is not supported)
   - [Codex](https://github.com/openai/codex) (`codex` on `PATH`, `codex login`)
+  - [Antigravity](https://antigravity.google) (`agy` on `PATH`; its chats run over `agy acp`)
   - or a Gateway such as [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), set in
     Settings › Gateway
 

@@ -68,6 +68,7 @@ enum Upkeep {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AcpMark {
     Gemini,
+    Antigravity,
 }
 
 struct BuiltInAcpAgent {
@@ -177,7 +178,7 @@ const BUILT_IN_ACP_AGENTS: [BuiltInAcpAgent; 5] = [
         stands_for: None,
         adapts: Some(AgentPreset::Antigravity),
         history_with: Some(AgentPreset::Antigravity),
-        mark: Some(AcpMark::Gemini),
+        mark: Some(AcpMark::Antigravity),
     },
 ];
 
@@ -347,7 +348,7 @@ mod tests {
     }
 
     #[test]
-    fn google_s_agents_carry_the_gemini_mark() {
+    fn google_s_agents_carry_their_own_mark() {
         let agents = built_in_acp_agents();
         let marks: Vec<(&str, Option<AcpMark>)> = agents
             .iter()
@@ -360,7 +361,7 @@ mod tests {
                 ("codex-acp", None),
                 ("opencode", None),
                 ("gemini-cli", Some(AcpMark::Gemini)),
-                ("antigravity", Some(AcpMark::Gemini)),
+                ("antigravity", Some(AcpMark::Antigravity)),
             ]
         );
     }

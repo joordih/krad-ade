@@ -5,6 +5,7 @@ use crate::theme::Palette;
 
 const CLAUDE_BRAND: u32 = 0x00d9_7757;
 const GEMINI_BRAND: u32 = 0x008e_75b2;
+const ANTIGRAVITY_BRAND: u32 = 0x0031_86ff;
 
 macro_rules! icons {
     ($($(#[$doc:meta])* $name:ident => $file:literal,)+) => {
@@ -115,6 +116,7 @@ icons! {
     Undo => "arrow-turn-backward",
     Pencil => "pencil-edit-01",
     Lock => "square-lock-02",
+    BrandAntigravity => "brand-antigravity",
     BrandClaude => "brand-claude",
     BrandGemini => "brand-gemini",
     BrandOpenai => "brand-openai",
@@ -134,11 +136,12 @@ pub(crate) fn harness_icon(preset: AgentPreset, pal: &Palette) -> (IconName, u32
         AgentPreset::ClaudeCode => (IconName::BrandClaude, CLAUDE_BRAND),
         AgentPreset::Codex => (IconName::BrandOpenai, pal.text_strong),
         AgentPreset::Opencode => (IconName::BrandOpencode, pal.text_strong),
-        AgentPreset::Antigravity => (IconName::BrandGemini, GEMINI_BRAND),
+        AgentPreset::Antigravity => (IconName::BrandAntigravity, ANTIGRAVITY_BRAND),
         AgentPreset::Gateway => (IconName::Flow, pal.accent),
         AgentPreset::Shell => (IconName::Terminal, pal.text_subtle),
         AgentPreset::Acp(id) => match acp_mark(id) {
             Some(AcpMark::Gemini) => (IconName::BrandGemini, GEMINI_BRAND),
+            Some(AcpMark::Antigravity) => (IconName::BrandAntigravity, ANTIGRAVITY_BRAND),
             None => (IconName::Plug, pal.text_strong),
         },
     }
