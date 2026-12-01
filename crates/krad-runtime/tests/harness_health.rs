@@ -21,6 +21,7 @@ fn subscribed(events: &mut EventReceiver) -> TestResult {
     }
 }
 
+#[cfg(unix)]
 fn next_check(
     events: &mut EventReceiver,
     harness: AgentPreset,

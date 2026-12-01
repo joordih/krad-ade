@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use futures::executor::block_on;
 use futures::StreamExt as _;
 use krad_agents::{

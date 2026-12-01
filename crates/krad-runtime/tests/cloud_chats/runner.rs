@@ -105,6 +105,7 @@ impl Daemon {
             drop(
                 Command::new(KILL_PROGRAM)
                     .arg(KILL_SIGNAL)
+                    .arg("--")
                     .arg(format!("-{}", group.trim()))
                     .stderr(Stdio::null())
                     .status(),

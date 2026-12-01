@@ -49,6 +49,9 @@ pub fn committed_repo(name: &str) -> Result<Repo, Box<dyn Error>> {
         &repo.0,
         &["init", "--quiet", "--initial-branch", MAIN_BRANCH],
     )?;
+    git(&repo.0, &["config", "user.name", "Krad Test"])?;
+    git(&repo.0, &["config", "user.email", "krad@test.invalid"])?;
+    git(&repo.0, &["config", "commit.gpgsign", "false"])?;
     git(&repo.0, &["add", "--all"])?;
     git(&repo.0, &["commit", "--quiet", "--message", "first"])?;
     Ok(repo)

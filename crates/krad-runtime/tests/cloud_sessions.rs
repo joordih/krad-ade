@@ -7,12 +7,13 @@ mod repo;
 
 use cloud::{
     cloned_with_remote, create_cloud_session, environment, environment_data, install_id, news,
-    send, start, temp_folder, use_fake_runner, Started, TestResult, RUNNER,
+    send, start, temp_folder, until, use_fake_runner, Started, TestResult, RUNNER,
 };
+use futures::executor::block_on;
 use krad_domain::{AgentPreset, Prompt, RunnerCli, RunnerLogin};
 use krad_host::{APP_DIR, HOST_CLI_BUILD, HOST_CLI_PROGRAM};
 use krad_protocol::{
-    CloudCommand, CloudNews, CloudReach, Command, FirstChat, Reply, RunnerCommand,
+    CloudCommand, CloudNews, CloudReach, Command, EventKind, FirstChat, Reply, RunnerCommand, Scope,
 };
 use repo::{committed_repo, git};
 use std::error::Error;
@@ -133,6 +134,17 @@ fn a_runner_without_a_runtime_is_not_handed_a_session_but_one_prepared_on_its_wi
         &origin.0,
         &["rev-parse", "--verify", "--quiet", &placement.branch],
     )?;
+
+    let has_git = block_on(runtime.snapshot(Scope::Runtime))?
+        .git
+        .iter()
+        .any(|read| read.root == root && read.git.is_some());
+    if !has_git {
+        until(&feed, |kind| match kind {
+            EventKind::GitRead(read) if read.root == root && read.git.is_some() => Some(()),
+            _ => None,
+        })?;
+    }
 
     let home = CloudCommand::BringHome {
         environment,
