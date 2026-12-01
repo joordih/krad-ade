@@ -271,6 +271,23 @@
   border: var(--krad-web-hairline) solid var(--krad-border);
   background: var(--krad-bg-surface);
 }
+.attached-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: calc(var(--krad-cta-sm-h) - var(--krad-space-1));
+  height: calc(var(--krad-cta-sm-h) - var(--krad-space-1));
+  border-radius: var(--krad-radius-xs);
+  overflow: hidden;
+  background: var(--krad-bg-surface);
+}
+.attached-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 
 .queued {
   display: flex;
@@ -375,6 +392,17 @@
   min-height: 0;
   padding: var(--krad-space-1-5);
   overflow-y: auto;
+}
+.model-group {
+  display: flex;
+  align-items: flex-end;
+  flex: none;
+  height: var(--krad-web-section-h);
+  padding: 0 var(--krad-space-2) var(--krad-space-0-5);
+  color: var(--krad-text-muted);
+  font-size: var(--krad-text-xs);
+  line-height: var(--krad-line-xs);
+  font-weight: 600;
 }
 .model-section {
   display: flex;

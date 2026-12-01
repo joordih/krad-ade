@@ -1,50 +1,36 @@
 .menu-scrim {
   position: fixed;
   inset: 0;
-  z-index: 19;
+  z-index: 40;
   background: transparent;
 }
 
 .menu {
   display: flex;
   flex-direction: column;
-  z-index: 20;
+  z-index: 41;
   border: var(--krad-web-hairline) solid var(--krad-border);
   background: var(--krad-bg-panel);
   box-shadow: var(--krad-shadow-floating);
 }
 
-.menu.popover {
+.menu-anchor {
   position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.menu.popover {
+  position: fixed;
   width: var(--krad-web-menu-w);
-  max-width: calc(100vw - 2 * var(--krad-space-6));
+  max-width: calc(100vw - 2 * var(--krad-web-menu-edge));
   max-height: var(--krad-web-menu-max-h);
   padding: var(--krad-space-1);
   border-radius: var(--krad-radius-lg);
 }
-.menu.popover.below-end,
-.menu.popover.below-start {
-  top: calc(100% + var(--krad-space-1));
-}
-.menu.popover.above-start,
-.menu.popover.above-end {
-  bottom: calc(100% + var(--krad-space-2));
-}
-.menu.popover.below-end,
-.menu.popover.above-end {
-  right: 0;
-}
-.menu.popover.below-start,
-.menu.popover.above-start {
-  left: 0;
-}
-.menu.popover.under-tabs {
-  top: var(--krad-tab-strip-h);
-  left: var(--krad-space-2);
-}
 .menu.popover.fill {
-  width: 100%;
-  max-width: 100%;
+  max-width: none;
 }
 
 .menu.sheet {

@@ -2,9 +2,11 @@ import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage } from "../../../protocol/ChatMessage";
+import type { AppStore, RuntimeKey } from "../../../state/store";
 import { Icon } from "../../primitives/Icon";
 import { ToolGroup } from "./ToolGroup";
 import { blocksOf, type Block } from "./tools";
+import { UserMentions } from "./UserMentions";
 
 const REMARK_PLUGINS = [remarkGfm];
 
@@ -22,8 +24,8 @@ function Thinking({ text }: { text: string }) {
   );
 }
 
-function BlockView({ block, running }: { block: Block; running: boolean }) {
-  if (block.kind === "tools") return <ToolGroup calls={block.calls} running={running} />;
+function BlockView({ block, running, outputs }: { block: Block; running: boolean; outputs: ChatMessage["tool_outputs"] }) {
+  if (block.kind === "tools") return <ToolGroup calls={block.calls} outputs={outputs} running={running} />;
   const part = block.part;
   if ("text" in part) {
     return (
@@ -41,13 +43,19 @@ function BlockView({ block, running }: { block: Block; running: boolean }) {
   );
 }
 
-export function Message({ message }: { message: ChatMessage }) {
-  if (message.speaker === "user") return <div className="user-bubble">{message.text}</div>;
+export function Message({ message, store, runtime }: { message: ChatMessage; store: AppStore; runtime: RuntimeKey }) {
+  if (message.speaker === "user")
+    return (
+      <div className="user-message">
+        {message.text && <div className="user-bubble">{message.text}</div>}
+        <UserMentions store={store} runtime={runtime} mentions={message.mentions} />
+      </div>
+    );
   const blocks = blocksOf(message.parts);
   return (
     <div className="assistant">
       {blocks.map((block, index) => (
-        <BlockView key={block.at} block={block} running={message.running && index === blocks.length - 1} />
+        <BlockView key={block.at} block={block} running={message.running && index === blocks.length - 1} outputs={message.tool_outputs} />
       ))}
       {message.error && <div className="error-text">{message.error}</div>}
       {message.running && message.parts.length === 0 && (

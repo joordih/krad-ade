@@ -3,6 +3,7 @@ import type { ChatMessage } from "../protocol/ChatMessage";
 import type { Event } from "../protocol/Event";
 import { applyEvent, chatKey, EMPTY_VIEW, prependPage, type RuntimeView } from "./runtimeView";
 import { diagnosticsKey, folderKey } from "./files";
+import { acpSeedKey } from "./acp";
 
 const chat = { environment: "main", terminal: 4 };
 
@@ -27,7 +28,7 @@ function event(kind: Event["kind"], seq = 1): Event {
 function opened(): RuntimeView {
   return {
     ...EMPTY_VIEW,
-    chats: { [chatKey(chat)]: { chat, state: undefined, from: 10, messages: [message("hi", "user")], asks: [] } },
+    chats: { [chatKey(chat)]: { chat, state: undefined, from: 10, messages: [message("hi", "user")], asks: [], attached: [] } },
   };
 }
 
@@ -63,6 +64,14 @@ describe("chat events", () => {
     expect(view.chats[chatKey(chat)]!.asks).toHaveLength(1);
     view = applyEvent(view, event({ type: "chat_ask_settled", chat, ask: 3 }));
     expect(view.chats[chatKey(chat)]!.asks).toHaveLength(0);
+  });
+
+  it("attaches each image an agent uploads once", () => {
+    let view = opened();
+    const image = { path: "/r/shot.png", format: "png" as const };
+    view = applyEvent(view, event({ type: "chat_image_attached", chat, image }));
+    view = applyEvent(view, event({ type: "chat_image_attached", chat, image }));
+    expect(view.chats[chatKey(chat)]!.attached).toEqual([image]);
   });
 });
 
@@ -100,6 +109,21 @@ describe("file events", () => {
   });
 });
 
+describe("acp offers", () => {
+  it("seeds a fresh chat with the offers of offered listings and keeps them through other listings", () => {
+    const host = { kind: "local" } as const;
+    const modes = { current: "plan", available: [{ id: "plan", name: "Plan", description: null }] };
+    const options = [{ id: "thought", name: "Thinking", description: null, category: "thought_level" as const, current: "high", choices: [] }];
+    let view = applyEvent(
+      EMPTY_VIEW,
+      event({ type: "acp_offers", host, agent: "gemini-cli", listing: { listing: "offered", offered: { models: [], modes, options } } }),
+    );
+    expect(view.acpSeeds[acpSeedKey(host, "gemini-cli")]).toEqual({ modes, options });
+    view = applyEvent(view, event({ type: "acp_offers", host, agent: "gemini-cli", listing: { listing: "waiting" } }, 2));
+    expect(view.acpSeeds[acpSeedKey(host, "gemini-cli")]?.options).toEqual(options);
+  });
+});
+
 describe("attention events", () => {
   const target = { environment: "main", terminal: 4 };
   const notice = { target, kind: "permission" as const, title: "agent 4", at: "2026-11-16T10:01:00Z" };
@@ -112,5 +136,73 @@ describe("attention events", () => {
     expect(view.attention.waiting).toHaveLength(0);
     view = applyEvent(view, event({ type: "attention_history_cleared" }, 3));
     expect(view.attention.history).toHaveLength(0);
+  });
+});
+
+describe("model and agent events", () => {
+  it("folds models_listed, local_agents_found and host_agents_found into the snapshot", () => {
+    let view: RuntimeView = {
+      ...EMPTY_VIEW,
+      snapshot: {
+        models: { listed: [] },
+        hosts: { hosts: [], prompts: [], local: [], adapters: [] },
+      } as never,
+    };
+    view = applyEvent(
+      view,
+      event({
+        type: "local_agents_found",
+        place: { place: "native" },
+        agents: ["ClaudeCode", "Acp:antigravity"],
+      }),
+    );
+    view = applyEvent(
+      view,
+      event(
+        {
+          type: "models_listed",
+          origin: "listing",
+          listed: {
+            host: { kind: "local" },
+            harness: "Acp:antigravity",
+            models: [
+              {
+                value: "gemini-4-neon",
+                name: "Gemini 4 Neon",
+                description: null,
+                efforts: [],
+                default_effort: null,
+                thinking_off: false,
+                source: null,
+                context: null,
+                recommended: false,
+                aliases: [],
+              },
+            ],
+          },
+        },
+        2,
+      ),
+    );
+    view = applyEvent(
+      view,
+      event(
+        {
+          type: "host_agents_found",
+          environment: "remote",
+          host: { kind: "ssh", destination: "box" } as never,
+          agents: ["Codex", "Acp:antigravity"],
+        },
+        3,
+      ),
+    );
+    expect(view.snapshot?.hosts.local).toEqual([{ place: { place: "native" }, agents: ["ClaudeCode", "Acp:antigravity"] }]);
+    expect(view.snapshot?.hosts.hosts.find((host) => host.environment === "remote")?.agents).toEqual([
+      "Codex",
+      "Acp:antigravity",
+    ]);
+    expect(view.snapshot?.models.listed.map((group) => `${group.harness}:${group.models[0]?.value}`)).toEqual([
+      "Acp:antigravity:gemini-4-neon",
+    ]);
   });
 });

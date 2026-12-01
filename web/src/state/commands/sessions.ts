@@ -10,6 +10,7 @@ import type { Session } from "../../protocol/Session";
 import type { SessionCommand } from "../../protocol/SessionCommand";
 import type { TerminalId } from "../../protocol/TerminalId";
 import type { TerminalNode } from "../../protocol/TerminalNode";
+import { chatHarness, isChatHarness } from "../harnesses";
 
 export type SessionEditCommand = { area: "session" } & SessionCommand;
 export type NodeEditCommand = { area: "node" } & NodeCommand;
@@ -144,7 +145,8 @@ export function openChatCommand(
   newResumeId: () => string,
   harness?: AgentPreset,
 ): ChatEditCommand {
-  const chosen = harness ?? (node?.harness && node.harness !== "Shell" ? node.harness : FALLBACK_CHAT_HARNESS);
+  const resolved = node?.harness ? chatHarness(node.harness) : undefined;
+  const chosen = harness ?? (resolved && isChatHarness(resolved) ? resolved : FALLBACK_CHAT_HARNESS);
   const session: ChatOpen["session"] = node?.resume
     ? { kind: "resume", from: node.resume }
     : { kind: "start", from: newResumeId() };
@@ -158,7 +160,7 @@ export function openChatCommand(
       effort: null,
       permission_mode: null,
       mcp_servers: null,
-      acp: { mode: null, options: [] },
+      acp: { mode: null, options: [], effort: null },
       session,
       messages: [],
       notices: [],

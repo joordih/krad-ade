@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { AgentRef } from "../../protocol/AgentRef";
 import type { Command } from "../../protocol/Command";
 import type { TerminalNode } from "../../protocol/TerminalNode";
+import { cancelQuotaWaitCommand } from "../../state/commands/chat";
 import { openChatCommand } from "../../state/commands/sessions";
 import { environmentNamed } from "../../state/environments";
 import { newResumeId } from "../../state/ids";
@@ -13,6 +14,7 @@ import { sendCommand } from "../primitives/send";
 import { AskCard } from "./ask/AskCard";
 import { ChatStart } from "./ChatStart";
 import { Composer } from "./composer/Composer";
+import { QuotaWait } from "./QuotaWait";
 import { Message } from "./transcript/Message";
 
 const FOLLOW_SLACK_PX = 80;
@@ -72,13 +74,16 @@ export function ChatView({
             </button>
           )}
           {shown.messages.map((message, index) => (
-            <Message key={shown.from + index} message={message} />
+            <Message key={shown.from + index} message={message} store={store} runtime={runtime} />
           ))}
           {shown.state?.problem && <div className="error-text">{shown.state.problem}</div>}
         </div>
       </div>
       <div className="chat-foot">
         {landing && <div className="chat-question">{CHAT_QUESTION}</div>}
+        {shown.state?.resume_at && (
+          <QuotaWait resumeAt={shown.state.resume_at} onCancel={() => send(cancelQuotaWaitCommand(chat))} />
+        )}
         {shown.asks.map((ask) => (
           <AskCard key={ask.ask} ask={ask} send={send} wide={wide} />
         ))}
@@ -87,6 +92,7 @@ export function ChatView({
           runtime={runtime}
           chat={chat}
           state={shown.state}
+          attached={shown.attached}
           wide={wide}
           send={send}
           place={{

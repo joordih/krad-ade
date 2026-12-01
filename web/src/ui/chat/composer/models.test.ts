@@ -2,7 +2,19 @@ import { describe, expect, it } from "vitest";
 import type { ChatState } from "../../../protocol/ChatState";
 import type { ListedModels } from "../../../protocol/ListedModels";
 import type { ModelOffer } from "../../../protocol/ModelOffer";
-import { modelFacts, modelRows, offersFor, openingHarness, otherHarnessChoices, railHarnesses, railStep, steppedHarness, toggledPreferences, type ModelSourceInput } from "./models";
+import {
+  choicesForRail,
+  modelFacts,
+  modelRows,
+  offersFor,
+  openingHarness,
+  otherHarnessChoices,
+  railHarnesses,
+  railStep,
+  steppedHarness,
+  toggledPreferences,
+  type ModelSourceInput,
+} from "./models";
 
 function offer(value: string, name: string, extra: Partial<ModelOffer> = {}): ModelOffer {
   return {
@@ -106,7 +118,7 @@ describe("the model menu", () => {
       preferences: { favorites: { ClaudeCode: ["fav"] }, defaults: { ClaudeCode: "pro" } },
     });
     const rows = modelRows(facts.choices, "");
-    expect(rows.map((row) => (row.kind === "section" ? `# ${row.label}` : row.choice.id))).toEqual([
+    expect(rows.map((row) => (row.kind === "model" ? row.choice.id : `# ${row.label}`))).toEqual([
       "# Favorites",
       "fav",
       "# Models",
@@ -159,6 +171,32 @@ describe("models of other harnesses", () => {
       true,
       false,
       undefined,
+    ]);
+  });
+
+  it("groups ACP adapters under their adapted rail harness with native models first", () => {
+    const agySource: ModelSourceInput = {
+      listed: [
+        { host: { kind: "local" }, harness: "Opencode", models: [offer("native-oc", "Native OC")] },
+        { host: { kind: "local" }, harness: "Acp:opencode", models: [offer("acp-oc", "ACP OC")] },
+        { host: { kind: "local" }, harness: "Acp:antigravity", models: [offer("gemini-4-neon", "Gemini 4 Neon")] },
+      ],
+      host: { kind: "local" },
+      settingsModels: [],
+      preferences: undefined,
+    };
+    const choices = otherHarnessChoices(agySource, ["Acp:opencode", "Opencode", "Acp:antigravity"], () => []);
+    expect(railHarnesses(choices)).toEqual(["Opencode", "Antigravity"]);
+    const opencodeRows = modelRows(choicesForRail(choices, "Opencode"), "", (preset) => preset);
+    expect(opencodeRows.map((row) => (row.kind === "model" ? row.choice.id : `${row.kind}:${row.label}`))).toEqual([
+      "group:Opencode",
+      "native-oc",
+      "group:Acp:opencode",
+      "acp-oc",
+    ]);
+    const agyRows = modelRows(choicesForRail(choices, "Antigravity"), "");
+    expect(agyRows.map((row) => (row.kind === "model" ? `${row.choice.harness}/${row.choice.id}` : row.kind))).toEqual([
+      "Acp:antigravity/gemini-4-neon",
     ]);
   });
 });

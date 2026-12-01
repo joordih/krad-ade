@@ -90,6 +90,14 @@
   background: var(--krad-web-brand-claude);
   color: var(--krad-on-accent);
 }
+.tab-badge.gemini {
+  background: var(--krad-web-brand-gemini);
+  color: var(--krad-on-accent);
+}
+.tab-badge.antigravity {
+  background: var(--krad-web-brand-antigravity);
+  color: var(--krad-on-accent);
+}
 .tab-badge.strong {
   background: var(--krad-text-strong);
   color: var(--krad-bg-surface);

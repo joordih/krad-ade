@@ -117,7 +117,14 @@ describe("opening a chat", () => {
     if (command.verb !== "open") throw new Error("expected an open command");
     expect(command.start.session).toEqual({ kind: "start", from: "made-up" });
     expect(command.start.harness).toBe("ClaudeCode");
-    expect(command.start.acp).toEqual({ mode: null, options: [] });
+    expect(command.start.acp).toEqual({ mode: null, options: [], effort: null });
     expect(command.start.messages).toEqual([]);
+  });
+
+  it("opens an Antigravity node as its ACP chat harness", () => {
+    const node = chatNode(7, 2, "Antigravity", "chat");
+    const command = openChatCommand(chat, node, () => "made-up");
+    if (command.verb !== "open") throw new Error("expected an open command");
+    expect(command.start.harness).toBe("Acp:antigravity");
   });
 });

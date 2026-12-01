@@ -1,9 +1,13 @@
+import type { AgentPlace } from "../protocol/AgentPlace";
+import type { AgentPreset } from "../protocol/AgentPreset";
 import type { AgentRef } from "../protocol/AgentRef";
 import type { ChatMessage } from "../protocol/ChatMessage";
 import type { EnvironmentData } from "../protocol/EnvironmentData";
 import type { Event } from "../protocol/Event";
 import type { Feed } from "../protocol/Feed";
 import type { KraddieState } from "../protocol/KraddieState";
+import type { ListedModels } from "../protocol/ListedModels";
+import type { LocalAgents } from "../protocol/LocalAgents";
 import type { Snapshot } from "../protocol/Snapshot";
 import {
   attentionCleared,
@@ -15,6 +19,7 @@ import {
 } from "./attention";
 import {
   appendToMessage,
+  attachImage,
   chatsFromSummaries,
   cutMessages,
   setMessage,
@@ -26,9 +31,10 @@ import {
   type Chats,
   type ChatView,
 } from "./chats";
+import { seedOf, withSeed, type AcpSeeds } from "./acp";
 import { applyChange, ordered, withEnvironment } from "./environments";
 import { applyFolderChanged, withFileDiagnostics, withListing, type FileDiagnosticMap, type FolderListings } from "./files";
-import { withGitRead } from "./git";
+import { sameHost, withGitRead } from "./git";
 import { kraddieKey } from "./kraddies";
 
 export type { ChatKey, ChatView } from "./chats";
@@ -42,6 +48,7 @@ export type RuntimeView = {
   attention: Attention;
   folders: FolderListings;
   diagnostics: FileDiagnosticMap;
+  acpSeeds: AcpSeeds;
 };
 
 export const EMPTY_VIEW: RuntimeView = {
@@ -52,6 +59,7 @@ export const EMPTY_VIEW: RuntimeView = {
   attention: EMPTY_ATTENTION,
   folders: {},
   diagnostics: {},
+  acpSeeds: {},
 };
 
 export function fromSnapshot(snapshot: Snapshot): RuntimeView {
@@ -63,6 +71,29 @@ export function fromSnapshot(snapshot: Snapshot): RuntimeView {
     chats: chatsFromSummaries(snapshot.chats),
     attention: attentionFromSnapshot(snapshot.attention),
   };
+}
+
+function withListedModels(listed: readonly ListedModels[], next: ListedModels): ListedModels[] {
+  return [...listed.filter((known) => !(sameHost(known.host, next.host) && known.harness === next.harness)), next];
+}
+
+function sameAgentPlace(left: AgentPlace, right: AgentPlace): boolean {
+  if (left.place !== right.place) return false;
+  return left.place === "native" || (right.place === "wsl" && left.distro === right.distro);
+}
+
+function withLocalAgents(local: readonly LocalAgents[], next: LocalAgents): LocalAgents[] {
+  return [...local.filter((known) => !sameAgentPlace(known.place, next.place)), next];
+}
+
+function withHostAgents(
+  hosts: Snapshot["hosts"]["hosts"],
+  environment: string,
+  agents: AgentPreset[],
+): Snapshot["hosts"]["hosts"] {
+  const present = hosts.some((known) => known.environment === environment);
+  if (present) return hosts.map((known) => (known.environment === environment ? { ...known, agents } : known));
+  return [...hosts, { environment, state: { state: "not_shown" }, bus: { bus: "absent" }, agents }];
 }
 
 function withKraddies(view: RuntimeView, change: (known: KraddieState[]) => KraddieState[]): RuntimeView {
@@ -93,6 +124,45 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
       };
     case "settings_changed":
       return view.snapshot ? { ...view, snapshot: { ...view.snapshot, settings: kind.settings } } : view;
+    case "models_listed":
+      return view.snapshot
+        ? {
+            ...view,
+            snapshot: {
+              ...view.snapshot,
+              models: { listed: withListedModels(view.snapshot.models.listed, kind.listed) },
+            },
+          }
+        : view;
+    case "local_agents_found":
+      return view.snapshot
+        ? {
+            ...view,
+            snapshot: {
+              ...view.snapshot,
+              hosts: {
+                ...view.snapshot.hosts,
+                local: withLocalAgents(view.snapshot.hosts.local, { place: kind.place, agents: kind.agents }),
+              },
+            },
+          }
+        : view;
+    case "host_agents_found":
+      return view.snapshot
+        ? {
+            ...view,
+            snapshot: {
+              ...view.snapshot,
+              hosts: {
+                ...view.snapshot.hosts,
+                hosts: withHostAgents(view.snapshot.hosts.hosts, kind.environment, kind.agents),
+              },
+            },
+          }
+        : view;
+    case "acp_offers":
+      if (kind.listing.listing !== "offered") return view;
+      return { ...view, acpSeeds: withSeed(view.acpSeeds, kind.host, kind.agent, seedOf(kind.listing.offered)) };
     case "attention_raised":
       return { ...view, attention: attentionRaised(view.attention, kind) };
     case "attention_left":
@@ -131,6 +201,8 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
       const { type: _type, ...ask } = kind;
       return changeChat(view, ask.chat, (chat) => withAsk(chat, ask));
     }
+    case "chat_image_attached":
+      return changeChat(view, kind.chat, (chat) => attachImage(chat, kind.image));
     case "chat_ask_settled":
       return changeChat(view, kind.chat, (chat) => withoutAsk(chat, kind.ask));
     case "chat_closed":

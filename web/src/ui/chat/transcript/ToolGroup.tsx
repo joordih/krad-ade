@@ -1,14 +1,23 @@
 import { useState } from "react";
+import type { ChatMessage } from "../../../protocol/ChatMessage";
+import type { ShownOutput } from "../../../protocol/ShownOutput";
 import type { ToolCall } from "../../../protocol/ToolCall";
 import { baseName } from "../../files/treeRows";
 import { Icon } from "../../primitives/Icon";
+import { editCounts, hasToolDetails, toolFailed } from "./diffs";
+import { EditDiff } from "./EditDiff";
+import { ToolOutput } from "./ToolOutput";
 import { doingLabel, doneSummary, lookOf, namesFile, oneLine, rowVerb, toolIcon } from "./tools";
 
-function CallRow({ call }: { call: ToolCall }) {
+function CallRow({ call, output }: { call: ToolCall; output: ShownOutput | undefined }) {
+  const [opened, setOpened] = useState<boolean>();
   const look = lookOf(call);
-  return (
-    <div className="tool-call">
-      <span className="tool-rail" aria-hidden="true" />
+  const counts = editCounts(call.edits);
+  const failure = toolFailed(output);
+  const details = hasToolDetails(call, output);
+  const open = opened ?? failure !== null;
+  const row = (
+    <>
       <span className="tool-verb">{rowVerb(call)}</span>
       {namesFile(look) && call.summary ? (
         <span className="file-chip" title={call.summary}>
@@ -18,11 +27,34 @@ function CallRow({ call }: { call: ToolCall }) {
       ) : (
         <span className="tool-target">{oneLine(call.summary)}</span>
       )}
+      {counts && <span className="tool-counts">{counts}</span>}
+      {failure && <Icon name="alert-circle" size="xs" tone="warning" />}
+      {details && <Icon name={open ? "arrow-up-01" : "arrow-down-01"} size="xs" tone="subtle" />}
+    </>
+  );
+  return (
+    <div className={failure ? "tool-call failed" : "tool-call"}>
+      <span className="tool-rail" aria-hidden="true" />
+      {details ? (
+        <button className="tool-call-head" aria-expanded={open} onClick={() => setOpened(!open)}>
+          {row}
+        </button>
+      ) : (
+        <div className="tool-call-head">{row}</div>
+      )}
+      {details && open && (
+        <div className="tool-detail">
+          {(call.edits ?? []).map((edit, index) => (
+            <EditDiff key={`${edit.path}-${index}`} edit={edit} showPath={(call.edits?.length ?? 0) > 1} />
+          ))}
+          {output && <ToolOutput output={output} />}
+        </div>
+      )}
     </div>
   );
 }
 
-export function ToolGroup({ calls, running }: { calls: ToolCall[]; running: boolean }) {
+export function ToolGroup({ calls, outputs, running }: { calls: ToolCall[]; outputs: ChatMessage["tool_outputs"]; running: boolean }) {
   const [opened, setOpened] = useState<boolean>();
   const open = opened ?? running;
   const last = calls.at(-1);
@@ -37,7 +69,7 @@ export function ToolGroup({ calls, running }: { calls: ToolCall[]; running: bool
       {open && (
         <div className="tool-calls">
           {calls.map((call, index) => (
-            <CallRow key={call.id ?? index} call={call} />
+            <CallRow key={call.id ?? index} call={call} output={call.id ? outputs[call.id] : undefined} />
           ))}
         </div>
       )}

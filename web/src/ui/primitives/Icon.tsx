@@ -7,7 +7,7 @@ const icons = import.meta.glob<string>("../../../../assets/icons/*.svg", {
 });
 
 export type IconSize = "xs" | "sm" | "md";
-export type IconTone = "muted" | "subtle" | "strong" | "accent" | "brand" | "warning" | "disabled" | "attention";
+export type IconTone = "muted" | "subtle" | "strong" | "accent" | "brand" | "gemini" | "antigravity" | "warning" | "disabled" | "attention";
 
 function svgOf(name: string): string {
   return icons[`${ICON_FOLDER}${name}.svg`] ?? "";

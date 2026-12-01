@@ -74,6 +74,12 @@ input {
 .icon.tone-brand {
   color: var(--krad-web-brand-claude);
 }
+.icon.tone-gemini {
+  color: var(--krad-web-brand-gemini);
+}
+.icon.tone-antigravity {
+  color: var(--krad-web-brand-antigravity);
+}
 .icon.tone-warning {
   color: var(--krad-warning);
 }

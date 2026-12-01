@@ -35,9 +35,11 @@ version: finish what its line says is missing.
 
 - [~] **Chat transcript.** Messages, tool calls, diffs, thinking, images, bookmarks, checkpoints,
   earlier pages. `surface/` (largest folder), `chat/`, `chat_search/`. Area: `chat`. Done: messages,
-  markdown, thinking, tool rows, earlier pages, follow scroll, and opening or resuming a chat that
-  the runtime has not started yet from its tab (`src/ui/chat/`). Missing: tool output
-  and diffs, images, checklists, bookmarks, checkpoints and rewind, search.
+  markdown, thinking, tool rows, earlier pages, follow scroll, opening or resuming a chat that the
+  runtime has not started yet from its tab, tool output and inline file edit diffs (tap a tool call
+  to open them, failed calls open themselves), and image mentions on user messages with thumbnails
+  that open full size (`src/ui/chat/`). Missing: checklists, bookmarks, checkpoints and rewind,
+  search.
 - [~] **Composer.** Text, mentions, attachments (`/upload` then the path), queueing, interrupt, model,
   effort, permission mode, slash commands. `surface/composer*`, `surface/mentions*`, `model_picker/`.
   Done: the desktop's classic composer (`src/ui/chat/composer/`): field with send/stop, permission
@@ -45,9 +47,11 @@ version: finish what its line says is missing.
   fresh, so picking another harness's model moves the chat to it as the desktop does: close, node
   harness, open, set model; search, sections, badges, favorites and default marks for admins), effort with its meter, context ring, `@` file mentions and `/` skills from the
   chat's commands, attachments uploaded into the group folder, queued list with cancel; popovers on
-  wide screens, bottom sheets on phones. Missing: the effort slider popover (a list here), extended
-  thinking, the orchestrator toggle, ACP mode and option controls, image attachments, the Tray
-  composer design.
+  wide screens, bottom sheets on phones. ACP chats get the agent's own mode picker, its remaining
+  config options as pills and its thought level on the effort meter (`src/ui/chat/composer/acp.ts`),
+  and images attach from the picker or a paste with previews that can be removed. Missing: the
+  effort slider popover (a list here), extended thinking, the orchestrator toggle, the Tray composer
+  design.
 - [~] **Asks, questions and plans.** `ask/`, `surface/answer*`, `surface/choice.rs`. Areas: `chat`,
   `bus` (`answer_ask`). Done: permission, questions, plan approval, ACP options, denying with a
   message and plan feedback (`src/ui/chat/AskCard.tsx`). Missing: the desktop's exact wording
