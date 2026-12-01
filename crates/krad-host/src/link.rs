@@ -4,6 +4,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use crate::command::HostCommand;
 use crate::context::HostContext;
@@ -136,6 +137,20 @@ impl HostLink {
         match self {
             Self::Local => Ok(fs::symlink_metadata(path)?.into()),
             Self::Remote(ssh) => ssh.with_sftp(|sftp| sftp.lstat(&remote_path(path))),
+        }
+    }
+
+    /// # Errors
+    pub fn set_modified(&self, path: &Path, modified: SystemTime) -> Result<(), HostError> {
+        match self {
+            Self::Local => {
+                let file = fs::OpenOptions::new().write(true).open(path)?;
+                file.set_times(fs::FileTimes::new().set_modified(modified))?;
+                Ok(())
+            }
+            Self::Remote(ssh) => {
+                ssh.with_sftp(|sftp| sftp.set_modified(&remote_path(path), modified))
+            }
         }
     }
 

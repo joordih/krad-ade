@@ -56,6 +56,12 @@ fn epoch_secs(secs: u32) -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(u64::from(secs))
 }
 
+fn from_epoch(time: SystemTime) -> u32 {
+    time.duration_since(UNIX_EPOCH).map_or(u32::MAX, |elapsed| {
+        u32::try_from(elapsed.as_secs()).unwrap_or(u32::MAX)
+    })
+}
+
 impl Packet {
     pub(crate) fn empty_attrs(&mut self) -> &mut Self {
         self.u32(0)
@@ -93,6 +99,12 @@ impl Packet {
             Some(mode) => self.u32(ATTR_PERMISSIONS).u32(mode),
             None => self.empty_attrs(),
         }
+    }
+
+    pub(crate) fn time_attrs(&mut self, accessed: SystemTime, modified: SystemTime) -> &mut Self {
+        self.u32(ATTR_ACMODTIME)
+            .u32(from_epoch(accessed))
+            .u32(from_epoch(modified))
     }
 }
 

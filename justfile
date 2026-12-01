@@ -57,6 +57,7 @@ ghostty-libs-musl target:
     pc="$prefix.partial/share/pkgconfig/libghostty-vt-static.pc"
     sed 's|^prefix=.*|prefix=${pcfiledir}/../..|' "$pc" > "$pc.relocatable"
     mv "$pc.relocatable" "$pc"
+    rm -rf "$prefix"
     mv "$prefix.partial" "$prefix"
 
 agents-build target: (ghostty-libs-musl target)

@@ -12,7 +12,7 @@ pub(crate) use server::serve;
 pub use wire::FileKind;
 
 use std::io::{self, Read, Write};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use thiserror::Error;
 
 use crate::metadata::Metadata;
@@ -329,6 +329,16 @@ impl Sftp {
     pub fn set_permissions(&self, path: &str, mode: u32) -> Result<(), SftpError> {
         let reply = self.call(PacketType::Setstat, |packet| {
             packet.str(path)?.mode_attrs(Some(mode));
+            Ok(())
+        })?;
+        Self::expect_ok(reply, path)
+    }
+
+    /// # Errors
+    pub fn set_modified(&self, path: &str, modified: SystemTime) -> Result<(), SftpError> {
+        let accessed = self.attrs(path)?.accessed().unwrap_or(modified);
+        let reply = self.call(PacketType::Setstat, |packet| {
+            packet.str(path)?.time_attrs(accessed, modified);
             Ok(())
         })?;
         Self::expect_ok(reply, path)

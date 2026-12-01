@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use krad_host::HostLink;
 use krad_repo::{
@@ -12,6 +12,7 @@ use krad_repo::{
 
 const HOST: HostLink = HostLink::Local;
 const ORIGINAL: &str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\n";
+const RACY_SECS: u64 = 1_577_930_645;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -72,6 +73,12 @@ fn paths(files: &[FilePatch]) -> Vec<PathBuf> {
     files.iter().map(|file| file.path.clone()).collect()
 }
 
+fn stamp(path: &Path, modified: SystemTime) -> TestResult {
+    let file = fs::OpenOptions::new().write(true).open(path)?;
+    file.set_times(fs::FileTimes::new().set_modified(modified))?;
+    Ok(())
+}
+
 #[test]
 fn the_session_diff_shows_only_what_changed_after_the_baseline() -> TestResult {
     with_repo("baseline", |repo| {
@@ -101,6 +108,29 @@ fn the_session_diff_shows_only_what_changed_after_the_baseline() -> TestResult {
         assert_eq!(
             git(repo, &["status", "--porcelain", "--", "fresh.txt"])?,
             "?? fresh.txt"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_change_of_the_same_size_within_the_index_timestamp_still_shows() -> TestResult {
+    with_repo("racy", |repo| {
+        git(repo, &["config", "core.trustctime", "false"])?;
+        let modified = UNIX_EPOCH + Duration::from_secs(RACY_SECS);
+        let story = repo.join("story.txt");
+        let index = repo.join(".git").join("index");
+        stamp(&story, modified)?;
+        git(repo, &["add", "story.txt"])?;
+        stamp(&index, modified)?;
+        let baseline = snapshot_tree(&HOST, repo)?;
+        fs::write(&story, ORIGINAL.replace("two", "TWO"))?;
+        stamp(&story, modified)?;
+        let diff = session_diff(&HOST, repo, &baseline)?;
+        assert_eq!(paths(&diff.files), [PathBuf::from("story.txt")]);
+        assert_eq!(
+            patch_of(&diff.files, "story.txt")?.status,
+            PatchStatus::Modified
         );
         Ok(())
     })
