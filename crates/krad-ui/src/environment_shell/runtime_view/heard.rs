@@ -187,8 +187,9 @@ impl EnvironmentShell {
             EventKind::AgentHooked(heard) => self.hook_heard(heard, cx),
             EventKind::ModelListFailed { error, .. } => self.model_list_failed(&error, cx),
             EventKind::AcpOffers(offers) => self.acp_offers_heard(&offers, cx),
-            EventKind::OpencodeTerminalState { terminal, state } => {
-                self.apply_opencode_state(&terminal.environment, terminal.terminal, state, cx);
+            EventKind::OpencodeTerminalState { terminal, state }
+            | EventKind::AntigravityTurnState { terminal, state } => {
+                self.apply_hooked_state(&terminal.environment, terminal.terminal, state, cx);
             }
             gateway
             @ (EventKind::GatewayChanged { .. } | EventKind::GatewayKeyForgotten { .. }) => {

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use super::config::SessionConfigOption;
 use super::ids::{AuthMethodId, ModeId, ModelId, SessionId};
 use super::lenient::readable_items;
+use super::meta::{AgentMeta, SessionMeta};
 
 const REDACTED: &str = "[REDACTED]";
 
@@ -76,6 +77,8 @@ pub struct AgentCapabilities {
     pub load_session: bool,
     pub prompt_capabilities: PromptCapabilities,
     pub mcp_capabilities: McpCapabilities,
+    #[serde(rename = "_meta")]
+    pub meta: AgentMeta,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,6 +188,8 @@ pub struct StdioMcpServer {
 pub struct NewSessionRequest {
     pub cwd: PathBuf,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionMeta>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -250,6 +250,7 @@ mod tests {
         node.choice = ChatChoice {
             model: crate::model::ModelId::parse("claude-fable-5-1[1m]"),
             effort: Some(crate::model::Effort::Max),
+            ..ChatChoice::default()
         };
         let back: TerminalNode = serde_json::from_value(serde_json::to_value(&node)?)?;
         assert_eq!(back.choice, node.choice);

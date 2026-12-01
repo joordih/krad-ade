@@ -156,7 +156,7 @@ impl Runtime {
                     .server(&spotted.link.host())
                     .ok_or(ErrorCode::Unavailable)?,
             }),
-            AgentPreset::Shell => Err(ErrorCode::Unsupported),
+            AgentPreset::Shell | AgentPreset::Antigravity => Err(ErrorCode::Unsupported),
         }
     }
 }

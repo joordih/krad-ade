@@ -102,6 +102,7 @@ impl EnvironmentShell {
             .pb(px(SPACE_1_5))
             .pt(px(SPACE_1))
             .children(structured.then(|| Self::attach_control(id, cx)))
+            .children(structured.then(|| self.voice_control(id, cx)))
             .child(Self::typed_key_tool(
                 (MENTION_PREFIX, id.as_u64()),
                 IconName::Mention,

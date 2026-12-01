@@ -62,7 +62,7 @@ impl EnvironmentShell {
             }));
     }
 
-    pub(super) fn apply_opencode_state(
+    pub(super) fn apply_hooked_state(
         &mut self,
         env: &EnvironmentName,
         id: TerminalId,

@@ -1,4 +1,4 @@
-use krad_domain::{AcpAuthMethodId, AcpConfigValue, AcpModeId, AcpModelId, ChatEvent};
+use krad_domain::{AcpAuthMethodId, AcpConfigValue, AcpEffort, AcpModeId, AcpModelId, ChatEvent};
 use tracing::{debug, info};
 
 use super::{AcpWanted, Flow, Worker, SIGN_IN_FAILED_TEXT, SIGN_IN_TIMEOUT};
@@ -31,12 +31,24 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn choose_wanted(&mut self) -> usize {
         let wanted = std::mem::take(&mut self.wanted);
         let mode = wanted.mode.filter(|mode| self.choose_mode(mode.clone()));
-        let options: Vec<(ConfigOptionId, AcpConfigValue)> = wanted
-            .options
+        let mut asked = wanted.options;
+        let effort = wanted
+            .effort
+            .map_or_default(|effort| AcpEffort::choose(&self.choices.others, effort));
+        let unasked: Vec<(ConfigOptionId, AcpConfigValue)> = effort
+            .into_iter()
+            .filter(|(option, _)| !asked.iter().any(|(taken, _)| taken == option))
+            .collect();
+        asked.extend(unasked);
+        let options: Vec<(ConfigOptionId, AcpConfigValue)> = asked
             .into_iter()
             .filter(|(option, value)| self.choose_option(option.clone(), value.clone()))
             .collect();
-        self.in_flight = AcpWanted { mode, options };
+        self.in_flight = AcpWanted {
+            mode,
+            options,
+            effort: None,
+        };
         self.overlay_in_flight();
         usize::from(self.in_flight.mode.is_some()) + self.in_flight.options.len()
     }

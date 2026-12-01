@@ -1,4 +1,4 @@
-use crate::acp::{is_claude_code_acp, AcpAgent};
+use crate::acp::{acp_keeping_history_of, is_claude_code_acp, AcpAgent};
 use crate::agent::AgentPreset;
 use crate::model::Effort;
 
@@ -35,13 +35,21 @@ impl AgentPreset {
             Self::Codex => Some(ChatPreference::Third),
             Self::Gateway => Some(ChatPreference::Fourth),
             Self::Acp(_) => Some(ChatPreference::AcpAgent),
-            Self::Shell => None,
+            Self::Shell | Self::Antigravity => None,
         }
     }
 
     #[must_use]
     pub fn has_structured_chat(self) -> bool {
         self.chat_preference().is_some()
+    }
+
+    #[must_use]
+    pub fn chat_harness(self) -> Self {
+        if self.has_structured_chat() {
+            return self;
+        }
+        acp_keeping_history_of(self).unwrap_or(self)
     }
 
     pub fn sort_by_chat_preference(presets: &mut [Self]) {
@@ -61,7 +69,7 @@ impl AgentPreset {
     pub const fn terminal_chat(self) -> Option<TerminalChat> {
         match self {
             Self::ClaudeCode => Some(TerminalChat::InPlace),
-            Self::Codex | Self::Opencode => Some(TerminalChat::Reopened),
+            Self::Codex | Self::Opencode | Self::Antigravity => Some(TerminalChat::Reopened),
             Self::Shell | Self::Gateway | Self::Acp(_) => None,
         }
     }
@@ -73,9 +81,12 @@ impl AgentPreset {
                 .iter()
                 .find(|agent| agent.id == id)
                 .and_then(|agent| agent.terminal.as_deref()),
-            Self::Shell | Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Gateway => {
-                self.program()
-            }
+            Self::Shell
+            | Self::ClaudeCode
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Gateway => self.program(),
         }
     }
 
@@ -88,7 +99,12 @@ impl AgentPreset {
     pub const fn reads_shared_skills(self) -> bool {
         match self {
             Self::ClaudeCode => true,
-            Self::Shell | Self::Codex | Self::Opencode | Self::Gateway | Self::Acp(_) => false,
+            Self::Shell
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Gateway
+            | Self::Acp(_) => false,
         }
     }
 
@@ -96,7 +112,12 @@ impl AgentPreset {
     pub const fn offered_efforts(self) -> &'static [Effort] {
         match self {
             Self::ClaudeCode => &Effort::ALL,
-            Self::Shell | Self::Codex | Self::Opencode | Self::Gateway | Self::Acp(_) => &[],
+            Self::Shell
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Gateway
+            | Self::Acp(_) => &[],
         }
     }
 
@@ -104,7 +125,12 @@ impl AgentPreset {
     pub const fn takes_settings_models(self) -> bool {
         match self {
             Self::ClaudeCode => true,
-            Self::Shell | Self::Codex | Self::Opencode | Self::Gateway | Self::Acp(_) => false,
+            Self::Shell
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Gateway
+            | Self::Acp(_) => false,
         }
     }
 
@@ -112,7 +138,12 @@ impl AgentPreset {
     pub const fn reports_account_usage(self) -> bool {
         match self {
             Self::ClaudeCode => true,
-            Self::Shell | Self::Codex | Self::Opencode | Self::Gateway | Self::Acp(_) => false,
+            Self::Shell
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Gateway
+            | Self::Acp(_) => false,
         }
     }
 
@@ -120,7 +151,12 @@ impl AgentPreset {
     pub const fn chats_through_gateway(self) -> bool {
         match self {
             Self::Gateway => true,
-            Self::Shell | Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Acp(_) => false,
+            Self::Shell
+            | Self::ClaudeCode
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Acp(_) => false,
         }
     }
 
@@ -128,7 +164,59 @@ impl AgentPreset {
     pub const fn attaches_to_server(self) -> bool {
         match self {
             Self::Opencode => true,
-            Self::Shell | Self::ClaudeCode | Self::Codex | Self::Gateway | Self::Acp(_) => false,
+            Self::Shell
+            | Self::ClaudeCode
+            | Self::Codex
+            | Self::Antigravity
+            | Self::Gateway
+            | Self::Acp(_) => false,
+        }
+    }
+
+    #[must_use]
+    pub const fn answers_slash_commands(self) -> bool {
+        match self {
+            Self::ClaudeCode => true,
+            Self::Shell
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Gateway
+            | Self::Acp(_) => false,
+        }
+    }
+
+    #[must_use]
+    pub const fn continues_terminal_with_chat_model(self) -> bool {
+        match self {
+            Self::Antigravity => true,
+            Self::Shell
+            | Self::ClaudeCode
+            | Self::Codex
+            | Self::Opencode
+            | Self::Gateway
+            | Self::Acp(_) => false,
+        }
+    }
+
+    #[must_use]
+    pub const fn resumes_with_its_own_model(self) -> bool {
+        match self {
+            Self::Antigravity => true,
+            Self::Shell
+            | Self::ClaudeCode
+            | Self::Codex
+            | Self::Opencode
+            | Self::Gateway
+            | Self::Acp(_) => false,
+        }
+    }
+
+    #[must_use]
+    pub const fn keeps_app_transcript(self) -> bool {
+        match self {
+            Self::Antigravity | Self::Acp(_) => true,
+            Self::Shell | Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Gateway => false,
         }
     }
 
@@ -136,7 +224,7 @@ impl AgentPreset {
     pub const fn worker_surface(self) -> WorkerSurface {
         match self {
             Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Acp(_) => WorkerSurface::Chat,
-            Self::Shell | Self::Gateway => WorkerSurface::Terminal,
+            Self::Shell | Self::Antigravity | Self::Gateway => WorkerSurface::Terminal,
         }
     }
 }
@@ -160,7 +248,9 @@ mod tests {
     const fn expected_terminal_chat(preset: AgentPreset) -> Option<TerminalChat> {
         match preset {
             AgentPreset::ClaudeCode => Some(TerminalChat::InPlace),
-            AgentPreset::Codex | AgentPreset::Opencode => Some(TerminalChat::Reopened),
+            AgentPreset::Codex | AgentPreset::Opencode | AgentPreset::Antigravity => {
+                Some(TerminalChat::Reopened)
+            }
             AgentPreset::Shell | AgentPreset::Gateway | AgentPreset::Acp(_) => None,
         }
     }
@@ -172,12 +262,12 @@ mod tests {
             | AgentPreset::Opencode
             | AgentPreset::Gateway
             | AgentPreset::Acp(_) => true,
-            AgentPreset::Shell => false,
+            AgentPreset::Shell | AgentPreset::Antigravity => false,
         }
     }
 
     #[test]
-    fn every_agent_harness_chats_and_only_its_terminal_shows_a_chat() {
+    fn every_agent_harness_but_antigravity_s_cli_chats_and_only_its_terminal_shows_a_chat() {
         for preset in every_preset() {
             assert_eq!(
                 preset.has_structured_chat(),
@@ -214,6 +304,7 @@ mod tests {
                 acp("codex-acp"),
                 acp("opencode"),
                 acp("gemini-cli"),
+                acp("antigravity"),
             ]
         );
     }
@@ -223,6 +314,10 @@ mod tests {
         let mut agents = built_in_acp_agents();
         assert_eq!(acp("codex-acp").terminal_command(&agents), Some("codex"));
         assert_eq!(AgentPreset::Codex.terminal_command(&agents), Some("codex"));
+        assert_eq!(
+            AgentPreset::Antigravity.terminal_command(&agents),
+            Some("agy")
+        );
         assert_eq!(AgentPreset::Gateway.terminal_command(&agents), None);
         assert_eq!(acp("gemini").terminal_command(&agents), None);
         for agent in &mut agents {
@@ -239,6 +334,7 @@ mod tests {
                 AgentPreset::Shell
                 | AgentPreset::Codex
                 | AgentPreset::Opencode
+                | AgentPreset::Antigravity
                 | AgentPreset::Gateway
                 | AgentPreset::Acp(_) => false,
             };
@@ -258,6 +354,7 @@ mod tests {
                 | AgentPreset::ClaudeCode
                 | AgentPreset::Codex
                 | AgentPreset::Opencode
+                | AgentPreset::Antigravity
                 | AgentPreset::Acp(_) => false,
             };
             assert_eq!(preset.chats_through_gateway(), gateway, "{preset:?}");
@@ -272,6 +369,7 @@ mod tests {
                 AgentPreset::Shell
                 | AgentPreset::ClaudeCode
                 | AgentPreset::Codex
+                | AgentPreset::Antigravity
                 | AgentPreset::Gateway
                 | AgentPreset::Acp(_) => false,
             };
@@ -280,16 +378,67 @@ mod tests {
     }
 
     #[test]
-    fn every_agent_worker_opens_as_a_chat() {
+    fn only_antigravity_and_acp_agents_keep_their_transcript_in_the_app() {
+        for preset in every_preset() {
+            let kept = matches!(preset, AgentPreset::Antigravity | AgentPreset::Acp(_));
+            assert_eq!(preset.keeps_app_transcript(), kept, "{preset:?}");
+        }
+    }
+
+    #[test]
+    fn only_claude_code_answers_a_slash_command_with_a_turn() {
+        for preset in every_preset() {
+            assert_eq!(
+                preset.answers_slash_commands(),
+                preset == AgentPreset::ClaudeCode,
+                "{preset:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_antigravity_resumes_with_the_model_its_conversation_had() {
+        for preset in every_preset() {
+            let antigravity = preset == AgentPreset::Antigravity;
+            assert_eq!(
+                preset.resumes_with_its_own_model(),
+                antigravity,
+                "{preset:?}"
+            );
+            assert_eq!(
+                preset.continues_terminal_with_chat_model(),
+                antigravity,
+                "{preset:?}"
+            );
+            assert_eq!(preset.effort_flag().is_some(), antigravity, "{preset:?}");
+        }
+    }
+
+    #[test]
+    fn every_agent_worker_opens_as_a_chat_but_antigravity_s_own_cli_stays_a_terminal() {
         for preset in every_preset() {
             let surface = match preset {
                 AgentPreset::ClaudeCode
                 | AgentPreset::Codex
                 | AgentPreset::Opencode
                 | AgentPreset::Acp(_) => WorkerSurface::Chat,
-                AgentPreset::Shell | AgentPreset::Gateway => WorkerSurface::Terminal,
+                AgentPreset::Shell | AgentPreset::Antigravity | AgentPreset::Gateway => {
+                    WorkerSurface::Terminal
+                }
             };
             assert_eq!(preset.worker_surface(), surface, "{preset:?}");
+        }
+    }
+
+    #[test]
+    fn an_antigravity_chat_runs_over_acp_and_every_other_harness_chats_as_itself() {
+        assert_eq!(AgentPreset::Antigravity.chat_harness(), acp("antigravity"));
+        assert!(!AgentPreset::Antigravity.has_structured_chat());
+        for preset in every_preset()
+            .into_iter()
+            .filter(|preset| *preset != AgentPreset::Antigravity)
+        {
+            assert_eq!(preset.chat_harness(), preset, "{preset:?}");
         }
     }
 }

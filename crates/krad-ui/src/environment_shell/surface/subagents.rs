@@ -166,7 +166,8 @@ impl EnvironmentShell {
                 home: subagents.home.clone(),
                 conversation: subagents.conversation.clone(),
             },
-            AgentPreset::Codex
+            AgentPreset::Antigravity
+            | AgentPreset::Codex
             | AgentPreset::Opencode
             | AgentPreset::Shell
             | AgentPreset::Acp(_) => return Look::Idle,

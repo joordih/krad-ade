@@ -1,6 +1,6 @@
 use krad_domain::{
     AgentPreset, AgentState, BufferVersion, DirEntry, EnvironmentName, HarnessHealth, Host,
-    HostPlatform, ModelOffer, PlanUsage, UsageFailure,
+    HostPlatform, ModelOffer, PlanUsage, ResumeId, UsageFailure,
 };
 use krad_host::HostError;
 use krad_protocol::{AgentRef, Answer, BufferId, HealthPlace, RequestId};
@@ -99,6 +99,18 @@ pub(crate) enum JobDone {
     OpencodeTerminal {
         terminal: AgentRef,
         state: AgentState,
+    },
+    AntigravitySnapshot {
+        terminal: AgentRef,
+        present: Option<Vec<ResumeId>>,
+    },
+    AntigravityFound {
+        terminal: AgentRef,
+        resume: Option<ResumeId>,
+    },
+    AntigravityTurn {
+        terminal: AgentRef,
+        state: Option<AgentState>,
     },
     SignInEnvRead(SignInEnvRead),
     HostAgentsFound(AgentsFound),

@@ -20,6 +20,7 @@ mod java_engine;
 mod languages;
 mod material;
 mod mcp;
+mod microphone;
 mod navigation;
 mod notifications;
 mod page;

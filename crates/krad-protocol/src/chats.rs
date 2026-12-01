@@ -84,6 +84,9 @@ pub enum ChatCommand {
     Interrupt {
         chat: AgentRef,
     },
+    CancelQuotaWait {
+        chat: AgentRef,
+    },
     Rewind {
         chat: AgentRef,
         index: usize,
@@ -175,6 +178,7 @@ impl ChatCommand {
             | Self::Unqueue { chat, .. }
             | Self::ShowEarlier { chat }
             | Self::Interrupt { chat }
+            | Self::CancelQuotaWait { chat }
             | Self::Rewind { chat, .. }
             | Self::SetModel { chat, .. }
             | Self::SetEffort { chat, .. }
@@ -265,6 +269,12 @@ pub struct ChatState {
     pub working: bool,
     pub alive: bool,
     pub resume: Option<ResumeId>,
+    #[serde(default)]
+    #[cfg_attr(
+        feature = "ts",
+        ts(as = "Option<krad_domain::ts_shapes::SerdeSystemTime>")
+    )]
+    pub resume_at: Option<SystemTime>,
     pub model: Option<String>,
     pub chosen_model: Option<ModelId>,
     pub effort: Option<Effort>,
@@ -304,6 +314,7 @@ impl ChatState {
             working: false,
             alive: false,
             resume: None,
+            resume_at: None,
             model: None,
             chosen_model: None,
             effort: None,

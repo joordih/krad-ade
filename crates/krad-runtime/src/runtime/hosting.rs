@@ -203,6 +203,15 @@ impl Runtime {
             JobDone::OpencodeTerminal { terminal, state } => {
                 self.opencode_terminal_state(terminal, state);
             }
+            JobDone::AntigravitySnapshot { terminal, present } => {
+                self.antigravity_snapshot(terminal, present);
+            }
+            JobDone::AntigravityFound { terminal, resume } => {
+                self.antigravity_found(&terminal, resume);
+            }
+            JobDone::AntigravityTurn { terminal, state } => {
+                self.antigravity_turn(terminal, state);
+            }
             JobDone::SignInEnvRead(read) => self.sign_in_env_read(read),
             JobDone::HostAgentsFound(found) => {
                 self.hosts.agents_found(found, &mut self.outbox);

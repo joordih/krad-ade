@@ -12,6 +12,7 @@ use crate::file_icon::FileIconColors;
 use crate::font::{lenient_font, FontChoice};
 use crate::gateway::GatewaySettings;
 use crate::gitlab::GitlabSettings;
+use crate::harness::OfferedTwin;
 use crate::host_timeouts::HostTimeouts;
 use crate::hue::Hue;
 use crate::ids::EnvironmentName;
@@ -28,6 +29,7 @@ use crate::theme_tuning::{EnvironmentThemes, ThemeTuning};
 use crate::toast::ToastSettings;
 use crate::toolchain::ToolchainActivation;
 use crate::usage::SpendSettings;
+use crate::voice::VoiceSettings;
 use crate::worktree_settings::WorktreeSettings;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -260,6 +262,8 @@ pub struct Settings {
     pub chat_defaults: HashMap<AgentPreset, ChatChoice>,
     #[serde(default, skip_serializing_if = "ModelPreferences::is_empty")]
     pub model_preferences: ModelPreferences,
+    #[serde(default, skip_serializing_if = "VoiceSettings::is_default")]
+    pub voice: VoiceSettings,
     #[serde(default, skip_serializing_if = "GitlabSettings::is_empty")]
     pub gitlab: GitlabSettings,
     #[serde(default, skip_serializing_if = "GatewaySettings::is_empty")]
@@ -268,6 +272,8 @@ pub struct Settings {
     pub mcp: McpSettings,
     #[serde(default, skip_serializing_if = "AcpSettings::is_empty")]
     pub acp: AcpSettings,
+    #[serde(default, skip_serializing_if = "OfferedTwin::is_native")]
+    pub offered_twin: OfferedTwin,
     #[serde(default)]
     pub window_material: WindowMaterial,
     #[serde(default, skip_serializing_if = "WindowTint::is_default")]
@@ -590,6 +596,7 @@ mod tests {
             ChatChoice {
                 model: ModelId::parse("gpt-6.1-sol"),
                 effort: Some(crate::model::Effort::Ultra),
+                ..ChatChoice::default()
             },
         );
         let back: Settings = serde_json::from_str(&serde_json::to_string(&settings)?)?;
@@ -682,6 +689,20 @@ mod tests {
             !unchanged.contains("harness_models"),
             "untouched lists stay out of the file"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn claude_code_runs_on_its_cli_until_acp_is_switched_on() -> serde_json::Result<()> {
+        let old: Settings = serde_json::from_str(r#"{"appearance":"Dark"}"#)?;
+        assert_eq!(old.offered_twin, OfferedTwin::Native);
+        assert!(!serde_json::to_string(&Settings::default())?.contains("offered_twin"));
+        let over_acp = Settings {
+            offered_twin: OfferedTwin::Acp,
+            ..Settings::default()
+        };
+        let stored: Settings = serde_json::from_str(&serde_json::to_string(&over_acp)?)?;
+        assert_eq!(stored.offered_twin, OfferedTwin::Acp);
         Ok(())
     }
 

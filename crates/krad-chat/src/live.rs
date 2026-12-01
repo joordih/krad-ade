@@ -151,7 +151,7 @@ pub enum ChatBackend {
     Codex(LiveConfig),
     Opencode(Arc<OpencodeServer>, LiveConfig),
     Gateway(GatewayAccess, EngineConfig),
-    Acp(AcpConfig),
+    Acp(Box<AcpConfig>),
 }
 
 /// # Errors
@@ -171,7 +171,7 @@ pub fn start_chat(
         ChatBackend::Gateway(access, config) => {
             Box::new(spawn_engine(access, config, session, sink))
         }
-        ChatBackend::Acp(config) => Box::new(spawn_acp(config, session, sink)),
+        ChatBackend::Acp(config) => Box::new(spawn_acp(*config, session, sink)),
     };
     Ok(LiveChat { harness })
 }

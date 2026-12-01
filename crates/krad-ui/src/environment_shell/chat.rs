@@ -20,4 +20,5 @@ pub(super) struct ChatState {
     files: file_index::FileSearches,
     skills: Option<Vec<Skill>>,
     pub(super) hosted: super::surface::HostedPlaces,
+    pub(super) voice: super::voice::Voice,
 }

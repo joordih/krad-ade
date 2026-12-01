@@ -159,6 +159,14 @@ impl EnvironmentShell {
         for choice in choices {
             self.choose_acp(id, choice, cx);
         }
+        if let Some(structured) = self
+            .envs
+            .get_mut(&self.active)
+            .and_then(|live| live.chats.get_mut(&id))
+            .and_then(|view| view.chat.structured_mut())
+        {
+            structured.effort = Some(effort);
+        }
         true
     }
 
@@ -193,6 +201,10 @@ impl EnvironmentShell {
         if !structured.acp.chose(&choice) {
             return;
         }
+        let chosen_mode = match &choice {
+            AcpChoice::Mode(mode) => Some(mode.clone()),
+            AcpChoice::Option(..) => None,
+        };
         self.post_runtime_chat(&place, id, |chat| match choice {
             AcpChoice::Mode(mode) => ChatCommand::SetAcpMode { chat, mode },
             AcpChoice::Option(option, value) => ChatCommand::SetAcpOption {
@@ -201,6 +213,9 @@ impl EnvironmentShell {
                 value,
             },
         });
+        if let (Some(local), Some(mode)) = (place.local().cloned(), chosen_mode) {
+            self.remember_agent_mode(&local, id, &mode, cx);
+        }
         cx.notify();
     }
 }

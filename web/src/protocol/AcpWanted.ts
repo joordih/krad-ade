@@ -2,5 +2,6 @@
 import type { AcpConfigOptionId } from "./AcpConfigOptionId";
 import type { AcpConfigValue } from "./AcpConfigValue";
 import type { AcpModeId } from "./AcpModeId";
+import type { Effort } from "./Effort";
 
-export type AcpWanted = { mode: AcpModeId | null, options: Array<[AcpConfigOptionId, AcpConfigValue]>, };
+export type AcpWanted = { mode: AcpModeId | null, options: Array<[AcpConfigOptionId, AcpConfigValue]>, effort: Effort | null, };

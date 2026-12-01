@@ -36,6 +36,7 @@ use crate::workers::Workers;
 
 mod acp_listing;
 mod agent_commands;
+mod antigravity;
 mod archive_files;
 mod batches;
 mod bus_git;
@@ -122,6 +123,7 @@ pub struct Runtime {
     bus: Option<Bus>,
     events: AppEvents,
     attention: Attention,
+    antigravity: antigravity::Antigravity,
     jobs: Jobs,
     health: Health,
     usage: Usage,

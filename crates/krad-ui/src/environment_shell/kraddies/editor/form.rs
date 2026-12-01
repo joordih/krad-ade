@@ -202,7 +202,9 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let agents = self.kraddie_agents(cx);
-        let chosen = editor.harness.as_offered(&agents);
+        let chosen = editor
+            .harness
+            .as_offered(&agents, self.runtime.settings.offered_twin);
         agents
             .into_iter()
             .enumerate()

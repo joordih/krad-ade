@@ -301,6 +301,8 @@ fn acp_start() -> Result<krad_runtime::ChatStart, Box<dyn std::error::Error>> {
         buffers: Arc::new(NoBuffers),
         model: None,
         wanted: AcpWanted::default(),
+        system_prompt: None,
+        trusted_commands: Vec::new(),
     };
     Ok(start_with(
         harness,

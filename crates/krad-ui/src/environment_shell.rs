@@ -92,6 +92,7 @@ mod toolchains;
 mod top_bar;
 mod usage_bar;
 mod variants;
+mod voice;
 mod window_close;
 mod work_mode;
 mod workers;

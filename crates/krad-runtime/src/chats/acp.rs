@@ -64,7 +64,7 @@ impl AcpChat {
             Secrets::Read(Ok(secrets)) => {
                 config.agent.secrets.clone_from(secrets);
                 config.wanted = self.wanted.clone();
-                Ok(ChatBackend::Acp(config))
+                Ok(ChatBackend::Acp(Box::new(config)))
             }
             Secrets::Read(Err(problem)) => Err(Unready::Problem(problem.clone())),
             Secrets::Reading => Err(Unready::Waiting),

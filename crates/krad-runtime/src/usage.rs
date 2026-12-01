@@ -88,6 +88,10 @@ impl Usage {
         self.readings.contains_key(key)
     }
 
+    pub(crate) fn usage(&self, key: &UsageKey) -> Option<&PlanUsage> {
+        self.readings.get(key).and_then(UsageReading::usage)
+    }
+
     pub(crate) fn place(
         &mut self,
         place: Option<UsagePlace>,

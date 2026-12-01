@@ -9,6 +9,7 @@ const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const TOO_LARGE_TEXT: &str = "This file is larger than 2 MB, too large to edit here.";
 const NOT_TEXT_TEXT: &str = "This file is not UTF-8 text.";
 const UNEXPECTED_TEXT: &str = "The runtime answered something else.";
+const IMAGE_TOO_LARGE_TEXT: &str = "This image is larger than 64 MB, too large to show here.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DiskChange {
@@ -37,6 +38,7 @@ pub(super) struct ReadFile {
 #[derive(Debug)]
 pub(super) enum ReadError {
     TooLarge,
+    ImageTooLarge,
     NotText,
     Io(String),
 }
@@ -45,6 +47,7 @@ impl ReadError {
     pub(super) fn text(&self) -> &str {
         match self {
             Self::TooLarge => TOO_LARGE_TEXT,
+            Self::ImageTooLarge => IMAGE_TOO_LARGE_TEXT,
             Self::NotText => NOT_TEXT_TEXT,
             Self::Io(reason) => reason,
         }

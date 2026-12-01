@@ -45,6 +45,12 @@ impl ResetTime {
     }
 }
 
+impl From<ResetTime> for SystemTime {
+    fn from(reset: ResetTime) -> Self {
+        Self::UNIX_EPOCH + Duration::from_secs(reset.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +99,10 @@ mod tests {
         let later = SystemTime::UNIX_EPOCH + Duration::from_secs(400);
         assert_eq!(reset.left(later), Duration::ZERO);
         assert_eq!(ResetTime::from_epoch_millis(5_500), ResetTime(5));
+        assert_eq!(
+            SystemTime::from(reset),
+            SystemTime::UNIX_EPOCH + Duration::from_secs(100)
+        );
         assert_eq!(
             ResetTime(u64::MAX).left(now),
             Duration::from_secs(u64::MAX - 40)

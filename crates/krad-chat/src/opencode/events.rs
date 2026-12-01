@@ -1,10 +1,11 @@
 use krad_domain::{
-    line_diff, ChatEvent, FileEdit, ModelId, PermissionMode, ReportedUsage, TokenUsage, ToolCall,
-    ToolKind, ToolUseId, UsageReport, UsdCost,
+    line_diff, ChatEvent, FileEdit, LimitAlert, LimitStatus, ModelId, PermissionMode,
+    ReportedUsage, TokenUsage, ToolCall, ToolKind, ToolUseId, UsageReport, UsdCost,
 };
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::time::SystemTime;
 
 use super::ask::{form_ask, permission_ask, FormInfo};
 use super::tools::{harness_tool, PLAN_AGENT};
@@ -19,6 +20,7 @@ const OLD_KEY: &str = "oldString";
 const NEW_KEY: &str = "newString";
 const CONTENT_KEY: &str = "content";
 const UNKNOWN_FAILURE: &str = "opencode reported an error";
+const TOO_MANY_REQUESTS: u16 = 429;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -148,6 +150,28 @@ impl StepEnded {
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct Failure {
     message: Option<String>,
+    #[serde(default)]
+    status: Option<u16>,
+}
+
+impl Failure {
+    fn events(&self, now: SystemTime) -> Vec<LiveEvent> {
+        let limit = (self.status == Some(TOO_MANY_REQUESTS)).then_some(LiveEvent::Limit(Some(
+            LimitAlert {
+                status: LimitStatus::Reached,
+                resets_at: None,
+                heard_at: now,
+            },
+        )));
+        let message = self
+            .message
+            .clone()
+            .unwrap_or_else(|| UNKNOWN_FAILURE.to_owned());
+        limit
+            .into_iter()
+            .chain([LiveEvent::Chat(ChatEvent::Error(message))])
+            .collect()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -352,13 +376,7 @@ impl Translator {
             ServerEvent::Succeeded(_) | ServerEvent::Interrupted(_) => {
                 vec![LiveEvent::Chat(ChatEvent::Done)]
             }
-            ServerEvent::Failed(failed) => vec![LiveEvent::Chat(ChatEvent::Error(
-                failed
-                    .error
-                    .message
-                    .clone()
-                    .unwrap_or_else(|| UNKNOWN_FAILURE.to_owned()),
-            ))],
+            ServerEvent::Failed(failed) => failed.error.events(SystemTime::now()),
             ServerEvent::AgentSelected(selected) => {
                 let planning = selected.agent == PLAN_AGENT;
                 let mode = match self.mode {

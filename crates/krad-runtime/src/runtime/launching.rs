@@ -217,7 +217,11 @@ impl Runtime {
             attached,
             after_start,
         } = resolved;
+        let harness = launched.harness;
         self.outbox.push(EventKind::TerminalLaunched(launched));
+        if harness == Some(AgentPreset::Antigravity) {
+            self.note_antigravity_start(terminal.clone());
+        }
         let shared = self.launches.view(terminal.clone());
         self.terminals
             .open(terminal.clone(), launch, shared, &mut self.outbox);

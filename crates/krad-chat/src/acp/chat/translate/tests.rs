@@ -172,3 +172,33 @@ fn a_session_cost_in_dollars_is_its_running_total_and_another_currency_is_left_o
     })));
     assert_eq!(spent(euros), []);
 }
+
+#[test]
+fn a_command_whose_input_has_no_known_key_shows_its_title_and_asks_with_it() {
+    let mut translator = translator();
+    let called = translator.translate(update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "c9", "title": "echo hola", "kind": "execute",
+        "status": "in_progress", "rawInput": {"CommandLine": "echo hola", "WaitMsBeforeAsync": 5000}
+    })));
+    let shown = tools(&called);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].summary, "echo hola");
+    let asked = translator.asked_tool(
+        &serde_json::from_value(json!({
+            "toolCallId": "c9", "status": "pending", "kind": "execute", "title": "echo hola"
+        }))
+        .unwrap_or_else(|error| unreachable!("a valid tool call: {error}")),
+    );
+    assert_eq!(asked.summary, "echo hola");
+}
+
+#[test]
+fn a_tool_shown_by_its_name_keeps_an_empty_summary() {
+    let mut translator = translator();
+    let called = translator.translate(update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "c10", "title": "browser", "kind": "other", "status": "in_progress"
+    })));
+    let shown = tools(&called);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].summary, "");
+}

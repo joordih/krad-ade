@@ -101,9 +101,14 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
         }
         LiveEvent::Spent(report) => work.outbox.push(Chats::spent(chat, report)),
         LiveEvent::Usage(usage) => usage_heard(chat, UsageNews::Read { usage }, work),
-        LiveEvent::Limit(alert) => usage_heard(chat, UsageNews::Alert { alert }, work),
+        LiveEvent::Limit(alert) => {
+            if let Some(alert) = alert {
+                super::quota::heard(chat, alert);
+            }
+            usage_heard(chat, UsageNews::Alert { alert }, work);
+        }
         LiveEvent::Refused(_) => {}
-        LiveEvent::Chat(event) => return hear_chat(chat, event, refused, work.outbox),
+        LiveEvent::Chat(event) => return hear_chat(chat, event, refused, work),
     }
     Outcome::Applied
 }
@@ -112,7 +117,7 @@ fn hear_chat(
     chat: &mut Chat,
     event: ChatEvent,
     refused: Option<ResumeRefused>,
-    outbox: &mut Vec<EventKind>,
+    work: &mut ChatWork<'_>,
 ) -> Outcome {
     match event {
         ChatEvent::Session(resume) => chat.session_reported(resume),
@@ -122,26 +127,28 @@ fn hear_chat(
         ChatEvent::ContextWindow(window) => chat.context.window = Some(window),
         ChatEvent::TurnStarted => {
             if chat.opens_turn() {
-                chat.fold(&ChatEntry::Event(ChatEvent::TurnStarted), outbox);
+                chat.fold(&ChatEntry::Event(ChatEvent::TurnStarted), work.outbox);
             }
         }
         event @ (ChatEvent::Done | ChatEvent::Error(_)) => {
             if let Some(batch) = refused.and_then(|refused| chat.retries(&refused)) {
                 return Outcome::Retry(batch, event);
             }
+            let failed = matches!(&event, ChatEvent::Error(_));
             let ended = chat.live().is_none();
             if chat.closes_turn(ended) {
-                chat.cancel_asks(outbox);
-                chat.fold(&ChatEntry::Event(event), outbox);
+                chat.cancel_asks(work.outbox);
+                chat.fold(&ChatEntry::Event(event), work.outbox);
+                super::quota::turn_ended(chat, failed, work);
             } else if let ChatEvent::Error(error) = event {
                 chat.problem = Some(error);
             }
         }
         ChatEvent::Prompted(point) => {
-            checkpoints::prompted(chat, &point, outbox);
-            chat.fold(&ChatEntry::Event(ChatEvent::Prompted(point)), outbox);
+            checkpoints::prompted(chat, &point, work.outbox);
+            chat.fold(&ChatEntry::Event(ChatEvent::Prompted(point)), work.outbox);
         }
-        event => chat.fold(&ChatEntry::Event(event), outbox),
+        event => chat.fold(&ChatEntry::Event(event), work.outbox),
     }
     Outcome::Applied
 }

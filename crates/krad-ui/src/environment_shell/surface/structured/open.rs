@@ -92,16 +92,23 @@ impl EnvironmentShell {
         let explicit = ChatChoice {
             model: choices.model,
             effort: choices.effort,
+            mode,
+            agent_mode: None,
         };
         let choice = self.restored_choice(env, id, harness, explicit, cx);
         self.keep_choice(env, id, choice.clone(), cx);
+        let acp = AcpWanted {
+            mode: choice.agent_mode,
+            effort: choice.effort,
+            ..AcpWanted::default()
+        };
         let start = ChatOpen {
             harness,
             model: choice.model,
             effort: choice.effort,
-            permission_mode: mode,
+            permission_mode: choice.mode,
             mcp_servers: choices.mcp_servers,
-            acp: AcpWanted::default(),
+            acp,
             session,
             messages: Vec::new(),
             notices: Vec::new(),
@@ -189,6 +196,7 @@ impl EnvironmentShell {
         let Some(mirror) = self.runtime.chats.get(&place.chat(id)).cloned() else {
             return;
         };
+        let fresh = mirror.state.resume.is_none();
         let (input, events) = Self::chat_input(id, window, cx);
         let structured = mirrored_structured(&mirror);
         let harness = structured.harness;
@@ -202,6 +210,9 @@ impl EnvironmentShell {
         if let AgentPreset::Acp(agent) = harness {
             self.seed_acp_chats(cx);
             self.list_acp_models(agent, cx);
+        }
+        if fresh && place.local().is_some() {
+            self.list_offered_acp_models(cx);
         }
         let summary = mirrored_summary(place, id, mirror);
         self.runtime_chats_replaced(RuntimeId::Local, vec![summary], cx);

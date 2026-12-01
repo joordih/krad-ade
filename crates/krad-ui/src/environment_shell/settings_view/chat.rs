@@ -1,7 +1,7 @@
 use gpui_kit::{
     div, px, AnyElement, Context, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
 };
-use krad_domain::{ArchiveRetention, CodeTools, ComposerHeight, ExtensionTools};
+use krad_domain::{ArchiveRetention, CodeTools, ComposerHeight, ExtensionTools, VoiceModel};
 
 use super::super::dialog_parts::{segment, SegmentSize};
 use super::{form_row, panel_card, segmented_track, EnvironmentShell, SWATCH_GAP};
@@ -22,6 +22,9 @@ const COMPOSER_HEIGHT_HINT: &str = "How tall the chat composer may grow as you w
 const RETENTION_PREFIX: &str = "archive-retention";
 const RETENTION_LABEL: &str = "Keep archived";
 const RETENTION_HINT: &str = "How long each group's Archive keeps closed sessions and chats so they can be reopened. Deleting removes only what the app keeps, never the harness's own conversations. Not at all deletes them on close.";
+const VOICE_MODEL_PREFIX: &str = "voice-model";
+const VOICE_MODEL_LABEL: &str = "Dictation model";
+const VOICE_MODEL_HINT: &str = "Whisper runs on this computer and is downloaded the first time you dictate: Small (190 MB) is quick, Large v3 Turbo (574 MB) is the most accurate in most languages but slower without a GPU.";
 const CODE_TOOLS_HINT: &str = "Agents the app starts can ask the editor's language servers for diagnostics, definitions, references and renames. Applies to agents started after the change.";
 
 impl EnvironmentShell {
@@ -36,7 +39,12 @@ impl EnvironmentShell {
             pal,
         );
         let composer_card = panel_card(
-            vec![self.composer_height_row(cx), self.archive_retention_row(cx)],
+            vec![
+                self.composer_height_row(cx),
+                self.voice_model_row(cx),
+                self.microphone_row(cx),
+                self.archive_retention_row(cx),
+            ],
             pal,
         );
         let spending_card = self.spending_card(cx);
@@ -147,6 +155,34 @@ impl EnvironmentShell {
             segmented,
             pal,
         )
+    }
+
+    fn voice_model_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let pal = palette(cx);
+        let current = self.runtime.settings.voice.model;
+        let segments = VoiceModel::ALL.map(|model| {
+            segment(
+                (VOICE_MODEL_PREFIX, model as u64),
+                model.display_name(),
+                None,
+                current == model,
+                SegmentSize::Compact,
+                pal,
+                cx,
+            )
+            .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                this.set_voice_model(model, cx);
+            }))
+        });
+        let segmented = segmented_track(pal).children(segments).into_any_element();
+        form_row(VOICE_MODEL_LABEL, Some(VOICE_MODEL_HINT), segmented, pal)
+    }
+
+    fn set_voice_model(&mut self, model: VoiceModel, cx: &mut Context<Self>) {
+        if self.runtime.settings.voice.model == model {
+            return;
+        }
+        self.edit_settings(cx, |settings| settings.voice.model = model);
     }
 
     fn archive_retention_row(&self, cx: &mut Context<Self>) -> AnyElement {

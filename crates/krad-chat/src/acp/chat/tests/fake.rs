@@ -148,6 +148,8 @@ impl Started {
     }
 }
 
+pub(super) const TRUSTED_COMMAND: &str = "krad-ade-agents";
+
 pub(super) fn start(session: &LiveSession) -> Started {
     start_wanting(session, None)
 }
@@ -160,6 +162,24 @@ pub(super) fn start_choosing(
     session: &LiveSession,
     model: Option<AcpModelId>,
     wanted: AcpWanted,
+) -> Started {
+    start_with(session, model, wanted, None)
+}
+
+pub(super) fn start_instructed(session: &LiveSession, instructions: &str) -> Started {
+    start_with(
+        session,
+        None,
+        AcpWanted::default(),
+        Some(instructions.to_owned()),
+    )
+}
+
+fn start_with(
+    session: &LiveSession,
+    model: Option<AcpModelId>,
+    wanted: AcpWanted,
+    instructions: Option<String>,
 ) -> Started {
     let pipe = || std::io::pipe().unwrap_or_else(|error| unreachable!("no pipe: {error}"));
     let (agent_in, client_out) = pipe();
@@ -182,6 +202,8 @@ pub(super) fn start_choosing(
         mcp: Vec::new(),
         model,
         wanted,
+        instructions,
+        trusted: vec![TRUSTED_COMMAND.to_owned()],
     };
     let buffers = Arc::new(FakeBuffers::default());
     let serving = Serving {

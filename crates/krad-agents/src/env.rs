@@ -379,7 +379,7 @@ mod tests {
     fn the_guides_name_every_agent_program_and_the_suggested_waits() {
         let member = guide(CLI_PROGRAM);
         for line in [
-            "krad-ade-agents spawn --agent <claude|codex|opencode|acp-agent-id> [--worktree <name>]",
+            "krad-ade-agents spawn --agent <claude|codex|opencode|agy|acp-agent-id> [--worktree <name>]",
             "will be removed in the next agents API version (v2).",
             "Example: krad-ade-agents read 4 --lines 40",
             "Follow it with krad-ade-agents wait <id> --timeout 900",
@@ -395,7 +395,7 @@ mod tests {
         }
         let lead = orchestrator_guide(CLI_PROGRAM);
         for line in [
-            "krad-ade-agents spawn --agent <claude|codex|opencode|acp-agent-id> [--worktree <name>]",
+            "krad-ade-agents spawn --agent <claude|codex|opencode|agy|acp-agent-id> [--worktree <name>]",
             "krad-ade-agents wait <id> --timeout 1500",
             "krad-ade-agents read <id> --lines 80",
             "krad-ade-agents list [--all]",

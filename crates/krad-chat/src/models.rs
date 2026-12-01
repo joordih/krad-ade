@@ -109,10 +109,12 @@ pub fn acp_offers(
         buffers: Arc::new(NoBuffers),
         model: None,
         wanted: AcpWanted::default(),
+        system_prompt: None,
+        trusted_commands: Vec::new(),
     };
     let (sender, receiver) = channel();
     let chat = start_chat(
-        ChatBackend::Acp(config),
+        ChatBackend::Acp(Box::new(config)),
         &LiveSession::Start(new_session_id()),
         move |event| {
             if let Some(heard) = heard(event) {

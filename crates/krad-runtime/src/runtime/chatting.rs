@@ -30,6 +30,7 @@ impl Runtime {
             opencode: &mut self.opencode,
             outbox: &mut self.outbox,
             effects: &mut effects,
+            usage: &self.usage,
             facts: LaunchFacts {
                 settings: &self.settings.current,
                 environments: &self.environments,

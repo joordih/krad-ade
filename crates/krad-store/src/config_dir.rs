@@ -7,6 +7,7 @@ const APPDATA_VAR: &str = "APPDATA";
 const CONFIG_FALLBACK_DIR: &str = ".config";
 const GATEWAY_SESSIONS_DIR: &str = "gateway-sessions";
 const ACP_ADAPTERS_DIR: &str = "acp-adapters";
+const VOICE_MODELS_DIR: &str = "voice-models";
 
 pub const APP_NAME: &str = "krad-ade";
 
@@ -29,6 +30,11 @@ pub fn gateway_sessions_dir() -> Option<PathBuf> {
 #[must_use]
 pub fn acp_adapters_dir() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join(ACP_ADAPTERS_DIR))
+}
+
+#[must_use]
+pub fn voice_models_dir() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join(VOICE_MODELS_DIR))
 }
 
 pub(crate) fn non_empty_var(name: &str) -> Option<OsString> {

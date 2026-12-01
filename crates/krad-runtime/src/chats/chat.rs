@@ -1,7 +1,7 @@
 use krad_chat::{new_session_id, LiveChat, LiveSession, ResumeRefused, SlashCommand, ToolAsk};
 use krad_domain::{
     fold_entry, fold_prompt, AgentPreset, AskVerdict, ChatEntry, ChatLogChange, ChatMessage,
-    ChatOrigin, CommandOffer, GitObjectId, Mention, Prompt, ResumeId,
+    ChatOrigin, CommandOffer, GitObjectId, Mention, Prompt, QuotaHold, ResumeId,
 };
 use krad_protocol::{AgentRef, ChatAskId, ChatContext, ChatState, EventKind};
 use krad_store::AcpTranscript;
@@ -87,6 +87,7 @@ pub(super) struct Chat {
     pub(super) asks: BTreeMap<ChatAskId, ToolAsk>,
     pub(super) rewinding: Option<Rewinding>,
     pub(super) resume: Option<ResumeId>,
+    pub(super) quota: QuotaHold,
     pub(super) model: Option<String>,
     pub(super) context: ChatContext,
     pub(super) problem: Option<String>,
@@ -146,6 +147,7 @@ impl Chat {
             asks: BTreeMap::new(),
             rewinding: None,
             resume,
+            quota: QuotaHold::default(),
             model: None,
             context: ChatContext::default(),
             problem: None,
@@ -170,6 +172,7 @@ impl Chat {
             working: self.working,
             alive: self.live.as_ref().is_some_and(LiveChat::is_alive),
             resume: self.resume.clone(),
+            resume_at: self.quota.resume_at(),
             model: self.model.clone(),
             chosen_model: self.choices.model.clone(),
             effort: self.choices.effort,

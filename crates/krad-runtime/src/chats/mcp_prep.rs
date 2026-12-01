@@ -63,6 +63,7 @@ fn needs_mcp(chat: &Chat) -> bool {
         AgentPreset::ClaudeCode
         | AgentPreset::Codex
         | AgentPreset::Opencode
+        | AgentPreset::Antigravity
         | AgentPreset::Shell => false,
     }
 }

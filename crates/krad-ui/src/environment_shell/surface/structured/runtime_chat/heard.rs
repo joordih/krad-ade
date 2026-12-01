@@ -230,6 +230,7 @@ impl EnvironmentShell {
             return;
         };
         shown.chat.problem = shown_problem(&state);
+        shown.chat.resume_at = state.resume_at;
         if state.origin.is_some() {
             shown.chat.origin = state.origin;
         }

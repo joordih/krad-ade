@@ -147,6 +147,7 @@
       },
       "start": {
         "acp": {
+          "effort": null,
           "mode": null,
           "options": []
         },

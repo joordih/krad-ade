@@ -18,6 +18,7 @@ const DETAIL_SEPARATOR: &str = " · ";
 const ISSUE_SEPARATOR: &str = ". ";
 const COPY_TOOLTIP: &str = "Copy the fix";
 const UNKNOWN_FOLDER: &str = "its folder";
+const ON_WINDOWS: bool = cfg!(target_os = "windows");
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct HealthLine {
@@ -105,6 +106,14 @@ pub(super) fn health_line(setup: &HarnessSetup, checked: Option<&HarnessCheck>) 
     HealthLine { detail, fix }
 }
 
+fn setup_at(setup: HarnessSetup, place: &HealthPlace, on_windows: bool) -> HarnessSetup {
+    if on_windows && *place == HealthPlace::ThisComputer {
+        setup.on_windows()
+    } else {
+        setup
+    }
+}
+
 fn element_index(index: usize) -> u64 {
     u64::try_from(index).unwrap_or(u64::MAX)
 }
@@ -119,7 +128,7 @@ pub(in crate::environment_shell) fn health_rows(
         .into_iter()
         .enumerate()
         .filter_map(|(index, harness)| {
-            let setup = harness.setup()?;
+            let setup = setup_at(harness.setup()?, place, ON_WINDOWS);
             let line = health_line(&setup, shell.harness_check(place, harness, cx));
             Some(health_row(index, harness, line, id_prefix, cx))
         })
@@ -170,6 +179,21 @@ mod tests {
 
     fn line_of(health: HarnessHealth) -> HealthLine {
         health_line(&claude(), Some(&HarnessCheck::Done(health)))
+    }
+
+    #[test]
+    fn this_windows_computer_gets_the_powershell_install_and_hosts_keep_theirs() {
+        let Some(agy) = AgentPreset::Antigravity.setup() else {
+            unreachable!("antigravity is a checked harness");
+        };
+        let windows = setup_at(agy, &HealthPlace::ThisComputer, true);
+        assert_eq!(windows, agy.on_windows());
+        assert_ne!(windows.install, agy.install);
+        let wsl = HealthPlace::Wsl {
+            distro: "Ubuntu".to_owned(),
+        };
+        assert_eq!(setup_at(agy, &wsl, true), agy);
+        assert_eq!(setup_at(agy, &HealthPlace::ThisComputer, false), agy);
     }
 
     #[test]
