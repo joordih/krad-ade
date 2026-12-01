@@ -40,15 +40,16 @@ ghostty-libs-build source:
     packaging/ghostty-vt/package.sh target/ghostty-vt-install dist/ghostty-vt
 
 ghostty-source:
-    test -d {{ghostty_source}}/.git || git clone --config core.longpaths=true --filter=blob:none --no-checkout {{ghostty_upstream}} {{ghostty_source}}
-    git -C {{ghostty_source}} cat-file -e {{ghostty_commit}}^{commit} || git -C {{ghostty_source}} fetch --filter=blob:none origin {{ghostty_commit}} || git -C {{ghostty_source}} fetch --filter=blob:none origin
+    test -f {{ghostty_source}}/.git/HEAD || (rm -rf {{ghostty_source}} && git clone --config core.longpaths=true --filter=blob:none --no-checkout {{ghostty_upstream}} {{ghostty_source}})
+    git -C {{ghostty_source}} cat-file -e {{ghostty_commit}}^{commit} || git -C {{ghostty_source}} fetch --filter=blob:none origin {{ghostty_commit}}
     git -C {{ghostty_source}} checkout --quiet --detach {{ghostty_commit}}
 
-ghostty-libs-musl target: ghostty-source
+ghostty-libs-musl target:
     #!/bin/sh
     set -eu
     prefix={{justfile_directory()}}/{{ghostty_musl_libs}}/{{target}}
     [ -f "$prefix/share/pkgconfig/libghostty-vt-static.pc" ] && exit 0
+    just ghostty-source
     rm -rf "$prefix.partial"
     cd {{ghostty_source}}
     "${ZIG:-zig}" build -Demit-lib-vt=true -Doptimize=ReleaseFast -Dcpu=baseline -Demit-xcframework=false \

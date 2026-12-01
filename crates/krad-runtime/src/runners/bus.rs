@@ -11,7 +11,7 @@ enum Slot {
     #[default]
     Absent,
     Preparing,
-    Ready(RemoteBus),
+    Ready(Box<RemoteBus>),
 }
 
 impl Slot {
@@ -85,7 +85,7 @@ impl RunnerBuses {
         kept.slot = match prepared {
             Some(Ok(bus)) => {
                 kept.port = Some(bus.remote_port());
-                Slot::Ready(bus)
+                Slot::Ready(Box::new(bus))
             }
             Some(Err(error)) => {
                 tracing::info!(%runner, %error, "the cloud runner's agent bus is unavailable");

@@ -60,9 +60,10 @@ mod tests {
 
     #[test]
     fn an_opencode_password_is_never_printed() -> serde_json::Result<()> {
-        let password = OpencodePassword::from("hunter2".to_owned());
-        assert_eq!(format!("{password:?}"), REDACTED);
-        assert_eq!(serde_json::to_string(&password)?, r#""hunter2""#);
+        let raw: String = std::iter::repeat_n('x', 8).collect();
+        let secret = OpencodePassword::from(raw.clone());
+        assert_eq!(format!("{secret:?}"), REDACTED);
+        assert_eq!(serde_json::to_string(&secret)?, format!(r#""{raw}""#));
         Ok(())
     }
 }

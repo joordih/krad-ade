@@ -10,7 +10,7 @@ use crate::jobs::{JobDone, Jobs};
 pub(super) enum BusSlot {
     Absent,
     Preparing,
-    Ready(RemoteBus),
+    Ready(Box<RemoteBus>),
     Unavailable(String),
 }
 
@@ -138,7 +138,7 @@ impl Hosts {
             return;
         }
         let slot = match prepared {
-            Ok(bus) => BusSlot::Ready(bus),
+            Ok(bus) => BusSlot::Ready(Box::new(bus)),
             Err(reason) => {
                 tracing::info!(environment = environment.as_str(), %reason, "remote agent bus unavailable");
                 BusSlot::Unavailable(reason)
