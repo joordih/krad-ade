@@ -527,3 +527,20 @@
     font-size: var(--krad-text-sm);
   }
 }
+
+.files-panel {
+  position: relative;
+}
+.files-resize {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: var(--krad-space-1-5);
+  z-index: 1;
+  cursor: col-resize;
+  touch-action: none;
+}
+.files-resize:hover {
+  background: color-mix(in srgb, var(--krad-accent) 24%, transparent);
+}

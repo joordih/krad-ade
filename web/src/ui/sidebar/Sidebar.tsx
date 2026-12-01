@@ -1,4 +1,4 @@
-import { newChatCommands, newSessionCommand, nextSessionId } from "../../state/commands/sessions";
+import { newChatCommands, newSessionCommands, nextSessionId } from "../../state/commands/sessions";
 import { environmentNamed } from "../../state/environments";
 import { defaultChatHarness } from "../../state/harnesses";
 import { newResumeId } from "../../state/ids";
@@ -6,7 +6,7 @@ import { kraddieGroups, kraddieSessionHidden } from "../../state/kraddies";
 import { environmentNames, groupsOf, type SessionPlace } from "../../state/sessions";
 import { LOCAL, type AppState, type AppStore } from "../../state/store";
 import { Icon } from "../primitives/Icon";
-import { sendCommand, sendCommands } from "../primitives/send";
+import { warn, sendCommand, sendCommands } from "../primitives/send";
 import { SessionList } from "./SessionList";
 import { SidebarHead } from "./SidebarHead";
 
@@ -42,7 +42,13 @@ export function Sidebar({
     if (!local) return;
     const session = nextSessionId(local.sessions);
     const id = local.next_id;
-    sendCommand(store, LOCAL, newSessionCommand(environment, session, group));
+    const [open, capture] = newSessionCommands(environment, session, group);
+    void store
+      .send(LOCAL, open)
+      .then((reply) => {
+        if (reply.outcome === "accepted") sendCommand(store, LOCAL, capture);
+      })
+      .catch(warn);
     sendCommands(store, LOCAL, newChatCommands(environment, id, group, defaultChatHarness(state.views[LOCAL]?.snapshot?.settings), newResumeId));
     onSelect({ runtime: LOCAL, environment, session }, id);
   }

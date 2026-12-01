@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { TerminalNode } from "../../protocol/TerminalNode";
-import type { FileTab } from "../../state/fileTabs";
+import { fileTabId, type FileTab } from "../../state/fileTabs";
 import { baseName } from "../files/treeRows";
 import { Icon } from "../primitives/Icon";
 import { useLongPress } from "../primitives/longPress";
@@ -13,6 +13,7 @@ const ADD_TAB = "New tab";
 const FILES_LABEL = "Files";
 const PIN_TAB = "Pin Tab";
 const FILE_ICON = "file-01";
+const SHORT_SHA_LENGTH = 8;
 
 type MenuTab = { kind: "node"; node: TerminalNode } | { kind: "file"; tab: FileTab };
 
@@ -34,7 +35,7 @@ function FileTabButton({
   onClose: () => void;
 }) {
   const longPress = useLongPress(onMenu);
-  const name = baseName(tab.path);
+  const name = fileTabTitle(tab);
   return (
     <div className={active ? "tab-wrap active" : "tab-wrap"}>
       <button
@@ -157,9 +158,9 @@ export function TabStrip({
   onAdd: () => void;
   onRename: (id: number, title: string) => void;
   onClose: (id: number) => void;
-  onShowFile: (path: string) => void;
-  onPinFile: (path: string) => void;
-  onCloseFile: (path: string) => void;
+  onShowFile: (id: string) => void;
+  onPinFile: (id: string) => void;
+  onCloseFile: (id: string) => void;
   onPinNode: (id: number) => void;
 }) {
   const [menuTab, setMenuTab] = useState<MenuTab>();
@@ -194,14 +195,14 @@ export function TabStrip({
         )}
         {fileTabs.map((tab) => (
           <FileTabButton
-            key={tab.path}
+            key={fileTabId(tab)}
             tab={tab}
-            active={tab.path === shownFile}
+            active={fileTabId(tab) === shownFile}
             wide={wide}
-            onShow={() => onShowFile(tab.path)}
-            onPin={() => onPinFile(tab.path)}
+            onShow={() => onShowFile(fileTabId(tab))}
+            onPin={() => onPinFile(fileTabId(tab))}
             onMenu={() => setMenuTab({ kind: "file", tab })}
-            onClose={() => onCloseFile(tab.path)}
+            onClose={() => onCloseFile(fileTabId(tab))}
           />
         ))}
         <MenuTrigger title={ADD_TAB} onClick={onAdd} className="tab-add" icon="add-01" />
@@ -225,7 +226,7 @@ export function TabStrip({
                   label={PIN_TAB}
                   onPick={() => {
                     dismiss();
-                    if (menuTab.kind === "file") onPinFile(menuTab.tab.path);
+                    if (menuTab.kind === "file") onPinFile(fileTabId(menuTab.tab));
                     else onPinNode(menuTab.node.id);
                   }}
                 />
@@ -247,7 +248,7 @@ export function TabStrip({
                 danger
                 onPick={() => {
                   dismiss();
-                  if (menuTab.kind === "file") onCloseFile(menuTab.tab.path);
+                  if (menuTab.kind === "file") onCloseFile(fileTabId(menuTab.tab));
                   else onClose(menuTab.node.id);
                 }}
               />
@@ -259,8 +260,15 @@ export function TabStrip({
   );
 }
 
+function fileTabTitle(tab: FileTab): string {
+  const name = baseName(tab.path);
+  if (tab.view === "changes") return `${name} (changes)`;
+  if (typeof tab.view === "object") return `${name} (${tab.view.commit.slice(0, SHORT_SHA_LENGTH)})`;
+  return name;
+}
+
 function menuTitle(menu: MenuTab): string {
-  return menu.kind === "file" ? baseName(menu.tab.path) : menu.node.title;
+  return menu.kind === "file" ? fileTabTitle(menu.tab) : menu.node.title;
 }
 
 function menuPreview(menu: MenuTab): boolean {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GitRead } from "../protocol/GitRead";
 import type { GroupGit } from "../protocol/GroupGit";
-import { changedPath, changeFolder, changeMark, changeMarks, changeSections, changeTone, groupGit, hasRemote, NO_CHANGE_MARKS, totalLines, withGitRead } from "./git";
+import { branchCaption, changedPath, changeFolder, changeForPath, changeMark, changeMarks, changeMenuLabel, changeSections, changeTone, groupGit, hasRemote, historyRevisions, NO_CHANGE_MARKS, shownLines, stagedChange, totalLines, unstagedChange, withGitRead } from "./git";
 
 function read(root: string, remotes: boolean[]): GitRead {
   return {
@@ -73,5 +73,41 @@ describe("change marks", () => {
     expect(changedPath(git, git.status.unstaged[0]!)).toBe("/repo/notes.md");
     expect(changeFolder("src/ui/App.tsx")).toBe("src/ui");
     expect(changeFolder("notes.md")).toBe("");
+  });
+
+  it("finds a change by path and knows which side it is on", () => {
+    const git = changed();
+    expect(changeForPath(git, "src/ui/App.tsx")?.kind).toBe("modified");
+    expect(stagedChange(git, "src/ui/App.tsx")?.path).toBe("src/ui/App.tsx");
+    expect(unstagedChange(git, "notes.md")?.path).toBe("notes.md");
+    expect(changeForPath(git, "missing.ts")).toBeUndefined();
+    expect(changeMenuLabel({ path: "notes.md", kind: "untracked", origin: null })).toBe("Delete file");
+    expect(changeMenuLabel({ path: "a.ts", kind: "modified", origin: null })).toBe("Discard changes");
+  });
+
+  it("captions the branch with its ahead and behind counts", () => {
+    const git = changed();
+    expect(branchCaption(git)).toBe("main");
+    expect(branchCaption({ ...git, status: { ...git.status, ahead: 2, behind: 1 } })).toBe("main ↑2 ↓1");
+    expect(branchCaption({ ...git, status: { ...git.status, branch: null, head: "abc" } })).toBe("detached");
+    expect(branchCaption(undefined)).toBe("");
+  });
+
+  it("asks the history for HEAD and its upstream", () => {
+    const git = changed();
+    expect(historyRevisions(git)).toEqual(["HEAD"]);
+    expect(historyRevisions({ ...git, status: { ...git.status, upstream: "origin/main" } })).toEqual([
+      "HEAD",
+      "origin/main",
+    ]);
+  });
+});
+
+describe("shown line counts", () => {
+  it("shows only the counts that are not zero", () => {
+    expect(shownLines({ added: 3, removed: 0 })).toEqual({ added: 3, removed: undefined });
+    expect(shownLines({ added: 0, removed: 2 })).toEqual({ added: undefined, removed: 2 });
+    expect(shownLines({ added: 0, removed: 0 })).toEqual({ added: undefined, removed: undefined });
+    expect(shownLines({ added: 1, removed: 1 })).toEqual({ added: 1, removed: 1 });
   });
 });

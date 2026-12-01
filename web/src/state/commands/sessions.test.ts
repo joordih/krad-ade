@@ -4,6 +4,7 @@ import {
   closeNodeCommands,
   closeSessionCommands,
   newSessionCommand,
+  newSessionCommands,
   nextSessionId,
   nodeTitle,
   openChatCommand,
@@ -35,6 +36,13 @@ describe("session edits", () => {
       edit: { verb: "open", session: 5, group: 2, name: "", shown: true },
     });
     expect(newSessionCommand("main", 1, null).edit).toMatchObject({ group: null, shown: true });
+  });
+
+  it("captures the session baseline after opening it", () => {
+    expect(newSessionCommands("main", 5, 2)).toEqual([
+      { area: "session", environment: "main", edit: { verb: "open", session: 5, group: 2, name: "", shown: true } },
+      { area: "changes", environment: "main", session: 5, act: { verb: "capture" } },
+    ]);
   });
 
   it("renames only to a non-empty name", () => {

@@ -206,3 +206,25 @@ describe("model and agent events", () => {
     ]);
   });
 });
+
+describe("session changes", () => {
+  it("keeps the latest read of each session", () => {
+    const first = applyEvent(
+      EMPTY_VIEW,
+      event({ type: "session_changes_read", request: 4, environment: "main", session: 2, read: { read: "no_repository" } }),
+    );
+    expect(first.changes["main/2"]).toEqual({ read: "no_repository" });
+    const ready = applyEvent(
+      first,
+      event({
+        type: "session_changes_read",
+        request: 5,
+        environment: "main",
+        session: 2,
+        read: { read: "ready", repo: "/r", files: [] },
+      }),
+    );
+    expect(ready.changes["main/2"]).toEqual({ read: "ready", repo: "/r", files: [] });
+    expect(EMPTY_VIEW.changes).toEqual({});
+  });
+});

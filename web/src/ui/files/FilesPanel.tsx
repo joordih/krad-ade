@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useRef, useState, type PointerEvent } from "react";
 import type { DirEntry } from "../../protocol/DirEntry";
 import type { FileOpening } from "../../protocol/FileOpening";
+import type { FileView } from "../../protocol/FileView";
 import type { Host } from "../../protocol/Host";
 import type { TerminalGroup } from "../../protocol/TerminalGroup";
 import { listingOf } from "../../state/files";
-import { changeMarks, groupGit, totalLines } from "../../state/git";
+import { panelStyle, readWidth, resizedWidth, writeWidth } from "../../state/panelWidth";
+import { changeMarks, groupGit, hasGitRead, totalLines } from "../../state/git";
 import type { AppState, AppStore, RuntimeKey } from "../../state/store";
 import { Icon } from "../primitives/Icon";
 import { warn } from "../primitives/send";
@@ -38,6 +40,8 @@ export function FilesPanel({
   group,
   connected,
   viewed,
+  session,
+  sessionName,
   wide,
   onOpen,
   onClose,
@@ -50,17 +54,39 @@ export function FilesPanel({
   group: TerminalGroup | undefined;
   connected: boolean;
   viewed: string | undefined;
+  session: number;
+  sessionName: string;
   wide: boolean;
-  onOpen: (path: string, opening: FileOpening) => void;
+  onOpen: (path: string, view: FileView, opening: FileOpening) => void;
   onClose: () => void;
 }) {
   const view = state.views[runtime];
   const palette = paletteFor(view?.snapshot?.settings.file_icon_colors, useSheetDark());
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [section, setSection] = useState<SideSection>(() => readSideSection(localStorage));
+  const [width, setWidth] = useState(() => readWidth(localStorage));
+  const drag = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  function startResize(event: PointerEvent<HTMLElement>) {
+    drag.current = { startX: event.clientX, startWidth: width };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function resize(event: PointerEvent<HTMLElement>) {
+    if (!drag.current) return;
+    setWidth(resizedWidth(drag.current.startWidth, drag.current.startX - event.clientX));
+  }
+
+  function endResize() {
+    if (!drag.current) return;
+    drag.current = null;
+    writeWidth(localStorage, width);
+  }
   const root = group?.root ?? undefined;
   const refresh = useFolderWatches({ store, runtime, environment, root, expanded, connected });
-  const git = root ? groupGit(view?.snapshot?.git ?? [], host ?? LOCAL_HOST, root) : undefined;
+  const reads = view?.snapshot?.git ?? [];
+  const git = root ? groupGit(reads, host ?? LOCAL_HOST, root) : undefined;
+  const gitRead = root ? hasGitRead(reads, host ?? LOCAL_HOST, root) : false;
   const totals = git ? totalLines(git) : undefined;
   const changed = git?.status.changes.length ?? 0;
 
@@ -87,7 +113,26 @@ export function FilesPanel({
         </div>
       );
     }
-    if (section === "changes") return <ChangesList git={git} palette={palette} viewed={viewed} onOpen={onOpen} />;
+    if (section === "changes" && group) {
+      return (
+        <ChangesList
+          store={store}
+          state={state}
+          runtime={runtime}
+          environment={environment}
+          root={root}
+          group={group}
+          git={git}
+          gitRead={gitRead}
+          palette={palette}
+          viewed={viewed}
+          session={session}
+          sessionName={sessionName}
+          wide={wide}
+          onOpen={onOpen}
+        />
+      );
+    }
     return (
       <FileTree
         view={view}
@@ -97,7 +142,7 @@ export function FilesPanel({
         selected={viewed}
         palette={palette}
         marks={changeMarks(git)}
-        onOpen={onOpen}
+        onOpen={(path, opening) => onOpen(path, "edit", opening)}
         onToggle={toggle}
         onCollapseAll={() => setExpanded(new Set())}
         onRefresh={refresh}
@@ -106,7 +151,23 @@ export function FilesPanel({
   }
 
   const panel = (
-    <aside className={wide ? "files-panel" : "files-panel sheet"} aria-label={PANEL_LABEL}>
+    <aside
+      className={wide ? "files-panel" : "files-panel sheet"}
+      aria-label={PANEL_LABEL}
+      style={wide ? panelStyle(width) : undefined}
+    >
+      {wide && (
+        <div
+          className="files-resize"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize the files panel"
+          onPointerDown={startResize}
+          onPointerMove={resize}
+          onPointerUp={endResize}
+          onPointerCancel={endResize}
+        />
+      )}
       <div className="side-sections">
         {SECTIONS.map((known) => (
           <button

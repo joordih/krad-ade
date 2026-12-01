@@ -66,10 +66,37 @@ version: finish what its line says is missing.
 
 ## 3. Git and review
 
-- [ ] **Changes tab and session changes.** `changes_tab/`, `session_changes/`, `git_actions/`.
-  Areas: `git`, `changes`, `repo`.
-- [ ] **Diffs and history.** `review_view/`, `code_viewer/`; use `@pierre/diffs` styled with tokens
-  and highlighted with the Shiki theme from `AGENTS.md`.
+- [~] **Changes tab and session changes.** `changes_tab/`, `session_changes/`, `git_actions/`.
+  Areas: `git`, `changes`, `repo`. Done: the Changes section's toolbar (branch switcher with search
+  and worktree opening, branch creation, session review, refresh, pull, push, fetch, pull-push,
+  stage all, unstage all, stash, pop stash, tag creation, tag pushing and tag deletion), the commit
+  box with its message, warning and split Commit / Commit & Push / Commit (Amend) actions, staged
+  and unstaged lists in list or tree layout that collapse, collapse all, folder and file discard
+  with the desktop's confirmations, per-file stage and unstage, context menus, and the HISTORY list
+  with a multi-lane graph that reloads, shows author ages, branch/tag/remote labels, expands a
+  commit into its files and opens each file's commit diff; every write is hidden or disabled
+  without the `drive` permission. The side panel resizes on wide screens and keeps its width per
+  browser. The session changes sheet reads a session's changes against its baseline, counts
+  reviewed files, starts over from the current files, switches between side by side and one column,
+  and accepts or reverts a whole file or one hunk, with the desktop's binary, submodule and rename
+  notes (`src/ui/files/ChangesList.tsx`, `src/ui/files/ChangesDialogs.tsx`,
+  `src/ui/session/SessionChangesSheet.tsx`, `src/state/changes.ts`, `src/state/history.ts`,
+  `src/state/branches.ts`, `src/state/changeTree.ts`, `src/state/graph.ts`,
+  `src/state/panelWidth.ts`, `src/state/commands/git.ts`, `src/state/commands/changes.ts`,
+  `src/state/commands/repo.ts`). Missing: a pass against a live runtime (step 4); no known
+  behaviour gaps.
+- [~] **Diffs and history.** `review_view/`, `code_viewer/`; use `@pierre/diffs` styled with tokens
+  and highlighted with the Shiki theme from `AGENTS.md`. Done: a file's working-tree diff and a
+  commit's diff open as `(changes)` and `(shortsha)` file tabs with a side-by-side or single-column
+  toggle, a working-tree gutter action that reverts one changed block after the desktop's
+  confirmation (read, rebuild the file and replace it, warning when the file moved on), a
+  fold-unchanged-lines toggle, line counts and the desktop's empty and failure states, using
+  `@pierre/diffs` with the runtime Shiki theme and token-driven colours, scrolling on wide screens
+  and wrapping on phones; the side panel's commit history opens the files of a commit and then
+  their diffs (`src/ui/files/FileDiffView.tsx`, `src/ui/files/useCommitHistory.ts`,
+  `src/state/diff.ts`, `src/state/revert.ts`, `src/ui/highlight/diffsTheme.ts`). Missing: the
+  comment/review affordances (the review item is out of scope) and a pass against a live runtime
+  (step 4).
 - [ ] **Code review (GitHub, GitLab).** `review_view/`, `cloud/` sign-in parts. Areas: `review`,
   `code_host`.
 
@@ -85,9 +112,10 @@ version: finish what its line says is missing.
   right of the session with the Explorer and Changes sections (Changes: staged and unstaged lists
   with line counts, the section kept per browser, the header's +/− totals), toggled by the strip's
   right panel button or Cmd+Alt+B (Ctrl+Alt+B off macOS), its open state kept per browser; a bottom
-  sheet on phones (`src/ui/files/FilesPanel.tsx`, `src/ui/files/ChangesList.tsx`,
-  `src/state/files.ts`, `src/state/git.ts`). Missing: the Changes toolbar, commit box, history and
-  staging, resizing the panel, drag and drop, upload, create, rename, move and delete,
+  sheet on phones, a resizable panel on wide screens, and the Changes toolbar, commit box,
+  staging, discard, tree layout and commit history (`src/ui/files/FilesPanel.tsx`,
+  `src/ui/files/ChangesList.tsx`, `src/state/files.ts`, `src/state/git.ts`,
+  `src/state/panelWidth.ts`). Missing: drag and drop, upload, create, rename, move and delete,
   package-folder folding, the parent-folder menu and the search and new-entry header buttons.
 - [~] **File viewer.** Read-only, Shiki-highlighted, with line numbers and the file's diagnostics.
   `code_viewer/`, `file_tab/` (look only). Area: `file` (`read`). Done: reading through `file/read`,
@@ -102,7 +130,7 @@ version: finish what its line says is missing.
   not as runtime `File` nodes; a file the runtime already has open as a `File` node (opened on the
   desktop) is shown and focused through that node, and pinning it sends `node/pin_file`. Missing:
   editing is out by the owner's decision; no minimap, problem lens marks inside tokens, images or
-  binaries, the changes and commit views of a file tab.
+  binaries.
 - [ ] **Problems.** `file_tab/problem_list.rs`, `activity/problems.rs` from `diagnostics` events.
 - [ ] **Search and replace.** `side_panel/search*`. Area: `file` (`search`, `replace`).
 

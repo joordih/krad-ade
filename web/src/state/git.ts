@@ -60,8 +60,17 @@ export function groupGit(reads: readonly GitRead[], host: Host, root: string): G
   return reads.find((known) => known.root === root && sameHost(known.host, host))?.git ?? undefined;
 }
 
-function joined(root: string, path: string): string {
+export function hasGitRead(reads: readonly GitRead[], host: Host, root: string): boolean {
+  return reads.some((known) => known.root === root && sameHost(known.host, host));
+}
+
+export function absolutePath(root: string, path: string): string {
+  if (path.startsWith(PATH_SEPARATOR) || /^[A-Za-z]:[\\/]/.test(path)) return path;
   return `${root.replace(TRAILING_SEPARATORS, "")}${PATH_SEPARATOR}${path}`;
+}
+
+function joined(root: string, path: string): string {
+  return absolutePath(root, path);
 }
 
 function ancestors(path: string): string[] {
@@ -112,3 +121,48 @@ export function changeFolder(path: string): string {
   const end = path.lastIndexOf(PATH_SEPARATOR);
   return end < 0 ? "" : path.slice(0, end);
 }
+
+export function shownLines(lines: LineCount): { added: number | undefined; removed: number | undefined } {
+  return {
+    added: lines.added > 0 ? lines.added : undefined,
+    removed: lines.removed > 0 ? lines.removed : undefined,
+  };
+}
+
+export function changeForPath(git: GroupGit | undefined, path: string): FileChange | undefined {
+  return git?.status.changes.find((change) => change.path === path);
+}
+
+export function stagedChange(git: GroupGit | undefined, path: string): FileChange | undefined {
+  return git?.status.staged.find((change) => change.path === path);
+}
+
+export function unstagedChange(git: GroupGit | undefined, path: string): FileChange | undefined {
+  return git?.status.unstaged.find((change) => change.path === path);
+}
+
+const DETACHED = "detached";
+const AHEAD_MARK = "↑";
+const BEHIND_MARK = "↓";
+
+export function branchCaption(git: GroupGit | undefined): string {
+  if (!git) return "";
+  const { head, branch, ahead, behind } = git.status;
+  const name = branch ?? (head ? DETACHED : "");
+  const parts = [name];
+  if (ahead > 0) parts.push(`${AHEAD_MARK}${ahead}`);
+  if (behind > 0) parts.push(`${BEHIND_MARK}${behind}`);
+  return parts.filter((part) => part !== "").join(" ");
+}
+
+export function historyRevisions(git: GroupGit | undefined): string[] {
+  const revisions = ["HEAD"];
+  const upstream = git?.status.upstream;
+  if (upstream && !revisions.includes(upstream)) revisions.push(upstream);
+  return revisions;
+}
+
+export function changeMenuLabel(change: FileChange): string {
+  return change.kind === "untracked" ? "Delete file" : "Discard changes";
+}
+

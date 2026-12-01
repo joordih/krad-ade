@@ -1,4 +1,5 @@
 import type { AgentPreset } from "../../protocol/AgentPreset";
+import { shownFileTab } from "../../state/fileTabs";
 import { closeNodeCommands, newChatCommands, newTerminalCommands, pinFileCommand, renameNodeCommand, selectSessionCommand } from "../../state/commands/sessions";
 import { defaultChatHarness, harnessLabel } from "../../state/harnesses";
 import { newResumeId } from "../../state/ids";
@@ -80,12 +81,39 @@ export function SessionView({
   }
 
   function body() {
-    if (fileTabs.shown) {
-      return <FileTabBody store={store} state={state} runtime={runtime} environment={name} root={root} path={fileTabs.shown} />;
+    const shown = shownFileTab(fileTabs);
+    if (shown) {
+      return (
+        <FileTabBody
+          store={store}
+          state={state}
+          runtime={runtime}
+          environment={name}
+          host={environment.host}
+          root={root}
+          path={shown.path}
+          view={shown.view}
+          wide={wide}
+          group={group?.id}
+        />
+      );
     }
     if (!active) return <div className="empty">This session has no tabs.</div>;
     if (active.file) {
-      return <FileTabBody store={store} state={state} runtime={runtime} environment={name} root={root} path={active.file.path} />;
+      return (
+        <FileTabBody
+          store={store}
+          state={state}
+          runtime={runtime}
+          environment={name}
+          host={environment.host}
+          root={root}
+          path={active.file.path}
+          view={active.file.view ?? "edit"}
+          wide={wide}
+          group={group?.id}
+        />
+      );
     }
     const ref = { environment: name, terminal: active.id };
     if (active.kind === "Chat") {

@@ -2,6 +2,7 @@ import type { AgentPlace } from "../protocol/AgentPlace";
 import type { AgentPreset } from "../protocol/AgentPreset";
 import type { AgentRef } from "../protocol/AgentRef";
 import type { ChatMessage } from "../protocol/ChatMessage";
+import type { ChangesRead } from "../protocol/ChangesRead";
 import type { EnvironmentData } from "../protocol/EnvironmentData";
 import type { Event } from "../protocol/Event";
 import type { Feed } from "../protocol/Feed";
@@ -32,6 +33,7 @@ import {
   type ChatView,
 } from "./chats";
 import { seedOf, withSeed, type AcpSeeds } from "./acp";
+import { sessionChangesKey } from "./changes";
 import { applyChange, ordered, withEnvironment } from "./environments";
 import { applyFolderChanged, withFileDiagnostics, withListing, type FileDiagnosticMap, type FolderListings } from "./files";
 import { sameHost, withGitRead } from "./git";
@@ -49,6 +51,8 @@ export type RuntimeView = {
   folders: FolderListings;
   diagnostics: FileDiagnosticMap;
   acpSeeds: AcpSeeds;
+  changes: Record<string, ChangesRead>;
+  finished: number;
 };
 
 export const EMPTY_VIEW: RuntimeView = {
@@ -60,6 +64,8 @@ export const EMPTY_VIEW: RuntimeView = {
   folders: {},
   diagnostics: {},
   acpSeeds: {},
+  changes: {},
+  finished: 0,
 };
 
 export function fromSnapshot(snapshot: Snapshot): RuntimeView {
@@ -178,6 +184,13 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
       return { ...view, folders: applyFolderChanged(view.folders, kind) };
     case "diagnostics":
       return { ...view, diagnostics: withFileDiagnostics(view.diagnostics, kind) };
+    case "git_finished":
+      return { ...view, finished: view.finished + 1 };
+    case "session_changes_read":
+      return {
+        ...view,
+        changes: { ...view.changes, [sessionChangesKey(kind.environment, kind.session)]: kind.read },
+      };
     case "kraddie_changed":
       return withKraddies(view, (known) => [
         ...known.filter((state) => kraddieKey(state) !== kraddieKey(kind.kraddie)),

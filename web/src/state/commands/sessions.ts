@@ -11,6 +11,7 @@ import type { SessionCommand } from "../../protocol/SessionCommand";
 import type { TerminalId } from "../../protocol/TerminalId";
 import type { TerminalNode } from "../../protocol/TerminalNode";
 import { chatHarness, isChatHarness } from "../harnesses";
+import { captureSessionChangesCommand } from "./changes";
 
 export type SessionEditCommand = { area: "session" } & SessionCommand;
 export type NodeEditCommand = { area: "node" } & NodeCommand;
@@ -36,6 +37,14 @@ export function newSessionCommand(
   group: GroupId | null,
 ): SessionEditCommand {
   return { area: "session", environment, edit: { verb: "open", session, group, name: "", shown: true } };
+}
+
+export function newSessionCommands(
+  environment: EnvironmentName,
+  session: number,
+  group: GroupId | null,
+): [SessionEditCommand, Command] {
+  return [newSessionCommand(environment, session, group), captureSessionChangesCommand(environment, session)];
 }
 
 export function selectSessionCommand(environment: EnvironmentName, session: number): SessionEditCommand {

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { FileOpening } from "../../protocol/FileOpening";
+import type { FileView } from "../../protocol/FileView";
 import { pinFileCommand } from "../../state/commands/sessions";
-import { runtimeFileNode } from "../../state/fileTabs";
+import { runtimeFileNode, shownFileTab } from "../../state/fileTabs";
 import { placedSession, sessionNodes, shownNode, type SessionPlace } from "../../state/sessions";
 import type { AppState, AppStore } from "../../state/store";
 import { FilesPanel } from "../files/FilesPanel";
@@ -38,7 +39,7 @@ export function SessionArea({
   const group = environment?.groups.find((known) => known.id === found?.session.group);
   const nodes = environment && found ? sessionNodes(environment, found.session) : [];
   const active = found ? shownNode(nodes, found.session, picked) : undefined;
-  const viewed = fileTabs.shown ?? active?.file?.path;
+  const viewed = shownFileTab(fileTabs)?.path ?? active?.file?.path;
   const seen = useRef({ key: fileTabs.key, picked });
 
   useEffect(() => {
@@ -47,14 +48,14 @@ export function SessionArea({
     if (last.key === fileTabs.key && last.picked !== picked) fileTabs.hide();
   });
 
-  function open(path: string, opening: FileOpening) {
-    const node = runtimeFileNode(nodes, path);
+  function open(path: string, view: FileView, opening: FileOpening) {
+    const node = view === "edit" ? runtimeFileNode(nodes, path) : undefined;
     if (node && runtime && environment) {
       fileTabs.hide();
       onPick(node.id);
       if (opening === "pinned" && !node.file?.pinned) sendCommand(store, runtime, pinFileCommand(environment.name, node.id));
     } else {
-      fileTabs.open(path, opening);
+      fileTabs.open(path, view, opening);
     }
     if (!wide) files.close();
   }
@@ -89,6 +90,8 @@ export function SessionArea({
           connected={connected}
           viewed={viewed}
           wide={wide}
+          session={found.session.id}
+          sessionName={found.session.name}
           onOpen={open}
           onClose={files.close}
         />
