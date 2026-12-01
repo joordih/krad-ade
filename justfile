@@ -41,7 +41,7 @@ ghostty-libs-build source:
 
 ghostty-source:
     test -d {{ghostty_source}}/.git || git clone --config core.longpaths=true --filter=blob:none --no-checkout {{ghostty_upstream}} {{ghostty_source}}
-    git -C {{ghostty_source}} cat-file -e {{ghostty_commit}}^{commit} || git -C {{ghostty_source}} fetch --filter=blob:none origin {{ghostty_commit}}
+    git -C {{ghostty_source}} cat-file -e {{ghostty_commit}}^{commit} || git -C {{ghostty_source}} fetch --filter=blob:none origin {{ghostty_commit}} || git -C {{ghostty_source}} fetch --filter=blob:none origin
     git -C {{ghostty_source}} checkout --quiet --detach {{ghostty_commit}}
 
 ghostty-libs-musl target: ghostty-source

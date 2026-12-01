@@ -1,4 +1,4 @@
-use ring::rand::{SecureRandom, SystemRandom};
+use ring::rand::{generate, SystemRandom};
 use ring::{aead, agreement, hkdf};
 
 const SALT_BYTES: usize = 16;
@@ -74,8 +74,7 @@ pub(crate) fn seal(
     let peer = agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, receiver);
     let shared =
         agreement::agree_ephemeral(private, &peer, <[u8]>::to_vec).map_err(|_| SealError::Keys)?;
-    let mut salt = [0; SALT_BYTES];
-    random.fill(&mut salt)?;
+    let salt: [u8; SALT_BYTES] = generate(random)?.expose();
     let keys = derive(&shared, auth, receiver, sender.as_ref(), &salt)?;
     let key = aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_128_GCM, &keys.content)?);
     let nonce = aead::Nonce::try_assume_unique_for_key(&keys.nonce)?;
