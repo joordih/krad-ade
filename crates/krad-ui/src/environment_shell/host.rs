@@ -25,7 +25,7 @@ pub(super) enum HostDialog {
     #[default]
     Closed,
     NewEnvironment(SshDialog),
-    Folder(FolderBrowser),
+    Folder(Box<FolderBrowser>),
     SignIn(sign_in::SignInDialog),
     Machines(super::extensions::MachineDialog),
 }

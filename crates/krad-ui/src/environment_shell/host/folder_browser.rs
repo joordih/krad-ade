@@ -111,7 +111,7 @@ impl EnvironmentShell {
                 }
             },
         );
-        self.hosts.dialog = HostDialog::Folder(FolderBrowser {
+        self.hosts.dialog = HostDialog::Folder(Box::new(FolderBrowser {
             purpose,
             env,
             host_label,
@@ -120,7 +120,7 @@ impl EnvironmentShell {
             field,
             error: None,
             _events: events,
-        });
+        }));
         self.browse_to(None, cx);
     }
 

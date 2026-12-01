@@ -1,9 +1,7 @@
 use futures::executor::block_on;
 use futures::StreamExt as _;
 use krad_domain::{AgentPreset, Host, ModelOffer};
-use krad_protocol::{
-    Command, EventKind, Feed, ListedModels, ModelsCommand, ModelsOrigin, Reply, Scope,
-};
+use krad_protocol::{Command, EventKind, Feed, ModelsCommand, ModelsOrigin, Reply, Scope};
 use krad_runtime::{EventReceiver, Runtime, RuntimeHandle, RuntimeSetup};
 use std::error::Error;
 
@@ -57,7 +55,7 @@ fn keep(runtime: &RuntimeHandle, harness: AgentPreset, models: Vec<ModelOffer>) 
 #[test]
 fn a_listing_runs_once_per_host_and_harness_and_reports_its_failure() -> TestResult {
     use krad_domain::Settings;
-    use krad_protocol::HarnessSpot;
+    use krad_protocol::{HarnessSpot, ListedModels};
     use krad_runtime::SettingsSetup;
     use std::collections::HashMap;
     use std::path::Path;
