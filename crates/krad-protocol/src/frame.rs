@@ -54,7 +54,7 @@ pub enum Message {
         id: RequestId,
         reply: Reply,
     },
-    Feed(Feed),
+    Feed(Box<Feed>),
     AskSnapshot {
         id: RequestId,
         scope: Scope,

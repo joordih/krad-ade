@@ -229,7 +229,7 @@ fn a_browser_pairs_with_a_code_and_follows_the_runtime_through_its_cookie() -> T
     send(&mut browser, Message::Subscribe { since: None })?;
     assert!(matches!(
         receive(&mut browser)?,
-        Message::Feed(Feed::Snapshot(_))
+        Message::Feed(feed) if matches!(*feed, Feed::Snapshot(_))
     ));
 
     let install: InstallId = BROWSER_INSTALL.parse()?;
