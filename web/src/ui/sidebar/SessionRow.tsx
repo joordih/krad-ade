@@ -1,7 +1,9 @@
-import { closeSessionCommands, renameSessionCommand, toggleAttentionCommand } from "../../state/commands/sessions";
+import { closeNodeCommands, closeSessionCommands, renameSessionCommand, toggleAttentionCommand } from "../../state/commands/sessions";
 import { confirmDialog } from "../../state/dialogs";
+import { environmentNamed } from "../../state/environments";
 import type { SessionItem } from "../../state/sessions";
 import type { AppStore } from "../../state/store";
+import { STOP_CANCEL, STOP_CONFIRM, STOP_TITLE, leadEnding, workersOf } from "../../state/workers";
 import { Icon } from "../primitives/Icon";
 import { useLongPress } from "../primitives/longPress";
 import { MenuItem, MenuSeparator, MenuSurface, MenuTrigger, useMenu } from "../primitives/Menu";
@@ -50,13 +52,28 @@ export function SessionRow({
   });
 
   async function close() {
-    const confirmed = await confirmDialog({
-      title: CLOSE_QUESTION,
-      detail: CLOSE_DETAIL,
-      confirmLabel: CLOSE_LABEL,
-      tone: "destructive",
-    });
+    const found = environmentNamed(store.view(runtime).environments, environment);
+    const ending = leadEnding(found, session, "close_session");
+    const confirmed = await confirmDialog(
+      ending.working
+        ? {
+            title: STOP_TITLE,
+            detail: ending.warning ?? undefined,
+            confirmLabel: STOP_CONFIRM,
+            cancelLabel: STOP_CANCEL,
+            tone: "destructive",
+          }
+        : {
+            title: CLOSE_QUESTION,
+            detail: CLOSE_DETAIL,
+            confirmLabel: CLOSE_LABEL,
+            tone: "destructive",
+          },
+    );
     if (!confirmed) return;
+    for (const worker of workersOf(session)) {
+      if (worker.session != null) sendCommands(store, runtime, closeNodeCommands(environment, worker.terminal));
+    }
     sendCommands(store, runtime, closeSessionCommands(environment, session.id, item.nodes.map((node) => node.id)));
     onClosed();
   }

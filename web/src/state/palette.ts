@@ -13,7 +13,7 @@ export const SECTION_LABEL: Record<PaletteSection, string> = {
   tabs: "Open Tabs",
 };
 
-export type PaletteCommand = "new-session" | "next-attention" | "toggle-panel";
+export type PaletteCommand = "new-session" | "next-attention" | "toggle-panel" | "review";
 
 export type PaletteAction =
   | { kind: "command"; command: PaletteCommand }
@@ -149,6 +149,7 @@ const COMMANDS: ReadonlyArray<{ command: PaletteCommand; title: string; icon: st
   { command: "new-session", title: "New session", icon: "add-01", keywords: ["chat", "agent", "terminal", "create"] },
   { command: "next-attention", title: "Next agent waiting for you", icon: "notification-01", keywords: ["attention", "waiting", "jump", "inbox"] },
   { command: "toggle-panel", title: "Toggle files panel", icon: "sidebar-right", keywords: ["files", "explorer", "changes", "panel"] },
+  { command: "review", title: "Review merge requests", icon: "git-pull-request", keywords: ["review", "pull", "merge", "github", "gitlab", "approve"] },
 ];
 
 export function commandEntries(hints: Partial<Record<PaletteCommand, string>> = {}): PaletteEntry[] {

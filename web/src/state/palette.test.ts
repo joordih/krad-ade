@@ -101,6 +101,7 @@ describe("palette grouping", () => {
       "command/new-session",
       "command/next-attention",
       "command/toggle-panel",
+      "command/review",
       "s1",
       "t1",
     ]);
@@ -135,8 +136,13 @@ describe("palette navigation", () => {
 describe("palette entries", () => {
   it("builds the command rows with shortcut hints", () => {
     const entries = commandEntries({ "new-session": "⌘T", "next-attention": "⌘⇧J", "toggle-panel": "⌥⌘B" });
-    expect(entries.map((item) => item.title)).toEqual(["New session", "Next agent waiting for you", "Toggle files panel"]);
-    expect(entries.map((item) => item.hint)).toEqual(["⌘T", "⌘⇧J", "⌥⌘B"]);
+    expect(entries.map((item) => item.title)).toEqual([
+      "New session",
+      "Next agent waiting for you",
+      "Toggle files panel",
+      "Review merge requests",
+    ]);
+    expect(entries.map((item) => item.hint)).toEqual(["⌘T", "⌘⇧J", "⌥⌘B", undefined]);
     expect(entries[0]?.action).toEqual({ kind: "command", command: "new-session" });
   });
 
@@ -169,6 +175,7 @@ describe("palette entries", () => {
     const state = stateOf([environment("main", [alpha], [session(1, "Palette work", 1, [alpha])], [group(1, "krad-ade")])]);
     const selected = { runtime: "local", environment: "main", session: 1 };
     expect(paletteEntries(state, selected).map((item) => item.section)).toEqual([
+      "commands",
       "commands",
       "commands",
       "commands",

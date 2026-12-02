@@ -1,6 +1,7 @@
 import type { FileView } from "../../protocol/FileView";
 import type { Host } from "../../protocol/Host";
 import { diagnosticsOf } from "../../state/files";
+import type { ProblemJump } from "../../state/problems";
 import type { AppState, AppStore, RuntimeKey } from "../../state/store";
 import { FileDiffView } from "./FileDiffView";
 import { paletteFor } from "./fileIcons";
@@ -20,6 +21,7 @@ export function FileTabBody({
   view,
   wide,
   group,
+  jump,
 }: {
   store: AppStore;
   state: AppState;
@@ -31,6 +33,7 @@ export function FileTabBody({
   view: FileView;
   wide?: boolean;
   group?: number;
+  jump?: ProblemJump;
 }) {
   const current = state.views[runtime];
   const dark = useSheetDark();
@@ -63,6 +66,7 @@ export function FileTabBody({
         diagnostics={diagnosticsOf(current?.diagnostics ?? {}, environment, path)}
         palette={paletteFor(current?.snapshot?.settings.file_icon_colors, dark)}
         connected={state.status.status === "open"}
+        jump={jump}
       />
     </section>
   );

@@ -54,21 +54,32 @@ function CallRow({ call, output }: { call: ToolCall; output: ShownOutput | undef
   );
 }
 
-export function ToolGroup({ calls, outputs, running }: { calls: ToolCall[]; outputs: ChatMessage["tool_outputs"]; running: boolean }) {
+export function ToolGroup({
+  calls,
+  outputs,
+  running,
+  hidden,
+}: {
+  calls: ToolCall[];
+  outputs: ChatMessage["tool_outputs"];
+  running: boolean;
+  hidden?: ReadonlySet<string>;
+}) {
   const [opened, setOpened] = useState<boolean>();
   const open = opened ?? running;
-  const last = calls.at(-1);
+  const shown = hidden ? calls.filter((call) => call.id == null || !hidden.has(call.id)) : calls;
+  const last = shown.at(-1);
   const look = last ? lookOf(last) : "other";
   return (
     <div className="tool-group">
       <button className={running ? "tool-head running" : "tool-head"} aria-expanded={open} onClick={() => setOpened(!open)}>
         <Icon name={toolIcon(look)} size="sm" tone="muted" />
-        <span className="tool-label">{running ? doingLabel(look) : doneSummary(calls)}</span>
+        <span className="tool-label">{running ? doingLabel(look) : doneSummary(shown)}</span>
         <Icon name={open ? "arrow-up-01" : "arrow-down-01"} size="sm" tone="muted" />
       </button>
       {open && (
         <div className="tool-calls">
-          {calls.map((call, index) => (
+          {shown.map((call, index) => (
             <CallRow key={call.id ?? index} call={call} output={call.id ? outputs[call.id] : undefined} />
           ))}
         </div>

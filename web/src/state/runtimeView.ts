@@ -3,13 +3,17 @@ import type { AgentPreset } from "../protocol/AgentPreset";
 import type { AgentRef } from "../protocol/AgentRef";
 import type { ChatMessage } from "../protocol/ChatMessage";
 import type { ChangesRead } from "../protocol/ChangesRead";
+import type { CodeHost } from "../protocol/CodeHost";
 import type { EnvironmentData } from "../protocol/EnvironmentData";
 import type { Event } from "../protocol/Event";
 import type { Feed } from "../protocol/Feed";
 import type { KraddieState } from "../protocol/KraddieState";
 import type { ListedModels } from "../protocol/ListedModels";
 import type { LocalAgents } from "../protocol/LocalAgents";
+import type { LoginState } from "../protocol/LoginState";
+import type { PendingAsk } from "../protocol/PendingAsk";
 import type { Snapshot } from "../protocol/Snapshot";
+import type { StatusReport } from "../protocol/StatusReport";
 import {
   attentionCleared,
   attentionFromSnapshot,
@@ -38,6 +42,7 @@ import { applyChange, ordered, withEnvironment } from "./environments";
 import { applyFolderChanged, withFileDiagnostics, withListing, type FileDiagnosticMap, type FolderListings } from "./files";
 import { sameHost, withGitRead } from "./git";
 import { kraddieKey } from "./kraddies";
+import { applyCodeHostLogin, applyReviewAnswer, EMPTY_REVIEW, reviewKey, type ReviewState } from "./review";
 
 export type { ChatKey, ChatView } from "./chats";
 export { chatKey } from "./chats";
@@ -47,11 +52,15 @@ export type RuntimeView = {
   seq: number | undefined;
   environments: EnvironmentData[];
   chats: Chats;
+  asks: PendingAsk[];
+  statuses: StatusReport[];
   attention: Attention;
   folders: FolderListings;
   diagnostics: FileDiagnosticMap;
   acpSeeds: AcpSeeds;
   changes: Record<string, ChangesRead>;
+  reviews: Record<string, ReviewState>;
+  logins: Partial<Record<CodeHost, LoginState>>;
   finished: number;
 };
 
@@ -60,11 +69,15 @@ export const EMPTY_VIEW: RuntimeView = {
   seq: undefined,
   environments: [],
   chats: {},
+  asks: [],
+  statuses: [],
   attention: EMPTY_ATTENTION,
   folders: {},
   diagnostics: {},
   acpSeeds: {},
   changes: {},
+  reviews: {},
+  logins: {},
   finished: 0,
 };
 
@@ -75,6 +88,8 @@ export function fromSnapshot(snapshot: Snapshot): RuntimeView {
     seq: snapshot.seq,
     environments: snapshot.environments,
     chats: chatsFromSummaries(snapshot.chats),
+    asks: snapshot.bus.asks,
+    statuses: snapshot.bus.statuses,
     attention: attentionFromSnapshot(snapshot.attention),
   };
 }
@@ -110,6 +125,26 @@ function withKraddies(view: RuntimeView, change: (known: KraddieState[]) => Krad
 
 function changeChat(view: RuntimeView, chat: AgentRef, change: (known: ChatView) => ChatView): RuntimeView {
   return { ...view, chats: withChat(view.chats, chat, change) };
+}
+
+function askKey(ask: PendingAsk): string {
+  return `${ask.agent.environment}/${ask.agent.terminal}/${ask.ask}`;
+}
+
+function statusKey(status: StatusReport): string {
+  return `${status.agent.environment}/${status.agent.terminal}`;
+}
+
+function withPendingAsk(view: RuntimeView, ask: PendingAsk): RuntimeView {
+  return { ...view, asks: [...view.asks.filter((known) => askKey(known) !== askKey(ask)), ask] };
+}
+
+function withoutPendingAsk(view: RuntimeView, ask: number): RuntimeView {
+  return { ...view, asks: view.asks.filter((known) => known.ask !== ask) };
+}
+
+function withStatus(view: RuntimeView, status: StatusReport): RuntimeView {
+  return { ...view, statuses: [...view.statuses.filter((known) => statusKey(known) !== statusKey(status)), status] };
 }
 
 export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
@@ -191,6 +226,13 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
         ...view,
         changes: { ...view.changes, [sessionChangesKey(kind.environment, kind.session)]: kind.read },
       };
+    case "review_answered": {
+      const key = reviewKey(kind.environment, kind.root);
+      const known = view.reviews[key] ?? EMPTY_REVIEW;
+      return { ...view, reviews: { ...view.reviews, [key]: applyReviewAnswer(known, kind) } };
+    }
+    case "code_host_login":
+      return { ...view, logins: applyCodeHostLogin(view.logins, kind) };
     case "kraddie_changed":
       return withKraddies(view, (known) => [
         ...known.filter((state) => kraddieKey(state) !== kraddieKey(kind.kraddie)),
@@ -213,6 +255,16 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
     case "chat_ask": {
       const { type: _type, ...ask } = kind;
       return changeChat(view, ask.chat, (chat) => withAsk(chat, ask));
+    }
+    case "ask_pending": {
+      const { type: _type, ...ask } = kind;
+      return withPendingAsk(view, ask);
+    }
+    case "ask_settled":
+      return withoutPendingAsk(view, kind.ask);
+    case "agent_status": {
+      const { type: _type, ...status } = kind;
+      return withStatus(view, status);
     }
     case "chat_image_attached":
       return changeChat(view, kind.chat, (chat) => attachImage(chat, kind.image));

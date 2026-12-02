@@ -5,11 +5,14 @@ import type { FileView } from "../../protocol/FileView";
 import type { Host } from "../../protocol/Host";
 import type { TerminalGroup } from "../../protocol/TerminalGroup";
 import { listingOf } from "../../state/files";
+import { fileCounts, problemsByFile } from "../../state/problems";
 import { panelStyle, readWidth, resizedWidth, writeWidth } from "../../state/panelWidth";
 import { changeMarks, groupGit, hasGitRead, totalLines } from "../../state/git";
 import type { AppState, AppStore, RuntimeKey } from "../../state/store";
 import { Icon } from "../primitives/Icon";
 import { warn } from "../primitives/send";
+import { ProblemsPanel } from "../problems/ProblemsPanel";
+import { SearchPanel } from "../search/SearchPanel";
 import { ChangesList } from "./ChangesList";
 import { paletteFor } from "./fileIcons";
 import { readSideSection, writeSideSection, type SideSection } from "./filesToggle";
@@ -29,6 +32,8 @@ const LOCAL_HOST: Host = { kind: "local" };
 const SECTIONS: { section: SideSection; label: string; icon: string }[] = [
   { section: "explorer", label: "Explorer", icon: "file-01" },
   { section: "changes", label: "Changes", icon: "git-branch" },
+  { section: "search", label: "Search", icon: "search-01" },
+  { section: "problems", label: "Problems", icon: "alert-circle" },
 ];
 
 export function FilesPanel({
@@ -44,6 +49,7 @@ export function FilesPanel({
   sessionName,
   wide,
   onOpen,
+  onJump,
   onClose,
 }: {
   store: AppStore;
@@ -58,6 +64,7 @@ export function FilesPanel({
   sessionName: string;
   wide: boolean;
   onOpen: (path: string, view: FileView, opening: FileOpening) => void;
+  onJump: (path: string, line: number) => void;
   onClose: () => void;
 }) {
   const view = state.views[runtime];
@@ -89,6 +96,8 @@ export function FilesPanel({
   const gitRead = root ? hasGitRead(reads, host ?? LOCAL_HOST, root) : false;
   const totals = git ? totalLines(git) : undefined;
   const changed = git?.status.changes.length ?? 0;
+  const problemFiles = root ? problemsByFile(view?.diagnostics ?? {}, environment, root) : [];
+  const problemTotals = fileCounts(problemFiles);
 
   function toggle(entry: DirEntry) {
     const opening = !expanded.has(entry.path);
@@ -133,6 +142,20 @@ export function FilesPanel({
         />
       );
     }
+    if (section === "search") {
+      return (
+        <SearchPanel
+          store={store}
+          runtime={runtime}
+          environment={environment}
+          root={root}
+          onOpen={onOpen}
+        />
+      );
+    }
+    if (section === "problems") {
+      return <ProblemsPanel files={problemFiles} currentPath={viewed} palette={palette} onOpen={onJump} />;
+    }
     return (
       <FileTree
         view={view}
@@ -169,18 +192,28 @@ export function FilesPanel({
         />
       )}
       <div className="side-sections">
-        {SECTIONS.map((known) => (
-          <button
-            key={known.section}
-            className={known.section === section ? "side-section active" : "side-section"}
-            aria-pressed={known.section === section}
-            onClick={() => pickSection(known.section)}
-          >
-            <Icon name={known.icon} size="sm" />
-            {known.label}
-            {known.section === "changes" && changed > 0 && <span className="side-section-count">{changed}</span>}
-          </button>
-        ))}
+        <div className="side-tabs">
+          {SECTIONS.map((known) => (
+            <button
+              key={known.section}
+              className={known.section === section ? "side-section active" : "side-section"}
+              aria-pressed={known.section === section}
+              aria-label={known.label}
+              title={known.label}
+              onClick={() => pickSection(known.section)}
+            >
+              <Icon name={known.icon} size="sm" />
+              <span className="side-section-label">{known.label}</span>
+              {known.section === "changes" && changed > 0 && <span className="side-section-count">{changed}</span>}
+              {known.section === "problems" && problemTotals.error > 0 && (
+                <span className="side-section-count error">{problemTotals.error}</span>
+              )}
+              {known.section === "problems" && problemTotals.warning > 0 && (
+                <span className="side-section-count warning">{problemTotals.warning}</span>
+              )}
+            </button>
+          ))}
+        </div>
         {totals && (
           <span className="side-totals">
             <span className="side-added">{`${ADDED_SIGN}${totals.added}`}</span>

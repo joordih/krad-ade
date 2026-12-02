@@ -20,6 +20,7 @@ import {
   unqueueCommand,
 } from "../../../state/commands/chat";
 import { hasRemote } from "../../../state/git";
+import { environmentNamed } from "../../../state/environments";
 import { harnessIcon, harnessTone, isAcpHarness } from "../../../state/harnesses";
 import { newResumeId } from "../../../state/ids";
 import type { RuntimeView } from "../../../state/runtimeView";
@@ -45,6 +46,7 @@ import { accepted, mentionText, skillMessage } from "./suggestions";
 import { useSuggestions, type Suggestion } from "./useSuggestions";
 import { UsageRing } from "./UsageRing";
 import { useMedia } from "../../shell/useWide";
+import { OrchestratorToggle } from "../../workers/OrchestratorToggle";
 
 const PLACEHOLDER = "Ask anything…  @ for files, / for skills";
 const DESCRIBED_QUERY = "(min-width: 1100px)";
@@ -89,6 +91,7 @@ export function Composer({
   const described = useMedia(DESCRIBED_QUERY);
   const snapshot = place.view?.snapshot;
   const settings = snapshot?.settings;
+  const environment = environmentNamed(place.view?.environments, chat.environment);
   const harness = state?.harness;
   const working = state?.working ?? false;
   const facts = chatModelFacts(state, snapshot, {
@@ -255,13 +258,26 @@ export function Composer({
         {suggestions.suggested && <SuggestionMenu suggested={suggestions.suggested} onPick={pickSuggestion} onHover={suggestions.select} />}
       </div>
       <div className="composer-settings">
-        <AttachButton disabled={!place.canDrive} onFiles={(files) => void attach(files)} />
-        {acpOn ? (
-          acp.modes && <AcpModeControl modes={acp.modes} wide={wide} onMode={(mode) => send(setAcpModeCommand(chat, mode))} />
-        ) : (
-          <ModeControl mode={state?.permission_mode} wide={wide} onMode={(mode) => send(setPermissionModeCommand(chat, mode))} />
-        )}
-        {offered && <RunOnControl choices={choices} chosen={runOn} wide={wide} onChoose={setRunOn} />}
+        <div className="composer-primary">
+          <AttachButton disabled={!place.canDrive} onFiles={(files) => void attach(files)} />
+          {acpOn ? (
+            acp.modes && <AcpModeControl modes={acp.modes} wide={wide} onMode={(mode) => send(setAcpModeCommand(chat, mode))} />
+          ) : (
+            <ModeControl mode={state?.permission_mode} wide={wide} onMode={(mode) => send(setPermissionModeCommand(chat, mode))} />
+          )}
+          {environment && place.session && harness && (
+            <OrchestratorToggle
+              environment={environment}
+              session={place.session}
+              terminal={chat.terminal}
+              state={state}
+              harness={harness}
+              canDrive={place.canDrive}
+              send={send}
+            />
+          )}
+          {offered && <RunOnControl choices={choices} chosen={runOn} wide={wide} onChoose={setRunOn} />}
+        </div>
         <div className="model-controls">
           {harness && <Icon name={harnessIcon(harness)} size="xs" tone={harnessTone(harness)} />}
           {facts.account && <span className="composer-account">{facts.account}</span>}

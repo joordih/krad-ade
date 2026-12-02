@@ -13,7 +13,17 @@ import {
 import { defaultChatHarness, harnessLabel } from "../../state/harnesses";
 import { newResumeId } from "../../state/ids";
 import { fileIdOf, fileTabKey, nodeIdOf, nodeTabKey, type Pane, type TabKey } from "../../state/panes";
+import { jumpFor, type ProblemJump } from "../../state/problems";
 import { placedSession, sessionNodes, type SessionPlace } from "../../state/sessions";
+import {
+  STOP_CANCEL,
+  STOP_CONFIRM,
+  STOP_TITLE,
+  leadEnding,
+  leadTerminal,
+  workersOf,
+} from "../../state/workers";
+import { confirmDialog } from "../../state/dialogs";
 import type { AppState, AppStore } from "../../state/store";
 import { ChatView } from "../chat/ChatView";
 import { FileTabBody } from "../files/FileTabBody";
@@ -39,6 +49,7 @@ export function SessionView({
   filesShown,
   filesHint,
   onFiles,
+  jump,
 }: {
   store: AppStore;
   state: AppState;
@@ -51,6 +62,7 @@ export function SessionView({
   filesShown: boolean;
   filesHint: string;
   onFiles: () => void;
+  jump: ProblemJump | undefined;
 }) {
   const add = useMenu();
   const found = placedSession(state, selected);
@@ -108,7 +120,23 @@ export function SessionView({
     onPick(id);
   }
 
-  function closeTab(id: number) {
+  async function closeTab(id: number) {
+    if (leadTerminal(session) === id) {
+      const ending = leadEnding(environment, session, "close_tab");
+      if (ending.working) {
+        const confirmed = await confirmDialog({
+          title: STOP_TITLE,
+          detail: ending.warning ?? undefined,
+          confirmLabel: STOP_CONFIRM,
+          cancelLabel: STOP_CANCEL,
+          tone: "destructive",
+        });
+        if (!confirmed) return;
+      }
+      for (const worker of workersOf(session)) {
+        if (worker.session != null) sendCommands(store, runtime, closeNodeCommands(name, worker.terminal));
+      }
+    }
     sendCommands(store, runtime, closeNodeCommands(name, id));
     if (picked === id) onPick(undefined);
   }
@@ -197,6 +225,7 @@ export function SessionView({
         view={tab.view}
         wide={wide}
         group={group?.id}
+        jump={jumpFor(jump, tab.path)}
       />
     );
   }
@@ -215,12 +244,13 @@ export function SessionView({
           view={node.file.view ?? "edit"}
           wide={wide}
           group={group?.id}
+          jump={jumpFor(jump, node.file.path)}
         />
       );
     }
     const ref = { environment: name, terminal: node.id };
     if (node.kind === "Chat") {
-      return <ChatView key={`${key}/${node.id}`} store={store} state={state} runtime={runtime} chat={ref} node={node} root={root} wide={wide} />;
+      return <ChatView key={`${key}/${node.id}`} store={store} state={state} runtime={runtime} chat={ref} node={node} root={root} wide={wide} onPick={pick} />;
     }
     return <TerminalView key={`${key}/${node.id}`} store={store} runtime={runtime} terminal={ref} wide={wide} />;
   }

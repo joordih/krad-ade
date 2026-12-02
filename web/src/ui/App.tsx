@@ -19,6 +19,7 @@ import { DialogHost } from "./dialogs/DialogHost";
 import { CommandPalette } from "./palette/CommandPalette";
 import { Pairing } from "./pairing/Pairing";
 import { sendCommand, warn } from "./primitives/send";
+import { ReviewView } from "./review/ReviewView";
 import { SessionArea } from "./session/SessionArea";
 import { pairingCodeFromHash } from "./shell/address";
 import { Backdrop } from "./shell/Backdrop";
@@ -29,9 +30,12 @@ import { useWide } from "./shell/useWide";
 import { startSession } from "./sidebar/newSession";
 import { Sidebar } from "./sidebar/Sidebar";
 import { ToastStack } from "./toasts/ToastStack";
+import { DelegationInbox } from "./workers/DelegationInbox";
 
 const BUILD = `krad-web-${__KRAD_WEB_VERSION__}`;
 const SESSIONS_LABEL = "Sessions";
+const REVIEW_LABEL = "Review";
+type ShellView = "sessions" | "review";
 
 export function App() {
   const store = useMemo(() => new AppStore(new RuntimeClient({ build: BUILD })), []);
@@ -42,6 +46,7 @@ export function App() {
   const [picked, setPicked] = useState<number>();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [view, setView] = useState<ShellView>("sessions");
 
   useEffect(() => {
     registerWorker((url) => {
@@ -100,6 +105,7 @@ export function App() {
     setPicked(terminal);
     if (next) sendCommand(store, next.runtime, selectSessionCommand(next.environment, next.session));
     setSelected(next);
+    setView("sessions");
   }
 
   function markSeen(runtime: RuntimeKey, target: AttentionTarget) {
@@ -143,19 +149,31 @@ export function App() {
     if (!wide) open(undefined);
   }
 
+  function toggleReview() {
+    setView((shown) => (shown === "review" ? "sessions" : "review"));
+  }
+
+  const foundHere = found && found.environment.name === current && selected?.runtime === LOCAL ? found : undefined;
+
   return (
     <div className="window">
       <Backdrop />
       <TopBar
-        context={found?.session.name ?? current ?? SESSIONS_LABEL}
+        context={view === "review" ? REVIEW_LABEL : (found?.session.name ?? current ?? SESSIONS_LABEL)}
         status={status}
         attentionCount={spots.length}
         onJump={jump}
         collapsed={collapsed}
         onCollapse={() => setCollapsed((value) => !value)}
+        reviewing={view === "review"}
+        onReview={toggleReview}
         wide={wide}
       />
-      <div className={`shell ${selected ? "at-session" : "at-list"}${collapsed ? " sidebar-collapsed" : ""}`}>
+      <div
+        className={`shell ${
+          view === "review" ? "at-review" : selected ? "at-session" : "at-list"
+        }${collapsed ? " sidebar-collapsed" : ""}`}
+      >
         {current && (
           <Sidebar
             store={store}
@@ -173,15 +191,26 @@ export function App() {
             wide={wide}
           />
         )}
-        <SessionArea
-          store={store}
-          state={state}
-          selected={selected}
-          picked={picked}
-          onPick={setPicked}
-          onBack={() => open(undefined)}
-          wide={wide}
-        />
+        {view === "review" && current ? (
+          <ReviewView
+            store={store}
+            state={state}
+            environment={current}
+            group={foundHere?.session.group ?? undefined}
+            wide={wide}
+            onClose={() => setView("sessions")}
+          />
+        ) : (
+          <SessionArea
+            store={store}
+            state={state}
+            selected={selected}
+            picked={picked}
+            onPick={setPicked}
+            onBack={() => open(undefined)}
+            wide={wide}
+          />
+        )}
       </div>
       <CommandPalette
         open={paletteOpen}
@@ -196,8 +225,10 @@ export function App() {
         onJump={jump}
         onNewSession={newSession}
         onTogglePanel={togglePanel}
+        onReview={() => setView("review")}
       />
       <ToastStack lifetime={toastLifetime} />
+      <DelegationInbox />
       <DialogHost />
     </div>
   );

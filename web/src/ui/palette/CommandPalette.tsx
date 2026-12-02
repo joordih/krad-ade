@@ -28,6 +28,7 @@ export function CommandPalette({
   onJump,
   onNewSession,
   onTogglePanel,
+  onReview,
 }: {
   open: boolean;
   state: AppState;
@@ -38,6 +39,7 @@ export function CommandPalette({
   onJump: () => void;
   onNewSession: () => void;
   onTogglePanel: () => void;
+  onReview: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [palette, setPalette] = useState<PaletteState>(() => resetPalette());
@@ -80,6 +82,7 @@ export function CommandPalette({
       if (action.command === "new-session") onNewSession();
       if (action.command === "next-attention") onJump();
       if (action.command === "toggle-panel") onTogglePanel();
+      if (action.command === "review") onReview();
       return;
     }
     if (action.kind === "session") {

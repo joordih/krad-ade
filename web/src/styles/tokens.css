@@ -140,4 +140,15 @@
   --krad-web-palette-section-h: 28px;
   --krad-web-palette-clear: 24px;
   --krad-web-palette-z: 80;
+  --krad-web-review-list-w: 340px;
+  --krad-web-review-files-w: 220px;
+  --krad-web-review-side-w: 280px;
+  --krad-web-review-reading-max: 1040px;
+  --krad-web-review-avatar: 24px;
+  --krad-web-review-avatar-sm: 18px;
+  --krad-web-review-thread-line: 2px;
+  --krad-web-review-code-min-h: 44px;
+  --krad-web-review-card-w: 420px;
+  --krad-web-review-mark: 40px;
+  --krad-web-review-line-number-w: 80px;
 }

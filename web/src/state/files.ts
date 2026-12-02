@@ -35,3 +35,12 @@ export function withFileDiagnostics(diagnostics: FileDiagnosticMap, event: FileD
 export function diagnosticsOf(diagnostics: FileDiagnosticMap, environment: string, path: string): CodeDiagnostic[] {
   return diagnostics[diagnosticsKey(environment, path)] ?? [];
 }
+
+export type EnvironmentDiagnostics = { path: string; diagnostics: CodeDiagnostic[] };
+
+export function environmentDiagnostics(diagnostics: FileDiagnosticMap, environment: string): EnvironmentDiagnostics[] {
+  const prefix = `${environment}${SEPARATOR}`;
+  return Object.keys(diagnostics)
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => ({ path: key.slice(prefix.length), diagnostics: diagnostics[key] ?? [] }));
+}

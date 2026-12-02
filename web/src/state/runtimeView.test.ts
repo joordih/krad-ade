@@ -4,6 +4,7 @@ import type { Event } from "../protocol/Event";
 import { applyEvent, chatKey, EMPTY_VIEW, prependPage, type RuntimeView } from "./runtimeView";
 import { diagnosticsKey, folderKey } from "./files";
 import { acpSeedKey } from "./acp";
+import { reviewKey } from "./review";
 
 const chat = { environment: "main", terminal: 4 };
 
@@ -226,5 +227,87 @@ describe("session changes", () => {
     );
     expect(ready.changes["main/2"]).toEqual({ read: "ready", repo: "/r", files: [] });
     expect(EMPTY_VIEW.changes).toEqual({});
+  });
+});
+
+describe("agent bus events", () => {
+  const agent = { environment: "main", terminal: 7 };
+  const ask = {
+    type: "ask_pending" as const,
+    ask: 3,
+    agent,
+    request: { tool: "Bash", input: {}, suggestions: [] },
+    kind: { permission: { tool: "Bash", kind: "Shell" as const, summary: "bun test", title: null, edit: null } },
+    can_allow_always: true,
+  };
+  const status = {
+    type: "agent_status" as const,
+    agent,
+    status: {
+      model_id: null,
+      model_name: null,
+      context_used: null,
+      effort: null,
+      thinking: null,
+      five_hour_used: null,
+      seven_day_used: null,
+    },
+  };
+
+  it("holds a pending ask until it settles", () => {
+    let view = applyEvent(EMPTY_VIEW, event(ask));
+    expect(view.asks.map((known) => known.ask)).toEqual([3]);
+    view = applyEvent(view, event(ask));
+    expect(view.asks).toHaveLength(1);
+    view = applyEvent(view, event({ type: "ask_settled", ask: 3, settlement: "answered" }));
+    expect(view.asks).toEqual([]);
+  });
+
+  it("keeps the latest status of an agent", () => {
+    let view = applyEvent(EMPTY_VIEW, event(status));
+    expect(view.statuses).toHaveLength(1);
+    const changed = { ...status, status: { ...status.status, model_name: "Sonnet" } };
+    view = applyEvent(view, event(changed, 2));
+    expect(view.statuses).toHaveLength(1);
+    expect(view.statuses[0]?.status.model_name).toBe("Sonnet");
+  });
+});
+
+describe("review events", () => {
+  it("keeps the probed host and connection of each group", () => {
+    const key = reviewKey("main", "/repo");
+    const probed = applyEvent(
+      EMPTY_VIEW,
+      event({ type: "review_answered", request: 7, environment: "main", root: "/repo", answer: { answer: "probed", host: "Github" } }),
+    );
+    expect(probed.reviews[key]?.probed).toBe("Github");
+    const connected = applyEvent(
+      probed,
+      event({
+        type: "review_answered",
+        request: 8,
+        environment: "main",
+        root: "/repo",
+        answer: {
+          answer: "connected",
+          connection: { connection: "ready", host: "Github", me: { id: 1, username: "ana", name: "Ana" } },
+        },
+      }),
+    );
+    expect(connected.reviews[key]?.connection).toMatchObject({ state: "ready", host: "Github" });
+    expect(EMPTY_VIEW.reviews).toEqual({});
+  });
+
+  it("keeps the code host login state", () => {
+    const view = applyEvent(
+      EMPTY_VIEW,
+      event({
+        type: "code_host_login",
+        host: "Gitlab",
+        state: { login: "waiting_for_code", user_code: "ABCD", page: "https://gitlab.test", expires_in: { secs: 60, nanos: 0 } },
+        news: null,
+      }),
+    );
+    expect(view.logins.Gitlab).toMatchObject({ login: "waiting_for_code", user_code: "ABCD" });
   });
 });

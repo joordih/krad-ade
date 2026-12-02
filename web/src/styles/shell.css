@@ -51,7 +51,8 @@
     gap: 0;
   }
   .shell.at-list .main,
-  .shell.at-session .sidebar {
+  .shell.at-session .sidebar,
+  .shell.at-review .sidebar {
     display: none;
   }
   .main {

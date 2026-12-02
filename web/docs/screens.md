@@ -75,13 +75,18 @@ version: finish what its line says is missing.
   wide screens, bottom sheets on phones. ACP chats get the agent's own mode picker, its remaining
   config options as pills and its thought level on the effort meter (`src/ui/chat/composer/acp.ts`),
   and images attach from the picker or a paste with previews that can be removed. Missing: the
-  effort slider popover (a list here), extended thinking, the orchestrator toggle, the Tray composer
-  design.
+  effort slider popover (a list here), extended thinking, the Tray composer design.
 - [~] **Asks, questions and plans.** `ask/`, `surface/answer*`, `surface/choice.rs`. Areas: `chat`,
   `bus` (`answer_ask`). Done: permission, questions, plan approval, ACP options, denying with a
   message and plan feedback (`src/ui/chat/AskCard.tsx`). Missing: the desktop's exact wording
   everywhere else.
-- [ ] **Workers.** `workers/`, `agent_bus/` (lead and members).
+- [x] **Workers.** `workers/`, `agent_bus/` (lead and members). Done: the composer's Orchestrator
+  toggle that starts a lead, worker cards inline in the lead's transcript with live activity, state,
+  tokens and spend, opening or reopening a worker in its own tab, stopping a worker and removing its
+  worktree after the desktop's confirmations, the lead's stop prompt when it closes with workers
+  running, and the delegation inbox and toggle for asks this browser answers
+  (`src/state/workers.ts`, `src/state/delegations.ts`, `src/state/commands/workers.ts`,
+  `src/ui/workers/`).
 - [~] **Terminal.** Emulator fed by `watchTerminal`, keys and resize back, search, selection, links.
   `terminal_body*`, `terminal_actions.rs`, `live_terminal.rs`, `input.rs`. Area: `terminal`. Done:
   ghostty-web emulator fed by `watchTerminal`, keys and grid size back, the runtime emulator's own
@@ -122,8 +127,13 @@ version: finish what its line says is missing.
   `src/state/diff.ts`, `src/state/revert.ts`, `src/ui/highlight/diffsTheme.ts`). Missing: the
   comment/review affordances (the review item is out of scope) and a pass against a live runtime
   (step 4).
-- [ ] **Code review (GitHub, GitLab).** `review_view/`, `cloud/` sign-in parts. Areas: `review`,
-  `code_host`.
+- [x] **Code review (GitHub, GitLab).** `review_view/`, `cloud/` sign-in parts. Areas: `review`,
+  `code_host`. Done: the Review screen from the top bar and palette (`src/ui/review/`): host probing
+  and sign-in with device codes, the merge request list with filters, sort and search, the overview
+  with description, commits, changed files and pipelines, per-file diffs with viewed marks and line
+  comments, the thread with comments and review submission (approve or revoke), merging after the
+  desktop's confirmation, fix-with-agent jobs, sign-out and host switching, and the review and login
+  state in the reducer (`src/state/review.ts`, `src/state/commands/review.ts`).
 
 ## 4. Files and editor
 
@@ -156,8 +166,15 @@ version: finish what its line says is missing.
   desktop) is shown and focused through that node, and pinning it sends `node/pin_file`. Missing:
   editing is out by the owner's decision; no minimap, problem lens marks inside tokens, images or
   binaries.
-- [ ] **Problems.** `file_tab/problem_list.rs`, `activity/problems.rs` from `diagnostics` events.
-- [ ] **Search and replace.** `side_panel/search*`. Area: `file` (`search`, `replace`).
+- [x] **Problems.** `file_tab/problem_list.rs`, `activity/problems.rs` from `diagnostics` events. Done:
+  the Problems section in the files panel with severity and all-files/current-file filters, error
+  and warning counts on its tab, and a click opening the file at the diagnostic's line and scrolling
+  to it (`src/state/problems.ts`, `src/ui/problems/`).
+- [x] **Search and replace.** `side_panel/search*`. Area: `file` (`search`, `replace`). Done: the
+  Search section in the files panel with query, case, whole-word and regex modes, include and
+  exclude globs, results grouped by file with per-file replace and replace all after the desktop's
+  confirmation, undo, and the truncated and empty states (`src/state/search.ts`,
+  `src/state/commands/search.ts`, `src/ui/search/`).
 
 ## 5. Everything else
 

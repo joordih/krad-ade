@@ -180,6 +180,24 @@
 .answer p {
   margin: 0 0 var(--krad-space-2);
 }
+.answer ul.contains-task-list,
+.answer li.task-list-item {
+  padding-left: 0;
+  list-style: none;
+}
+.answer li.task-list-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--krad-space-1-5);
+}
+.answer li.task-list-item > p {
+  margin: 0;
+}
+.answer li.task-list-item input[type="checkbox"] {
+  flex: none;
+  margin: var(--krad-space-0-5) 0 0;
+  accent-color: var(--krad-accent);
+}
 .answer pre,
 .answer code {
   font-family: var(--krad-mono);

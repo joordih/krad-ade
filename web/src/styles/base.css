@@ -153,9 +153,17 @@ input {
 
 .empty {
   margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--krad-space-1-5);
+  padding: var(--krad-space-6) var(--krad-space-3);
   color: var(--krad-text-muted);
   text-align: center;
-  padding: var(--krad-space-6);
+}
+.empty strong {
+  color: var(--krad-text-strong);
 }
 .error-text {
   color: var(--krad-error);

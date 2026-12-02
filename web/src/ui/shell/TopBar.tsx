@@ -5,6 +5,8 @@ import { Icon } from "../primitives/Icon";
 const ATTENTION_TITLE = "Jump to what needs attention";
 const HIDE_SIDEBAR = "Hide sidebar";
 const SHOW_SIDEBAR = "Show sidebar";
+const REVIEW = "Review merge requests";
+const CLOSE_REVIEW = "Close review";
 
 export function TopBar({
   context,
@@ -13,6 +15,8 @@ export function TopBar({
   onJump,
   collapsed,
   onCollapse,
+  reviewing,
+  onReview,
   wide,
 }: {
   context: string;
@@ -21,6 +25,8 @@ export function TopBar({
   onJump: () => void;
   collapsed: boolean;
   onCollapse: () => void;
+  reviewing: boolean;
+  onReview: () => void;
   wide: boolean;
 }) {
   const connection = connectionCopy(status);
@@ -53,6 +59,16 @@ export function TopBar({
             <span className="attention-badge">{attentionCount}</span>
           </button>
         )}
+        <button
+          className="top-button"
+          type="button"
+          title={reviewing ? CLOSE_REVIEW : REVIEW}
+          aria-label={reviewing ? CLOSE_REVIEW : REVIEW}
+          aria-pressed={reviewing}
+          onClick={onReview}
+        >
+          <Icon name="git-pull-request" size="sm" />
+        </button>
         {wide && (
           <button
             className="top-button"

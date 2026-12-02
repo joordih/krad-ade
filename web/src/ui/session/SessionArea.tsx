@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FileOpening } from "../../protocol/FileOpening";
 import type { FileView } from "../../protocol/FileView";
 import { pinFileCommand } from "../../state/commands/sessions";
 import { runtimeFileNode, shownFileTab } from "../../state/fileTabs";
+import type { ProblemJump } from "../../state/problems";
 import { placedSession, sessionNodes, shownNode, type SessionPlace } from "../../state/sessions";
 import type { AppState, AppStore } from "../../state/store";
 import { FilesPanel } from "../files/FilesPanel";
@@ -38,6 +39,8 @@ export function SessionArea({
   const nodes = environment && found ? sessionNodes(environment, found.session) : [];
   const active = found ? shownNode(nodes, found.session, picked) : undefined;
   const viewed = shownFileTab(fileTabs)?.path ?? active?.file?.path;
+  const [jump, setJump] = useState<ProblemJump | undefined>(undefined);
+  const jumps = useRef(0);
   const seen = useRef({ key: fileTabs.key, picked });
 
   useEffect(() => {
@@ -58,6 +61,12 @@ export function SessionArea({
     if (!wide) files.close();
   }
 
+  function jumpTo(path: string, line: number) {
+    jumps.current += 1;
+    open(path, "edit", "pinned");
+    setJump({ path, line, nonce: jumps.current });
+  }
+
   return (
     <>
       <main className="main">
@@ -73,6 +82,7 @@ export function SessionArea({
           filesShown={files.shown}
           filesHint={files.hint}
           onFiles={files.toggle}
+          jump={jump}
         />
       </main>
       {files.shown && runtime && environment && (
@@ -90,6 +100,7 @@ export function SessionArea({
           session={found.session.id}
           sessionName={found.session.name}
           onOpen={open}
+          onJump={jumpTo}
           onClose={files.close}
         />
       )}

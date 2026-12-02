@@ -25,10 +25,12 @@ export function CodeLines({
   lines,
   tokens,
   markers,
+  focusLine,
 }: {
   lines: readonly string[];
   tokens: ThemedToken[][] | undefined;
   markers: ReadonlyMap<number, DiagnosticSeverity>;
+  focusLine?: number;
 }) {
   const styled = tokens && tokens.length === lines.length ? tokens : undefined;
   const gutter = { "--krad-web-gutter": gutterDigits(Math.max(lines.length, 1)) } as CSSProperties;
@@ -38,8 +40,11 @@ export function CodeLines({
         {lines.map((line, index) => {
           const severity = markers.get(index);
           const row = styled?.[index];
+          const classes = ["code-line"];
+          if (severity) classes.push(`has-${severity}`);
+          if (index === focusLine) classes.push("is-target");
           return (
-            <div key={index} id={lineId(index)} className={severity ? `code-line has-${severity}` : "code-line"}>
+            <div key={index} id={lineId(index)} className={classes.join(" ")}>
               <span className="code-line-number">{index + 1}</span>
               <span className="code-text">
                 {row
