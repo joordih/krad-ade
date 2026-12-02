@@ -78,6 +78,7 @@ mod fake_agy {
     use krad_chat::{read_antigravity_usage, Runner};
     use krad_domain::{PlanUsage, QuotaHold, ResetTime, WindowSpan};
     use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
     use std::time::{Duration, SystemTime};
 
     const EXHAUSTED_REPLY: &str = include_str!("fixtures/agy-usage-exhausted.json");
@@ -115,24 +116,34 @@ mod fake_agy {
         program
     }
 
-    fn read_exhausted(test: &str) -> PlanUsage {
-        let folder =
-            std::env::temp_dir().join(format!("krad-fake-agy-{test}-{}", std::process::id()));
-        done(
-            std::fs::create_dir_all(&folder),
-            "create the fake agy folder",
-        );
-        let reply = folder.join(REPLY_FILE);
-        done(
-            std::fs::write(&reply, EXHAUSTED_REPLY),
-            "write the agy reply",
-        );
-        let program = install(&folder, &reply);
-        let read = read_antigravity_usage(&Runner::Native(program), &folder);
-        done(
-            std::fs::remove_dir_all(&folder),
-            "remove the fake agy folder",
-        );
+    struct FakeAgy {
+        folder: PathBuf,
+        program: PathBuf,
+    }
+
+    static FAKE_AGY: OnceLock<FakeAgy> = OnceLock::new();
+
+    fn installed() -> &'static FakeAgy {
+        FAKE_AGY.get_or_init(|| {
+            let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
+                .join(format!("fake-agy-{}", std::process::id()));
+            done(
+                std::fs::create_dir_all(&folder),
+                "create the fake agy folder",
+            );
+            let reply = folder.join(REPLY_FILE);
+            done(
+                std::fs::write(&reply, EXHAUSTED_REPLY),
+                "write the agy reply",
+            );
+            let program = install(&folder, &reply);
+            FakeAgy { folder, program }
+        })
+    }
+
+    fn read_exhausted() -> PlanUsage {
+        let fake = installed();
+        let read = read_antigravity_usage(&Runner::Native(fake.program.clone()), &fake.folder);
         done(read, "read the usage through the fake agy")
     }
 
@@ -144,7 +155,7 @@ mod fake_agy {
 
     #[test]
     fn an_exhausted_group_reads_from_agy_as_a_spent_five_hour_window() {
-        let usage = read_exhausted("window");
+        let usage = read_exhausted();
         let window = usage
             .window(&WindowSpan::FiveHours)
             .unwrap_or_else(|| unreachable!("agy reports a five hour window"));
@@ -156,7 +167,7 @@ mod fake_agy {
 
     #[test]
     fn a_chat_stopped_by_an_exhausted_agy_resumes_once_the_limit_resets() {
-        let usage = read_exhausted("resume");
+        let usage = read_exhausted();
         let reset = five_hour_reset();
         let mut hold = QuotaHold::default();
         hold.turn_ended(true, Some(&usage), reset - BEFORE_RESET);
@@ -169,7 +180,7 @@ mod fake_agy {
 
     #[test]
     fn a_chat_that_ends_well_is_not_held_by_an_exhausted_agy() {
-        let usage = read_exhausted("free");
+        let usage = read_exhausted();
         let mut hold = QuotaHold::default();
         hold.turn_ended(false, Some(&usage), five_hour_reset() - BEFORE_RESET);
         assert_eq!(hold.resume_at(), None);
