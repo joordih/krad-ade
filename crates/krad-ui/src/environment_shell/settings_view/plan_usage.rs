@@ -14,7 +14,7 @@ const WARNING_LABEL: &str = "Warn at";
 const WARNING_HINT: &str = "A window turns to the warning colour once it reaches this share.";
 const RESUME_PREFIX: &str = "plan-usage-resume";
 const RESUME_LABEL: &str = "Resume after the limit";
-const RESUME_HINT: &str = "When a Claude Code, Codex or opencode chat stops because its plan limit is reached, send \u{201c}continue\u{201d} once the limit resets. The app has to be open.";
+const RESUME_HINT: &str = "When a Claude Code, Codex, opencode or Antigravity chat stops because its plan limit is reached, send \u{201c}continue\u{201d} once the limit resets. The app has to be open.";
 const RESUMES: [(&str, AutoResume); 2] = [("Off", AutoResume::Off), ("On", AutoResume::On)];
 const INDICATORS: [(&str, UsageIndicator); 2] = [
     ("Shown", UsageIndicator::Shown),
