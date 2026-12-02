@@ -89,6 +89,9 @@ input {
 .icon.tone-attention {
   color: var(--krad-attention);
 }
+.icon.tone-error {
+  color: var(--krad-error);
+}
 .icon.spins {
   animation: krad-spin var(--krad-web-spin) linear infinite;
 }

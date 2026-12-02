@@ -9,27 +9,52 @@ version: finish what its line says is missing.
 ## 1. Shell
 
 - [~] **Pairing and connection.** Pair with a code, show connection state (connecting, waiting to
-  retry, refused, open), forget this browser. Done: code entry, `#pair=`, connecting and
-  reconnecting lines (`src/ui/pairing/Pairing.tsx`, `src/ui/App.tsx`), forget this browser in the sidebar's small
-  "This browser" menu (`forgetPairing`). Missing: the desktop's pairing screen states and wording.
+  retry, refused, open), forget this browser. Done: the pairing screen with its connection pill
+  (connecting, retrying with its countdown, refused, disconnected), a normalized code field that
+  auto-pairs from `#pair=` once, inline pairing errors, and the unreleased code hint
+  (`src/ui/pairing/Pairing.tsx`, `src/ui/pairing/pairingState.ts`, `src/ui/App.tsx`); forget this
+  browser in the sidebar's small "This browser" menu (`forgetPairing`). Missing: the desktop's
+  pairing screen states and wording beyond the pill, and a pass against a live runtime.
   Desktop counterpart: Settings → Cloud runners pairing. `src/runtime/http.ts`, `client.onStatus`.
-- [ ] **Window frame, backdrop, top bar.** `../window_frame.rs`, `backdrop.rs`, `top_bar.rs`,
-  `../theme.rs` (backdrop gradient, surface levels, shadows: `--krad-shadow-*`).
+- [~] **Window frame, backdrop, top bar.** `../window_frame.rs`, `backdrop.rs`, `top_bar.rs`,
+  `../theme.rs` (backdrop gradient, surface levels, shadows: `--krad-shadow-*`). Done: the backdrop
+  gradient with its veil, and a top bar with the current session's context, the connection pill, an
+  attention jump button when something waits, and a sidebar collapse toggle on wide screens
+  (`src/ui/shell/Backdrop.tsx`, `src/ui/shell/TopBar.tsx`, `src/styles/chrome.css`). Missing: window
+  material and tint, backdrop images, the desktop's titlebar buttons, and a pass against a live
+  runtime.
 - [~] **Sidebar.** Environments, groups, sessions, agent status dots, attention badges. `sidebar/`,
   `sessions_view.rs`, `attention/`. Areas: `environments`, `session`, `group`, `attention`. Done:
   environment switch, groups with branch, sessions with state, cloud sessions merged in
   (`src/ui/sidebar/`), new session in a group (with its first chat), rename and close a session,
-  mute a session, attention badges and a jump button that walks the waiting queue, Kraddie sessions
-  under their Kraddie, session menus by right click, long press or the phone's "..." button.
-  Missing: the attention inbox with its history filter, session icons and colours, sidebar density.
+  mute a session, attention badges, a jump button that walks the waiting queue, the attention inbox
+  with its history filter, dismiss and clear history across local and cloud runtimes, session icons
+  and colours with an appearance popover, compact sidebar density from runtime settings, Kraddie
+  sessions under their Kraddie, session menus by right click, long press or the phone's "..." button
+  (`src/ui/sidebar/AttentionInbox.tsx`, `SessionLookPopover.tsx`, `src/state/attention.ts`).
+  Missing: a pass against a live runtime and the desktop side by side.
 - [~] **Panes and tabs.** Session panes, tab strip, splitting, focus, drag to reorder. `session_pane/`,
   `layout.rs`, `surface.rs`, `crates/krad-domain/src/persisted_layout/` (from the repo root) for its types. Tabs are runtime state (`node` area); pane
   arrangement is per browser (keep it in `localStorage`). Done: the tab strip with focus, a new chat
-  (harness-agnostic: its model picks the harness), a new terminal with a chosen harness, close and rename a tab, and
-  tab menus by right click, long press or the phone's "..." button (`src/ui/session/`).
-  Missing: splitting, drag to reorder and the per-browser pane arrangement.
-- [ ] **Command palette.** `palette/`, `../components`, key bindings in `../keymap.rs`.
-- [ ] **Toasts and dialogs.** `toasts/`, `dialog_parts/`, `name_dialogs/`, `context_menu/`.
+  (harness-agnostic: its model picks the harness), a new terminal with a chosen harness, close and rename a tab,
+  tab menus by right click, long press or the phone's "..." button, horizontal and vertical splits
+  with pane focus and close, drag to reorder tabs inside a pane or onto another pane's strip, menu
+  reordering for touch, draggable divider ratios, and the per-browser pane arrangement
+  (`src/state/panes.ts`, `src/ui/session/PaneSplit.tsx`, `usePanes.ts`).
+  Missing: a pass against a live runtime and the desktop side by side.
+- [~] **Command palette.** `palette/`, `../components`, key bindings in `../keymap.rs`. Done: the
+  palette with fuzzy search across commands, sessions and open tabs, sectioned results with their
+  shortcut hints, arrow/Enter/Escape navigation, and the global key map (⌘K/Ctrl+K, quick open, new
+  session, next attention, toggle panel, toggle sidebar)
+  (`src/state/keymap.ts`, `src/state/palette.ts`, `src/ui/palette/`, `src/styles/palette.css`).
+  Missing: the desktop's remaining bindings and its live-runtime check.
+- [~] **Toasts and dialogs.** `toasts/`, `dialog_parts/`, `name_dialogs/`, `context_menu/`. Done:
+  the four toast levels with the runtime's lifetime, a pause while pointed at, a close button, dedup
+  and a cap of five, runtime problems and failed commands as errors, and Promise-based confirmation
+  and prompt dialogs (Escape cancels, Enter confirms, backdrop click cancels, destructive tone) that
+  replaced every `window.confirm` (`src/state/toasts.ts`, `src/state/dialogs.ts`,
+  `src/ui/toasts/ToastStack.tsx`, `src/ui/dialogs/`). Missing: the desktop's free toast placement
+  with snapping, its context menu, and a pass against a live runtime.
 
 ## 2. Chat and terminal
 

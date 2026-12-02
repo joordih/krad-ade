@@ -636,13 +636,22 @@
   .changes-toolbar {
     min-height: var(--krad-view-header-h);
   }
-  .changes-branch,
   .commit-more,
   .change-section-head .change-row-action,
   .change-row-action,
   .hunk-revert {
     height: var(--krad-button-h);
     width: var(--krad-button-h);
+  }
+  .changes-branch {
+    height: var(--krad-button-h);
+    width: auto;
+    max-width: none;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .changes-toolbar-end {
+    flex: none;
   }
   .commit-message {
     font-size: var(--krad-text-base);

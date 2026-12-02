@@ -9,6 +9,7 @@ import { pageCommand } from "./commands/chat";
 import { listFolderCommand } from "./commands/files";
 import { applyFeed, EMPTY_VIEW, prependPage, withFolderListing, type RuntimeView } from "./runtimeView";
 import { LOCAL, runnerKey, type RuntimeKey } from "./runtimes";
+import { pushProblem } from "./toasts";
 
 export { LOCAL, runnerKey, type RuntimeKey } from "./runtimes";
 
@@ -31,6 +32,7 @@ export class AppStore {
     local.onStatus((status) => this.set({ ...this.state, status }));
     local.onFeed((feed) => {
       if (feed.feed === "event" && feed.kind.type === "settings_changed") reloadTheme();
+      if (feed.feed === "event" && feed.kind.type === "problem") pushProblem(feed.kind);
       this.setView(LOCAL, applyFeed(this.view(LOCAL), feed));
       this.reachRunners();
     });
@@ -99,7 +101,10 @@ export class AppStore {
       if (state.state !== "ready" || this.runners.has(key)) continue;
       const client = this.local.relay(runner);
       this.runners.set(key, client);
-      client.onFeed((feed) => this.setView(key, applyFeed(this.view(key), feed)));
+      client.onFeed((feed) => {
+        if (feed.feed === "event" && feed.kind.type === "problem") pushProblem(feed.kind);
+        this.setView(key, applyFeed(this.view(key), feed));
+      });
       client.connect();
     }
   }

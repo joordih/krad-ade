@@ -1,23 +1,18 @@
+import { isMacPlatform, shortcutFor, shortcutHint } from "../../state/keymap";
+
 export type ShortcutKey = Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
-const TOGGLE_CODE = "KeyB";
-const MAC_PLATFORM = /mac|iphone|ipad/i;
-const MAC_HINT = "⌥⌘B";
-const OTHER_HINT = "Ctrl+Alt+B";
 const OPEN_KEY = "krad-web-files-open";
 const OPEN_VALUE = "1";
 
-export function isMacPlatform(platform: string): boolean {
-  return MAC_PLATFORM.test(platform);
-}
+export { isMacPlatform };
 
 export function isFilesToggle(event: ShortcutKey, mac: boolean): boolean {
-  if (event.code !== TOGGLE_CODE || !event.altKey || event.shiftKey) return false;
-  return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  return shortcutFor(event, mac) === "toggle-panel";
 }
 
 export function filesToggleHint(mac: boolean): string {
-  return mac ? MAC_HINT : OTHER_HINT;
+  return shortcutHint("toggle-panel", mac);
 }
 
 export function readFilesOpen(storage: Pick<Storage, "getItem">): boolean {

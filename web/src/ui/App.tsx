@@ -2,21 +2,36 @@ import { useEffect, useMemo, useState } from "react";
 import type { AttentionTarget } from "../protocol/AttentionTarget";
 import { RuntimeClient } from "../runtime/client";
 import { registerWorker } from "../runtime/push";
+import { dismissAttentionCommand, seenAttentionCommand } from "../state/commands/attention";
 import { selectSessionCommand } from "../state/commands/sessions";
-import { nextJump, reachableSpots } from "../state/jump";
-import { environmentNames, placedSession, sessionNodes, shownNode, type SessionPlace } from "../state/sessions";
+import { listedEnvironment, nextJump, reachableSpots } from "../state/jump";
+import { isMacPlatform, TOGGLE_PANEL_EVENT } from "../state/keymap";
+import {
+  environmentNames,
+  placedSession,
+  sessionNodes,
+  shownNode,
+  terminalSession,
+  type SessionPlace,
+} from "../state/sessions";
 import { AppStore, LOCAL, useApp, type RuntimeKey } from "../state/store";
+import { DialogHost } from "./dialogs/DialogHost";
+import { CommandPalette } from "./palette/CommandPalette";
 import { Pairing } from "./pairing/Pairing";
 import { sendCommand, warn } from "./primitives/send";
 import { SessionArea } from "./session/SessionArea";
 import { pairingCodeFromHash } from "./shell/address";
+import { Backdrop } from "./shell/Backdrop";
+import { TopBar } from "./shell/TopBar";
+import { useGlobalShortcuts } from "./shell/useGlobalShortcuts";
 import { useSelected } from "./shell/useSelected";
 import { useWide } from "./shell/useWide";
+import { startSession } from "./sidebar/newSession";
 import { Sidebar } from "./sidebar/Sidebar";
+import { ToastStack } from "./toasts/ToastStack";
 
 const BUILD = `krad-web-${__KRAD_WEB_VERSION__}`;
-const CONNECTING = "Connecting…";
-const RECONNECTING = "Reconnecting…";
+const SESSIONS_LABEL = "Sessions";
 
 export function App() {
   const store = useMemo(() => new AppStore(new RuntimeClient({ build: BUILD })), []);
@@ -25,6 +40,8 @@ export function App() {
   const [environment, setEnvironment] = useState<string>();
   const [selected, setSelected] = useSelected();
   const [picked, setPicked] = useState<number>();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
     registerWorker((url) => {
@@ -39,21 +56,45 @@ export function App() {
 
   const spots = useMemo(() => reachableSpots(state), [state]);
 
-  const shown = useMemo(() => {
-    const found = placedSession(state, selected);
-    return found && shownNode(sessionNodes(found.environment, found.session), found.session, picked);
-  }, [selected, picked, state]);
+  const found = useMemo(() => placedSession(state, selected), [selected, state]);
 
-  const status = state.status;
-  if (status.status === "refused" || pairingCodeFromHash(location.hash) !== undefined) {
-    return <Pairing refused={status.status === "refused" ? status.message : undefined} />;
-  }
-  if (status.status !== "open" && !state.views[LOCAL]?.snapshot) {
-    return <div className="empty">{status.status === "waiting" ? RECONNECTING : CONNECTING}</div>;
-  }
+  const shown = useMemo(
+    () => found && shownNode(sessionNodes(found.environment, found.session), found.session, picked),
+    [found, picked],
+  );
+
+  const mac = useMemo(() => isMacPlatform(navigator.platform), []);
   const names = environmentNames(state);
   const fromSelection = selected?.runtime === LOCAL ? selected.environment : undefined;
   const current = environment && names.includes(environment) ? environment : (fromSelection ?? names[0]);
+  const toastLifetime = state.views[LOCAL]?.snapshot?.settings.toasts?.lifetime;
+  const status = state.status;
+  const linked = pairingCodeFromHash(location.hash);
+  const paired = state.views[LOCAL]?.snapshot !== undefined;
+
+  useGlobalShortcuts({
+    enabled: paired,
+    mac,
+    paletteOpen,
+    onPalette: () => setPaletteOpen((open) => !open),
+    onDismiss: () => setPaletteOpen(false),
+    onJump: jump,
+    onNewSession: newSession,
+    onSidebar: () => {
+      if (wide) setCollapsed((value) => !value);
+      else showSessions();
+    },
+  });
+
+  if (status.status === "refused" || linked !== undefined || !paired) {
+    return (
+      <>
+        <Backdrop />
+        <Pairing status={status} />
+        <ToastStack lifetime={toastLifetime} />
+      </>
+    );
+  }
 
   function open(next: SessionPlace | undefined, terminal?: number) {
     setPicked(terminal);
@@ -62,7 +103,17 @@ export function App() {
   }
 
   function markSeen(runtime: RuntimeKey, target: AttentionTarget) {
-    sendCommand(store, runtime, { area: "attention", verb: "seen", target });
+    sendCommand(store, runtime, seenAttentionCommand(target));
+  }
+
+  function openTarget(runtime: RuntimeKey, target: AttentionTarget) {
+    const session = terminalSession(state, runtime, target.environment, target.terminal);
+    if (!session) {
+      warn("That agent is no longer open");
+      return;
+    }
+    setEnvironment(listedEnvironment(state, runtime, target.environment));
+    open({ runtime, environment: target.environment, session: session.id }, target.terminal);
   }
 
   function jump() {
@@ -70,7 +121,7 @@ export function App() {
     const next = nextJump(state, spots, here);
     if (!next) return;
     if (next.kind === "dismiss") {
-      sendCommand(store, next.spot.runtime, { area: "attention", verb: "dismiss", target: next.spot.target });
+      sendCommand(store, next.spot.runtime, dismissAttentionCommand(next.spot.target));
       return;
     }
     setEnvironment(next.listedIn);
@@ -78,33 +129,76 @@ export function App() {
     markSeen(next.spot.runtime, next.spot.target);
   }
 
+  function newSession() {
+    if (!current) return;
+    const group = selected?.runtime === LOCAL && found?.environment.name === current ? (found.session.group ?? null) : null;
+    startSession(store, state, current, group, open);
+  }
+
+  function togglePanel() {
+    dispatchEvent(new Event(TOGGLE_PANEL_EVENT));
+  }
+
+  function showSessions() {
+    if (!wide) open(undefined);
+  }
+
   return (
-    <div className={`shell ${selected ? "at-session" : "at-list"}`}>
-      {current && (
-        <Sidebar
-          store={store}
-          state={state}
-          environment={current}
-          onEnvironment={(name) => {
-            setEnvironment(name);
-            open(undefined);
-          }}
-          selected={selected}
-          onSelect={open}
-          onJump={jump}
-          attentionCount={spots.length}
-          wide={wide}
-        />
-      )}
-      <SessionArea
-        store={store}
-        state={state}
-        selected={selected}
-        picked={picked}
-        onPick={setPicked}
-        onBack={() => open(undefined)}
+    <div className="window">
+      <Backdrop />
+      <TopBar
+        context={found?.session.name ?? current ?? SESSIONS_LABEL}
+        status={status}
+        attentionCount={spots.length}
+        onJump={jump}
+        collapsed={collapsed}
+        onCollapse={() => setCollapsed((value) => !value)}
         wide={wide}
       />
+      <div className={`shell ${selected ? "at-session" : "at-list"}${collapsed ? " sidebar-collapsed" : ""}`}>
+        {current && (
+          <Sidebar
+            store={store}
+            state={state}
+            environment={current}
+            onEnvironment={(name) => {
+              setEnvironment(name);
+              open(undefined);
+            }}
+            selected={selected}
+            onSelect={open}
+            onJump={jump}
+            onOpenTarget={openTarget}
+            attentionCount={spots.length}
+            wide={wide}
+          />
+        )}
+        <SessionArea
+          store={store}
+          state={state}
+          selected={selected}
+          picked={picked}
+          onPick={setPicked}
+          onBack={() => open(undefined)}
+          wide={wide}
+        />
+      </div>
+      <CommandPalette
+        open={paletteOpen}
+        state={state}
+        selected={selected}
+        mac={mac}
+        onClose={() => setPaletteOpen(false)}
+        onOpen={(place, terminal) => {
+          if (place) setEnvironment(place.environment);
+          open(place, terminal);
+        }}
+        onJump={jump}
+        onNewSession={newSession}
+        onTogglePanel={togglePanel}
+      />
+      <ToastStack lifetime={toastLifetime} />
+      <DialogHost />
     </div>
   );
 }

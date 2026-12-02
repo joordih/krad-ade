@@ -14,6 +14,7 @@ import {
   workingDiffCommand,
 } from "../../state/commands/repo";
 import { refreshGitCommand } from "../../state/commands/git";
+import { confirmDialog } from "../../state/dialogs";
 import { absolutePath, changeForPath, groupGit } from "../../state/git";
 import { blockAt, revertBlocks, revertedBlock, type RevertBlock, type RevertLine } from "../../state/revert";
 import type { AppState, AppStore, RuntimeKey } from "../../state/store";
@@ -122,7 +123,13 @@ export function FileDiffView({
   const revertible = !commit && canDrive;
 
   async function revert(block: RevertBlock) {
-    if (!window.confirm(`${REVERT_QUESTION}\n\n${path}\n\n${REVERT_DETAIL}`)) return;
+    const confirmed = await confirmDialog({
+      title: REVERT_QUESTION,
+      detail: `${path}\n\n${REVERT_DETAIL}`,
+      confirmLabel: "Revert",
+      tone: "destructive",
+    });
+    if (!confirmed) return;
     setBusy(true);
     setNotice(undefined);
     try {

@@ -1,0 +1,10 @@
+export const ADD_TAB = "New tab";
+export const CLOSE_PANE = "Close pane";
+export const CLOSE_TAB = "Close tab";
+export const FILES_LABEL = "Files";
+export const MOVE_LEFT = "Move Tab Left";
+export const MOVE_OTHER = "Move to Other Pane";
+export const MOVE_RIGHT = "Move Tab Right";
+export const PIN_TAB = "Pin Tab";
+export const SPLIT_DOWN = "Split Down";
+export const SPLIT_RIGHT = "Split Right";

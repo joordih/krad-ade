@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--krad-space-1-5);
+  min-width: 0;
   width: 100%;
 }
 
@@ -10,6 +11,7 @@
   display: flex;
   align-items: flex-end;
   gap: var(--krad-space-2);
+  min-width: 0;
   width: 100%;
   padding: var(--krad-space-1-5) var(--krad-space-1-5) var(--krad-space-1-5) var(--krad-space-3);
   border-radius: var(--krad-radius-xl);
@@ -23,6 +25,7 @@
 .composer-input {
   flex: 1;
   min-width: 0;
+  max-width: 100%;
   min-height: calc(var(--krad-line-sm) + 2 * var(--krad-space-1));
   max-height: var(--krad-web-composer-max-h);
   margin: 0;
@@ -67,6 +70,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--krad-space-1);
+  min-width: 0;
   padding: 0 var(--krad-space-1);
 }
 .model-controls {
@@ -497,8 +501,24 @@
 }
 
 @media (max-width: 899px) {
+  .composer-field {
+    padding: var(--krad-space-2) var(--krad-space-2) var(--krad-space-2) var(--krad-space-3);
+  }
   .composer-input {
     font-size: var(--krad-web-phone-text);
+    line-height: var(--krad-line-base);
+  }
+  .composer-settings {
+    padding: 0;
+    row-gap: var(--krad-space-1);
+  }
+  .model-controls {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .model-controls > .usage-ring {
+    margin-left: auto;
   }
   .control-pill,
   .attach-button {

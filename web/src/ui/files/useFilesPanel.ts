@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { filesToggleHint, isFilesToggle, isMacPlatform, readFilesOpen, writeFilesOpen } from "./filesToggle";
+import { TOGGLE_PANEL_EVENT } from "../../state/keymap";
+import { filesToggleHint, isMacPlatform, readFilesOpen, writeFilesOpen } from "./filesToggle";
 
 export type FilesPanel = { shown: boolean; hint: string; toggle: () => void; close: () => void };
 
@@ -16,13 +17,9 @@ export function useFilesPanel(wide: boolean): FilesPanel {
   const toggle = () => (wide ? setWide(!open) : setSheet((shown) => !shown));
 
   useEffect(() => {
-    const pressed = (event: KeyboardEvent) => {
-      if (!isFilesToggle(event, MAC)) return;
-      event.preventDefault();
-      toggle();
-    };
-    addEventListener("keydown", pressed);
-    return () => removeEventListener("keydown", pressed);
+    const pressed = () => toggle();
+    addEventListener(TOGGLE_PANEL_EVENT, pressed);
+    return () => removeEventListener(TOGGLE_PANEL_EVENT, pressed);
   });
 
   return {

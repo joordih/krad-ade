@@ -1,4 +1,5 @@
 import { closeSessionCommands, renameSessionCommand, toggleAttentionCommand } from "../../state/commands/sessions";
+import { confirmDialog } from "../../state/dialogs";
 import type { SessionItem } from "../../state/sessions";
 import type { AppStore } from "../../state/store";
 import { Icon } from "../primitives/Icon";
@@ -7,9 +8,13 @@ import { MenuItem, MenuSeparator, MenuSurface, MenuTrigger, useMenu } from "../p
 import { RenameField, useRename } from "../primitives/RenameField";
 import { sendCommand, sendCommands } from "../primitives/send";
 import type { HarnessSource } from "../../state/harnesses";
-import { NEEDS_YOU, sessionCaption, sessionIcon, statusLook } from "./sessionDetail";
+import { NEEDS_YOU, sessionCaption, statusLook } from "./sessionDetail";
+import { sessionGlyphClass, sessionIcon } from "./sessionLook";
+import { SessionLookPopover } from "./SessionLookPopover";
 
-const CLOSE_QUESTION = "Close this session? Its terminals and chats close with it.";
+const CLOSE_QUESTION = "Close this session?";
+const CLOSE_DETAIL = "Its terminals and chats close with it.";
+const CLOSE_LABEL = "Close";
 const CLOSE_TOOLTIP = "Close session; its terminals and chats close with it";
 const MUTE_TOOLTIP = "Mute notifications and sounds from this session";
 const UNMUTE_TOOLTIP = "Notify again about this session";
@@ -36,6 +41,7 @@ export function SessionRow({
   onClosed: () => void;
 }) {
   const menu = useMenu();
+  const lookMenu = useMenu();
   const longPress = useLongPress(menu.show);
   const { session, environment, runtime } = item;
   const muted = session.attention === "muted";
@@ -43,8 +49,14 @@ export function SessionRow({
     if (draft.trim() !== session.name) sendCommand(store, runtime, renameSessionCommand(environment, session.id, draft));
   });
 
-  function close() {
-    if (!window.confirm(CLOSE_QUESTION)) return;
+  async function close() {
+    const confirmed = await confirmDialog({
+      title: CLOSE_QUESTION,
+      detail: CLOSE_DETAIL,
+      confirmLabel: CLOSE_LABEL,
+      tone: "destructive",
+    });
+    if (!confirmed) return;
     sendCommands(store, runtime, closeSessionCommands(environment, session.id, item.nodes.map((node) => node.id)));
     onClosed();
   }
@@ -56,7 +68,11 @@ export function SessionRow({
   if (selected) classes.push("selected");
   if (needsYou) classes.push("unread");
   const rowClass = classes.join(" ");
-  const glyph = <Icon name={sessionIcon(session.look?.icon)} size="sm" tone="muted" />;
+  const glyph = (
+    <span className={sessionGlyphClass(session.look)}>
+      <Icon name={sessionIcon(session.look?.icon)} size="sm" />
+    </span>
+  );
 
   return (
     <div className={indent ? "session-row-wrap indented" : "session-row-wrap"}>
@@ -139,6 +155,14 @@ export function SessionRow({
                 }}
               />
               <MenuItem
+                icon="ai-magic"
+                label="Appearance"
+                onPick={() => {
+                  dismiss();
+                  lookMenu.show();
+                }}
+              />
+              <MenuItem
                 icon={muted ? "notification-01" : "notification-off-01"}
                 label={muted ? "Notify again about this session" : "Mute this session"}
                 onPick={() => {
@@ -159,6 +183,15 @@ export function SessionRow({
             </>
           )}
         </MenuSurface>
+      )}
+      {lookMenu.open && (
+        <SessionLookPopover
+          store={store}
+          item={item}
+          wide={wide}
+          onClose={lookMenu.close}
+          onCloseSession={close}
+        />
       )}
     </div>
   );

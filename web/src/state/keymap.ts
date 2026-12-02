@@ -1,0 +1,128 @@
+export type ShortcutAction =
+  | "palette"
+  | "quick-open"
+  | "dismiss"
+  | "next-attention"
+  | "new-session"
+  | "toggle-panel"
+  | "toggle-sidebar";
+
+export type ShortcutEvent = Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & { key?: string };
+
+type Chord = {
+  code: string;
+  meta?: boolean;
+  ctrl?: boolean;
+  alt?: boolean;
+  shift?: boolean;
+};
+
+type Binding = {
+  action: ShortcutAction;
+  mac: readonly Chord[];
+  other: readonly Chord[];
+  macHint: string;
+  otherHint: string;
+};
+
+const MAC_PLATFORM = /mac|iphone|ipad/i;
+
+export const TOGGLE_PANEL_EVENT = "krad-web:toggle-panel";
+
+const BINDINGS: readonly Binding[] = [
+  {
+    action: "palette",
+    mac: [{ code: "KeyK", meta: true }, { code: "KeyP", meta: true, shift: true }],
+    other: [{ code: "KeyK", ctrl: true }, { code: "KeyP", ctrl: true, shift: true }],
+    macHint: "⌘K",
+    otherHint: "Ctrl+K",
+  },
+  {
+    action: "quick-open",
+    mac: [{ code: "KeyO", meta: true, shift: true }],
+    other: [{ code: "KeyN", ctrl: true, shift: true }],
+    macHint: "⇧⌘O",
+    otherHint: "Ctrl+Shift+N",
+  },
+  {
+    action: "dismiss",
+    mac: [{ code: "Escape" }],
+    other: [{ code: "Escape" }],
+    macHint: "esc",
+    otherHint: "esc",
+  },
+  {
+    action: "next-attention",
+    mac: [{ code: "KeyJ", meta: true, shift: true }],
+    other: [{ code: "KeyJ", ctrl: true, shift: true }],
+    macHint: "⌘⇧J",
+    otherHint: "Ctrl+Shift+J",
+  },
+  {
+    action: "new-session",
+    mac: [{ code: "KeyT", meta: true }],
+    other: [{ code: "KeyT", ctrl: true }],
+    macHint: "⌘T",
+    otherHint: "Ctrl+T",
+  },
+  {
+    action: "toggle-panel",
+    mac: [{ code: "KeyB", meta: true, alt: true }],
+    other: [{ code: "KeyB", ctrl: true, alt: true }],
+    macHint: "⌥⌘B",
+    otherHint: "Ctrl+Alt+B",
+  },
+  {
+    action: "toggle-sidebar",
+    mac: [{ code: "KeyS", meta: true, ctrl: true }],
+    other: [{ code: "KeyB", ctrl: true, shift: true }],
+    macHint: "⌃⌘S",
+    otherHint: "Ctrl+Shift+B",
+  },
+];
+
+const TEXT_ENTRY_ACTIONS: ReadonlySet<ShortcutAction> = new Set(["palette", "quick-open", "dismiss"]);
+
+export function isMacPlatform(platform: string): boolean {
+  return MAC_PLATFORM.test(platform);
+}
+
+function pressed(event: ShortcutEvent, chord: Chord): boolean {
+  return (
+    event.code === chord.code &&
+    event.metaKey === (chord.meta ?? false) &&
+    event.ctrlKey === (chord.ctrl ?? false) &&
+    event.altKey === (chord.alt ?? false) &&
+    event.shiftKey === (chord.shift ?? false)
+  );
+}
+
+export type FocusTarget = {
+  tagName?: string;
+  isContentEditable?: boolean;
+  getAttribute?: (name: string) => string | null;
+};
+
+export function isTextEntry(target: EventTarget | null): boolean {
+  if (!target || typeof target !== "object") return false;
+  const element = target as FocusTarget;
+  const tag = element.tagName?.toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (element.isContentEditable) return true;
+  return element.getAttribute?.("role") === "textbox";
+}
+
+export function shortcutFor(event: ShortcutEvent, mac: boolean, editable = false): ShortcutAction | undefined {
+  for (const binding of BINDINGS) {
+    const chords = mac ? binding.mac : binding.other;
+    if (!chords.some((chord) => pressed(event, chord))) continue;
+    return editable && !TEXT_ENTRY_ACTIONS.has(binding.action) ? undefined : binding.action;
+  }
+  return undefined;
+}
+
+export function shortcutHint(action: ShortcutAction, mac: boolean): string {
+  const binding = BINDINGS.find((candidate) => candidate.action === action);
+  if (!binding) return "";
+  return mac ? binding.macHint : binding.otherHint;
+}

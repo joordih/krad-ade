@@ -30,6 +30,7 @@ import {
   unstageChangesCommand,
 } from "../../state/commands/git";
 import { branchCaption, changeFolder, changeMark, changeMenuLabel, changeSections, shownLines } from "../../state/git";
+import { confirmDialog } from "../../state/dialogs";
 import { commitAge, commitTooltip, labelName, labelTone, visibleLabels } from "../../state/history";
 import { changeTree, collapseAll as collapseFolders, folderFiles, readLayout, treeRows, writeLayout, type ChangeLayout, type FolderNode } from "../../state/changeTree";
 import { commitGraph, type GraphRow } from "../../state/graph";
@@ -567,18 +568,30 @@ export function ChangesList({
     sendCommand(store, runtime, staged ? unstageChangesCommand(environment, groupId, [change.path]) : stageChangesCommand(environment, groupId, [change.path]));
   }
 
-  function askDiscard(change: FileChange) {
+  async function askDiscard(change: FileChange) {
     const title = change.kind === "untracked" ? DELETE_FILE_TITLE : DISCARD_FILE_TITLE;
     const detail = change.kind === "untracked" ? DELETE_FILE_DETAIL : DISCARD_FILE_DETAIL;
-    if (window.confirm(`${title}\n\n${detail}`)) {
+    const confirmed = await confirmDialog({
+      title,
+      detail,
+      confirmLabel: change.kind === "untracked" ? "Delete" : "Discard",
+      tone: "destructive",
+    });
+    if (confirmed) {
       sendCommand(store, runtime, discardChangeCommand(environment, groupId, change));
     }
   }
 
-  function askDiscardFolder(folder: FolderNode) {
+  async function askDiscardFolder(folder: FolderNode) {
     const count = folderFiles(folder).length;
     const detail = count === 1 ? DISCARD_FOLDER_ONE : `${count} ${DISCARD_FOLDER_MANY}`;
-    if (window.confirm(`${DISCARD_FOLDER_TITLE}\n\n${detail}`)) {
+    const confirmed = await confirmDialog({
+      title: DISCARD_FOLDER_TITLE,
+      detail,
+      confirmLabel: "Discard",
+      tone: "destructive",
+    });
+    if (confirmed) {
       sendCommand(store, runtime, discardFolderCommand(environment, groupId, folder.path));
     }
   }

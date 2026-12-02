@@ -1,12 +1,27 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ConnectionStatus } from "../../runtime/client";
 import { redeemPairingCode } from "../../runtime/http";
 import { pairingCodeFromHash } from "../shell/address";
+import { Icon } from "../primitives/Icon";
+import {
+  CODE_HINT,
+  CODE_LABEL,
+  CODE_PLACEHOLDER,
+  PAIRING_ACTION,
+  PAIRING_CODE_LENGTH,
+  PAIRING_HINT,
+  PAIRING_TITLE,
+  PAIR_ACTION,
+  codeComplete,
+  normalizeCode,
+  pairingStatus,
+} from "./pairingState";
 
 const DEVICE_LENGTH = 60;
-const CODE_LENGTH = 8;
-const CODE_PLACEHOLDER = "CODE";
 const FALLBACK_DEVICE = "Browser";
 const PHONE_AGENT = /iPhone|Android/;
+const CODE_FIELD = "pairing-code";
+const CODE_HINT_ID = "pairing-code-hint";
 
 function deviceName(): string {
   const agent = navigator.userAgent;
@@ -18,15 +33,19 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function Pairing({ refused }: { refused: string | undefined }) {
-  const [code, setCode] = useState(pairingCodeFromHash(location.hash) ?? "");
+export function Pairing({ status }: { status: ConnectionStatus }) {
+  const [code, setCode] = useState(() => normalizeCode(pairingCodeFromHash(location.hash) ?? ""));
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const autoPaired = useRef(false);
+  const connection = pairingStatus(status, problem);
 
   async function pair(entered: string) {
+    const normalized = normalizeCode(entered);
+    if (busy || !codeComplete(normalized)) return;
     setBusy(true);
     try {
-      await redeemPairingCode(entered, deviceName());
+      await redeemPairingCode(normalized, deviceName());
       history.replaceState(null, "", location.pathname);
       location.reload();
     } catch (error) {
@@ -36,34 +55,70 @@ export function Pairing({ refused }: { refused: string | undefined }) {
   }
 
   useEffect(() => {
-    const linked = pairingCodeFromHash(location.hash);
-    if (linked) void pair(linked);
+    if (autoPaired.current) return;
+    autoPaired.current = true;
+    const linked = normalizeCode(pairingCodeFromHash(location.hash) ?? "");
+    if (codeComplete(linked)) void pair(linked);
   }, []);
 
-  const shown = problem ?? refused;
   return (
-    <form
-      className="pairing"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void pair(code);
-      }}
-    >
-      <strong className="pairing-title">Pair this browser</strong>
-      <span className="pairing-hint">
-        In Krad ADE on your computer, open Settings, Cloud runners, Web access and choose Pair a browser.
-      </span>
-      <input
-        value={code}
-        onChange={(event) => setCode(event.target.value)}
-        placeholder={CODE_PLACEHOLDER}
-        maxLength={CODE_LENGTH}
-        autoFocus
-      />
-      <button className="button primary" type="submit" disabled={busy || code.trim().length !== CODE_LENGTH}>
-        {busy ? "Pairing…" : "Pair"}
-      </button>
-      {shown && <span className="error-text">{shown}</span>}
-    </form>
+    <main className="pairing-screen">
+      <form
+        className="pairing"
+        aria-busy={busy}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void pair(code);
+        }}
+      >
+        <header className="pairing-head">
+          <Icon name="plug-socket" size="md" tone="muted" />
+          <div className="pairing-copy">
+            <h1 className="pairing-title">{PAIRING_TITLE}</h1>
+            <p className="pairing-hint">{PAIRING_HINT}</p>
+          </div>
+        </header>
+        <div className="pairing-status">
+          <span className={`status-pill ${connection.tone}`} role="status" aria-live="polite">
+            <span className="status-dot" />
+            <span>{connection.label}</span>
+          </span>
+          {connection.detail && (
+            <p className={`pairing-detail ${connection.tone}`} role={connection.tone === "broken" ? "alert" : "status"}>
+              {connection.detail}
+            </p>
+          )}
+        </div>
+        <label className="pairing-field" htmlFor={CODE_FIELD}>
+          <span className="pairing-label">{CODE_LABEL}</span>
+          <input
+            id={CODE_FIELD}
+            className="pairing-code"
+            value={code}
+            onChange={(event) => {
+              setCode(normalizeCode(event.target.value));
+              setProblem(undefined);
+            }}
+            placeholder={CODE_PLACEHOLDER}
+            maxLength={PAIRING_CODE_LENGTH}
+            autoFocus
+            autoComplete="one-time-code"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="go"
+            inputMode="text"
+            aria-invalid={problem !== undefined}
+            aria-describedby={CODE_HINT_ID}
+          />
+        </label>
+        <button className="button primary pairing-submit" type="submit" disabled={busy || !codeComplete(code)}>
+          {busy ? PAIRING_ACTION : PAIR_ACTION}
+        </button>
+        <p id={CODE_HINT_ID} className="pairing-code-hint">
+          {CODE_HINT}
+        </p>
+      </form>
+    </main>
   );
 }

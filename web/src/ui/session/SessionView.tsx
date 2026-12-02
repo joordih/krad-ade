@@ -1,18 +1,31 @@
+import { useEffect, useRef } from "react";
 import type { AgentPreset } from "../../protocol/AgentPreset";
-import { shownFileTab } from "../../state/fileTabs";
-import { closeNodeCommands, newChatCommands, newTerminalCommands, pinFileCommand, renameNodeCommand, selectSessionCommand } from "../../state/commands/sessions";
+import type { TerminalNode } from "../../protocol/TerminalNode";
+import { fileTabId, type FileTab } from "../../state/fileTabs";
+import {
+  closeNodeCommands,
+  newChatCommands,
+  newTerminalCommands,
+  pinFileCommand,
+  renameNodeCommand,
+  selectSessionCommand,
+} from "../../state/commands/sessions";
 import { defaultChatHarness, harnessLabel } from "../../state/harnesses";
 import { newResumeId } from "../../state/ids";
-import { placedSession, sessionNodes, shownNode, type SessionPlace } from "../../state/sessions";
+import { fileIdOf, fileTabKey, nodeIdOf, nodeTabKey, type Pane, type TabKey } from "../../state/panes";
+import { placedSession, sessionNodes, type SessionPlace } from "../../state/sessions";
 import type { AppState, AppStore } from "../../state/store";
 import { ChatView } from "../chat/ChatView";
 import { FileTabBody } from "../files/FileTabBody";
 import type { FileTabsOf } from "../files/useFileTabs";
+import { Icon } from "../primitives/Icon";
 import { useMenu } from "../primitives/Menu";
 import { sendCommand, sendCommands } from "../primitives/send";
 import { TerminalView } from "../terminal/TerminalView";
 import { NewTabMenu } from "./NewTabMenu";
-import { TabStrip } from "./TabStrip";
+import { PaneTree } from "./PaneSplit";
+import { TabStrip, type StripTab } from "./TabStrip";
+import { usePanes } from "./usePanes";
 
 export function SessionView({
   store,
@@ -41,6 +54,27 @@ export function SessionView({
 }) {
   const add = useMenu();
   const found = placedSession(state, selected);
+  const nodes = found ? sessionNodes(found.environment, found.session) : [];
+  const keys: TabKey[] = [...nodes.map((node) => nodeTabKey(node.id)), ...fileTabs.tabs.map((tab) => fileTabKey(fileTabId(tab)))];
+  const panes = usePanes(found ? selected : undefined, keys);
+  const shownPick = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (picked === undefined) {
+      shownPick.current = undefined;
+      return;
+    }
+    if (shownPick.current === picked) return;
+    const tabKey = nodeTabKey(picked);
+    if (!panes.panes.some((pane) => pane.tabs.includes(tabKey))) return;
+    shownPick.current = picked;
+    panes.show(tabKey);
+  }, [picked, panes]);
+
+  useEffect(() => {
+    if (fileTabs.shown) panes.show(fileTabKey(fileTabs.shown));
+  }, [fileTabs.shown, panes.show]);
+
   if (!selected || !found) {
     return <div className="empty">{selected ? "Opening this session…" : "Pick a session."}</div>;
   }
@@ -48,11 +82,10 @@ export function SessionView({
   const { runtime } = selected;
   const name = environment.name;
   const settings = state.views[runtime]?.snapshot?.settings;
-  const nodes = sessionNodes(environment, session);
-  const active = shownNode(nodes, session, picked);
   const group = environment.groups.find((known) => known.id === session.group);
   const root = group?.root ?? null;
   const key = `${runtime}/${name}`;
+  const firstPane = panes.panes[0]?.id;
 
   function openTab(commands: ReturnType<typeof newChatCommands>, id: number) {
     if (environment.active_session !== session.id) sendCommand(store, runtime, selectSessionCommand(name, session.id));
@@ -70,19 +103,106 @@ export function SessionView({
     openTab(newTerminalCommands(name, id, session.group, preset, harnessLabel(settings, preset), root), id);
   }
 
-  function closeTab(id: number) {
-    sendCommands(store, runtime, closeNodeCommands(name, id));
-    if (picked === id) onPick(undefined);
-  }
-
   function pick(id: number) {
     fileTabs.hide();
     onPick(id);
   }
 
-  function body() {
-    const shown = shownFileTab(fileTabs);
-    if (shown) {
+  function closeTab(id: number) {
+    sendCommands(store, runtime, closeNodeCommands(name, id));
+    if (picked === id) onPick(undefined);
+  }
+
+  function closeFile(id: string) {
+    fileTabs.close(id);
+  }
+
+  function closeKey(tabKey: TabKey) {
+    const nodeId = nodeIdOf(tabKey);
+    if (nodeId !== undefined) {
+      closeTab(nodeId);
+      return;
+    }
+    const fileId = fileIdOf(tabKey);
+    if (fileId !== undefined) closeFile(fileId);
+  }
+
+  function pinKey(tabKey: TabKey) {
+    const nodeId = nodeIdOf(tabKey);
+    if (nodeId !== undefined) {
+      sendCommand(store, runtime, pinFileCommand(name, nodeId));
+      return;
+    }
+    const fileId = fileIdOf(tabKey);
+    if (fileId !== undefined) fileTabs.pin(fileId);
+  }
+
+  function showKey(tabKey: TabKey) {
+    panes.show(tabKey);
+    const nodeId = nodeIdOf(tabKey);
+    if (nodeId !== undefined) {
+      pick(nodeId);
+      return;
+    }
+    const fileId = fileIdOf(tabKey);
+    if (fileId !== undefined) fileTabs.show(fileId);
+  }
+
+  function dropTab(paneId: string, tabKey: TabKey, index: number) {
+    const pane = panes.panes.find((known) => known.id === paneId);
+    if (!pane) return;
+    const from = pane.tabs.indexOf(tabKey);
+    if (from < 0) {
+      panes.move(tabKey, paneId, index);
+      return;
+    }
+    const to = from < index ? index - 1 : index;
+    panes.reorder(paneId, from, to);
+  }
+
+  function split(axis: "horizontal" | "vertical", tabKey?: TabKey) {
+    panes.split(axis, tabKey);
+  }
+
+  function stripTabs(pane: Pane): StripTab[] {
+    const list: StripTab[] = [];
+    for (const tabKey of pane.tabs) {
+      const nodeId = nodeIdOf(tabKey);
+      if (nodeId !== undefined) {
+        const node = nodes.find((known) => known.id === nodeId);
+        if (node) {
+          list.push({ key: tabKey, node });
+          continue;
+        }
+      }
+      const fileId = fileIdOf(tabKey);
+      if (fileId !== undefined) {
+        const tab = fileTabs.tabs.find((known) => fileTabId(known) === fileId);
+        if (tab) list.push({ key: tabKey, tab });
+      }
+    }
+    return list;
+  }
+
+  function fileBody(tab: FileTab) {
+    return (
+      <FileTabBody
+        store={store}
+        state={state}
+        runtime={runtime}
+        environment={name}
+        host={environment.host}
+        root={root}
+        path={tab.path}
+        view={tab.view}
+        wide={wide}
+        group={group?.id}
+      />
+    );
+  }
+
+  function nodeBody(node: TerminalNode) {
+    if (node.file) {
       return (
         <FileTabBody
           store={store}
@@ -91,60 +211,148 @@ export function SessionView({
           environment={name}
           host={environment.host}
           root={root}
-          path={shown.path}
-          view={shown.view}
+          path={node.file.path}
+          view={node.file.view ?? "edit"}
           wide={wide}
           group={group?.id}
         />
       );
     }
-    if (!active) return <div className="empty">This session has no tabs.</div>;
-    if (active.file) {
-      return (
-        <FileTabBody
-          store={store}
-          state={state}
-          runtime={runtime}
-          environment={name}
-          host={environment.host}
-          root={root}
-          path={active.file.path}
-          view={active.file.view ?? "edit"}
+    const ref = { environment: name, terminal: node.id };
+    if (node.kind === "Chat") {
+      return <ChatView key={`${key}/${node.id}`} store={store} state={state} runtime={runtime} chat={ref} node={node} root={root} wide={wide} />;
+    }
+    return <TerminalView key={`${key}/${node.id}`} store={store} runtime={runtime} terminal={ref} wide={wide} />;
+  }
+
+  function renderBody(tabKey: TabKey) {
+    const nodeId = nodeIdOf(tabKey);
+    if (nodeId !== undefined) {
+      const node = nodes.find((known) => known.id === nodeId);
+      return node ? nodeBody(node) : <div className="empty">This tab is not available.</div>;
+    }
+    const fileId = fileIdOf(tabKey);
+    const tab = fileId === undefined ? undefined : fileTabs.tabs.find((known) => fileTabId(known) === fileId);
+    return tab ? fileBody(tab) : <div className="empty">This file is not open.</div>;
+  }
+
+  function emptyPane(pane: Pane) {
+    return (
+      <div className="pane-empty">
+        <Icon name="layout-2-column" size="sm" tone="muted" />
+        <span className="pane-empty-title">Empty pane</span>
+        <span className="pane-empty-hint">Drag a tab here.</span>
+        {panes.panes.length > 1 && (
+          <button className="button pane-empty-close" onClick={() => panes.close(pane.id)}>
+            Close pane
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  function renderPane(pane: Pane, global: boolean) {
+    const tabs = stripTabs(pane);
+    const activeKey = pane.active ?? tabs[0]?.key;
+    return (
+      <>
+        <TabStrip
+          tabs={tabs}
+          activeKey={activeKey}
+          paneId={pane.id}
+          paneCount={panes.panes.length}
+          focused={panes.focused === pane.id}
           wide={wide}
-          group={group?.id}
+          global={global}
+          filesShown={filesShown}
+          filesHint={filesHint}
+          onBack={onBack}
+          onFiles={onFiles}
+          onShow={showKey}
+          onAdd={() => {
+            panes.focus(pane.id);
+            add.show();
+          }}
+          onRename={(id, title) => sendCommand(store, runtime, renameNodeCommand(name, id, title))}
+          onClose={closeKey}
+          onPin={pinKey}
+          onSplit={split}
+          onClosePane={panes.close}
+          onMove={(tabKey, index) => dropTab(pane.id, tabKey, index)}
+          onMoveOther={panes.moveOther}
+          onNudge={panes.nudge}
         />
-      );
+        <div className="pane-body">{activeKey === undefined ? emptyPane(pane) : renderBody(activeKey)}</div>
+      </>
+    );
+  }
+
+  function paneTitle(pane: Pane): string {
+    const activeKey = pane.active ?? pane.tabs[0];
+    if (activeKey === undefined) return "Empty pane";
+    const nodeId = nodeIdOf(activeKey);
+    if (nodeId !== undefined) {
+      const node = nodes.find((known) => known.id === nodeId);
+      if (node) return node.title;
     }
-    const ref = { environment: name, terminal: active.id };
-    if (active.kind === "Chat") {
-      return <ChatView key={`${key}/${active.id}`} store={store} state={state} runtime={runtime} chat={ref} node={active} root={root} wide={wide} />;
-    }
-    return <TerminalView key={`${key}/${active.id}`} store={store} runtime={runtime} terminal={ref} wide={wide} />;
+    const fileId = fileIdOf(activeKey);
+    const tab = fileId === undefined ? undefined : fileTabs.tabs.find((known) => fileTabId(known) === fileId);
+    return tab ? tab.path.split("/").at(-1) ?? tab.path : "Empty pane";
+  }
+
+  function mobile() {
+    const focused = panes.panes.find((pane) => pane.id === panes.focused) ?? panes.panes[0];
+    if (!focused) return null;
+    return (
+      <>
+        {panes.panes.length > 1 && (
+          <div className="pane-switcher">
+            <button className="round back" onClick={onBack} title="Sessions">
+              <Icon name="arrow-left-01" size="sm" />
+            </button>
+            <div className="pane-switch-list">
+              {panes.panes.map((pane) => (
+                <button
+                  key={pane.id}
+                  className={pane.id === panes.focused ? "pane-switch on" : "pane-switch"}
+                  onClick={() => panes.focus(pane.id)}
+                >
+                  {paneTitle(pane)}
+                </button>
+              ))}
+            </div>
+            <button
+              className={filesShown ? "round files-toggle on" : "round files-toggle"}
+              title={filesHint}
+              aria-label="Files"
+              aria-pressed={filesShown}
+              onClick={onFiles}
+            >
+              <Icon name="sidebar-right" size="sm" />
+            </button>
+          </div>
+        )}
+        <div className="pane-card mobile-pane">{renderPane(focused, panes.panes.length === 1)}</div>
+      </>
+    );
   }
 
   return (
     <>
-      <TabStrip
-        nodes={nodes}
-        active={fileTabs.shown ? undefined : active?.id}
-        fileTabs={fileTabs.tabs}
-        shownFile={fileTabs.shown}
-        filesShown={filesShown}
-        filesHint={filesHint}
-        wide={wide}
-        onBack={onBack}
-        onFiles={onFiles}
-        onShow={pick}
-        onAdd={add.show}
-        onRename={(id, title) => sendCommand(store, runtime, renameNodeCommand(name, id, title))}
-        onClose={closeTab}
-        onShowFile={fileTabs.show}
-        onPinFile={fileTabs.pin}
-        onCloseFile={fileTabs.close}
-        onPinNode={(id) => sendCommand(store, runtime, pinFileCommand(name, id))}
-      />
+      {wide ? (
+        <div className="pane-tree">
+          <PaneTree
+            node={panes.root}
+            arrangement={panes}
+            renderPane={(pane) => renderPane(pane, pane.id === firstPane)}
+            onFocus={panes.focus}
+            onResize={panes.resize}
+          />
+        </div>
+      ) : (
+        mobile()
+      )}
       {add.open && <NewTabMenu settings={settings} wide={wide} onClose={add.close} onChat={newChat} onTerminal={newTerminal} />}
-      {body()}
     </>
   );
 }

@@ -1,12 +1,15 @@
 .chat {
   position: relative;
   flex: 1;
+  min-width: 0;
+  width: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 .transcript {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   padding: var(--krad-web-thread-pad-top) var(--krad-space-6) var(--krad-web-thread-pad-bottom);
@@ -36,6 +39,7 @@
   flex: none;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   padding-bottom: var(--krad-space-3);
 }
 .chat-question {
@@ -492,7 +496,9 @@
     padding: 0;
   }
   .chat-foot {
-    padding: 0 var(--krad-space-3) max(var(--krad-space-3), env(safe-area-inset-bottom));
+    padding: var(--krad-space-2) var(--krad-space-3) max(var(--krad-space-3), env(safe-area-inset-bottom));
+    background: var(--krad-bg-surface);
+    border-top: var(--krad-web-hairline) solid var(--krad-divider);
   }
   .note textarea {
     font-size: var(--krad-web-phone-text);

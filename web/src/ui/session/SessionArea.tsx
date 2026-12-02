@@ -11,8 +11,6 @@ import { useFileTabs } from "../files/useFileTabs";
 import { sendCommand } from "../primitives/send";
 import { SessionView } from "./SessionView";
 
-const RECONNECTING = "Reconnecting…";
-
 export function SessionArea({
   store,
   state,
@@ -63,7 +61,6 @@ export function SessionArea({
   return (
     <>
       <main className="main">
-        {!connected && <div className="status-line">{RECONNECTING}</div>}
         <SessionView
           store={store}
           state={state}

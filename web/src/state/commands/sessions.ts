@@ -8,6 +8,7 @@ import type { GroupId } from "../../protocol/GroupId";
 import type { NodeCommand } from "../../protocol/NodeCommand";
 import type { Session } from "../../protocol/Session";
 import type { SessionCommand } from "../../protocol/SessionCommand";
+import type { SessionLook } from "../../protocol/SessionLook";
 import type { TerminalId } from "../../protocol/TerminalId";
 import type { TerminalNode } from "../../protocol/TerminalNode";
 import { chatHarness, isChatHarness } from "../harnesses";
@@ -64,6 +65,14 @@ export function renameSessionCommand(
 
 export function toggleAttentionCommand(environment: EnvironmentName, session: number): SessionEditCommand {
   return { area: "session", environment, edit: { verb: "toggle_attention", session } };
+}
+
+export function setSessionLookCommand(
+  environment: EnvironmentName,
+  session: number,
+  look: SessionLook,
+): SessionEditCommand {
+  return { area: "session", environment, edit: { verb: "set_look", session, look } };
 }
 
 export function renameNodeCommand(

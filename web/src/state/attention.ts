@@ -12,6 +12,107 @@ export type Attention = {
 
 export const EMPTY_ATTENTION: Attention = { waiting: [], history: [] };
 
+export const ATTENTION_HISTORY_LIMIT = 100;
+
+export type InboxFilter = "all" | AttentionKind;
+
+export const INBOX_FILTERS: readonly { value: InboxFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "finished", label: "Finished" },
+  { value: "ask", label: "Asks" },
+  { value: "permission", label: "Permissions" },
+  { value: "error", label: "Errors" },
+];
+
+const KIND_RANK: Record<AttentionKind, number> = {
+  permission: 0,
+  ask: 1,
+  error: 2,
+  finished: 3,
+};
+
+const SECONDS_PER_MINUTE = 60;
+const SECONDS_PER_HOUR = 60 * SECONDS_PER_MINUTE;
+const SECONDS_PER_DAY = 24 * SECONDS_PER_HOUR;
+const NOW_LABEL = "now";
+
+export type InboxRow = {
+  runtime: RuntimeKey;
+  target: AttentionTarget;
+  kind: AttentionKind;
+  title: string;
+  at: string;
+  waiting: boolean;
+};
+
+export type InboxEnvironment = {
+  name: string;
+  nodes: readonly { id: number; title: string }[];
+};
+
+export type InboxView = {
+  attention: Attention;
+  environments?: readonly InboxEnvironment[];
+};
+
+export function admits(filter: InboxFilter, kind: AttentionKind): boolean {
+  return filter === "all" || filter === kind;
+}
+
+export function relativeAge(at: string, now: number): string {
+  const seconds = Math.max(0, Math.floor((now - timeOf(at)) / 1000));
+  if (seconds < SECONDS_PER_MINUTE) return NOW_LABEL;
+  if (seconds < SECONDS_PER_HOUR) return `${Math.floor(seconds / SECONDS_PER_MINUTE)}m`;
+  if (seconds < SECONDS_PER_DAY) return `${Math.floor(seconds / SECONDS_PER_HOUR)}h`;
+  return `${Math.floor(seconds / SECONDS_PER_DAY)}d`;
+}
+
+function titleOf(environments: readonly InboxEnvironment[] | undefined, target: AttentionTarget): string {
+  return environments
+    ?.find((environment) => environment.name === target.environment)
+    ?.nodes.find((node) => node.id === target.terminal)?.title ?? "";
+}
+
+export function inboxWaiting(
+  views: Readonly<Record<RuntimeKey, InboxView>>,
+  filter: InboxFilter,
+): InboxRow[] {
+  return Object.entries(views)
+    .flatMap(([runtime, view]) =>
+      view.attention.waiting
+        .filter((entry) => admits(filter, entry.kind))
+        .map((entry) => ({
+          runtime,
+          target: entry.target,
+          kind: entry.kind,
+          title: titleOf(view.environments, entry.target),
+          at: entry.since,
+          waiting: true,
+        })),
+    )
+    .sort((left, right) => KIND_RANK[left.kind] - KIND_RANK[right.kind] || timeOf(left.at) - timeOf(right.at));
+}
+
+export function inboxHistory(
+  views: Readonly<Record<RuntimeKey, InboxView>>,
+  filter: InboxFilter,
+): InboxRow[] {
+  return Object.entries(views)
+    .flatMap(([runtime, view]) =>
+      view.attention.history
+        .filter((notice) => admits(filter, notice.kind))
+        .map((notice) => ({
+          runtime,
+          target: notice.target,
+          kind: notice.kind,
+          title: notice.title,
+          at: notice.at,
+          waiting: false,
+        })),
+    )
+    .sort((left, right) => timeOf(right.at) - timeOf(left.at));
+}
+
 export type AttentionSpot = {
   runtime: RuntimeKey;
   target: AttentionTarget;
@@ -42,7 +143,7 @@ export function attentionRaised(attention: Attention, notice: AttentionNotice): 
   const entry: AttentionWaiting = { target: notice.target, kind: notice.kind, since: notice.at };
   return {
     waiting: [...attention.waiting.filter((known) => !sameTarget(known.target, notice.target)), entry],
-    history: [notice, ...attention.history],
+    history: [notice, ...attention.history].slice(0, ATTENTION_HISTORY_LIMIT),
   };
 }
 

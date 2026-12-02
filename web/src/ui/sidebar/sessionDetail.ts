@@ -1,30 +1,12 @@
 import type { AgentPreset } from "../../protocol/AgentPreset";
 import type { AgentState } from "../../protocol/AgentState";
-import type { SessionIcon } from "../../protocol/SessionIcon";
 import type { TerminalNode } from "../../protocol/TerminalNode";
 import { harnessLabel, type HarnessSource } from "../../state/harnesses";
 import type { IconTone } from "../primitives/Icon";
 
-export type StatusLook = { icon: string; tone: IconTone; spins: boolean };
+export { sessionIcon } from "./sessionLook";
 
-const SESSION_ICON: Record<SessionIcon, string> = {
-  folder: "folder-01",
-  terminal: "computer-terminal-01",
-  book: "book-open-01",
-  note: "note-01",
-  flag: "flag-02",
-  branch: "git-branch",
-  layers: "layers-01",
-  home: "home-01",
-  spark: "ai-magic",
-  chat: "bubble-chat",
-  tasks: "task-done-01",
-  diamond: "diamond-01",
-  plug: "plug-socket",
-  people: "user-group",
-  flow: "flow-connection",
-  target: "target-02",
-};
+export type StatusLook = { icon: string; tone: IconTone; spins: boolean };
 
 const STATUS_LOOK: Record<AgentState, StatusLook | undefined> = {
   Idle: undefined,
@@ -33,16 +15,11 @@ const STATUS_LOOK: Record<AgentState, StatusLook | undefined> = {
   Done: { icon: "checkmark-circle-02", tone: "strong", spins: false },
 };
 
-const DEFAULT_SESSION_ICON: SessionIcon = "layers";
 const CAPTION_SEPARATOR = " · ";
 const TABS_SUFFIX = "tabs";
 const SHELL: AgentPreset = "Shell";
 
 export const NEEDS_YOU = "needs you";
-
-export function sessionIcon(icon: SessionIcon | null | undefined): string {
-  return SESSION_ICON[icon ?? DEFAULT_SESSION_ICON];
-}
 
 export function statusLook(state: AgentState): StatusLook | undefined {
   return STATUS_LOOK[state];

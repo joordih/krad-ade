@@ -13,6 +13,7 @@ import {
   pinFileCommand,
   renameNodeCommand,
   renameSessionCommand,
+  setSessionLookCommand,
   terminalNode,
 } from "./sessions";
 
@@ -58,6 +59,19 @@ describe("session edits", () => {
       area: "node",
       environment: "main",
       edit: { verb: "set", terminal: 7, field: { field: "title", value: "Build" } },
+    });
+  });
+
+  it("sets the session icon and colour", () => {
+    expect(setSessionLookCommand("main", 3, { icon: "spark", color: "teal" })).toEqual({
+      area: "session",
+      environment: "main",
+      edit: { verb: "set_look", session: 3, look: { icon: "spark", color: "teal" } },
+    });
+    expect(setSessionLookCommand("main", 3, { icon: null, color: null }).edit).toEqual({
+      verb: "set_look",
+      session: 3,
+      look: { icon: null, color: null },
     });
   });
 

@@ -22,6 +22,7 @@ import {
   textHunks,
 } from "../../state/changes";
 import type { AppState, AppStore, RuntimeKey } from "../../state/store";
+import { confirmDialog } from "../../state/dialogs";
 import { Icon } from "../primitives/Icon";
 import { sendCommand } from "../primitives/send";
 import { FileIcon } from "../files/FileIcon";
@@ -49,6 +50,10 @@ const REVERT_HUNK = "Revert this block to how it was when the session started";
 const REVERT_FILE_QUESTION = "Revert this file?";
 const REVERT_HUNK_QUESTION = "Revert this block?";
 const DELETE_FILE_QUESTION = "Delete file?";
+const REVERT_DETAIL = "The change goes back to how it was when the session started. This cannot be undone.";
+const DELETE_FILE_DETAIL = "The file was added in this session, so it is deleted. This cannot be undone.";
+const REVERT_LABEL = "Revert";
+const DELETE_LABEL = "Delete";
 const SIDE_BY_SIDE = "Show side by side";
 const SINGLE_COLUMN = "Show in one column";
 const ADDED_SIGN = "+";
@@ -274,9 +279,16 @@ export function SessionChangesSheet({
     sendCommand(store, runtime, toggleReviewedCommands(environment, session, prints, complete));
   }
 
-  function revert(patch: FilePatch, hunk: number | null) {
-    const question = hunk === null ? (patch.status === "added" ? DELETE_FILE_QUESTION : REVERT_FILE_QUESTION) : REVERT_HUNK_QUESTION;
-    if (!window.confirm(question)) return;
+  async function revert(patch: FilePatch, hunk: number | null) {
+    const deleting = hunk === null && patch.status === "added";
+    const question = hunk === null ? (deleting ? DELETE_FILE_QUESTION : REVERT_FILE_QUESTION) : REVERT_HUNK_QUESTION;
+    const confirmed = await confirmDialog({
+      title: question,
+      detail: deleting ? DELETE_FILE_DETAIL : REVERT_DETAIL,
+      confirmLabel: deleting ? DELETE_LABEL : REVERT_LABEL,
+      tone: "destructive",
+    });
+    if (!confirmed) return;
     sendCommand(store, runtime, revertChangesCommand(environment, session, patch, hunk));
   }
 
