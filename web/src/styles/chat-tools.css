@@ -175,6 +175,12 @@
   outline: var(--krad-web-hairline) solid var(--krad-accent);
   outline-offset: var(--krad-space-1);
 }
+.tool-call.search-active,
+.tool-group:has(.tool-call.search-active) .tool-head {
+  outline: var(--krad-web-hairline) solid var(--krad-accent);
+  outline-offset: var(--krad-space-0-5);
+  border-radius: var(--krad-radius-xs);
+}
 .checklist {
   display: flex;
   flex-direction: column;

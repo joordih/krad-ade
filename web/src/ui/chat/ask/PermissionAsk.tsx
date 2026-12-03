@@ -1,9 +1,11 @@
 import { useState } from "react";
+import type { FileEdit } from "../../../protocol/FileEdit";
+import type { ToolKind } from "../../../protocol/ToolKind";
 import { answerAskCommand } from "../../../state/commands/chat";
+import { EditDiff } from "../transcript/EditDiff";
+import { REASON_PLACEHOLDER, toolQuestion } from "./askWording";
 import { NoteField } from "./NoteField";
 import type { AskProps } from "./types";
-
-const REASON_PLACEHOLDER = "Tell the agent what to do instead";
 
 export function PermissionAsk({
   chat,
@@ -12,12 +14,16 @@ export function PermissionAsk({
   wide,
   permission,
   canAllowAlways,
-}: AskProps & { permission: { tool: string; summary: string; title: string | null }; canAllowAlways: boolean }) {
+}: AskProps & {
+  permission: { tool: string; kind: ToolKind; summary: string; title: string | null; edit: FileEdit | null };
+  canAllowAlways: boolean;
+}) {
   const [denying, setDenying] = useState(false);
   return (
     <div className="ask-card">
-      <span className="title">{permission.title ?? `Allow ${permission.tool}?`}</span>
-      <pre>{permission.summary}</pre>
+      <span className="title">{permission.title ?? toolQuestion(permission.tool, permission.kind)}</span>
+      {permission.edit ? <EditDiff edit={permission.edit} showPath /> : <pre>{permission.summary}</pre>}
+      {permission.edit && permission.title && <span className="ask-detail">{permission.title}</span>}
       <div className="choices">
         <button className="button primary" onClick={() => send(answerAskCommand(chat, ask, "allow"))}>
           Allow once

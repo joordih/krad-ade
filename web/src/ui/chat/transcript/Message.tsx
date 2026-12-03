@@ -50,13 +50,15 @@ function BlockView({
   running,
   outputs,
   hidden,
+  focusCall,
 }: {
   block: Block;
   running: boolean;
   outputs: ChatMessage["tool_outputs"];
   hidden?: ReadonlySet<string>;
+  focusCall?: string;
 }) {
-  if (block.kind === "tools") return <ToolGroup calls={block.calls} outputs={outputs} running={running} hidden={hidden} />;
+  if (block.kind === "tools") return <ToolGroup calls={block.calls} outputs={outputs} running={running} hidden={hidden} focusCall={focusCall} />;
   const part = block.part;
   if ("text" in part) {
     return (
@@ -103,6 +105,7 @@ export function Message({
   worker,
   index,
   active = false,
+  focusCall,
   bookmarked = false,
   canRewind = false,
   onBookmark,
@@ -114,6 +117,7 @@ export function Message({
   worker?: WorkerView;
   index?: number;
   active?: boolean;
+  focusCall?: string;
   bookmarked?: boolean;
   canRewind?: boolean;
   onBookmark?: () => void;
@@ -168,7 +172,14 @@ export function Message({
     if (before.length > 0) rendered.push(<WorkerCards key={`workers-${block.at}`} worker={worker as WorkerView} items={before} />);
     if (block.kind === "tools" && block.calls.every((call) => call.id != null && hidden.has(call.id))) return;
     rendered.push(
-      <BlockView key={block.at} block={block} running={message.running && index === blocks.length - 1} outputs={message.tool_outputs} hidden={hidden} />,
+      <BlockView
+        key={block.at}
+        block={block}
+        running={message.running && index === blocks.length - 1}
+        outputs={message.tool_outputs}
+        hidden={hidden}
+        focusCall={focusCall}
+      />,
     );
   });
   const rest = spots.slice(next).map((spot) => spot.item);

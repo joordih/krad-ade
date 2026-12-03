@@ -303,6 +303,7 @@ export function ChatView({
               worker={workerView}
               index={index}
               active={search.searching && search.hit?.index === index}
+              focusCall={search.searching && search.hit?.index === index ? search.hit.call : undefined}
               bookmarked={marked.includes(index)}
               canRewind={canDrive && idle}
               onBookmark={() => toggleMark(index)}
@@ -317,9 +318,8 @@ export function ChatView({
         {shown.state?.resume_at && (
           <QuotaWait resumeAt={shown.state.resume_at} onCancel={() => send(cancelQuotaWaitCommand(chat))} />
         )}
-        {shown.asks.map((ask) => (
-          <AskCard key={ask.ask} ask={ask} send={send} wide={wide} />
-        ))}
+        {canAnswer &&
+          shown.asks.map((ask) => <AskCard key={ask.ask} ask={ask} send={send} wide={wide} />)}
         <Composer
           store={store}
           runtime={runtime}

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   findLineMatches,
   findMatches,
+  highlightRanges,
+  isRegexValid,
   matchAtColumn,
   nextMatchIndex,
   scrollForRow,
@@ -24,6 +26,26 @@ describe("terminal search", () => {
     expect(findLineMatches("anything", "", false)).toEqual([]);
   });
 
+  it("finds regular-expression matches and reports invalid patterns", () => {
+    expect(findLineMatches("error 42 and error 7", "error \\d+", false, true)).toEqual([
+      { column: 0, length: 8 },
+      { column: 13, length: 7 },
+    ]);
+    expect(findLineMatches("Error ERROR", "ERROR", true, true)).toEqual([{ column: 6, length: 5 }]);
+    expect(findLineMatches("Error ERROR", "error", false, true)).toEqual([
+      { column: 0, length: 5 },
+      { column: 6, length: 5 },
+    ]);
+    expect(findLineMatches("a1 b22", "\\w\\d+", false, true)).toEqual([
+      { column: 0, length: 2 },
+      { column: 3, length: 3 },
+    ]);
+    expect(findLineMatches("anything", "[", false, true)).toEqual([]);
+    expect(isRegexValid("[")).toBe(false);
+    expect(isRegexValid("a+")).toBe(true);
+    expect(searchStatus(0, 0, true, true)).toBe("Invalid regex");
+  });
+
   it("numbers matches by buffer row", () => {
     expect(findMatches(["one", "two one", "nope"], "one", false)).toEqual([
       { row: 0, column: 0, length: 3 },
@@ -44,6 +66,16 @@ describe("terminal search", () => {
     expect(searchStatus(0, 0, true)).toBe("No matches");
     expect(searchStatus(2, 12, true)).toBe("3 / 12");
     expect(searchStatus(30, 12, true)).toBe("12 / 12");
+  });
+
+  it("keeps only the matches on screen and marks the active one", () => {
+    const matches = findMatches(["one", "two one", "three", "one four"], "one", false);
+    expect(highlightRanges(matches, 1, 10, 10, 3)).toEqual([
+      { row: 0, column: 0, length: 3, active: false },
+      { row: 1, column: 4, length: 3, active: true },
+    ]);
+    expect(highlightRanges(matches, 1, 10, 8, 4)).toEqual([{ row: 1, column: 0, length: 3, active: false }]);
+    expect(highlightRanges(matches, 1, 10, 2, 3)).toEqual([]);
   });
 
   it("scrolls a match near the middle and maps it into the viewport", () => {

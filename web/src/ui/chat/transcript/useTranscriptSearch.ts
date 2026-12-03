@@ -64,7 +64,7 @@ export function useTranscriptSearch({
   useEffect(() => {
     if (!searching || !hit) return;
     jump(hit.index);
-  }, [searching, hit?.index, hit?.at]);
+  }, [searching, hit?.index, hit?.at, hit?.call, hit?.where]);
 
   function jump(index: number) {
     const node = scroller.current?.querySelector(`[data-message-index="${index}"]`);

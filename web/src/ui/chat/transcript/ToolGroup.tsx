@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "../../../protocol/ChatMessage";
 import type { ShownOutput } from "../../../protocol/ShownOutput";
 import type { ToolCall } from "../../../protocol/ToolCall";
@@ -9,14 +9,22 @@ import { EditDiff } from "./EditDiff";
 import { ToolOutput } from "./ToolOutput";
 import { doingLabel, doneSummary, lookOf, namesFile, oneLine, rowVerb, toolIcon } from "./tools";
 
-function CallRow({ call, output }: { call: ToolCall; output: ShownOutput | undefined }) {
+function CallRow({ call, output, focused }: { call: ToolCall; output: ShownOutput | undefined; focused: boolean }) {
   const [opened, setOpened] = useState<boolean>();
+  const row = useRef<HTMLDivElement>(null);
   const look = lookOf(call);
   const counts = editCounts(call.edits);
   const failure = toolFailed(output);
   const details = hasToolDetails(call, output);
-  const open = opened ?? failure !== null;
-  const row = (
+  const open = focused || (opened ?? failure !== null);
+
+  useEffect(() => {
+    if (focused) row.current?.scrollIntoView({ block: "center" });
+  }, [focused]);
+  const classes = ["tool-call"];
+  if (failure) classes.push("failed");
+  if (focused) classes.push("search-active");
+  const content = (
     <>
       <span className="tool-verb">{rowVerb(call)}</span>
       {namesFile(look) && call.summary ? (
@@ -33,14 +41,14 @@ function CallRow({ call, output }: { call: ToolCall; output: ShownOutput | undef
     </>
   );
   return (
-    <div className={failure ? "tool-call failed" : "tool-call"}>
+    <div className={classes.join(" ")} ref={row}>
       <span className="tool-rail" aria-hidden="true" />
       {details ? (
         <button className="tool-call-head" aria-expanded={open} onClick={() => setOpened(!open)}>
-          {row}
+          {content}
         </button>
       ) : (
-        <div className="tool-call-head">{row}</div>
+        <div className="tool-call-head">{content}</div>
       )}
       {details && open && (
         <div className="tool-detail">
@@ -59,15 +67,18 @@ export function ToolGroup({
   outputs,
   running,
   hidden,
+  focusCall,
 }: {
   calls: ToolCall[];
   outputs: ChatMessage["tool_outputs"];
   running: boolean;
   hidden?: ReadonlySet<string>;
+  focusCall?: string;
 }) {
   const [opened, setOpened] = useState<boolean>();
-  const open = opened ?? running;
   const shown = hidden ? calls.filter((call) => call.id == null || !hidden.has(call.id)) : calls;
+  const focus = focusCall != null && shown.some((call) => call.id === focusCall);
+  const open = focus || (opened ?? running);
   const last = shown.at(-1);
   const look = last ? lookOf(last) : "other";
   return (
@@ -80,7 +91,12 @@ export function ToolGroup({
       {open && (
         <div className="tool-calls">
           {shown.map((call, index) => (
-            <CallRow key={call.id ?? index} call={call} output={call.id ? outputs[call.id] : undefined} />
+            <CallRow
+              key={call.id ?? index}
+              call={call}
+              output={call.id ? outputs[call.id] : undefined}
+              focused={call.id != null && call.id === focusCall}
+            />
           ))}
         </div>
       )}

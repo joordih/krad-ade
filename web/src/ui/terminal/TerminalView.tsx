@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import type { AgentRef } from "../../protocol/AgentRef";
 import type { Command } from "../../protocol/Command";
 import type { AppStore, RuntimeKey } from "../../state/store";
-import { pushToast } from "../../state/toasts";
 import { Icon } from "../primitives/Icon";
 import { sendCommand, warn } from "../primitives/send";
 import { loadGhostty, lookOf } from "./ghostty";
@@ -11,7 +10,6 @@ import { CTRL_KEY, EXTRA_KEYS, gridOf, withStickyCtrl } from "./termKeys";
 import {
   CLEAR_SEQUENCE,
   clampTerminalFont,
-  copiedSelection,
   DEFAULT_TERMINAL_FONT,
   INTERRUPT_SEQUENCE,
   isTerminalSearchShortcut,
@@ -21,18 +19,19 @@ import {
   zoomTerminalFont,
 } from "./terminalActions";
 import { externalUrl, fileLinksIn, linkAt, openExternal, resolveFileLink, webLinksIn } from "./terminalLinks";
+import { pasteTerminal } from "./terminalClipboard";
+import { TerminalContextMenu } from "./TerminalContextMenu";
+import { TerminalCopyLayer } from "./TerminalCopyLayer";
 import { TerminalSearch } from "./TerminalSearch";
 import { TerminalToolbar } from "./TerminalToolbar";
+import type { TerminalMenuAction } from "./terminalMenu";
+import { useTerminalCopyMode } from "./useTerminalCopyMode";
 
 const SCROLLBACK = 20_000;
 const encoder = new TextEncoder();
 const NOT_REACHED = "This runtime is not reached yet.";
 const NOT_AVAILABLE = "This terminal is not available on its runtime.";
 const CANT_START = "The terminal could not start in this browser.";
-const COPY_EMPTY = "Select terminal text to copy it.";
-const COPY_FAILED = "The selection could not be copied.";
-const PASTE_FAILED = "The clipboard could not be read.";
-const COPIED = "Selection copied.";
 
 function writeCommand(terminal: AgentRef, text: string): Command {
   return { area: "terminal", verb: "write", terminal, bytes: Array.from(encoder.encode(text)), by: "user" };
@@ -67,6 +66,8 @@ export function TerminalView({
   const [searchOpen, setSearchOpen] = useState(false);
   const [sticky, setSticky] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const [menu, setMenu] = useState<{ x: number; y: number }>();
+  const { copy, start: enterCopyMode, stop: exitCopyMode, copySelection } = useTerminalCopyMode({ shell, emulator, searchOpen });
   const environment = terminal.environment;
   const id = terminal.terminal;
   rootPath.current = root;
@@ -253,6 +254,7 @@ export function TerminalView({
       if (!isTerminalSearchShortcut(event)) return;
       event.preventDefault();
       event.stopPropagation();
+      exitCopyMode();
       setSearchOpen((open) => !open);
     };
     element.addEventListener("keydown", onKey, true);
@@ -260,8 +262,8 @@ export function TerminalView({
   }, []);
 
   useEffect(() => {
-    if (!searchOpen) emulator.current?.focus();
-  }, [searchOpen]);
+    if (!searchOpen && !copy) emulator.current?.focus();
+  }, [searchOpen, copy]);
 
   const press = (data: string) => {
     emulator.current?.focus();
@@ -274,31 +276,35 @@ export function TerminalView({
     emulator.current?.focus();
   };
 
-  async function copy() {
-    const text = copiedSelection(emulator.current?.getSelection() ?? "");
-    if (text === "") {
-      pushToast({ level: "info", text: COPY_EMPTY });
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(text);
-      pushToast({ level: "success", text: COPIED });
-    } catch (error) {
-      warn(error);
-      pushToast({ level: "error", text: COPY_FAILED });
-    }
-  }
-
-  async function paste() {
-    const term = emulator.current;
-    if (!term) return;
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text !== "") term.paste(text);
-      term.focus();
-    } catch (error) {
-      warn(error);
-      pushToast({ level: "warning", text: PASTE_FAILED });
+  function runMenu(action: TerminalMenuAction) {
+    setMenu(undefined);
+    switch (action) {
+      case "copy":
+        copySelection();
+        break;
+      case "paste":
+        void pasteTerminal(emulator.current);
+        break;
+      case "selectAll":
+        emulator.current?.selectAll();
+        break;
+      case "clear":
+        clear();
+        break;
+      case "find":
+        exitCopyMode();
+        setSearchOpen(true);
+        break;
+      case "bottom":
+        bottom();
+        break;
+      case "interrupt":
+        interrupt();
+        break;
+      case "copyMode":
+        if (copy) exitCopyMode();
+        else enterCopyMode();
+        break;
     }
   }
 
@@ -330,13 +336,23 @@ export function TerminalView({
   const percent = terminalFontPercent(fontSize ?? baseFont.current, baseFont.current);
 
   return (
-    <div className="terminal" ref={shell}>
+    <div
+      className="terminal"
+      ref={shell}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setMenu({ x: event.clientX, y: event.clientY });
+      }}
+    >
       <TerminalToolbar
         searchOpen={searchOpen}
         fontPercent={percent}
-        onSearch={() => setSearchOpen((open) => !open)}
-        onCopy={copy}
-        onPaste={paste}
+        onSearch={() => {
+          exitCopyMode();
+          setSearchOpen((open) => !open);
+        }}
+        onCopy={copySelection}
+        onPaste={() => void pasteTerminal(emulator.current)}
         onClear={clear}
         onBottom={bottom}
         onZoomOut={() => applyFont(zoomTerminalFont(fontSize ?? baseFont.current, -1))}
@@ -353,8 +369,23 @@ export function TerminalView({
           }}
         />
       )}
-      <div className="terminal-host" ref={host} />
+      <div className="terminal-host" ref={host}>
+        <TerminalCopyLayer term={ready} mode={copy} />
+      </div>
       {problem && <div className="terminal-problem error-text">{problem}</div>}
+      {menu && (
+        <TerminalContextMenu
+          x={menu.x}
+          y={menu.y}
+          copyMode={copy !== undefined}
+          hasSelection={ready?.hasSelection() ?? false}
+          onAction={runMenu}
+          onClose={() => {
+            setMenu(undefined);
+            emulator.current?.focus();
+          }}
+        />
+      )}
       {!wide && (
         <div className="terminal-keys">
           {EXTRA_KEYS.map((extra) => (

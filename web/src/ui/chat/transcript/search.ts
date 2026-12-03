@@ -1,6 +1,14 @@
 import type { ChatMessage } from "../../../protocol/ChatMessage";
 
-export type SearchHit = { index: number; at: number; snippet: string };
+export type SearchHit = {
+  index: number;
+  at: number;
+  snippet: string;
+  where: "text" | "tool";
+  call?: string;
+};
+
+type SearchField = { text: string; where: "text" | "tool"; call?: string };
 
 const SNIPPET_RADIUS = 44;
 const ELLIPSIS = "…";
@@ -12,17 +20,42 @@ export function snippetAround(text: string, at: number, radius = SNIPPET_RADIUS)
   return `${start > 0 ? ELLIPSIS : ""}${body}${end < text.length ? ELLIPSIS : ""}`;
 }
 
+function fieldsOf(message: ChatMessage): SearchField[] {
+  const fields: SearchField[] = [{ text: message.text, where: "text" }];
+  for (const part of message.parts) {
+    if (!("tool" in part)) continue;
+    const call = part.tool;
+    const id = call.id ?? undefined;
+    fields.push({ text: call.name, where: "tool", call: id });
+    fields.push({ text: call.summary, where: "tool", call: id });
+    if (id == null) continue;
+    const output = message.tool_outputs[id];
+    if (!output) continue;
+    fields.push({ text: output.text, where: "tool", call: id });
+    if (output.failure) fields.push({ text: output.failure, where: "tool", call: id });
+  }
+  return fields;
+}
+
 export function searchTranscript(messages: readonly ChatMessage[], query: string): SearchHit[] {
   const wanted = query.trim().toLowerCase();
   if (!wanted) return [];
   const hits: SearchHit[] = [];
   messages.forEach((message, index) => {
-    const text = message.text;
-    const haystack = text.toLowerCase();
-    let at = haystack.indexOf(wanted);
-    while (at >= 0) {
-      hits.push({ index, at, snippet: snippetAround(text, at) });
-      at = haystack.indexOf(wanted, at + wanted.length);
+    for (const field of fieldsOf(message)) {
+      if (field.text === "") continue;
+      const haystack = field.text.toLowerCase();
+      let at = haystack.indexOf(wanted);
+      while (at >= 0) {
+        hits.push({
+          index,
+          at,
+          snippet: snippetAround(field.text, at),
+          where: field.where,
+          call: field.call,
+        });
+        at = haystack.indexOf(wanted, at + wanted.length);
+      }
     }
   });
   return hits;

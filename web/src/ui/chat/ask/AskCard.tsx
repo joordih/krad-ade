@@ -1,5 +1,6 @@
 import type { ChatAsk } from "../../../protocol/ChatAsk";
 import { answerAskCommand } from "../../../state/commands/chat";
+import { toolQuestion, sortAcpOptions } from "./askWording";
 import { PermissionAsk } from "./PermissionAsk";
 import { PlanAsk } from "./PlanAsk";
 import { QuestionsAsk } from "./QuestionsAsk";
@@ -11,12 +12,19 @@ export function AskCard({ ask, send, wide }: { ask: ChatAsk; send: Send; wide: b
   if ("permission" in kind) return <PermissionAsk {...props} permission={kind.permission} canAllowAlways={ask.can_allow_always} />;
   if ("questions" in kind) return <QuestionsAsk {...props} questions={kind.questions} />;
   if ("plan" in kind) return <PlanAsk {...props} plan={kind.plan.plan} />;
+  const tool = kind.acp_permission.tool;
+  const options = sortAcpOptions(kind.acp_permission.options);
   return (
     <div className="ask-card">
-      <span className="title">{kind.acp_permission.tool.name}</span>
+      <span className="title">{toolQuestion(tool.name, tool.kind)}</span>
+      <pre>{tool.summary}</pre>
       <div className="choices">
-        {kind.acp_permission.options.map((option) => (
-          <button key={option.id} className="button" onClick={() => send(answerAskCommand(chat, ask.ask, { chosen: option.id }))}>
+        {options.map((option, index) => (
+          <button
+            key={option.id}
+            className={index === 0 ? "button primary" : "button"}
+            onClick={() => send(answerAskCommand(chat, ask.ask, { chosen: option.id }))}
+          >
             {option.name}
           </button>
         ))}

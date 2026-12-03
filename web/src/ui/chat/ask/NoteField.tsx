@@ -1,31 +1,35 @@
 import { useState, type KeyboardEvent } from "react";
+import { NOTE_HINT } from "./askWording";
 
 export function NoteField({
   placeholder,
-  wide,
   onSend,
   onCancel,
 }: {
   placeholder: string;
   wide: boolean;
   onSend: (message: string) => void;
-  onCancel: () => void;
+  onCancel?: () => void;
 }) {
   const [text, setText] = useState("");
+  const send = () => onSend(text.trim());
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (wide && event.key === "Enter" && !event.shiftKey) {
+    if (event.key === "Escape" && onCancel) {
       event.preventDefault();
-      onSend(text.trim());
+      onCancel();
+      return;
+    }
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      send();
     }
   };
   return (
     <div className="note">
-      <textarea value={text} onChange={(event) => setText(event.target.value)} onKeyDown={keyDown} placeholder={placeholder} rows={2} />
+      <textarea value={text} onChange={(event) => setText(event.target.value)} onKeyDown={keyDown} placeholder={placeholder} rows={2} autoFocus />
       <div className="note-bar">
-        <button className="button" onClick={onCancel}>
-          Cancel
-        </button>
-        <button className="button primary" onClick={() => onSend(text.trim())}>
+        <span className="note-hint">{NOTE_HINT}</span>
+        <button className="button primary" onClick={send}>
           Send
         </button>
       </div>
