@@ -111,7 +111,7 @@
   }
 
   .usage-bar-blocks {
-    gap: var(--krad-space-4);
+    gap: var(--krad-space-3);
     overflow-x: auto;
     scrollbar-width: none;
   }

@@ -25,15 +25,7 @@ export function CommandPalette({
   mac,
   onClose,
   onOpen,
-  onJump,
-  onNewSession,
-  onTogglePanel,
-  onReview,
-  onArchive,
-  onToggleUsage,
-  onHealth,
-  onCloud,
-  onVariants,
+  onCommand,
 }: {
   open: boolean;
   state: AppState;
@@ -41,15 +33,7 @@ export function CommandPalette({
   mac: boolean;
   onClose: () => void;
   onOpen: (place: SessionPlace | undefined, terminal?: number) => void;
-  onJump: () => void;
-  onNewSession: () => void;
-  onTogglePanel: () => void;
-  onReview: () => void;
-  onArchive: () => void;
-  onToggleUsage: () => void;
-  onHealth: () => void;
-  onCloud: () => void;
-  onVariants: () => void;
+  onCommand: (command: PaletteCommand) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [palette, setPalette] = useState<PaletteState>(() => resetPalette());
@@ -89,15 +73,7 @@ export function CommandPalette({
     onClose();
     const action = entry.action;
     if (action.kind === "command") {
-      if (action.command === "new-session") onNewSession();
-      if (action.command === "next-attention") onJump();
-      if (action.command === "toggle-panel") onTogglePanel();
-      if (action.command === "review") onReview();
-      if (action.command === "archive") onArchive();
-      if (action.command === "toggle-usage") onToggleUsage();
-      if (action.command === "harness-health") onHealth();
-      if (action.command === "cloud") onCloud();
-      if (action.command === "variants") onVariants();
+      onCommand(action.command);
       return;
     }
     if (action.kind === "session") {

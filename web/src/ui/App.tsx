@@ -1,19 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import type { AgentPreset } from "../protocol/AgentPreset";
-import type { AgentRef } from "../protocol/AgentRef";
 import type { AttentionTarget } from "../protocol/AttentionTarget";
 import { RuntimeClient } from "../runtime/client";
 import { registerWorker } from "../runtime/push";
+import { ARCHIVE_NO_GROUP_TEXT } from "../state/archive";
 import { dismissAttentionCommand, seenAttentionCommand } from "../state/commands/attention";
 import { checkHarnessHealthCommand } from "../state/commands/health";
-import { newTerminalCommands, selectSessionCommand } from "../state/commands/sessions";
-import { ARCHIVE_NO_GROUP_TEXT } from "../state/archive";
-import { cloudSessionPlace } from "../state/cloud";
+import { selectSessionCommand } from "../state/commands/sessions";
 import { saveSettingsCommand } from "../state/commands/settings";
+import { cloudSessionPlace } from "../state/cloud";
 import { CHECKED_HARNESSES, healthCheckFor, healthPlaceOf } from "../state/health";
-import { usageSettingsOf } from "../state/usage";
 import { listedEnvironment, nextJump, reachableSpots } from "../state/jump";
 import { isMacPlatform, TOGGLE_PANEL_EVENT } from "../state/keymap";
+import type { PaletteCommand } from "../state/palette";
 import {
   environmentNames,
   placedSession,
@@ -24,42 +22,32 @@ import {
 } from "../state/sessions";
 import { AppStore, LOCAL, useApp, type RuntimeKey } from "../state/store";
 import { pushToast } from "../state/toasts";
-import { ArchiveView } from "./archive/ArchiveView";
+import { usageSettingsOf } from "../state/usage";
+import { CloudPatchSheet } from "./cloud/CloudPatchSheet";
+import { createHelperTerminal } from "./cloud/helperTerminal";
 import { DialogHost } from "./dialogs/DialogHost";
-import { HarnessHealthView } from "./health/HarnessHealthView";
 import { HarnessOnboardingSheet } from "./health/HarnessOnboardingSheet";
 import { useHarnessOnboarding } from "./health/useHarnessOnboarding";
 import { CommandPalette } from "./palette/CommandPalette";
 import { Pairing } from "./pairing/Pairing";
-import { sendCommand, sendCommands, warn } from "./primitives/send";
-import { CloudPatchSheet } from "./cloud/CloudPatchSheet";
-import { CloudView } from "./cloud/CloudView";
-import { ReviewView } from "./review/ReviewView";
+import { sendCommand, warn } from "./primitives/send";
 import { SessionArea } from "./session/SessionArea";
 import { pairingCodeFromHash } from "./shell/address";
 import { Backdrop } from "./shell/Backdrop";
+import { SESSIONS_LABEL, shellClass, shellLabel, type ShellSectionView, type ShellView } from "./shell/shellViews";
 import { TopBar } from "./shell/TopBar";
 import { useGlobalShortcuts } from "./shell/useGlobalShortcuts";
 import { useSelected } from "./shell/useSelected";
 import { useWide } from "./shell/useWide";
+import { ViewRouter } from "./shell/ViewRouter";
 import { startSession } from "./sidebar/newSession";
 import { Sidebar } from "./sidebar/Sidebar";
 import { ToastStack } from "./toasts/ToastStack";
 import { UsageBar } from "./usage/UsageBar";
-import { VariantsView } from "./variants/VariantsView";
 import { DelegationInbox } from "./workers/DelegationInbox";
 
 const BUILD = `krad-web-${__KRAD_WEB_VERSION__}`;
-const SESSIONS_LABEL = "Sessions";
-const REVIEW_LABEL = "Review";
-const ARCHIVE_LABEL = "Archive";
-const HEALTH_LABEL = "Harness health";
-const CLOUD_LABEL = "Cloud";
-const VARIANTS_LABEL = "Variants";
-const HELPER_NO_SESSION = "Open a session first";
-const HELPER_PRESET: AgentPreset = "Shell";
 const VARIANT_GONE = "That variant is no longer open";
-type ShellView = "sessions" | "review" | "archive" | "health" | "cloud" | "variants";
 
 export function App() {
   const store = useMemo(() => new AppStore(new RuntimeClient({ build: BUILD })), []);
@@ -94,14 +82,11 @@ export function App() {
   }, [openedCloud]);
 
   const spots = useMemo(() => reachableSpots(state), [state]);
-
   const found = useMemo(() => placedSession(state, selected), [selected, state]);
-
   const shown = useMemo(
     () => found && shownNode(sessionNodes(found.environment, found.session), found.session, picked),
     [found, picked],
   );
-
   const mac = useMemo(() => isMacPlatform(navigator.platform), []);
   const names = environmentNames(state);
   const fromSelection = selected?.runtime === LOCAL ? selected.environment : undefined;
@@ -132,7 +117,7 @@ export function App() {
     onNewSession: newSession,
     onSidebar: () => {
       if (wide) setCollapsed((value) => !value);
-      else showSessions();
+      else open(undefined);
     },
   });
 
@@ -151,10 +136,6 @@ export function App() {
     if (next) sendCommand(store, next.runtime, selectSessionCommand(next.environment, next.session));
     setSelected(next);
     setView("sessions");
-  }
-
-  function markSeen(runtime: RuntimeKey, target: AttentionTarget) {
-    sendCommand(store, runtime, seenAttentionCommand(target));
   }
 
   function openTarget(runtime: RuntimeKey, target: AttentionTarget) {
@@ -177,7 +158,7 @@ export function App() {
     }
     setEnvironment(next.listedIn);
     open(next.place, next.spot.target.terminal);
-    markSeen(next.spot.runtime, next.spot.target);
+    sendCommand(store, next.spot.runtime, seenAttentionCommand(next.spot.target));
   }
 
   function newSession() {
@@ -186,42 +167,6 @@ export function App() {
     startSession(store, state, current, group, open);
   }
 
-  function helperTerminal(label: string, focus = true): AgentRef | undefined {
-    const environments = state.views[LOCAL]?.environments ?? [];
-    const wanted = selected?.runtime === LOCAL ? selected.environment : current;
-    const environment = environments.find((known) => known.name === wanted) ?? environments[0];
-    const sessionId =
-      selected?.runtime === LOCAL && selected.environment === environment?.name
-        ? selected.session
-        : environment?.sessions?.[0]?.id;
-    const session = environment?.sessions?.find((known) => known.id === sessionId);
-    if (!environment || !session) {
-      pushToast({ level: "warning", text: HELPER_NO_SESSION });
-      return undefined;
-    }
-    const terminal = environment.next_id;
-    sendCommands(
-      store,
-      LOCAL,
-      newTerminalCommands(environment.name, terminal, session.group ?? null, HELPER_PRESET, label, null),
-    );
-    if (focus) open({ runtime: LOCAL, environment: environment.name, session: session.id }, terminal);
-    return { environment: environment.name, terminal };
-  }
-
-  function togglePanel() {
-    dispatchEvent(new Event(TOGGLE_PANEL_EVENT));
-  }
-
-  function showSessions() {
-    if (!wide) open(undefined);
-  }
-
-  function toggleReview() {
-    setView((shown) => (shown === "review" ? "sessions" : "review"));
-  }
-
-<<<<<<< HEAD
   function checkHealth() {
     if (!current) return;
     sendCommand(store, LOCAL, checkHarnessHealthCommand(current, groupRoot));
@@ -230,14 +175,6 @@ export function App() {
   function openHealth() {
     setView("health");
     checkHealth();
-  }
-
-  function toggleHealth() {
-    if (view === "health") {
-      setView("sessions");
-      return;
-    }
-    openHealth();
   }
 
   function toggleUsage() {
@@ -258,21 +195,16 @@ export function App() {
     setView("archive");
   }
 
-  function toggleArchive() {
-    if (view === "archive") setView("sessions");
-    else openArchive();
-  }
-
-  function toggleCloud() {
-    setView((shown) => (shown === "cloud" ? "sessions" : "cloud"));
-  }
-
-  function openCloudSession(session: Parameters<typeof cloudSessionPlace>[0]) {
-    open(cloudSessionPlace(session));
-  }
-
-  function toggleVariants() {
-    setView((shown) => (shown === "variants" ? "sessions" : "variants"));
+  function toggleView(next: ShellSectionView) {
+    if (next === "archive" && view !== "archive") {
+      openArchive();
+      return;
+    }
+    if (next === "health" && view !== "health") {
+      openHealth();
+      return;
+    }
+    setView((shown) => (shown === next ? "sessions" : next));
   }
 
   function openVariantTerminal(terminal: number) {
@@ -285,57 +217,38 @@ export function App() {
     open({ runtime: LOCAL, environment: current, session: session.id }, terminal);
   }
 
-  const canDrive = store.client(LOCAL)?.permissions?.includes("drive") ?? false;
+  const helperTerminal = createHelperTerminal({ store, state, selected, current, open });
+
+  function runCommand(command: PaletteCommand) {
+    if (command === "new-session") newSession();
+    else if (command === "next-attention") jump();
+    else if (command === "toggle-panel") dispatchEvent(new Event(TOGGLE_PANEL_EVENT));
+    else if (command === "review") setView("review");
+    else if (command === "archive") openArchive();
+    else if (command === "toggle-usage") toggleUsage();
+    else if (command === "harness-health") openHealth();
+    else if (command === "cloud") setView("cloud");
+    else if (command === "variants") setView("variants");
+  }
+
+  const context = view === "sessions" ? (found?.session.name ?? current ?? SESSIONS_LABEL) : shellLabel(view);
+  const overlaid = view !== "sessions" && (view === "health" || view === "cloud" || current !== undefined);
 
   return (
     <div className="window">
       <Backdrop />
       <TopBar
-        context={
-          view === "archive"
-            ? ARCHIVE_LABEL
-            : view === "health"
-              ? HEALTH_LABEL
-              : view === "cloud"
-                ? CLOUD_LABEL
-                : view === "variants"
-                  ? VARIANTS_LABEL
-                  : view === "review"
-                    ? REVIEW_LABEL
-                    : (found?.session.name ?? current ?? SESSIONS_LABEL)
-        }
+        context={context}
         status={status}
         attentionCount={spots.length}
         onJump={jump}
         collapsed={collapsed}
         onCollapse={() => setCollapsed((value) => !value)}
-        reviewing={view === "review"}
-        onReview={toggleReview}
-        archiving={view === "archive"}
-        onArchive={toggleArchive}
-        harnessing={view === "health"}
-        onHealth={toggleHealth}
-        clouding={view === "cloud"}
-        onCloud={toggleCloud}
-        viewingVariants={view === "variants"}
-        onVariants={toggleVariants}
+        view={view}
+        onView={toggleView}
         wide={wide}
       />
-      <div
-        className={`shell ${
-          view === "archive"
-            ? "at-archive"
-            : view === "cloud"
-              ? "at-cloud"
-              : view === "variants"
-                ? "at-variants"
-                : view === "review" || view === "health"
-                  ? "at-review"
-                  : selected
-                    ? "at-session"
-                    : "at-list"
-        }${collapsed ? " sidebar-collapsed" : ""}`}
-      >
+      <div className={`shell ${shellClass(view, selected !== undefined)}${collapsed ? " sidebar-collapsed" : ""}`}>
         {current && (
           <Sidebar
             store={store}
@@ -354,47 +267,24 @@ export function App() {
             wide={wide}
           />
         )}
-        {view === "archive" && current ? (
-          <ArchiveView
+        {overlaid ? (
+          <ViewRouter
+            view={view}
             store={store}
             state={state}
             environment={current}
-            group={archiveGroup}
-            onClose={() => setView("sessions")}
-          />
-        ) : view === "variants" && current ? (
-          <VariantsView
-            store={store}
-            state={state}
-            environment={current}
-            group={foundHere?.session.group ?? undefined}
-            canDrive={canDrive}
-            onOpenTerminal={openVariantTerminal}
-          />
-        ) : view === "review" && current ? (
-          <ReviewView
-            store={store}
-            state={state}
-            environment={current}
-            group={foundHere?.session.group ?? undefined}
             wide={wide}
-            onClose={() => setView("sessions")}
-          />
-        ) : view === "health" ? (
-          <HarnessHealthView
+            group={foundHere?.session.group ?? undefined}
+            archiveGroup={archiveGroup}
+            canDrive={store.client(LOCAL)?.permissions?.includes("drive") ?? false}
             health={localView?.health ?? []}
             place={healthPlace}
             checking={healthChecking}
             onCheck={checkHealth}
-          />
-        ) : view === "cloud" ? (
-          <CloudView
-            store={store}
-            state={state}
-            wide={wide}
             onClose={() => setView("sessions")}
-            onOpen={openCloudSession}
+            onOpenCloud={(session) => open(cloudSessionPlace(session))}
             onHelperTerminal={helperTerminal}
+            onVariantTerminal={openVariantTerminal}
           />
         ) : (
           <SessionArea
@@ -419,15 +309,7 @@ export function App() {
           if (place) setEnvironment(place.environment);
           open(place, terminal);
         }}
-        onJump={jump}
-        onNewSession={newSession}
-        onTogglePanel={togglePanel}
-        onReview={() => setView("review")}
-        onArchive={() => openArchive()}
-        onToggleUsage={toggleUsage}
-        onHealth={openHealth}
-        onCloud={() => setView("cloud")}
-        onVariants={() => setView("variants")}
+        onCommand={runCommand}
       />
       <ToastStack lifetime={toastLifetime} />
       <DelegationInbox />

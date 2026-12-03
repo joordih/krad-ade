@@ -1,20 +1,11 @@
 import type { ConnectionStatus } from "../../runtime/client";
 import { connectionCopy } from "../pairing/pairingState";
 import { Icon } from "../primitives/Icon";
+import { SHELL_SECTIONS, type ShellSectionView, type ShellView } from "./shellViews";
 
 const ATTENTION_TITLE = "Jump to what needs attention";
 const HIDE_SIDEBAR = "Hide sidebar";
 const SHOW_SIDEBAR = "Show sidebar";
-const REVIEW = "Review merge requests";
-const CLOSE_REVIEW = "Close review";
-const ARCHIVE = "Open the group's Archive";
-const CLOSE_ARCHIVE = "Close Archive";
-const HEALTH = "Harness health";
-const CLOSE_HEALTH = "Close harness health";
-const CLOUD = "Cloud runners and sessions";
-const CLOSE_CLOUD = "Close cloud";
-const VARIANTS = "Compare variants";
-const CLOSE_VARIANTS = "Close variants";
 
 export function TopBar({
   context,
@@ -23,16 +14,8 @@ export function TopBar({
   onJump,
   collapsed,
   onCollapse,
-  reviewing,
-  onReview,
-  archiving,
-  onArchive,
-  harnessing,
-  onHealth,
-  clouding,
-  onCloud,
-  viewingVariants,
-  onVariants,
+  view,
+  onView,
   wide,
 }: {
   context: string;
@@ -41,16 +24,8 @@ export function TopBar({
   onJump: () => void;
   collapsed: boolean;
   onCollapse: () => void;
-  reviewing: boolean;
-  onReview: () => void;
-  archiving: boolean;
-  onArchive: () => void;
-  harnessing: boolean;
-  onHealth: () => void;
-  clouding: boolean;
-  onCloud: () => void;
-  viewingVariants: boolean;
-  onVariants: () => void;
+  view: ShellView;
+  onView: (view: ShellSectionView) => void;
   wide: boolean;
 }) {
   const connection = connectionCopy(status);
@@ -83,56 +58,23 @@ export function TopBar({
             <span className="attention-badge">{attentionCount}</span>
           </button>
         )}
-        <button
-          className="top-button"
-          type="button"
-          title={reviewing ? CLOSE_REVIEW : REVIEW}
-          aria-label={reviewing ? CLOSE_REVIEW : REVIEW}
-          aria-pressed={reviewing}
-          onClick={onReview}
-        >
-          <Icon name="git-pull-request" size="sm" />
-        </button>
-        <button
-          className="top-button"
-          type="button"
-          title={archiving ? CLOSE_ARCHIVE : ARCHIVE}
-          aria-label={archiving ? CLOSE_ARCHIVE : ARCHIVE}
-          aria-pressed={archiving}
-          onClick={onArchive}
-        >
-          <Icon name="book-open-01" size="sm" />
-        </button>
-        <button
-          className="top-button"
-          type="button"
-          title={harnessing ? CLOSE_HEALTH : HEALTH}
-          aria-label={harnessing ? CLOSE_HEALTH : HEALTH}
-          aria-pressed={harnessing}
-          onClick={onHealth}
-        >
-          <Icon name="checkmark-circle-02" size="sm" />
-        </button>
-        <button
-          className="top-button"
-          type="button"
-          title={clouding ? CLOSE_CLOUD : CLOUD}
-          aria-label={clouding ? CLOSE_CLOUD : CLOUD}
-          aria-pressed={clouding}
-          onClick={onCloud}
-        >
-          <Icon name="cloud" size="sm" />
-        </button>
-        <button
-          className="top-button"
-          type="button"
-          title={viewingVariants ? CLOSE_VARIANTS : VARIANTS}
-          aria-label={viewingVariants ? CLOSE_VARIANTS : VARIANTS}
-          aria-pressed={viewingVariants}
-          onClick={onVariants}
-        >
-          <Icon name="workflow-square-10" size="sm" />
-        </button>
+        {SHELL_SECTIONS.map((section) => {
+          const active = view === section.view;
+          const title = active ? section.close : section.open;
+          return (
+            <button
+              key={section.view}
+              className="top-button"
+              type="button"
+              title={title}
+              aria-label={title}
+              aria-pressed={active}
+              onClick={() => onView(section.view)}
+            >
+              <Icon name={section.icon} size="sm" />
+            </button>
+          );
+        })}
         {wide && (
           <button
             className="top-button"

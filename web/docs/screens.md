@@ -184,10 +184,27 @@ version: finish what its line says is missing.
 
 - [ ] **Notes.** `notes_view/` (vault tree, editor, graph, inspector). Area: `file` (vault verbs).
 - [ ] **Kraddies and automations.** `kraddies/`, `automations/`, `kraddie_memory/`. Area: `kraddie`.
-- [ ] **Variants.** `variants/`. Area: `variant`.
-- [ ] **Cloud sessions and runners.** `cloud/`. Areas: `cloud`, `runner`.
-- [ ] **Usage and harness health.** `usage_bar/`, `harness_health/`. Areas: `usage`, `health`.
-- [ ] **Archive.** `archive/`.
+- [x] **Variants.** `variants/`. Area: `variant`. Done: the Variants comparison view from the top bar
+  and palette (`src/ui/variants/`): run tabs, side-by-side variant columns with cheapest/fastest
+  badges, live elapsed time, cost/tokens, test verdicts, diff summaries, open-terminal, retest and
+  winner picking (keep worktree or apply to base), and the launch sheet for 2–4 variants
+  (`src/state/variants.ts`, `src/state/commands/variants.ts`).
+- [x] **Cloud sessions and runners.** `cloud/`. Areas: `cloud`, `runner`. Done: the Cloud view from
+  the top bar and palette (`src/ui/cloud/`), runner cards with status, reconnect/remove, sign-ins,
+  Claude OAuth token management, add-runner form, hosted sessions, group-head cloud session launch,
+  send-to-cloud, push/open PR/bring home actions, and the uncommitted-changes patch sheet
+  (`src/state/cloud.ts`, `src/state/cloudRunners.ts`, `src/state/cloudNews.ts`,
+  `src/state/commands/cloud.ts`).
+- [x] **Usage and harness health.** `usage_bar/`, `harness_health/`. Areas: `usage`, `health`.
+  Done: the plan usage bar with per-harness meters, warning/limit tones, reset countdowns, tooltips
+  and refresh (`src/ui/usage/`, `src/state/usage.ts`, `src/state/usageModel.ts`), and the Agent CLIs
+  health view and first-run onboarding sheet with version/issue details, copyable install commands
+  and re-checks (`src/ui/health/`, `src/state/health.ts`, `src/state/commands/usage.ts`,
+  `src/state/commands/health.ts`).
+- [x] **Archive.** `archive/`. Done: the group Archive sheet from the top bar, sidebar group header
+  and command palette (`src/ui/archive/`), with live search, closed sessions and closed chats, chat
+  counts and ages, reopen and delete-for-good actions gated by `drive` (`src/state/archive.ts`,
+  `src/state/commands/archive.ts`).
 - [ ] **Settings.** `settings_view/` (largest screen): appearance and theme tuning (reload
   `/theme.css` after saving), harnesses, models, MCP, ACP, webhooks, code hosts, runners, extensions,
   skills. Area: `settings` (needs `admin`).

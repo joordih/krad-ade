@@ -283,10 +283,6 @@
 }
 
 @media (max-width: 899px) {
-  .shell.at-archive .sidebar {
-    display: none;
-  }
-
   .archive-main {
     padding: 0;
   }

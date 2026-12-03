@@ -1,15 +1,15 @@
 .health-main {
   display: flex;
   flex-direction: column;
-  gap: var(--krad-space-4);
-  padding: var(--krad-space-4);
+  gap: var(--krad-space-5);
+  padding: var(--krad-space-5);
   overflow-y: auto;
 }
 
 .health-frame {
   display: flex;
   flex-direction: column;
-  gap: var(--krad-space-4);
+  gap: var(--krad-space-5);
   width: 100%;
   max-width: var(--krad-web-health-w);
   margin: 0 auto;
@@ -67,7 +67,7 @@
 
 .health-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--krad-space-3);
   padding: var(--krad-space-3);
   background: var(--krad-bg-panel);

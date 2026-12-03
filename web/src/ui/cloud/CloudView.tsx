@@ -103,123 +103,125 @@ export function CloudView({
   return (
     <main className="main cloud-main">
       <div className="cloud-scroll">
-        <header className="cloud-head">
-          {!wide && (
-            <button className="cloud-back" type="button" onClick={onClose}>
-              <Icon name="arrow-left-01" size="sm" />
-              {BACK}
-            </button>
-          )}
-          <div>
-            <h1>{TITLE}</h1>
-            <p>{HINT}</p>
-          </div>
-        </header>
-        <section className="cloud-section">
-          <div className="cloud-section-head">
-            <div>
-              <h2>{RUNNERS}</h2>
-              <p>{RUNNERS_HINT}</p>
-            </div>
-            {canAdmin && (
-              <button className="cloud-button primary" type="button" onClick={() => setAdding((open) => !open)}>
-                <Icon name="add-01" size="sm" />
-                {ADD}
+        <div className="cloud-frame">
+          <header className="cloud-head">
+            {!wide && (
+              <button className="cloud-back" type="button" onClick={onClose}>
+                <Icon name="arrow-left-01" size="sm" />
+                {BACK}
               </button>
             )}
-          </div>
-          {adding && canAdmin && (
-            <div className="cloud-add-form">
-              <h3>{ADD_TITLE}</h3>
-              <p>{ADD_HINT}</p>
-              <label className="cloud-field">
-                <span>{NAME}</span>
-                <input
-                  className="cloud-input"
-                  value={name}
-                  placeholder={NAME_PLACEHOLDER}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </label>
-              {errors.name && <p className="cloud-error">{errors.name}</p>}
-              <label className="cloud-field">
-                <span>{DESTINATION}</span>
-                <input
-                  className="cloud-input"
-                  value={destination}
-                  placeholder={DESTINATION_PLACEHOLDER}
-                  onChange={(event) => setDestination(event.target.value)}
-                />
-              </label>
-              {errors.destination && <p className="cloud-error">{errors.destination}</p>}
-              <div className="cloud-add-actions">
-                <button className="cloud-button" type="button" onClick={() => setAdding(false)}>
-                  {CANCEL}
+            <div>
+              <h1>{TITLE}</h1>
+              <p>{HINT}</p>
+            </div>
+          </header>
+          <section className="cloud-section">
+            <div className="cloud-section-head">
+              <div>
+                <h2>{RUNNERS}</h2>
+                <p>{RUNNERS_HINT}</p>
+              </div>
+              {canAdmin && (
+                <button className="cloud-button primary" type="button" onClick={() => setAdding((open) => !open)}>
+                  <Icon name="add-01" size="sm" />
+                  {ADD}
                 </button>
-                <button className="cloud-button primary" type="button" onClick={add}>
-                  {ADD_CONFIRM}
-                </button>
+              )}
+            </div>
+            {adding && canAdmin && (
+              <div className="cloud-add-form">
+                <h3>{ADD_TITLE}</h3>
+                <p>{ADD_HINT}</p>
+                <label className="cloud-field">
+                  <span>{NAME}</span>
+                  <input
+                    className="cloud-input"
+                    value={name}
+                    placeholder={NAME_PLACEHOLDER}
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                </label>
+                {errors.name && <p className="cloud-error">{errors.name}</p>}
+                <label className="cloud-field">
+                  <span>{DESTINATION}</span>
+                  <input
+                    className="cloud-input"
+                    value={destination}
+                    placeholder={DESTINATION_PLACEHOLDER}
+                    onChange={(event) => setDestination(event.target.value)}
+                  />
+                </label>
+                {errors.destination && <p className="cloud-error">{errors.destination}</p>}
+                <div className="cloud-add-actions">
+                  <button className="cloud-button" type="button" onClick={() => setAdding(false)}>
+                    {CANCEL}
+                  </button>
+                  <button className="cloud-button primary" type="button" onClick={add}>
+                    {ADD_CONFIRM}
+                  </button>
+                </div>
+              </div>
+            )}
+            {runners.length === 0 ? (
+              <div className="cloud-empty">
+                <strong>{NO_RUNNERS}</strong>
+                <span>{NO_RUNNERS_DETAIL}</span>
+              </div>
+            ) : (
+              runners.map((runner) => (
+                <RunnerCard
+                  key={runner.id}
+                  store={store}
+                  runner={runner}
+                  settings={settings}
+                  view={state.views[runnerKey(runner.id)]}
+                  logins={logins.find((known) => known.runner === runner.id)}
+                  canAdmin={canAdmin}
+                  onHelperTerminal={onHelperTerminal}
+                />
+              ))
+            )}
+            <p className="cloud-note">{RUNNERS_NOTE}</p>
+          </section>
+          <section className="cloud-section">
+            <div className="cloud-section-head">
+              <div>
+                <h2>{SESSIONS}</h2>
+                <p>{sessionsDescription(sessions)}</p>
               </div>
             </div>
-          )}
-          {runners.length === 0 ? (
-            <div className="cloud-empty">
-              <strong>{NO_RUNNERS}</strong>
-              <span>{NO_RUNNERS_DETAIL}</span>
-            </div>
-          ) : (
-            runners.map((runner) => (
-              <RunnerCard
-                key={runner.id}
-                store={store}
-                runner={runner}
-                settings={settings}
-                view={state.views[runnerKey(runner.id)]}
-                logins={logins.find((known) => known.runner === runner.id)}
-                canAdmin={canAdmin}
-                onHelperTerminal={onHelperTerminal}
-              />
-            ))
-          )}
-          <p className="cloud-note">{RUNNERS_NOTE}</p>
-        </section>
-        <section className="cloud-section">
-          <div className="cloud-section-head">
-            <div>
-              <h2>{SESSIONS}</h2>
-              <p>{sessionsDescription(sessions)}</p>
-            </div>
-          </div>
-          {sessions.length === 0 ? (
-            <div className="cloud-empty">
-              <strong>{NO_SESSIONS}</strong>
-              <span>{NO_SESSIONS_DETAIL}</span>
-            </div>
-          ) : (
-            <div className="cloud-session-list">
-              {sessions.map((session) => (
-                <button
-                  key={`${session.runtime}/${session.hosted.environment}/${session.hosted.session}`}
-                  className="cloud-session"
-                  type="button"
-                  onClick={() => onOpen(session)}
-                >
-                  <Icon name="cloud" size="sm" />
-                  <span className="cloud-session-text">
-                    <span className="cloud-session-name">{session.hosted.name}</span>
-                    <span className="cloud-session-detail">
-                      {`${runnerName(settings, session.runner)} · ${session.hosted.branch}`}
+            {sessions.length === 0 ? (
+              <div className="cloud-empty">
+                <strong>{NO_SESSIONS}</strong>
+                <span>{NO_SESSIONS_DETAIL}</span>
+              </div>
+            ) : (
+              <div className="cloud-session-list">
+                {sessions.map((session) => (
+                  <button
+                    key={`${session.runtime}/${session.hosted.environment}/${session.hosted.session}`}
+                    className="cloud-session"
+                    type="button"
+                    onClick={() => onOpen(session)}
+                  >
+                    <Icon name="cloud" size="sm" />
+                    <span className="cloud-session-text">
+                      <span className="cloud-session-name">{session.hosted.name}</span>
+                      <span className="cloud-session-detail">
+                        {`${runnerName(settings, session.runner)} · ${session.hosted.branch}`}
+                      </span>
                     </span>
-                  </span>
-                  {session.state !== IDLE && session.state !== DONE && (
-                    <span className="cloud-session-state">{STATE_LABEL[session.state]}</span>
-                  )}
-                  <Icon name="square-arrow-up-right" size="sm" tone="muted" />
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
+                    {session.state !== IDLE && session.state !== DONE && (
+                      <span className="cloud-session-state">{STATE_LABEL[session.state]}</span>
+                    )}
+                    <Icon name="square-arrow-up-right" size="sm" tone="muted" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     </main>
   );
