@@ -1,3 +1,5 @@
+import { useState } from "react";
+import type { Answer } from "../../protocol/Answer";
 import type { Command } from "../../protocol/Command";
 import type { DirEntry } from "../../protocol/DirEntry";
 import type { FileOpening } from "../../protocol/FileOpening";
@@ -6,7 +8,9 @@ import {
   createFileCommand,
   createFolderCommand,
   deleteFileCommand,
+  fileCommand,
   moveFileCommand,
+  readFileCommand,
   renameFileCommand,
 } from "../../state/commands/files";
 import { confirmDialog, DIALOG_DELETE, promptDialog } from "../../state/dialogs";
@@ -14,6 +18,13 @@ import type { AppStore, RuntimeKey } from "../../state/store";
 import { messageOf, pushToast } from "../../state/toasts";
 import { upload } from "../../runtime/http";
 import { warn } from "../primitives/send";
+import {
+  freeName,
+  pastePlan,
+  takenCandidates,
+  type FileClipboard,
+} from "./clipboard";
+import type { UploadState } from "./uploadProgress";
 import { canMoveInto, entryNameError, joinPath, parentOf, relativePath } from "./treeRows";
 
 const NEW_FILE_TITLE = "New file";
@@ -29,6 +40,22 @@ const DELETE_TEXT = "This cannot be undone. Folders are deleted with everything 
 const MOVE_BLOCKED = "Pick a folder outside this entry.";
 const MOVE_EMPTY = "Enter a folder.";
 const UPLOAD_FAILED = "The file could not be uploaded.";
+const CUT_SUFFIX = "cut.";
+const COPY_SUFFIX = "copied.";
+const PASTE_SUFFIX = "pasted.";
+const COPY_UNREADABLE = "This file cannot be copied as text.";
+const COPY_TOO_LARGE = "This file is too large to copy in the browser.";
+const COPY_CREATE_FAILED = "The copy could not be created.";
+const COPY_WRITE_FAILED = "The copy could not be written.";
+const COPY_FOLDERS = "Folders cannot be copied yet.";
+const COPY_INTO_SELF = "A folder cannot be moved into itself.";
+const ALREADY_HERE = "Those items are already in this folder.";
+const MAX_COPY_BYTES = 2_000_000;
+const DETAIL_LIMIT = 5;
+
+function itemCount(count: number): string {
+  return `${count} ${count === 1 ? "item" : "items"}`;
+}
 
 export function useFileActions({
   store,
@@ -48,6 +75,8 @@ export function useFileActions({
   onExpand: (path: string) => void;
 }) {
   const canDrive = (store.client(runtime)?.permissions ?? []).includes("drive");
+  const [clipboard, setClipboard] = useState<FileClipboard | undefined>(undefined);
+  const [uploading, setUploading] = useState<UploadState | undefined>(undefined);
 
   async function send(command: Command): Promise<boolean> {
     try {
@@ -59,6 +88,16 @@ export function useFileActions({
       warn(error);
       pushToast({ level: "error", text: messageOf(error) });
       return false;
+    }
+  }
+
+  async function request(command: Command): Promise<Answer | undefined> {
+    try {
+      return await store.ask(runtime, command);
+    } catch (error) {
+      warn(error);
+      pushToast({ level: "error", text: messageOf(error) });
+      return undefined;
     }
   }
 
@@ -112,41 +151,145 @@ export function useFileActions({
     if (parent) changed(parent);
   }
 
-  async function move(entry: DirEntry) {
-    if (!canDrive) return;
-    const initial = parentOf(entry.path) ?? root;
+  function cut(entries: readonly DirEntry[]) {
+    if (!canDrive || entries.length === 0) return;
+    setClipboard({ mode: "cut", entries: [...entries] });
+    pushToast({ level: "info", text: `${itemCount(entries.length)} ${CUT_SUFFIX}` });
+  }
+
+  function copy(entries: readonly DirEntry[]) {
+    if (!canDrive || entries.length === 0) return;
+    setClipboard({ mode: "copy", entries: [...entries] });
+    pushToast({ level: "info", text: `${itemCount(entries.length)} ${COPY_SUFFIX}` });
+  }
+
+  async function copyFile(entry: DirEntry, dir: string, reserved: Set<string>): Promise<boolean> {
+    const read = await request(readFileCommand(environment, entry.path));
+    if (read?.kind !== "file_text") {
+      pushToast({ level: "warning", text: `${entry.name}: ${COPY_UNREADABLE}` });
+      return false;
+    }
+    if (read.truncated || read.len > MAX_COPY_BYTES) {
+      pushToast({ level: "warning", text: `${entry.name}: ${COPY_TOO_LARGE}` });
+      return false;
+    }
+    const takenAnswer = await request(
+      fileCommand(environment, { verb: "taken", dir, names: takenCandidates(entry.name) }),
+    );
+    if (takenAnswer?.kind !== "taken") return false;
+    const taken = new Set(takenAnswer.names);
+    for (const name of reserved) taken.add(name);
+    const chosen = freeName(entry.name, taken);
+    if (!(await send(createFileCommand(environment, dir, chosen)))) {
+      pushToast({ level: "warning", text: `${entry.name}: ${COPY_CREATE_FAILED}` });
+      return false;
+    }
+    const written = await request(
+      fileCommand(environment, { verb: "write", path: joinPath(dir, chosen), text: read.text }),
+    );
+    if (written?.kind !== "written") {
+      pushToast({ level: "warning", text: `${entry.name}: ${COPY_WRITE_FAILED}` });
+      return false;
+    }
+    reserved.add(chosen);
+    return true;
+  }
+
+  async function paste(dir: string): Promise<boolean> {
+    if (!canDrive || !clipboard) return false;
+    const plan = pastePlan(clipboard, dir);
+    if (plan.moves.length === 0 && plan.copies.length === 0) {
+      if (plan.folders > 0) pushToast({ level: "warning", text: COPY_FOLDERS });
+      else if (plan.invalid > 0) pushToast({ level: "warning", text: COPY_INTO_SELF });
+      else if (plan.unchanged > 0) pushToast({ level: "info", text: ALREADY_HERE });
+      return false;
+    }
+    const parents = new Set<string>([dir]);
+    const moved = new Set<string>();
+    for (const entry of plan.moves) {
+      const parent = parentOf(entry.path);
+      if (parent) parents.add(parent);
+      if (await send(moveFileCommand(environment, entry.path, dir))) moved.add(entry.path);
+    }
+    const reserved = new Set<string>();
+    let copied = 0;
+    for (const entry of plan.copies) {
+      if (await copyFile(entry, dir, reserved)) copied += 1;
+    }
+    const count = moved.size + copied;
+    changed(...parents);
+    if (count > 0) {
+      onExpand(dir);
+      pushToast({ level: "success", text: `${itemCount(count)} ${PASTE_SUFFIX}` });
+    }
+    if (plan.folders > 0) pushToast({ level: "warning", text: COPY_FOLDERS });
+    if (plan.invalid > 0) pushToast({ level: "warning", text: COPY_INTO_SELF });
+    if (clipboard.mode === "cut" && plan.moves.every((entry) => moved.has(entry.path))) {
+      setClipboard(undefined);
+    }
+    return count > 0;
+  }
+
+  function deleteDetail(entries: readonly DirEntry[]): string {
+    const shown = entries.slice(0, DETAIL_LIMIT).map((entry) => relativePath(root, entry.path));
+    const rest = entries.length - shown.length;
+    const more = rest > 0 ? `\n… and ${rest} more` : "";
+    return `${shown.join("\n")}${more}\n\n${DELETE_TEXT}`;
+  }
+
+  async function removeMany(entries: readonly DirEntry[]): Promise<boolean> {
+    if (!canDrive || entries.length === 0) return false;
+    const accepted = await confirmDialog({
+      title: DELETE_TITLE,
+      detail: deleteDetail(entries),
+      confirmLabel: DIALOG_DELETE,
+      tone: "destructive",
+    });
+    if (!accepted) return false;
+    const parents = new Set<string>();
+    let removed = 0;
+    for (const entry of entries) {
+      const parent = parentOf(entry.path);
+      if (parent) parents.add(parent);
+      if (await send(deleteFileCommand(environment, entry.path))) removed += 1;
+    }
+    if (removed > 0) changed(...parents);
+    return removed > 0;
+  }
+
+  async function moveMany(entries: readonly DirEntry[]): Promise<boolean> {
+    if (!canDrive || entries.length === 0) return false;
+    const single = entries.length === 1 ? entries[0] : undefined;
+    const initial = single ? (parentOf(single.path) ?? root) : root;
+    const detail = single
+      ? `Move ${relativePath(root, single.path)} into another folder.`
+      : `Move ${itemCount(entries.length)} into another folder.`;
     const target = await promptDialog({
       title: MOVE_TITLE,
-      detail: `Move ${relativePath(root, entry.path)} into another folder.`,
+      detail,
       confirmLabel: MOVE_TITLE,
       initialValue: initial,
       placeholder: MOVE_PLACEHOLDER,
       validate: (value) => {
         const path = value.trim();
         if (path === "") return MOVE_EMPTY;
-        return canMoveInto(entry.path, path) ? undefined : MOVE_BLOCKED;
+        return entries.every((entry) => canMoveInto(entry.path, path)) ? undefined : MOVE_BLOCKED;
       },
     });
-    if (target === null) return;
+    if (target === null) return false;
     const into = target.trim();
-    if (!(await send(moveFileCommand(environment, entry.path, into)))) return;
-    const parent = parentOf(entry.path);
-    changed(...[parent, into].filter((dir): dir is string => dir !== undefined));
-    onExpand(into);
-  }
-
-  async function remove(entry: DirEntry) {
-    if (!canDrive) return;
-    const accepted = await confirmDialog({
-      title: DELETE_TITLE,
-      detail: `${relativePath(root, entry.path)}\n\n${DELETE_TEXT}`,
-      confirmLabel: DIALOG_DELETE,
-      tone: "destructive",
-    });
-    if (!accepted) return;
-    if (!(await send(deleteFileCommand(environment, entry.path)))) return;
-    const parent = parentOf(entry.path);
-    if (parent) changed(parent);
+    const parents = new Set<string>([into]);
+    let moved = 0;
+    for (const entry of entries) {
+      const parent = parentOf(entry.path);
+      if (parent) parents.add(parent);
+      if (await send(moveFileCommand(environment, entry.path, into))) moved += 1;
+    }
+    if (moved > 0) {
+      changed(...parents);
+      onExpand(into);
+    }
+    return moved > 0;
   }
 
   async function copyPath(path: string) {
@@ -169,15 +312,32 @@ export function useFileActions({
 
   async function uploadFiles(dir: string, files: readonly File[]) {
     if (!canDrive || files.length === 0) return;
+    const total = files.reduce((sum, file) => sum + file.size, 0);
     let uploaded = 0;
-    for (const file of files) {
-      try {
-        await upload(environment, dir, file);
-        uploaded += 1;
-      } catch (error) {
-        warn(error);
-        pushToast({ level: "error", text: `${file.name}: ${messageOf(error) || UPLOAD_FAILED}` });
+    let completed = 0;
+    try {
+      for (const file of files) {
+        setUploading({ items: files.length, done: uploaded, name: file.name, sent: completed, total });
+        try {
+          await upload(environment, dir, file, (sent) => {
+            setUploading({
+              items: files.length,
+              done: uploaded,
+              name: file.name,
+              sent: completed + Math.min(sent, file.size),
+              total,
+            });
+          });
+          uploaded += 1;
+          completed += file.size;
+          setUploading({ items: files.length, done: uploaded, name: file.name, sent: completed, total });
+        } catch (error) {
+          warn(error);
+          pushToast({ level: "error", text: `${file.name}: ${messageOf(error) || UPLOAD_FAILED}` });
+        }
       }
+    } finally {
+      setUploading(undefined);
     }
     if (uploaded > 0) {
       changed(dir);
@@ -185,7 +345,22 @@ export function useFileActions({
     }
   }
 
-  return { canDrive, createFile, createFolder, rename, move, remove, copyPath, moveInto, uploadFiles };
+  return {
+    canDrive,
+    clipboard,
+    uploading,
+    createFile,
+    createFolder,
+    rename,
+    copyPath,
+    moveInto,
+    cut,
+    copy,
+    paste,
+    removeMany,
+    moveMany,
+    uploadFiles,
+  };
 }
 
 export type FileActions = ReturnType<typeof useFileActions>;

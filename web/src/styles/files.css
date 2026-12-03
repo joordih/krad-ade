@@ -195,6 +195,16 @@
   box-shadow: var(--krad-shadow-row);
   color: var(--krad-text-strong);
 }
+.files-row.picked {
+  background: var(--krad-bg-row-selected);
+  color: var(--krad-text-strong);
+}
+.files-row.picked:not(.active) {
+  box-shadow: inset 0 0 0 var(--krad-web-hairline) var(--krad-accent);
+}
+.files-row.cut {
+  opacity: var(--krad-web-unavailable);
+}
 .files-chevron {
   display: inline-flex;
   align-items: center;
@@ -372,12 +382,70 @@
 .files-empty .detail {
   color: var(--krad-text-muted);
 }
+.files-notice {
+  flex: 1;
+  padding: var(--krad-space-4);
+  text-align: center;
+}
+.files-image-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: var(--krad-space-4);
+  background: var(--krad-bg-panel);
+}
+.files-image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--krad-radius-sm);
+}
 
+.code-frame {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
 .code-scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   background: var(--krad-bg-panel);
+}
+.code-minimap {
+  width: calc(var(--krad-space-6) * 4);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--krad-space-2) var(--krad-space-1);
+  overflow: hidden;
+  border-left: var(--krad-web-hairline) solid var(--krad-divider);
+  background: var(--krad-bg-surface);
+  cursor: pointer;
+  touch-action: none;
+}
+.code-minimap-row {
+  flex: 1 1 auto;
+  min-height: var(--krad-web-hairline);
+  max-height: var(--krad-space-1);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--krad-text-muted) 45%, transparent);
+}
+.code-minimap-row.has-error {
+  background: var(--krad-error);
+}
+.code-minimap-row.has-warning {
+  background: var(--krad-warning);
+}
+.code-minimap-row.has-information,
+.code-minimap-row.has-hint {
+  background: var(--krad-info);
 }
 .code-lines {
   display: flex;
@@ -429,6 +497,29 @@
 .code-line.has-hint .code-line-number {
   color: var(--krad-info);
 }
+.code-inline-error,
+.code-inline-warning,
+.code-inline-information,
+.code-inline-hint {
+  border-radius: var(--krad-radius-xs);
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-skip-ink: none;
+  text-underline-offset: var(--krad-space-0-5);
+}
+.code-inline-error {
+  background: color-mix(in srgb, var(--krad-error) 16%, transparent);
+  text-decoration-color: var(--krad-error);
+}
+.code-inline-warning {
+  background: color-mix(in srgb, var(--krad-warning) 16%, transparent);
+  text-decoration-color: var(--krad-warning);
+}
+.code-inline-information,
+.code-inline-hint {
+  background: color-mix(in srgb, var(--krad-info) 16%, transparent);
+  text-decoration-color: var(--krad-info);
+}
 .files-note {
   flex: none;
   padding: var(--krad-space-1-5) var(--krad-space-3);
@@ -436,6 +527,38 @@
   color: var(--krad-text-muted);
   font-size: var(--krad-text-xs);
   line-height: var(--krad-line-xs);
+}
+.upload-progress {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--krad-space-1);
+  padding: var(--krad-space-1-5) var(--krad-space-3);
+  border-bottom: var(--krad-web-hairline) solid var(--krad-divider);
+  background: var(--krad-bg-surface);
+}
+.upload-progress-text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--krad-text-muted);
+  font-size: var(--krad-text-xs);
+  line-height: var(--krad-line-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.upload-progress-track {
+  height: var(--krad-space-1);
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--krad-bg-hover);
+}
+.upload-progress-bar {
+  display: block;
+  height: 100%;
+  width: var(--krad-web-upload, 0%);
+  border-radius: inherit;
+  background: var(--krad-accent);
+  transition: width var(--krad-web-fade) ease;
 }
 
 .problems {
@@ -558,6 +681,9 @@
   }
   .code-lines {
     font-size: var(--krad-text-base);
+  }
+  .code-minimap {
+    display: none;
   }
   .problems {
     max-height: var(--krad-web-phone-panel-max-h);

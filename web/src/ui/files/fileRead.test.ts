@@ -9,13 +9,17 @@ describe("the read answer", () => {
       len: 2,
       truncated: false,
     });
-    expect(fileAnswer({ kind: "unreadable", unreadable: { reason: "too_large", len: 12_582_912, limit: 8_388_608 } })).toEqual({
+    const tooLarge = { reason: "too_large", len: 12_582_912, limit: 8_388_608 } as const;
+    expect(fileAnswer({ kind: "unreadable", unreadable: tooLarge })).toEqual({
       kind: "error",
       message: "This file is too large to show (12 MB; the limit is 8 MB).",
+      unreadable: tooLarge,
     });
-    expect(fileAnswer({ kind: "unreadable", unreadable: { reason: "not_text" } })).toEqual({
+    const notText = { reason: "not_text" } as const;
+    expect(fileAnswer({ kind: "unreadable", unreadable: notText })).toEqual({
       kind: "error",
       message: "This file is not text, so it cannot be shown here.",
+      unreadable: notText,
     });
     expect(fileAnswer({ kind: "done" })).toBeUndefined();
   });

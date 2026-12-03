@@ -18,7 +18,9 @@ import { paletteFor } from "./fileIcons";
 import type { FileRowActions } from "./FileTreeRow";
 import { readSideSection, writeSideSection, type SideSection } from "./filesToggle";
 import { FileTree } from "./FileTree";
+import { EMPTY_SELECTION, type FileSelection } from "./selection";
 import { packageLoads, toggled } from "./treeRows";
+import { UploadProgressBar } from "./UploadProgressBar";
 import { useFileActions } from "./useFileActions";
 import { useFolderWatches } from "./useFolderWatches";
 import { useSheetDark } from "./useSheetDark";
@@ -74,6 +76,7 @@ export function FilesPanel({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [browsed, setBrowsed] = useState<string | undefined>(undefined);
   const [section, setSection] = useState<SideSection>(() => readSideSection(localStorage));
+  const [selection, setSelection] = useState<FileSelection>(EMPTY_SELECTION);
   const [width, setWidth] = useState(() => readWidth(localStorage));
   const drag = useRef<{ startX: number; startWidth: number } | null>(null);
 
@@ -113,6 +116,10 @@ export function FilesPanel({
   });
 
   useEffect(() => {
+    setSelection(EMPTY_SELECTION);
+  }, [root]);
+
+  useEffect(() => {
     if (!root || section !== "explorer") return;
     const folders = view?.folders ?? {};
     const dirs = listedFolders(folders, environment).filter((dir) => dir === root || dir.startsWith(`${root}/`));
@@ -140,18 +147,35 @@ export function FilesPanel({
     setExpanded(new Set());
   }
 
+  function removeMany(entries: readonly DirEntry[]) {
+    void actions.removeMany(entries).then((done) => {
+      if (done) setSelection(EMPTY_SELECTION);
+    });
+  }
+
+  function moveMany(entries: readonly DirEntry[]) {
+    void actions.moveMany(entries).then((done) => {
+      if (done) setSelection(EMPTY_SELECTION);
+    });
+  }
+
   const rowActions: FileRowActions = {
     canDrive: actions.canDrive,
     onOpen: (path, opening) => onOpen(path, "edit", opening),
     onToggle: toggle,
     onRename: actions.rename,
-    onMove: actions.move,
-    onDelete: actions.remove,
     onCreateFile: actions.createFile,
     onCreateFolder: actions.createFolder,
     onCopyPath: actions.copyPath,
     onMoveInto: actions.moveInto,
     onUpload: actions.uploadFiles,
+    onCut: actions.cut,
+    onCopy: actions.copy,
+    onPaste: (dir) => {
+      void actions.paste(dir);
+    },
+    onDeleteMany: removeMany,
+    onMoveMany: moveMany,
   };
 
   function pickSection(next: SideSection) {
@@ -212,6 +236,8 @@ export function FilesPanel({
         wide={wide}
         expanded={expanded}
         selected={viewed}
+        selection={selection}
+        clipboard={actions.clipboard}
         palette={palette}
         marks={changeMarks(git)}
         actions={rowActions}
@@ -219,6 +245,7 @@ export function FilesPanel({
         onSearch={() => pickSection("search")}
         onCollapseAll={() => setExpanded(new Set())}
         onRefresh={refresh}
+        onSelectionChange={setSelection}
       />
     );
   }
@@ -276,6 +303,7 @@ export function FilesPanel({
           </button>
         )}
       </div>
+      <UploadProgressBar uploading={actions.uploading} />
       {body()}
     </aside>
   );

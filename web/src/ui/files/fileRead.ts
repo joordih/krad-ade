@@ -3,7 +3,7 @@ import type { Unreadable } from "../../protocol/Unreadable";
 
 export type FileRead =
   | { kind: "text"; text: string; len: number; truncated: boolean }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; unreadable?: Unreadable };
 
 const BYTE_UNITS = ["KB", "MB", "GB", "TB"];
 const BYTES_PER_UNIT = 1024;
@@ -39,6 +39,8 @@ export function fileAnswer(answer: Answer): FileRead | undefined {
   if (answer.kind === "file_text") {
     return { kind: "text", text: answer.text, len: answer.len, truncated: answer.truncated };
   }
-  if (answer.kind === "unreadable") return { kind: "error", message: unreadableText(answer.unreadable) };
+  if (answer.kind === "unreadable") {
+    return { kind: "error", message: unreadableText(answer.unreadable), unreadable: answer.unreadable };
+  }
   return undefined;
 }
