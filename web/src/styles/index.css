@@ -8,8 +8,11 @@
 @import "./attention.css";
 @import "./panes.css";
 @import "./chat.css";
+@import "./chat-tools.css";
 @import "./workers.css";
 @import "./composer.css";
+@import "./composer-tray.css";
+@import "./effort.css";
 @import "./terminal.css";
 @import "./files.css";
 @import "./changes.css";

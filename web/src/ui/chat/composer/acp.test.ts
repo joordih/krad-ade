@@ -59,6 +59,7 @@ const facts: ModelFacts = {
   efforts: [],
   defaultEffort: null,
   offersEffort: false,
+  thinking: null,
   account: null,
   contextPercent: undefined,
   contextWindow: null,

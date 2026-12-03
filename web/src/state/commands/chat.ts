@@ -9,10 +9,13 @@ import type { ChatCommand } from "../../protocol/ChatCommand";
 import type { ChatImage } from "../../protocol/ChatImage";
 import type { Command } from "../../protocol/Command";
 import type { Effort } from "../../protocol/Effort";
+import type { HistoryAsk } from "../../protocol/HistoryAsk";
 import type { Mention } from "../../protocol/Mention";
 import type { PastedImage } from "../../protocol/PastedImage";
+import type { Prompt } from "../../protocol/Prompt";
 import type { PermissionMode } from "../../protocol/PermissionMode";
 import type { PickedAnswer } from "../../protocol/PickedAnswer";
+import type { RewindScope } from "../../protocol/RewindScope";
 import { openChatCommand, setNodeHarnessCommand } from "./sessions";
 
 export type ChatAreaCommand = { area: "chat" } & ChatCommand;
@@ -64,6 +67,18 @@ export function pickModelCommands(
 
 export function setEffortCommand(chat: AgentRef, effort: Effort): ChatAreaCommand {
   return { area: "chat", verb: "set_effort", chat, effort };
+}
+
+export function setThinkingCommand(chat: AgentRef, thinking: boolean): ChatAreaCommand {
+  return { area: "chat", verb: "set_thinking", chat, thinking };
+}
+
+export function rewindCommand(chat: AgentRef, index: number, prompt: Prompt, scope: RewindScope): ChatAreaCommand {
+  return { area: "chat", verb: "rewind", chat, index, prompt, scope };
+}
+
+export function historyCommand(environment: string, ask: HistoryAsk): ChatAreaCommand {
+  return { area: "chat", verb: "history", environment, ask };
 }
 
 export function setPermissionModeCommand(chat: AgentRef, mode: PermissionMode): ChatAreaCommand {

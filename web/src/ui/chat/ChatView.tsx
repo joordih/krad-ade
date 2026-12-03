@@ -1,8 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AgentRef } from "../../protocol/AgentRef";
+import type { ChatBookmarks } from "../../protocol/ChatBookmarks";
+import type { ChatMessage } from "../../protocol/ChatMessage";
 import type { Command } from "../../protocol/Command";
+import type { Prompt } from "../../protocol/Prompt";
+import type { RewindScope } from "../../protocol/RewindScope";
 import type { TerminalNode } from "../../protocol/TerminalNode";
-import { cancelQuotaWaitCommand } from "../../state/commands/chat";
+import { cancelQuotaWaitCommand, rewindCommand } from "../../state/commands/chat";
 import { nextSessionId, openChatCommand } from "../../state/commands/sessions";
 import {
   answerWorkerAskCommand,
@@ -10,6 +14,15 @@ import {
   removeWorkerWorktreeCommand,
   reopenWorkerCommands,
 } from "../../state/commands/workers";
+import {
+  bookmarkKey,
+  bookmarkedIndexes,
+  bookmarkStorage,
+  bookmarksOf,
+  readBookmarks,
+  toggleBookmark,
+  writeBookmarks,
+} from "../../state/chatBookmarks";
 import { environmentNamed } from "../../state/environments";
 import { newResumeId } from "../../state/ids";
 import { harnessSwitchable } from "../../state/chats";
@@ -32,16 +45,30 @@ import {
   type WorkerItem,
 } from "../../state/workers";
 import { confirmDialog } from "../../state/dialogs";
+import { Icon } from "../primitives/Icon";
 import { sendCommand } from "../primitives/send";
 import { AskCard } from "./ask/AskCard";
 import { ChatStart } from "./ChatStart";
 import { Composer } from "./composer/Composer";
 import { QuotaWait } from "./QuotaWait";
 import { Message, type WorkerView } from "./transcript/Message";
+import { BookmarksMenu, type BookmarkRow } from "./transcript/BookmarksMenu";
+import { RewindDialog } from "./transcript/RewindDialog";
+import { SearchBar } from "./transcript/SearchBar";
+import { useTranscriptSearch } from "./transcript/useTranscriptSearch";
 
 const FOLLOW_SLACK_PX = 80;
 const CHAT_QUESTION = "What should we work on in krad?";
 const EARLIER_LABEL = "Show earlier messages";
+const SEARCH_LABEL = "Search this chat";
+const EMPTY_MESSAGES: ChatMessage[] = [];
+const LABEL_LENGTH = 80;
+const NO_TEXT = "Message";
+
+function bookmarkLabel(message: ChatMessage | undefined): string {
+  const text = message?.text.trim().replace(/\s+/g, " ") ?? "";
+  return text ? text.slice(0, LABEL_LENGTH) : NO_TEXT;
+}
 
 export function ChatView({
   store,
@@ -64,29 +91,84 @@ export function ChatView({
 }) {
   const view = state.views[runtime];
   const shown = view?.chats[chatKey(chat)];
+  const messages = shown?.messages ?? EMPTY_MESSAGES;
   const scroller = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const count = shown?.messages.length ?? 0;
   const lastText = shown?.messages.at(-1)?.text.length ?? 0;
+  const storageKey = bookmarkKey(runtime, chat.environment, chat.terminal);
+  const [bookmarks, setBookmarks] = useState<ChatBookmarks>([]);
+  const [rewinding, setRewinding] = useState<number | null>(null);
+  const environment = environmentNamed(view?.environments, chat.environment);
+  const session = environment ? sessionOfTerminal(environment, chat.terminal) : undefined;
+  const search = useTranscriptSearch({
+    store,
+    runtime,
+    environment,
+    session,
+    chat,
+    messages,
+    scroller,
+    onJump: () => {
+      following.current = false;
+    },
+  });
+
+  const marks = bookmarksOf(messages);
+  const marked = bookmarkedIndexes(messages, bookmarks);
+  const rows: BookmarkRow[] = marked.map((index) => ({ index, label: bookmarkLabel(messages[index]) }));
+
+  useEffect(() => {
+    setBookmarks(readBookmarks(bookmarkStorage(), storageKey));
+  }, [storageKey]);
 
   useEffect(() => {
     const element = scroller.current;
     if (element && following.current) element.scrollTop = element.scrollHeight;
   }, [count, lastText]);
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "f" && event.key !== "F") return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const focused = document.activeElement;
+      const chats = document.querySelectorAll(".chat").length;
+      if (!host.current?.contains(focused) && !(focused === document.body && chats === 1)) return;
+      event.preventDefault();
+      search.setSearching(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const send = (command: Command) => sendCommand(store, runtime, command);
 
   if (!shown) return <ChatStart resume={Boolean(node?.resume)} onOpen={() => send(openChatCommand(chat, node, newResumeId))} />;
 
-  const environment = environmentNamed(view?.environments, chat.environment);
   const permissions = store.client(runtime)?.permissions ?? [];
   const landing = shown.messages.length === 0 && shown.from === 0;
-  const session = environment ? sessionOfTerminal(environment, chat.terminal) : undefined;
   const leadSession = environment ? sessionLedBy(environment, chat.terminal) : undefined;
   const workers = environment ? workerItems(environment, leadSession, view.asks, view.chats) : [];
   const settings = view.snapshot?.settings;
   const canDrive = permissions.includes("drive");
   const canAnswer = permissions.includes("answer");
+  const idle = !(shown.state?.working ?? false);
+  const rewindMessage = rewinding !== null ? messages[rewinding] : undefined;
+
+  function toggleMark(index: number) {
+    const bookmark = marks[index];
+    if (!bookmark) return;
+    const next = toggleBookmark(bookmarks, bookmark);
+    setBookmarks(next);
+    writeBookmarks(bookmarkStorage(), storageKey, next);
+  }
+
+  function submitRewind(scope: RewindScope, prompt: Prompt) {
+    if (!shown || rewinding === null) return;
+    send(rewindCommand(chat, shown.from + rewinding, prompt, scope));
+    setRewinding(null);
+  }
 
   function focusWorker(item: WorkerItem) {
     onPick?.(item.terminal);
@@ -165,7 +247,39 @@ export function ChatView({
         }
       : undefined;
   return (
-    <div className={landing ? "chat landing" : "chat"}>
+    <div className={landing ? "chat landing" : "chat"} ref={host}>
+      {!landing && (
+        <div className="chat-toolbar">
+          <button
+            className={search.searching ? "chat-tool on" : "chat-tool"}
+            title={SEARCH_LABEL}
+            aria-label={SEARCH_LABEL}
+            aria-pressed={search.searching}
+            onClick={() => search.setSearching(!search.searching)}
+          >
+            <Icon name="search-01" size="sm" />
+          </button>
+          <BookmarksMenu rows={rows} wide={wide} onJump={search.jump} />
+        </div>
+      )}
+      {search.searching && (
+        <SearchBar
+          query={search.query}
+          total={search.total}
+          active={search.active}
+          busy={search.busy}
+          history={search.history}
+          searched={search.searched}
+          onQuery={search.changeQuery}
+          onStep={search.step}
+          onHistory={() => void search.searchHistory()}
+          onJump={(terminal) => {
+            search.setSearching(false);
+            onPick?.(terminal);
+          }}
+          onClose={() => search.setSearching(false)}
+        />
+      )}
       <div
         className="transcript"
         ref={scroller}
@@ -181,7 +295,19 @@ export function ChatView({
             </button>
           )}
           {shown.messages.map((message, index) => (
-            <Message key={shown.from + index} message={message} store={store} runtime={runtime} worker={workerView} />
+            <Message
+              key={shown.from + index}
+              message={message}
+              store={store}
+              runtime={runtime}
+              worker={workerView}
+              index={index}
+              active={search.searching && search.hit?.index === index}
+              bookmarked={marked.includes(index)}
+              canRewind={canDrive && idle}
+              onBookmark={() => toggleMark(index)}
+              onRewind={() => setRewinding(index)}
+            />
           ))}
           {shown.state?.problem && <div className="error-text">{shown.state.problem}</div>}
         </div>
@@ -216,6 +342,9 @@ export function ChatView({
         />
       </div>
       {landing && <div className="chat-landing-rest" />}
+      {rewindMessage && (
+        <RewindDialog message={rewindMessage} onCancel={() => setRewinding(null)} onRewind={submitRewind} />
+      )}
     </div>
   );
 }

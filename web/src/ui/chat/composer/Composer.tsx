@@ -17,6 +17,7 @@ import {
   setAcpOptionCommand,
   setEffortCommand,
   setPermissionModeCommand,
+  setThinkingCommand,
   unqueueCommand,
 } from "../../../state/commands/chat";
 import { hasRemote } from "../../../state/git";
@@ -42,6 +43,7 @@ import { HERE, hostLabel, runOnChoices, runOnOffered, type RunOn } from "./runOn
 import { RunOnControl } from "./RunOnControl";
 import { SendButton } from "./SendButton";
 import { SuggestionMenu } from "./SuggestionMenu";
+import { ThinkingControl } from "./ThinkingControl";
 import { accepted, mentionText, skillMessage } from "./suggestions";
 import { useSuggestions, type Suggestion } from "./useSuggestions";
 import { UsageRing } from "./UsageRing";
@@ -87,6 +89,7 @@ export function Composer({
   const [paths, setPaths] = useState<string[]>([]);
   const [removed, setRemoved] = useState<string[]>([]);
   const [runOn, setRunOn] = useState<RunOn>(HERE);
+  const [thinking, setThinking] = useState(true);
   const field = useRef<HTMLTextAreaElement>(null);
   const described = useMedia(DESCRIBED_QUERY);
   const snapshot = place.view?.snapshot;
@@ -230,93 +233,147 @@ export function Composer({
     for (const command of pickModelCommands(chat, harness, choice.harness, choice.id, newResumeId)) send(command);
   }
 
+  const tray = settings?.beta?.composer === "tray";
+
+  function toggleThinking() {
+    const next = !thinking;
+    setThinking(next);
+    send(setThinkingCommand(chat, next));
+  }
+
+  const attachments = (
+    <Attachments
+      paths={paths}
+      images={images}
+      store={store}
+      runtime={runtime}
+      onRemovePath={(index) => setPaths((known) => known.filter((_, at) => at !== index))}
+      onRemoveImage={(path) => setRemoved((known) => [...known, path])}
+    />
+  );
+  const queued = <QueuedPrompts queued={state?.queued ?? []} onCancel={(index) => send(unqueueCommand(chat, index))} />;
+  const input = (
+    <textarea
+      ref={field}
+      className="composer-input"
+      value={text}
+      rows={1}
+      placeholder={PLACEHOLDER}
+      onChange={(event) => edited(event.target.value, event.target.selectionStart)}
+      onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
+      onKeyDown={keyDown}
+      onPaste={paste}
+      onBlur={suggestions.dismiss}
+    />
+  );
+  const suggestionsMenu = suggestions.suggested ? (
+    <SuggestionMenu suggested={suggestions.suggested} onPick={pickSuggestion} onHover={suggestions.select} />
+  ) : null;
+  const sendButton = <SendButton state={sendState(empty, working)} onSend={submit} onStop={() => send(interruptCommand(chat))} />;
+  const primary = (
+    <div className="composer-primary">
+      {!tray && <AttachButton disabled={!place.canDrive} onFiles={(files) => void attach(files)} />}
+      {acpOn ? (
+        acp.modes && <AcpModeControl modes={acp.modes} wide={wide} onMode={(mode) => send(setAcpModeCommand(chat, mode))} />
+      ) : (
+        <ModeControl mode={state?.permission_mode} wide={wide} onMode={(mode) => send(setPermissionModeCommand(chat, mode))} />
+      )}
+      {place.canDrive && shownFacts.thinking !== null && <ThinkingControl thinking={thinking} onToggle={toggleThinking} />}
+      {environment && place.session && harness && (
+        <OrchestratorToggle
+          environment={environment}
+          session={place.session}
+          terminal={chat.terminal}
+          state={state}
+          harness={harness}
+          canDrive={place.canDrive}
+          send={send}
+        />
+      )}
+      {offered && <RunOnControl choices={choices} chosen={runOn} wide={wide} onChoose={setRunOn} />}
+    </div>
+  );
+  const models = (
+    <div className="model-controls">
+      {harness && <Icon name={harnessIcon(harness)} size="xs" tone={harnessTone(harness)} />}
+      {facts.account && <span className="composer-account">{facts.account}</span>}
+      {harness && (
+        <ModelControl
+          facts={facts}
+          harness={harness}
+          settings={settings}
+          wide={wide}
+          described={described}
+          canMark={place.canAdmin}
+          onModel={pickModel}
+          onMark={mark}
+        />
+      )}
+      {acpOn &&
+        acp.options.map((option) => (
+          <AcpOptionControl
+            key={option.id}
+            option={option}
+            wide={wide}
+            onChoose={(id, value) => send(setAcpOptionCommand(chat, id, value))}
+          />
+        ))}
+      {place.canDrive && (
+        <EffortControl
+          facts={shownFacts}
+          wide={wide}
+          onEffort={(effort) => {
+            if (acpOn && acp.effort) {
+              for (const pick of acpEffortPicks(acp.all, effort)) {
+                send(setAcpOptionCommand(chat, pick.option, pick.value));
+              }
+              return;
+            }
+            send(setEffortCommand(chat, effort));
+          }}
+        />
+      )}
+      <UsageRing percent={facts.contextPercent} window={facts.contextWindow} />
+    </div>
+  );
+
+  if (tray)
+    return (
+      <div className="composer tray">
+        <div className="tray-shell">
+          <div className="tray-card">
+            {attachments}
+            {queued}
+            <div className="tray-field">
+              {input}
+              {suggestionsMenu}
+            </div>
+            <div className="tray-tools">
+              <AttachButton disabled={!place.canDrive} onFiles={(files) => void attach(files)} />
+              <span className="tray-spacer" />
+              {sendButton}
+            </div>
+            <div className="tray-foot">
+              {primary}
+              {models}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+
   return (
     <div className="composer">
-      <Attachments
-        paths={paths}
-        images={images}
-        store={store}
-        runtime={runtime}
-        onRemovePath={(index) => setPaths((known) => known.filter((_, at) => at !== index))}
-        onRemoveImage={(path) => setRemoved((known) => [...known, path])}
-      />
-      <QueuedPrompts queued={state?.queued ?? []} onCancel={(index) => send(unqueueCommand(chat, index))} />
+      {attachments}
+      {queued}
       <div className="composer-field">
-        <textarea
-          ref={field}
-          className="composer-input"
-          value={text}
-          rows={1}
-          placeholder={PLACEHOLDER}
-          onChange={(event) => edited(event.target.value, event.target.selectionStart)}
-          onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
-          onKeyDown={keyDown}
-          onPaste={paste}
-          onBlur={suggestions.dismiss}
-        />
-        <SendButton state={sendState(empty, working)} onSend={submit} onStop={() => send(interruptCommand(chat))} />
-        {suggestions.suggested && <SuggestionMenu suggested={suggestions.suggested} onPick={pickSuggestion} onHover={suggestions.select} />}
+        {input}
+        {sendButton}
+        {suggestionsMenu}
       </div>
       <div className="composer-settings">
-        <div className="composer-primary">
-          <AttachButton disabled={!place.canDrive} onFiles={(files) => void attach(files)} />
-          {acpOn ? (
-            acp.modes && <AcpModeControl modes={acp.modes} wide={wide} onMode={(mode) => send(setAcpModeCommand(chat, mode))} />
-          ) : (
-            <ModeControl mode={state?.permission_mode} wide={wide} onMode={(mode) => send(setPermissionModeCommand(chat, mode))} />
-          )}
-          {environment && place.session && harness && (
-            <OrchestratorToggle
-              environment={environment}
-              session={place.session}
-              terminal={chat.terminal}
-              state={state}
-              harness={harness}
-              canDrive={place.canDrive}
-              send={send}
-            />
-          )}
-          {offered && <RunOnControl choices={choices} chosen={runOn} wide={wide} onChoose={setRunOn} />}
-        </div>
-        <div className="model-controls">
-          {harness && <Icon name={harnessIcon(harness)} size="xs" tone={harnessTone(harness)} />}
-          {facts.account && <span className="composer-account">{facts.account}</span>}
-          {harness && (
-            <ModelControl
-              facts={facts}
-              harness={harness}
-              settings={settings}
-              wide={wide}
-              described={described}
-              canMark={place.canAdmin}
-              onModel={pickModel}
-              onMark={mark}
-            />
-          )}
-          {acpOn &&
-            acp.options.map((option) => (
-              <AcpOptionControl
-                key={option.id}
-                option={option}
-                wide={wide}
-                onChoose={(id, value) => send(setAcpOptionCommand(chat, id, value))}
-              />
-            ))}
-          <EffortControl
-            facts={shownFacts}
-            wide={wide}
-            onEffort={(effort) => {
-              if (acpOn && acp.effort) {
-                for (const pick of acpEffortPicks(acp.all, effort)) {
-                  send(setAcpOptionCommand(chat, pick.option, pick.value));
-                }
-                return;
-              }
-              send(setEffortCommand(chat, effort));
-            }}
-          />
-          <UsageRing percent={facts.contextPercent} window={facts.contextWindow} />
-        </div>
+        {primary}
+        {models}
       </div>
     </div>
   );

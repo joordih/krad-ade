@@ -4,13 +4,16 @@ import {
   cancelQuotaWaitCommand,
   chatSkillsCommand,
   forgetImagesCommand,
+  historyCommand,
   interruptCommand,
   mentionsCommand,
   pickModelCommands,
   promptCommand,
   readImageCommand,
+  rewindCommand,
   setAcpModeCommand,
   setAcpOptionCommand,
+  setThinkingCommand,
   signInAcpCommand,
 } from "./chat";
 
@@ -27,6 +30,25 @@ describe("chat commands", () => {
   it("cancels a chat's wait for its plan limit", () => {
     expect(cancelQuotaWaitCommand(chat)).toEqual({ area: "chat", verb: "cancel_quota_wait", chat });
     expect(interruptCommand(chat)).toEqual({ area: "chat", verb: "interrupt", chat });
+  });
+
+  it("rewinds a chat with the edited prompt and the chosen scope", () => {
+    const prompt = { text: "try again", mentions: [] };
+    expect(rewindCommand(chat, 4, prompt, "conversation")).toEqual({
+      area: "chat",
+      verb: "rewind",
+      chat,
+      index: 4,
+      prompt,
+      scope: "conversation",
+    });
+    expect(rewindCommand(chat, 4, prompt, "conversation_and_files")).toMatchObject({ scope: "conversation_and_files" });
+  });
+
+  it("toggles extended thinking and asks for a chat's stored history", () => {
+    expect(setThinkingCommand(chat, false)).toEqual({ area: "chat", verb: "set_thinking", chat, thinking: false });
+    const ask = { chat: 3, harness: "ClaudeCode" as const, resume: "r-1", root: "/r", cursor: { next: 0 } };
+    expect(historyCommand("main", ask)).toEqual({ area: "chat", verb: "history", environment: "main", ask });
   });
 
   it("sends the agent's own mode and options and its sign-in choice", () => {

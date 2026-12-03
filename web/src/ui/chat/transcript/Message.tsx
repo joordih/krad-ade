@@ -8,11 +8,15 @@ import type { AppStore, RuntimeKey } from "../../../state/store";
 import { workerCardSpots, type WorkerItem } from "../../../state/workers";
 import { Icon } from "../../primitives/Icon";
 import { WorkerCard } from "../../workers/WorkerCard";
+import { Checklist } from "./Checklist";
 import { ToolGroup } from "./ToolGroup";
 import { blocksOf, type Block } from "./tools";
 import { UserMentions } from "./UserMentions";
 
 const REMARK_PLUGINS = [remarkGfm];
+const BOOKMARK = "Bookmark message";
+const UNBOOKMARK = "Remove bookmark";
+const REWIND = "Edit and send again";
 
 export type WorkerView = {
   items: WorkerItem[];
@@ -97,19 +101,57 @@ export function Message({
   store,
   runtime,
   worker,
+  index,
+  active = false,
+  bookmarked = false,
+  canRewind = false,
+  onBookmark,
+  onRewind,
 }: {
   message: ChatMessage;
   store: AppStore;
   runtime: RuntimeKey;
   worker?: WorkerView;
+  index?: number;
+  active?: boolean;
+  bookmarked?: boolean;
+  canRewind?: boolean;
+  onBookmark?: () => void;
+  onRewind?: () => void;
 }) {
+  const classes = ["message", message.speaker];
+  if (active) classes.push("search-active");
+  if (bookmarked) classes.push("bookmarked");
+  const actions = onBookmark && (
+    <div className={bookmarked ? "message-actions marked" : "message-actions"}>
+      <button
+        className="message-action"
+        title={bookmarked ? UNBOOKMARK : BOOKMARK}
+        aria-label={bookmarked ? UNBOOKMARK : BOOKMARK}
+        aria-pressed={bookmarked}
+        onClick={onBookmark}
+      >
+        <Icon name="bookmark-02" size="xs" tone={bookmarked ? "attention" : "muted"} />
+      </button>
+      {message.speaker === "user" && canRewind && message.rewind && onRewind && (
+        <button className="message-action" title={REWIND} aria-label={REWIND} onClick={onRewind}>
+          <Icon name="pencil-edit-01" size="xs" tone="muted" />
+        </button>
+      )}
+    </div>
+  );
+
   if (message.speaker === "user")
     return (
-      <div className="user-message">
-        {message.text && <div className="user-bubble">{message.text}</div>}
-        <UserMentions store={store} runtime={runtime} mentions={message.mentions} />
+      <div className={classes.join(" ")} data-message-index={index}>
+        <div className="user-message">
+          {message.text && <div className="user-bubble">{message.text}</div>}
+          <UserMentions store={store} runtime={runtime} mentions={message.mentions} />
+        </div>
+        {actions}
       </div>
     );
+
   const spots = worker ? workerCardSpots(message, worker.items) : [];
   const hidden = new Set(spots.map((spot) => spot.call.id).filter((id): id is string => typeof id === "string"));
   const blocks = blocksOf(message.parts);
@@ -132,15 +174,19 @@ export function Message({
   const rest = spots.slice(next).map((spot) => spot.item);
   if (rest.length > 0) rendered.push(<WorkerCards key="workers-last" worker={worker as WorkerView} items={rest} />);
   return (
-    <div className="assistant">
-      {rendered}
-      {message.error && <div className="error-text">{message.error}</div>}
-      {message.running && message.parts.length === 0 && (
-        <div className="tool-head running">
-          <Icon name="loading-03" size="sm" tone="muted" />
-          <span className="tool-label">Working…</span>
-        </div>
-      )}
+    <div className={classes.join(" ")} data-message-index={index}>
+      <div className="assistant">
+        {rendered}
+        {message.checklist && message.checklist.items.length > 0 && <Checklist checklist={message.checklist} />}
+        {message.error && <div className="error-text">{message.error}</div>}
+        {message.running && message.parts.length === 0 && (
+          <div className="tool-head running">
+            <Icon name="loading-03" size="sm" tone="muted" />
+            <span className="tool-label">Working…</span>
+          </div>
+        )}
+      </div>
+      {actions}
     </div>
   );
 }

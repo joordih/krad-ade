@@ -33,6 +33,7 @@ export type ModelFacts = {
   efforts: Effort[];
   defaultEffort: Effort | null;
   offersEffort: boolean;
+  thinking: boolean | null;
   account: string | null;
   contextPercent: number | undefined;
   contextWindow: number | null;
@@ -130,6 +131,7 @@ export function modelFacts(state: ChatState | undefined, source: ModelSourceInpu
     efforts: shown ? shown.efforts : [...harnessEfforts(harness)],
     defaultEffort: shown?.default_effort ?? null,
     offersEffort: harnessEfforts(harness).length > 0 || offers.some((offer) => offer.efforts.length > 0),
+    thinking: shown?.thinking_off ? true : null,
     account: state?.account ?? null,
     contextPercent: contextPercent(state),
     contextWindow: state?.context.window ?? null,
