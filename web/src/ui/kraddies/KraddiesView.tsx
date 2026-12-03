@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import type { Automation } from "../../protocol/Automation";
 import type { AutomationKey } from "../../protocol/AutomationKey";
+import type { Kraddie } from "../../protocol/Kraddie";
 import type { KraddieId } from "../../protocol/KraddieId";
+import type { KraddieRun } from "../../protocol/KraddieRun";
 import { chatHarnesses } from "../../state/harnesses";
 import { confirmDialog } from "../../state/dialogs";
 import {
@@ -8,6 +11,7 @@ import {
   deleteKraddieCommand,
   forgetDigestCommand,
   forgetKraddieMemoryCommand,
+  importKraddieCommand,
   openKraddieChatCommand,
   rememberKraddieCommand,
   resetKraddieConversationCommand,
@@ -20,7 +24,9 @@ import {
   setKraddieCompassCommand,
   shareKraddieMemoryCommand,
   switchAutomationCommand,
+  useNotesCommand,
 } from "../../state/commands/kraddies";
+import { stopRunCommand } from "../../state/kraddieRuns";
 import {
   automationOf,
   defaultSettings,
@@ -39,6 +45,7 @@ import { KraddieCard } from "./KraddieCard";
 import { KraddieEditor, type KraddieEditorResult } from "./KraddieEditor";
 import { KraddieMemoryView } from "./KraddieMemoryView";
 import { KraddieProfile } from "./KraddieProfile";
+import { KraddieTranscript } from "./KraddieTranscript";
 
 type Tab = "den" | "automations" | "memory";
 type EditorState = { replaced: string | null } | null;
@@ -75,6 +82,7 @@ export function KraddiesView({
   const [memoryId, setMemoryId] = useState<string>();
   const [editor, setEditor] = useState<EditorState>(null);
   const [automationEdit, setAutomationEdit] = useState<AutomationEdit>(null);
+  const [transcript, setTranscript] = useState<KraddieRun>();
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -164,6 +172,28 @@ export function KraddiesView({
     sendCommand(store, LOCAL, runKraddieCommand(id));
   }
 
+  function stopRun(run: KraddieRun) {
+    const command = stopRunCommand(run);
+    if (command) sendCommand(store, LOCAL, command);
+  }
+
+  function importKraddie(kraddie: Kraddie, automations: Automation[]) {
+    store
+      .send(LOCAL, importKraddieCommand(kraddie, automations))
+      .then(() => {
+        setSelected(slugOf(kraddie.name));
+        pushToast({ level: "info", text: `${kraddie.name} moved in` });
+      })
+      .catch(fail);
+  }
+
+  function useNotes(titles: string[]) {
+    store
+      .send(LOCAL, useNotesCommand(titles))
+      .then(() => pushToast({ level: "info", text: "The Kraddie can reach those notes now" }))
+      .catch(fail);
+  }
+
   return (
     <main className="main kraddies-main">
       <nav className="kraddies-tabs" aria-label="Kraddies sections">
@@ -210,7 +240,11 @@ export function KraddiesView({
               onNewAutomation={() => setAutomationEdit({})}
               onEditAutomation={(key) => setAutomationEdit({ key })}
               onRunAutomation={(key) => runAutomation(key)}
+              onStopRun={stopRun}
+              onTranscriptRun={setTranscript}
               onToggleAutomation={(key, on) => sendCommand(store, LOCAL, switchAutomationCommand(key, on ? "on" : "off"))}
+              onImport={importKraddie}
+              onUseNotes={useNotes}
             />
           ) : (
             <section className="kraddies-den">
@@ -265,6 +299,8 @@ export function KraddiesView({
             onCompose={() => setAutomationEdit({})}
             onEdit={(key) => setAutomationEdit({ key })}
             onRun={(key, prompt) => sendCommand(store, LOCAL, runAutomationCommand(key, prompt))}
+            onStopRun={stopRun}
+            onTranscriptRun={setTranscript}
             onToggle={(key, on) => sendCommand(store, LOCAL, switchAutomationCommand(key, on ? "on" : "off"))}
             onDelete={(key) => void removeAutomation(key)}
           />
@@ -344,6 +380,14 @@ export function KraddiesView({
           )}
         </section>
       )}
+      {transcript ? (
+        <KraddieTranscript
+          store={store}
+          run={transcript}
+          environment={environment}
+          onClose={() => setTranscript(undefined)}
+        />
+      ) : null}
     </main>
   );
 

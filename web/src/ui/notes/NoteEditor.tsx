@@ -1,8 +1,10 @@
-import { createElement, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { createElement, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MAX_ATTACHMENT_BYTES } from "../../state/commands/notes";
+import { findMatches, noteShortcutOf, stepMatch } from "../../state/noteFind";
 import { attachmentLink, applyFormat, insertSnippet, type NoteFormat } from "../../state/noteFormat";
+import { noteAttachmentPath } from "../../state/noteMedia";
 import { parseNote, wikiToMarkdown } from "../../state/noteSyntax";
 import { Icon } from "../primitives/Icon";
 
@@ -18,6 +20,12 @@ const EDITOR_PLACEHOLDER = "Write in Markdown…";
 const ATTACH_LABEL = "Attach a file";
 const TOO_LARGE = "That file is too large to attach.";
 const UPLOAD_FAILED = "That file could not be attached.";
+const FIND = "Find in note";
+const FIND_PLACEHOLDER = "Find in note";
+const NO_MATCHES = "No matches";
+const PREVIOUS = "Previous match";
+const NEXT = "Next match";
+const CLOSE_FIND = "Close find";
 const TOOLS: ReadonlyArray<{ format: NoteFormat; label: string; glyph: string }> = [
   { format: "bold", label: "Bold", glyph: "B" },
   { format: "italic", label: "Italic", glyph: "I" },
@@ -53,6 +61,8 @@ export function NoteEditor({
   onChange,
   onWiki,
   onUpload,
+  onAttachment,
+  onSave,
 }: {
   path: string;
   text: string;
@@ -61,11 +71,18 @@ export function NoteEditor({
   onChange: (text: string) => void;
   onWiki: (target: string, heading: string | undefined, markdown?: boolean) => void;
   onUpload: (file: File) => Promise<string | undefined>;
+  onAttachment: (path: string) => void;
+  onSave: () => void;
 }) {
   const area = useRef<HTMLTextAreaElement | null>(null);
   const file = useRef<HTMLInputElement | null>(null);
   const [uploadError, setUploadError] = useState<string>();
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findAt, setFindAt] = useState(0);
   const body = useMemo(() => wikiToMarkdown(parseNote(text).body), [text]);
+  const matches = useMemo(() => findMatches(text, findQuery), [findQuery, text]);
+  const shownMatch = matches.length === 0 ? 0 : Math.min(findAt, matches.length - 1);
 
   function follow(href: string | undefined) {
     if (!href) return;
@@ -84,6 +101,11 @@ export function NoteEditor({
     const at = href.indexOf("#");
     const target = (at < 0 ? href : href.slice(0, at)).replace(/%20/g, " ");
     const heading = at < 0 ? undefined : href.slice(at + 1);
+    const attachment = noteAttachmentPath(path, target);
+    if (attachment) {
+      onAttachment(attachment);
+      return;
+    }
     onWiki(target, heading, true);
   }
 
@@ -120,6 +142,54 @@ export function NoteEditor({
     });
   }
 
+  function openFind() {
+    const element = area.current;
+    const start = element?.selectionStart ?? 0;
+    const end = element?.selectionEnd ?? 0;
+    const picked = end > start ? text.slice(start, end) : "";
+    if (picked !== "" && !picked.includes("\n")) setFindQuery(picked);
+    setFindAt(0);
+    setFindOpen(true);
+  }
+
+  function closeFind() {
+    setFindOpen(false);
+    setFindQuery("");
+    setFindAt(0);
+    area.current?.focus();
+  }
+
+  function seek(delta: number) {
+    if (matches.length === 0) return;
+    const next = stepMatch(findAt, matches.length, delta);
+    setFindAt(next);
+    const found = matches[next];
+    if (!found) return;
+    window.requestAnimationFrame(() => {
+      area.current?.focus();
+      area.current?.setSelectionRange(found.start, found.end);
+    });
+  }
+
+  function shortcut(event: KeyboardEvent<HTMLTextAreaElement>) {
+    const found = noteShortcutOf(event);
+    if (!found) return;
+    if (found === "save") {
+      if (!canDrive) return;
+      event.preventDefault();
+      onSave();
+      return;
+    }
+    if (found === "find") {
+      event.preventDefault();
+      openFind();
+      return;
+    }
+    if (!canDrive) return;
+    event.preventDefault();
+    format(found);
+  }
+
   async function attach(chosen: File | undefined) {
     if (!chosen || !canDrive) return;
     setUploadError(undefined);
@@ -153,6 +223,7 @@ export function NoteEditor({
       aria-label="Note source"
       placeholder={EDITOR_PLACEHOLDER}
       onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value)}
+      onKeyDown={shortcut}
     />
   );
 
@@ -166,33 +237,97 @@ export function NoteEditor({
 
   return (
     <div className="notes-editor">
-      {canDrive && mode !== "reading" && (
+      {mode !== "reading" && (
         <div className="notes-format">
-          {TOOLS.map((tool) => (
-            <button
-              key={tool.format}
-              className="notes-format-tool"
-              type="button"
-              title={tool.label}
-              aria-label={tool.label}
-              onClick={() => format(tool.format)}
-            >
-              {tool.glyph}
-            </button>
-          ))}
-          <button className="notes-format-tool" type="button" title={ATTACH_LABEL} aria-label={ATTACH_LABEL} onClick={() => file.current?.click()}>
-            <Icon name="attachment-01" size="sm" />
+          <button className="notes-format-tool" type="button" title={FIND} aria-label={FIND} onClick={openFind}>
+            <Icon name="search-01" size="sm" />
           </button>
+          {canDrive &&
+            TOOLS.map((tool) => (
+              <button
+                key={tool.format}
+                className="notes-format-tool"
+                type="button"
+                title={tool.label}
+                aria-label={tool.label}
+                onClick={() => format(tool.format)}
+              >
+                {tool.glyph}
+              </button>
+            ))}
+          {canDrive && (
+            <>
+              <button
+                className="notes-format-tool"
+                type="button"
+                title={ATTACH_LABEL}
+                aria-label={ATTACH_LABEL}
+                onClick={() => file.current?.click()}
+              >
+                <Icon name="attachment-01" size="sm" />
+              </button>
+              <input
+                ref={file}
+                className="hidden-input"
+                type="file"
+                aria-label={ATTACH_LABEL}
+                onChange={(event) => {
+                  void attach(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+              />
+            </>
+          )}
+        </div>
+      )}
+      {findOpen && mode !== "reading" && (
+        <div className="notes-find">
           <input
-            ref={file}
-            className="hidden-input"
-            type="file"
-            aria-label={ATTACH_LABEL}
+            className="notes-find-input"
+            value={findQuery}
+            placeholder={FIND_PLACEHOLDER}
+            aria-label={FIND_PLACEHOLDER}
+            autoFocus
             onChange={(event) => {
-              void attach(event.target.files?.[0]);
-              event.target.value = "";
+              setFindQuery(event.target.value);
+              setFindAt(0);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                closeFind();
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                seek(event.shiftKey ? -1 : 1);
+              }
             }}
           />
+          <span className="notes-find-count">
+            {matches.length === 0 ? NO_MATCHES : `${shownMatch + 1} of ${matches.length}`}
+          </span>
+          <button
+            className="round notes-tool"
+            type="button"
+            title={PREVIOUS}
+            aria-label={PREVIOUS}
+            disabled={matches.length === 0}
+            onClick={() => seek(-1)}
+          >
+            <Icon name="arrow-up-01" size="sm" />
+          </button>
+          <button
+            className="round notes-tool"
+            type="button"
+            title={NEXT}
+            aria-label={NEXT}
+            disabled={matches.length === 0}
+            onClick={() => seek(1)}
+          >
+            <Icon name="arrow-down-01" size="sm" />
+          </button>
+          <button className="round notes-tool" type="button" title={CLOSE_FIND} aria-label={CLOSE_FIND} onClick={closeFind}>
+            <Icon name="cancel-01" size="sm" />
+          </button>
         </div>
       )}
       {uploadError && mode !== "reading" && <p className="notes-error">{uploadError}</p>}

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { AutomationKey } from "../../protocol/AutomationKey";
+import type { KraddieRun } from "../../protocol/KraddieRun";
 import { promptDialog } from "../../state/dialogs";
 import {
   countdown,
@@ -30,6 +31,8 @@ export function AutomationsBoard({
   onCompose,
   onEdit,
   onRun,
+  onStopRun,
+  onTranscriptRun,
   onToggle,
   onDelete,
 }: {
@@ -39,6 +42,8 @@ export function AutomationsBoard({
   onCompose: () => void;
   onEdit: (key: AutomationKey) => void;
   onRun: (key: AutomationKey, prompt: string | null) => void;
+  onStopRun: (run: KraddieRun) => void;
+  onTranscriptRun: (run: KraddieRun) => void;
   onToggle: (key: AutomationKey, on: boolean) => void;
   onDelete: (key: AutomationKey) => void;
 }) {
@@ -96,6 +101,8 @@ export function AutomationsBoard({
               key={`${entry.key.kraddie}/${entry.key.automation}`}
               onEdit={() => onEdit(entry.key)}
               onRun={() => runWithPrompt(entry, onRun)}
+              onStopRun={onStopRun}
+              onTranscriptRun={onTranscriptRun}
               onToggle={(on) => onToggle(entry.key, on)}
               onDelete={() => onDelete(entry.key)}
             />
@@ -136,6 +143,8 @@ function AutomationCard({
   canDrive,
   onEdit,
   onRun,
+  onStopRun,
+  onTranscriptRun,
   onToggle,
   onDelete,
 }: {
@@ -144,6 +153,8 @@ function AutomationCard({
   canDrive: boolean;
   onEdit: () => void;
   onRun: () => void;
+  onStopRun: (run: KraddieRun) => void;
+  onTranscriptRun: (run: KraddieRun) => void;
   onToggle: (on: boolean) => void;
   onDelete: () => void;
 }) {
@@ -181,9 +192,20 @@ function AutomationCard({
           {latest ? `${outcomeLabel(latest.outcome)} · ${elapsedLabel(timeOf(latest.started), now)}` : "No runs yet"}
         </span>
         <span className="automation-next">{nextText}</span>
-        <button className="kraddie-icon-button" title="Run it now" disabled={!canDrive} onClick={onRun}>
-          <Icon name="play-circle" size="sm" />
-        </button>
+        {isLive(latest) ? (
+          <button
+            className="kraddie-icon-button"
+            title="Stop this run"
+            disabled={!canDrive || !latest}
+            onClick={() => latest && onStopRun(latest)}
+          >
+            <Icon name="stop-circle" size="sm" />
+          </button>
+        ) : (
+          <button className="kraddie-icon-button" title="Run it now" disabled={!canDrive} onClick={onRun}>
+            <Icon name="play-circle" size="sm" />
+          </button>
+        )}
       </footer>
       <details className="automation-details">
         <summary>
@@ -200,6 +222,14 @@ function AutomationCard({
                 <li key={run.id}>
                   <span>{timeOf(run.started).toLocaleString()}</span>
                   <span>{outcomeLabel(run.outcome)}</span>
+                  <button
+                    className="kraddie-icon-button"
+                    title="Open this run's transcript"
+                    disabled={!canDrive || !run.resume}
+                    onClick={() => onTranscriptRun(run)}
+                  >
+                    <Icon name="note-01" size="sm" />
+                  </button>
                 </li>
               ))}
           </ul>

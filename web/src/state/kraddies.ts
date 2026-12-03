@@ -2,6 +2,8 @@ import type { AgentPreset } from "../protocol/AgentPreset";
 import type { Automation } from "../protocol/Automation";
 import type { AutomationKey } from "../protocol/AutomationKey";
 import type { AutomationState } from "../protocol/AutomationState";
+import type { BodyStyle } from "../protocol/BodyStyle";
+import type { KraddieAnimation } from "../protocol/KraddieAnimation";
 import type { DigestBook } from "../protocol/DigestBook";
 import type { Kraddie } from "../protocol/Kraddie";
 import type { KraddieCompass } from "../protocol/KraddieCompass";
@@ -44,6 +46,14 @@ export const MAX_KRADDIE_NAME_CHARS = 40;
 export const MAX_COMPASS_CHARS = 20_000;
 export const MAX_MEMORY_LINES = 200;
 export const MAX_MEMORY_LINE_CHARS = 300;
+export const MAX_PALETTE_COLORS = 12;
+
+export const BODY_STYLES: ReadonlyArray<{ id: BodyStyle; label: string }> = [
+  { id: "kraken", label: "Kraken" },
+  { id: "blob", label: "Blob" },
+  { id: "bot", label: "Bot" },
+  { id: "ghost", label: "Ghost" },
+];
 
 export const DEFAULT_COMPASS =
   "# Compass\n\nPoint me the right way. A few lines go a long way:\n\n- what matters most in this project\n- what I should leave alone\n- how you like to hear back from me\n";
@@ -207,7 +217,7 @@ export function defaultSettings(): KraddieSettings {
   };
 }
 
-function defaultDesign(): KraddieDesign {
+export function defaultDesign(): KraddieDesign {
   const grid = () => emptyGrid();
   const look = () => ({ expression: grid(), animation: "still" as const });
   return {
@@ -216,6 +226,37 @@ function defaultDesign(): KraddieDesign {
     layers: [{ name: "Body", shown: "on", pixels: grid() }],
     moods: { idle: look(), working: look(), waiting: look(), done: look(), error: look() },
   };
+}
+
+export function restyleDesign(design: KraddieDesign, style: BodyStyle): KraddieDesign {
+  return { ...design, style };
+}
+
+export function animateMood(design: KraddieDesign, mood: KraddieMoodName, animation: KraddieAnimation): KraddieDesign {
+  return { ...design, moods: { ...design.moods, [mood]: { ...design.moods[mood], animation } } };
+}
+
+export function toggleDesignLayer(design: KraddieDesign, index: number, shown: boolean): KraddieDesign {
+  if (index < 0 || index >= design.layers.length) return design;
+  const layers = design.layers.map((layer, at) =>
+    at === index ? { ...layer, shown: shown ? ("on" as const) : ("off" as const) } : layer,
+  );
+  return { ...design, layers };
+}
+
+export function recolorDesign(design: KraddieDesign, index: number, color: string): KraddieDesign {
+  if (index < 0 || index >= design.palette.length) return design;
+  return { ...design, palette: design.palette.map((known, at) => (at === index ? color : known)) };
+}
+
+export function addDesignColor(design: KraddieDesign, color = "#976bff"): KraddieDesign {
+  if (design.palette.length >= MAX_PALETTE_COLORS) return design;
+  return { ...design, palette: [...design.palette, color] };
+}
+
+export function removeDesignColor(design: KraddieDesign, index: number): KraddieDesign {
+  if (design.palette.length <= 1 || index < 0 || index >= design.palette.length) return design;
+  return { ...design, palette: design.palette.filter((_, at) => at !== index) };
 }
 
 export function newKraddie(name: string, harness: AgentPreset): Kraddie {

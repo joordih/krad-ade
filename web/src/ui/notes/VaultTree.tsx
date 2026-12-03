@@ -1,5 +1,6 @@
-import { useRef, useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties, type DragEvent } from "react";
 import type { VaultEntryKind } from "../../protocol/VaultEntryKind";
+import { movablePaths, toggleChecked } from "../../state/noteMove";
 import { findNotes, newEntryFolder, noteName, treeRows, type VaultIndex, type VaultNode } from "../../state/notes";
 import { Icon } from "../primitives/Icon";
 
@@ -14,6 +15,24 @@ const EMPTY = "No notes in this vault yet.";
 const NO_MATCHES = "No notes match that search.";
 const NO_TAG_MATCHES = "No notes carry that tag.";
 const MORE = "Note actions";
+const SELECT = "Select notes to move";
+const STOP_SELECTING = "Stop selecting notes";
+const CLEAR_SELECTION = "Clear selection";
+const MOVE = "Move";
+const MOVE_TO = "Move to folder";
+const ROOT_FOLDER = "Vault root";
+
+type FolderChoice = { path: string; label: string };
+
+function folderChoices(nodes: readonly VaultNode[], depth: number): FolderChoice[] {
+  return nodes.flatMap((node) => {
+    if (node.kind !== "folder") return [];
+    return [
+      { path: node.path, label: `${"—".repeat(depth)} ${node.name}` },
+      ...folderChoices(node.children, depth + 1),
+    ];
+  });
+}
 
 export function VaultTree({
   index,
@@ -29,6 +48,8 @@ export function VaultTree({
   onToggle,
   onSelect,
   onOpen,
+  onAttachment,
+  onMove,
   onTagFilter,
   onNewNote,
   onNewFolder,
@@ -51,6 +72,8 @@ export function VaultTree({
   onToggle: (path: string) => void;
   onSelect: (path: string, kind: VaultEntryKind) => void;
   onOpen: (path: string) => void;
+  onAttachment: (path: string) => void;
+  onMove: (paths: readonly string[], into: string) => Promise<void>;
   onTagFilter: (tag: string | undefined) => void;
   onNewNote: (folder: string) => void;
   onNewFolder: (folder: string) => void;
@@ -63,10 +86,41 @@ export function VaultTree({
   const [menu, setMenu] = useState<string>();
   const [renaming, setRenaming] = useState<string>();
   const [draft, setDraft] = useState("");
+  const [selecting, setSelecting] = useState(false);
+  const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
+  const [moveInto, setMoveInto] = useState("");
   const cancelled = useRef(false);
   const rows = treeRows(tree, expanded, index, tagFilter);
   const results = findNotes(index, query, 20);
+  const folders = folderChoices(tree, 0);
   const searching = query.trim() !== "";
+
+  function toggleSelecting() {
+    setSelecting((shown) => !shown);
+    setChecked(new Set());
+  }
+
+  function moveChecked() {
+    const paths = movablePaths([...checked], moveInto);
+    if (paths.length === 0) {
+      setChecked(new Set());
+      return;
+    }
+    void onMove(paths, moveInto).then(() => setChecked(new Set()));
+  }
+
+  function dropOn(event: DragEvent, folder: string) {
+    if (!canDrive) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const paths = movablePaths(event.dataTransfer.getData("text/plain").split("\n"), folder);
+    if (paths.length === 0) return;
+    void onMove(paths, folder).then(() => setChecked(new Set()));
+  }
+
+  function dragged(node: VaultNode): string[] {
+    return checked.has(node.path) ? [...checked] : [node.path];
+  }
 
   function startRename(path: string, name: string) {
     setMenu(undefined);
@@ -93,9 +147,14 @@ export function VaultTree({
 
   function pick(path: string, kind: VaultEntryKind) {
     setMenu(undefined);
+    if (selecting) {
+      setChecked((previous) => toggleChecked(previous, path));
+      return;
+    }
     onSelect(path, kind);
     if (kind === "note") onOpen(path);
     else if (kind === "folder") onToggle(path);
+    else if (kind === "attachment") onAttachment(path);
   }
 
   function actions(node: VaultNode) {
@@ -136,6 +195,18 @@ export function VaultTree({
               </button>
             </>
           )}
+          {canDrive && (
+            <button
+              className={`round notes-tool${selecting ? " picked" : ""}`}
+              type="button"
+              title={selecting ? STOP_SELECTING : SELECT}
+              aria-label={selecting ? STOP_SELECTING : SELECT}
+              aria-pressed={selecting}
+              onClick={toggleSelecting}
+            >
+              <Icon name="tick-02" size="sm" />
+            </button>
+          )}
           <button className="round notes-tool" type="button" title={COLLAPSE} aria-label={COLLAPSE} onClick={onCollapseAll}>
             <Icon name="collapse-all" size="sm" />
           </button>
@@ -157,6 +228,30 @@ export function VaultTree({
           onChange={(event) => onQuery(event.target.value)}
         />
       </div>
+      {selecting && (
+        <div className="notes-movebar">
+          <span className="notes-move-count">{checked.size} selected</span>
+          <select
+            className="notes-move-target"
+            value={moveInto}
+            aria-label={MOVE_TO}
+            onChange={(event) => setMoveInto(event.target.value)}
+          >
+            <option value="">{ROOT_FOLDER}</option>
+            {folders.map((folder) => (
+              <option value={folder.path} key={folder.path}>
+                {folder.label}
+              </option>
+            ))}
+          </select>
+          <button className="notes-move-run" type="button" disabled={checked.size === 0} onClick={moveChecked}>
+            {MOVE}
+          </button>
+          <button className="notes-move-clear" type="button" onClick={() => setChecked(new Set())}>
+            {CLEAR_SELECTION}
+          </button>
+        </div>
+      )}
       {tagFilter && (
         <div className="notes-filter">
           <span className="notes-filter-tag">{`#${tagFilter}`}</span>
@@ -188,8 +283,20 @@ export function VaultTree({
               const folder = node.kind === "folder";
               const classes = ["notes-row"];
               if (node.path === active || node.path === selected) classes.push("active");
+              if (checked.has(node.path)) classes.push("checked");
               return (
-                <div key={node.path} className="notes-row-wrap">
+                <div
+                  key={node.path}
+                  className={`notes-row-wrap${folder ? " drop-target" : ""}`}
+                  onDragOver={(event) => {
+                    if (!folder || !canDrive) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                  }}
+                  onDrop={(event) => {
+                    if (folder) dropOn(event, node.path);
+                  }}
+                >
                   {renaming === node.path ? (
                     <input
                       className="notes-rename"
@@ -211,11 +318,21 @@ export function VaultTree({
                         type="button"
                         title={node.path}
                         style={{ "--krad-notes-depth": depth } as CSSProperties}
+                        draggable={canDrive && !folder && !searching}
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData("text/plain", dragged(node).join("\n"));
+                          event.dataTransfer.effectAllowed = "move";
+                        }}
                         onClick={() => pick(node.path, node.kind)}
                         onDoubleClick={() => {
                           if (node.kind === "note") onOpen(node.path);
                         }}
                       >
+                        {selecting && (
+                          <span className="notes-row-check" aria-hidden="true">
+                            {checked.has(node.path) && <Icon name="tick-02" size="xs" />}
+                          </span>
+                        )}
                         <span className="notes-chevron">
                           {folder && <Icon name={expanded.has(node.path) ? "arrow-down-01" : "arrow-right-01"} size="xs" />}
                         </span>

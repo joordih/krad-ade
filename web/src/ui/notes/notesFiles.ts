@@ -4,6 +4,7 @@ import {
   createNoteCommand,
   createVaultFolderCommand,
   deleteVaultFileCommand,
+  moveVaultFileCommand,
   renameVaultFileCommand,
   saveAttachmentCommand,
   writeNoteCommand,
@@ -34,6 +35,10 @@ export async function createFolderFile(store: AppStore, environment: string, roo
 
 export async function renameFile(store: AppStore, environment: string, root: string, path: string, name: string): Promise<void> {
   await ask(store, renameVaultFileCommand(environment, root, path, name));
+}
+
+export async function moveFile(store: AppStore, environment: string, root: string, path: string, into: string): Promise<void> {
+  await ask(store, moveVaultFileCommand(environment, root, path, into));
 }
 
 export async function deleteFile(store: AppStore, environment: string, root: string, path: string): Promise<void> {

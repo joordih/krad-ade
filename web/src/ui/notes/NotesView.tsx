@@ -12,19 +12,22 @@ import {
   type NoteTab,
   type VaultEntryKind,
 } from "../../state/notes";
-import { layoutGraph, noteGraph } from "../../state/noteGraph";
+import { NOTE_GRAPH_HOPS, graphAround, layoutGraph, noteGraph } from "../../state/noteGraph";
+import { noteAttachmentPath } from "../../state/noteMedia";
+import { movablePaths } from "../../state/noteMove";
 import { groupsOf } from "../../state/sessions";
 import { LOCAL, type AppState, type AppStore } from "../../state/store";
 import { pushToast } from "../../state/toasts";
 import { useWide } from "../shell/useWide";
+import { NoteAttachmentPreview } from "./NoteAttachmentPreview";
 import { NoteEditor, type NoteMode } from "./NoteEditor";
-import { NoteGraph } from "./NoteGraph";
+import { NoteGraph, type NoteGraphMode } from "./NoteGraph";
 import { NoteInspector } from "./NoteInspector";
 import { NotesEmpty } from "./NotesEmpty";
 import { NotesHeader, type NotesPanel } from "./NotesHeader";
 import { NotesTabs } from "./NotesTabs";
 import { VaultTree } from "./VaultTree";
-import { createFolderFile, createNoteFile, deleteFile, renameFile, uploadFile } from "./notesFiles";
+import { createFolderFile, createNoteFile, deleteFile, moveFile, renameFile, uploadFile } from "./notesFiles";
 import { useNoteDrafts } from "./useNoteDrafts";
 import { useNotesVault } from "./useNotesVault";
 
@@ -68,6 +71,9 @@ export function NotesView({
   const [tabs, setTabs] = useState<readonly NoteTab[]>(NO_NOTE_TABS);
   const [active, setActive] = useState<string>();
   const [graphOpen, setGraphOpen] = useState(false);
+  const [graphMode, setGraphMode] = useState<NoteGraphMode>("vault");
+  const [graphDepth, setGraphDepth] = useState(NOTE_GRAPH_HOPS);
+  const [attachment, setAttachment] = useState<string>();
   const [tagFilter, setTagFilter] = useState<string>();
   const [query, setQuery] = useState("");
   const [inspectorOpen, setInspectorOpen] = useState(true);
@@ -86,7 +92,12 @@ export function NotesView({
     return map;
   }, [vault.notes]);
   const tree = useMemo(() => buildVaultTree(vault.entries), [vault.entries]);
-  const graph = useMemo(() => (graphOpen ? layoutGraph(noteGraph(vault.index)) : undefined), [graphOpen, vault.index]);
+  const graph = useMemo(() => {
+    if (!graphOpen) return undefined;
+    const whole = noteGraph(vault.index);
+    const wanted = graphMode === "local" ? (active ? graphAround(whole, active, graphDepth) : { nodes: [], edges: [] }) : whole;
+    return layoutGraph(wanted);
+  }, [active, graphDepth, graphMode, graphOpen, vault.index]);
   const activeNote = active ? vault.index.byPath[active] : undefined;
   const activeText = active ? (drafts[active] ?? texts[active] ?? "") : "";
 
@@ -185,6 +196,23 @@ export function NotesView({
     }
   }
 
+  async function move(paths: readonly string[], into: string) {
+    if (!canDrive || !root) return;
+    const moving = movablePaths(paths, into);
+    if (moving.length === 0) return;
+    try {
+      for (const path of moving) await moveFile(store, environment, root, path, into);
+      if (selected && moving.includes(selected)) {
+        setSelected(undefined);
+        setSelectedKind(undefined);
+      }
+      discard(moving);
+      refresh();
+    } catch (error) {
+      complain(error);
+    }
+  }
+
   async function remove(path: string) {
     if (!canDrive || !root || !window.confirm(`Delete "${path}"?`)) return;
     try {
@@ -217,6 +245,13 @@ export function NotesView({
 
   function follow(target: string, heading: string | undefined, markdown = false) {
     if (!active) return;
+    if (markdown) {
+      const attachmentPath = noteAttachmentPath(active, target);
+      if (attachmentPath) {
+        setAttachment(attachmentPath);
+        return;
+      }
+    }
     const found = noteTarget(vault.index, active, target, heading, markdown ? "markdown" : "wiki");
     if (!found) return;
     if ("path" in found) {
@@ -289,6 +324,8 @@ export function NotesView({
               onToggle={toggle}
               onSelect={select}
               onOpen={openNote}
+              onAttachment={setAttachment}
+              onMove={move}
               onTagFilter={setTagFilter}
               onNewNote={(folder) => void createNote(folder)}
               onNewFolder={(folder) => void createFolder(folder)}
@@ -319,7 +356,15 @@ export function NotesView({
             />
             {vault.error && <p className="notes-error">{vault.error}</p>}
             {graphOpen && graph ? (
-              <NoteGraph layout={graph} active={active} onOpen={openNote} />
+              <NoteGraph
+                layout={graph}
+                active={active}
+                mode={graphMode}
+                depth={graphDepth}
+                onMode={setGraphMode}
+                onDepth={setGraphDepth}
+                onOpen={openNote}
+              />
             ) : active ? (
               <>
                 {errors[active] && <p className="notes-error">{errors[active]}</p>}
@@ -331,6 +376,8 @@ export function NotesView({
                   onChange={(value) => change(active, value)}
                   onWiki={follow}
                   onUpload={upload}
+                  onAttachment={setAttachment}
+                  onSave={() => void saveDraft(active, activeText)}
                 />
               </>
             ) : (
@@ -356,6 +403,15 @@ export function NotesView({
           )}
         </div>
       </div>
+      {attachment && root && (
+        <NoteAttachmentPreview
+          store={store}
+          environment={environment}
+          root={root}
+          path={attachment}
+          onClose={() => setAttachment(undefined)}
+        />
+      )}
     </main>
   );
 }

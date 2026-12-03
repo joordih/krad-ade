@@ -2,20 +2,40 @@ import { useState } from "react";
 import type { AgentPreset } from "../../protocol/AgentPreset";
 import type { EnvironmentData } from "../../protocol/EnvironmentData";
 import type { Kraddie } from "../../protocol/Kraddie";
+import type { KraddieAnimation } from "../../protocol/KraddieAnimation";
+import type { KraddieDesign } from "../../protocol/KraddieDesign";
 import type { KraddieState } from "../../protocol/KraddieState";
 import {
+  addDesignColor,
+  animateMood,
+  BODY_STYLES,
   DEFAULT_COMPASS,
+  defaultDesign,
   kraddieKey,
   kraddieNameError,
   MAX_COMPASS_CHARS,
+  MAX_PALETTE_COLORS,
   nameTaken,
   newKraddie,
+  recolorDesign,
+  removeDesignColor,
+  restyleDesign,
+  toggleDesignLayer,
 } from "../../state/kraddies";
 import type { RuntimeView } from "../../state/runtimeView";
+import { Icon } from "../primitives/Icon";
 import { Select } from "../primitives/Select";
 import { harnessLabel } from "./KraddieCard";
 
 const DEFAULT_HARNESS: AgentPreset = "ClaudeCode";
+const MOODS = [
+  { id: "idle", label: "Idle" },
+  { id: "working", label: "Working" },
+  { id: "waiting", label: "Waiting" },
+  { id: "done", label: "Done" },
+  { id: "error", label: "Error" },
+] as const;
+const ANIMATIONS: readonly KraddieAnimation[] = ["still", "breathe", "bounce", "sway", "shake", "hop"];
 
 export type KraddieEditorResult = {
   kraddie: Kraddie;
@@ -51,6 +71,7 @@ export function KraddieEditor({
   const [compass, setCompass] = useState(editing?.mind.compass ?? DEFAULT_COMPASS);
   const [notes, setNotes] = useState("");
   const [awake, setAwake] = useState(base?.switch !== "off");
+  const [design, setDesign] = useState<KraddieDesign>(base?.design ?? defaultDesign());
   const [error, setError] = useState<string>();
 
   const groups = environments.find((known) => known.name === environment)?.groups ?? [];
@@ -68,6 +89,7 @@ export function KraddieEditor({
     const kraddie: Kraddie = {
       ...(fallback ?? base!),
       name: name.trim(),
+      design,
       harness,
       model: model.trim() || null,
       workspace: repo.trim() ? { environment, repo: repo.trim() } : null,
@@ -151,6 +173,79 @@ export function KraddieEditor({
           </Select>
         </label>
       </div>
+      <fieldset className="kraddie-design">
+        <legend>Appearance</legend>
+        <p className="kraddie-empty-text">Its body and colors show whenever the Kraddie has a face.</p>
+        <label className="kraddie-field">
+          <span>Body</span>
+          <Select
+            value={design.style}
+            onChange={(event) => setDesign(restyleDesign(design, event.target.value as KraddieDesign["style"]))}
+          >
+            {BODY_STYLES.map((style) => (
+              <option value={style.id} key={style.id}>
+                {style.label}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <div className="kraddie-palette">
+          {design.palette.map((color, index) => (
+            <span className="kraddie-swatch" key={index}>
+              <input
+                type="color"
+                value={color}
+                aria-label={`Color ${index + 1}`}
+                onChange={(event) => setDesign(recolorDesign(design, index, event.target.value))}
+              />
+              <button
+                className="kraddie-icon-button"
+                title={`Remove color ${index + 1}`}
+                disabled={design.palette.length <= 1}
+                onClick={() => setDesign(removeDesignColor(design, index))}
+              >
+                <Icon name="minus-sign" size="sm" />
+              </button>
+            </span>
+          ))}
+          <button
+            className="kraddie-button"
+            disabled={design.palette.length >= MAX_PALETTE_COLORS}
+            onClick={() => setDesign(addDesignColor(design))}
+          >
+            <Icon name="add-01" size="sm" /> Add color
+          </button>
+        </div>
+        <div className="kraddie-layers">
+          {design.layers.map((layer, index) => (
+            <label className="kraddie-check" key={index}>
+              <input
+                type="checkbox"
+                checked={layer.shown === "on"}
+                onChange={(event) => setDesign(toggleDesignLayer(design, index, event.target.checked))}
+              />
+              <span>{layer.name} layer</span>
+            </label>
+          ))}
+        </div>
+        <div className="kraddie-moods">
+          {MOODS.map((mood) => (
+            <label className="kraddie-field" key={mood.id}>
+              <span>{mood.label} motion</span>
+              <Select
+                value={design.moods[mood.id].animation}
+                onChange={(event) => setDesign(animateMood(design, mood.id, event.target.value as KraddieAnimation))}
+              >
+                {ANIMATIONS.map((animation) => (
+                  <option value={animation} key={animation}>
+                    {animation}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <label className="kraddie-field">
         <span>Compass and instructions</span>
         <textarea

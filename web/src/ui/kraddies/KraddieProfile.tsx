@@ -1,4 +1,7 @@
+import type { Automation } from "../../protocol/Automation";
 import type { AutomationKey } from "../../protocol/AutomationKey";
+import type { Kraddie } from "../../protocol/Kraddie";
+import type { KraddieRun } from "../../protocol/KraddieRun";
 import type { KraddieState } from "../../protocol/KraddieState";
 import {
   countdown,
@@ -18,6 +21,8 @@ import {
 import { Icon } from "../primitives/Icon";
 import { harnessLabel } from "./KraddieCard";
 import { KraddieAvatar } from "./KraddieAvatar";
+import { KraddieHeatmap } from "./KraddieHeatmap";
+import { KraddieTransfer } from "./KraddieTransfer";
 
 const RUNS_SHOWN = 12;
 
@@ -36,7 +41,11 @@ export function KraddieProfile({
   onNewAutomation,
   onEditAutomation,
   onRunAutomation,
+  onStopRun,
+  onTranscriptRun,
   onToggleAutomation,
+  onImport,
+  onUseNotes,
 }: {
   kraddie: KraddieState;
   now: Date;
@@ -52,7 +61,11 @@ export function KraddieProfile({
   onNewAutomation: () => void;
   onEditAutomation: (key: AutomationKey) => void;
   onRunAutomation: (key: AutomationKey) => void;
+  onStopRun: (run: KraddieRun) => void;
+  onTranscriptRun: (run: KraddieRun) => void;
   onToggleAutomation: (key: AutomationKey, on: boolean) => void;
+  onImport: (kraddie: Kraddie, automations: Automation[]) => void;
+  onUseNotes: (titles: string[]) => void;
 }) {
   const mood = moodOf(kraddie);
   const awake = isAwake(kraddie);
@@ -101,6 +114,7 @@ export function KraddieProfile({
           <Icon name="minus-sign" size="sm" /> Delete
         </button>
       </div>
+      <KraddieTransfer kraddie={kraddie} canDrive={canDrive} onImport={onImport} onUseNotes={onUseNotes} />
       <div className="kraddie-facts">
         <Fact label="Agent" value={harnessLabel(kraddie.kraddie.harness)} />
         <Fact label="Model" value={kraddie.kraddie.model ?? "its default model"} />
@@ -121,6 +135,7 @@ export function KraddieProfile({
         <Fact label="Reach" value={`${settings?.reads.length ?? 0} shared memories`} />
         <Fact label="Digests" value={settings?.digests === "off" ? "Off" : "Automatic"} />
       </div>
+      <KraddieHeatmap activity={kraddie.activity} now={now} />
       <div className="kraddie-section">
         <header className="kraddie-section-head">
           <h3>Routines</h3>
@@ -154,14 +169,25 @@ export function KraddieProfile({
                   >
                     <span />
                   </button>
-                  <button
-                    className="kraddie-icon-button"
-                    title="Run it now"
-                    disabled={!canDrive}
-                    onClick={() => onRunAutomation(key)}
-                  >
-                    <Icon name="play-circle" size="sm" />
-                  </button>
+                  {isLive(latest) ? (
+                    <button
+                      className="kraddie-icon-button"
+                      title="Stop this run"
+                      disabled={!canDrive || !latest}
+                      onClick={() => latest && onStopRun(latest)}
+                    >
+                      <Icon name="stop-circle" size="sm" />
+                    </button>
+                  ) : (
+                    <button
+                      className="kraddie-icon-button"
+                      title="Run it now"
+                      disabled={!canDrive}
+                      onClick={() => onRunAutomation(key)}
+                    >
+                      <Icon name="play-circle" size="sm" />
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -181,6 +207,14 @@ export function KraddieProfile({
                 <span>{timeOf(run.started).toLocaleString()}</span>
                 <span>{wakeLabel(run.wake)}</span>
                 <span>{outcomeLabel(run.outcome)}</span>
+                <button
+                  className="kraddie-icon-button"
+                  title="Open this run's transcript"
+                  disabled={!canDrive || !run.resume}
+                  onClick={() => onTranscriptRun(run)}
+                >
+                  <Icon name="note-01" size="sm" />
+                </button>
               </li>
             ))}
           </ul>

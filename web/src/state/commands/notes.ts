@@ -36,6 +36,14 @@ export function renameVaultFileCommand(environment: string, root: string, path: 
   return fileCommand(environment, { verb: "rename", path: vaultFilePath(root, path), name });
 }
 
+export function moveVaultFileCommand(environment: string, root: string, path: string, into: string): Command {
+  return fileCommand(environment, {
+    verb: "move",
+    path: vaultFilePath(root, path),
+    into: vaultFilePath(root, into),
+  });
+}
+
 export function deleteVaultFileCommand(environment: string, root: string, path: string): Command {
   return fileCommand(environment, { verb: "delete", path: vaultFilePath(root, path) });
 }
