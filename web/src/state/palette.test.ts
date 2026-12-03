@@ -102,6 +102,7 @@ describe("palette grouping", () => {
       "command/next-attention",
       "command/toggle-panel",
       "command/review",
+      "command/archive",
       "s1",
       "t1",
     ]);
@@ -141,9 +142,11 @@ describe("palette entries", () => {
       "Next agent waiting for you",
       "Toggle files panel",
       "Review merge requests",
+      "Open the group's Archive…",
     ]);
-    expect(entries.map((item) => item.hint)).toEqual(["⌘T", "⌘⇧J", "⌥⌘B", undefined]);
+    expect(entries.map((item) => item.hint)).toEqual(["⌘T", "⌘⇧J", "⌥⌘B", undefined, undefined]);
     expect(entries[0]?.action).toEqual({ kind: "command", command: "new-session" });
+    expect(entries[4]?.action).toEqual({ kind: "command", command: "archive" });
   });
 
   it("lists sessions across environments and marks cloud sessions", () => {
@@ -175,6 +178,7 @@ describe("palette entries", () => {
     const state = stateOf([environment("main", [alpha], [session(1, "Palette work", 1, [alpha])], [group(1, "krad-ade")])]);
     const selected = { runtime: "local", environment: "main", session: 1 };
     expect(paletteEntries(state, selected).map((item) => item.section)).toEqual([
+      "commands",
       "commands",
       "commands",
       "commands",

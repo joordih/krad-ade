@@ -7,6 +7,8 @@ const HIDE_SIDEBAR = "Hide sidebar";
 const SHOW_SIDEBAR = "Show sidebar";
 const REVIEW = "Review merge requests";
 const CLOSE_REVIEW = "Close review";
+const ARCHIVE = "Open the group's Archive";
+const CLOSE_ARCHIVE = "Close Archive";
 
 export function TopBar({
   context,
@@ -17,6 +19,8 @@ export function TopBar({
   onCollapse,
   reviewing,
   onReview,
+  archiving,
+  onArchive,
   wide,
 }: {
   context: string;
@@ -27,6 +31,8 @@ export function TopBar({
   onCollapse: () => void;
   reviewing: boolean;
   onReview: () => void;
+  archiving: boolean;
+  onArchive: () => void;
   wide: boolean;
 }) {
   const connection = connectionCopy(status);
@@ -68,6 +74,16 @@ export function TopBar({
           onClick={onReview}
         >
           <Icon name="git-pull-request" size="sm" />
+        </button>
+        <button
+          className="top-button"
+          type="button"
+          title={archiving ? CLOSE_ARCHIVE : ARCHIVE}
+          aria-label={archiving ? CLOSE_ARCHIVE : ARCHIVE}
+          aria-pressed={archiving}
+          onClick={onArchive}
+        >
+          <Icon name="book-open-01" size="sm" />
         </button>
         {wide && (
           <button

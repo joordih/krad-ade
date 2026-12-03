@@ -4,6 +4,7 @@ import { RuntimeClient } from "../runtime/client";
 import { registerWorker } from "../runtime/push";
 import { dismissAttentionCommand, seenAttentionCommand } from "../state/commands/attention";
 import { selectSessionCommand } from "../state/commands/sessions";
+import { ARCHIVE_NO_GROUP_TEXT } from "../state/archive";
 import { listedEnvironment, nextJump, reachableSpots } from "../state/jump";
 import { isMacPlatform, TOGGLE_PANEL_EVENT } from "../state/keymap";
 import {
@@ -15,6 +16,8 @@ import {
   type SessionPlace,
 } from "../state/sessions";
 import { AppStore, LOCAL, useApp, type RuntimeKey } from "../state/store";
+import { pushToast } from "../state/toasts";
+import { ArchiveView } from "./archive/ArchiveView";
 import { DialogHost } from "./dialogs/DialogHost";
 import { CommandPalette } from "./palette/CommandPalette";
 import { Pairing } from "./pairing/Pairing";
@@ -35,7 +38,8 @@ import { DelegationInbox } from "./workers/DelegationInbox";
 const BUILD = `krad-web-${__KRAD_WEB_VERSION__}`;
 const SESSIONS_LABEL = "Sessions";
 const REVIEW_LABEL = "Review";
-type ShellView = "sessions" | "review";
+const ARCHIVE_LABEL = "Archive";
+type ShellView = "sessions" | "review" | "archive";
 
 export function App() {
   const store = useMemo(() => new AppStore(new RuntimeClient({ build: BUILD })), []);
@@ -47,6 +51,7 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [view, setView] = useState<ShellView>("sessions");
+  const [archiveGroup, setArchiveGroup] = useState<number>();
 
   useEffect(() => {
     registerWorker((url) => {
@@ -155,11 +160,32 @@ export function App() {
 
   const foundHere = found && found.environment.name === current && selected?.runtime === LOCAL ? found : undefined;
 
+  function openArchive(group?: number) {
+    const target = group ?? foundHere?.session.group ?? undefined;
+    if (target === undefined) {
+      pushToast({ level: "warning", text: ARCHIVE_NO_GROUP_TEXT });
+      return;
+    }
+    setArchiveGroup(target);
+    setView("archive");
+  }
+
+  function toggleArchive() {
+    if (view === "archive") setView("sessions");
+    else openArchive();
+  }
+
   return (
     <div className="window">
       <Backdrop />
       <TopBar
-        context={view === "review" ? REVIEW_LABEL : (found?.session.name ?? current ?? SESSIONS_LABEL)}
+        context={
+          view === "archive"
+            ? ARCHIVE_LABEL
+            : view === "review"
+              ? REVIEW_LABEL
+              : (found?.session.name ?? current ?? SESSIONS_LABEL)
+        }
         status={status}
         attentionCount={spots.length}
         onJump={jump}
@@ -167,11 +193,19 @@ export function App() {
         onCollapse={() => setCollapsed((value) => !value)}
         reviewing={view === "review"}
         onReview={toggleReview}
+        archiving={view === "archive"}
+        onArchive={toggleArchive}
         wide={wide}
       />
       <div
         className={`shell ${
-          view === "review" ? "at-review" : selected ? "at-session" : "at-list"
+          view === "archive"
+            ? "at-archive"
+            : view === "review"
+              ? "at-review"
+              : selected
+                ? "at-session"
+                : "at-list"
         }${collapsed ? " sidebar-collapsed" : ""}`}
       >
         {current && (
@@ -187,11 +221,20 @@ export function App() {
             onSelect={open}
             onJump={jump}
             onOpenTarget={openTarget}
+            onArchive={openArchive}
             attentionCount={spots.length}
             wide={wide}
           />
         )}
-        {view === "review" && current ? (
+        {view === "archive" && current ? (
+          <ArchiveView
+            store={store}
+            state={state}
+            environment={current}
+            group={archiveGroup}
+            onClose={() => setView("sessions")}
+          />
+        ) : view === "review" && current ? (
           <ReviewView
             store={store}
             state={state}
@@ -226,6 +269,7 @@ export function App() {
         onNewSession={newSession}
         onTogglePanel={togglePanel}
         onReview={() => setView("review")}
+        onArchive={() => openArchive()}
       />
       <ToastStack lifetime={toastLifetime} />
       <DelegationInbox />

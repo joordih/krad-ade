@@ -10,6 +10,7 @@ import { SessionList } from "./SessionList";
 import { SidebarHead } from "./SidebarHead";
 
 const CLOUD_GROUP = "Cloud";
+const ARCHIVE = "Archive";
 
 export function Sidebar({
   store,
@@ -20,6 +21,7 @@ export function Sidebar({
   onSelect,
   onJump,
   onOpenTarget,
+  onArchive,
   attentionCount,
   wide,
 }: {
@@ -31,6 +33,7 @@ export function Sidebar({
   onSelect: (selected: SessionPlace | undefined, terminal?: number) => void;
   onJump: () => void;
   onOpenTarget: (runtime: RuntimeKey, target: AttentionTarget) => void;
+  onArchive: (group: number) => void;
   attentionCount: number;
   wide: boolean;
 }) {
@@ -86,6 +89,16 @@ export function Sidebar({
                 <Icon name="git-branch" size="sm" />
                 {group.worktree.branch}
               </span>
+            )}
+            {group && (
+              <button
+                className="round group-archive"
+                title={ARCHIVE}
+                aria-label={`${ARCHIVE} of ${group.name}`}
+                onClick={() => onArchive(group.id)}
+              >
+                <Icon name="book-open-01" size="sm" />
+              </button>
             )}
             {group && (
               <button

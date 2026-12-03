@@ -151,4 +151,10 @@
   --krad-web-review-card-w: 420px;
   --krad-web-review-mark: 40px;
   --krad-web-review-line-number-w: 80px;
+  --krad-web-archive-w: 600px;
+  --krad-web-archive-title-h: 60px;
+  --krad-web-archive-row-min-h: 56px;
+  --krad-web-archive-row-pad: var(--krad-space-3);
+  --krad-web-archive-row-pad-y: var(--krad-space-2);
+  --krad-web-archive-row-gap: var(--krad-space-3);
 }

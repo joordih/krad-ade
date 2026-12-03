@@ -33,6 +33,8 @@ export function applyChange(environment: EnvironmentData, change: EnvironmentCha
       return { ...environment, title: change.title };
     case "host":
       return { ...environment, host: change.host };
+    case "archive":
+      return { ...environment, archive: change.archive };
     default:
       return environment;
   }
