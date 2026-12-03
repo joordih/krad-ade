@@ -311,3 +311,34 @@ describe("review events", () => {
     expect(view.logins.Gitlab).toMatchObject({ login: "waiting_for_code", user_code: "ABCD" });
   });
 });
+
+describe("usage and health events", () => {
+  it("replaces the usage reading of one host and harness", () => {
+    const host = { kind: "local" } as const;
+    let view = applyEvent(
+      EMPTY_VIEW,
+      event({ type: "usage_shown", host, harness: "ClaudeCode", reading: null, note: "starting" }),
+    );
+    expect(view.usage).toHaveLength(1);
+    view = applyEvent(
+      view,
+      event({ type: "usage_shown", host, harness: "ClaudeCode", reading: null, note: "host_not_ready" }, 2),
+    );
+    expect(view.usage).toHaveLength(1);
+    expect(view.usage[0]?.note).toBe("host_not_ready");
+  });
+
+  it("keeps harness checks and forgets them when asked", () => {
+    const place = { kind: "this_computer" } as const;
+    let view = applyEvent(
+      EMPTY_VIEW,
+      event({ type: "harness_checked", place, harness: "Codex", check: { state: "checking" } }),
+    );
+    expect(view.health).toHaveLength(1);
+    view = applyEvent(
+      view,
+      event({ type: "harness_checked", place, harness: "Codex", check: { state: "forgotten" } }, 2),
+    );
+    expect(view.health).toEqual([]);
+  });
+});

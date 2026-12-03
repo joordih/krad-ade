@@ -3,8 +3,12 @@ import type { AttentionTarget } from "../protocol/AttentionTarget";
 import { RuntimeClient } from "../runtime/client";
 import { registerWorker } from "../runtime/push";
 import { dismissAttentionCommand, seenAttentionCommand } from "../state/commands/attention";
+import { checkHarnessHealthCommand } from "../state/commands/health";
 import { selectSessionCommand } from "../state/commands/sessions";
 import { ARCHIVE_NO_GROUP_TEXT } from "../state/archive";
+import { saveSettingsCommand } from "../state/commands/settings";
+import { CHECKED_HARNESSES, healthCheckFor, healthPlaceOf } from "../state/health";
+import { usageSettingsOf } from "../state/usage";
 import { listedEnvironment, nextJump, reachableSpots } from "../state/jump";
 import { isMacPlatform, TOGGLE_PANEL_EVENT } from "../state/keymap";
 import {
@@ -19,6 +23,9 @@ import { AppStore, LOCAL, useApp, type RuntimeKey } from "../state/store";
 import { pushToast } from "../state/toasts";
 import { ArchiveView } from "./archive/ArchiveView";
 import { DialogHost } from "./dialogs/DialogHost";
+import { HarnessHealthView } from "./health/HarnessHealthView";
+import { HarnessOnboardingSheet } from "./health/HarnessOnboardingSheet";
+import { useHarnessOnboarding } from "./health/useHarnessOnboarding";
 import { CommandPalette } from "./palette/CommandPalette";
 import { Pairing } from "./pairing/Pairing";
 import { sendCommand, warn } from "./primitives/send";
@@ -33,13 +40,15 @@ import { useWide } from "./shell/useWide";
 import { startSession } from "./sidebar/newSession";
 import { Sidebar } from "./sidebar/Sidebar";
 import { ToastStack } from "./toasts/ToastStack";
+import { UsageBar } from "./usage/UsageBar";
 import { DelegationInbox } from "./workers/DelegationInbox";
 
 const BUILD = `krad-web-${__KRAD_WEB_VERSION__}`;
 const SESSIONS_LABEL = "Sessions";
 const REVIEW_LABEL = "Review";
 const ARCHIVE_LABEL = "Archive";
-type ShellView = "sessions" | "review" | "archive";
+const HEALTH_LABEL = "Harness health";
+type ShellView = "sessions" | "review" | "archive" | "health";
 
 export function App() {
   const store = useMemo(() => new AppStore(new RuntimeClient({ build: BUILD })), []);
@@ -80,7 +89,18 @@ export function App() {
   const toastLifetime = state.views[LOCAL]?.snapshot?.settings.toasts?.lifetime;
   const status = state.status;
   const linked = pairingCodeFromHash(location.hash);
-  const paired = state.views[LOCAL]?.snapshot !== undefined;
+  const localView = state.views[LOCAL];
+  const paired = localView?.snapshot !== undefined;
+  const foundHere = found && found.environment.name === current && selected?.runtime === LOCAL ? found : undefined;
+  const currentEnvironment = localView?.environments.find((known) => known.name === current);
+  const groupRoot = foundHere?.session.group
+    ? currentEnvironment?.groups.find((group) => group.id === foundHere.session.group)?.root
+    : undefined;
+  const healthPlace = healthPlaceOf(currentEnvironment, groupRoot);
+  const healthChecking = CHECKED_HARNESSES.some(
+    (harness) => healthCheckFor(localView?.health ?? [], healthPlace, harness)?.state === "checking",
+  );
+  const onboarding = useHarnessOnboarding(store, state);
 
   useGlobalShortcuts({
     enabled: paired,
@@ -158,7 +178,31 @@ export function App() {
     setView((shown) => (shown === "review" ? "sessions" : "review"));
   }
 
-  const foundHere = found && found.environment.name === current && selected?.runtime === LOCAL ? found : undefined;
+  function checkHealth() {
+    if (!current) return;
+    sendCommand(store, LOCAL, checkHarnessHealthCommand(current, groupRoot));
+  }
+
+  function openHealth() {
+    setView("health");
+    checkHealth();
+  }
+
+  function toggleHealth() {
+    if (view === "health") {
+      setView("sessions");
+      return;
+    }
+    openHealth();
+  }
+
+  function toggleUsage() {
+    const settings = localView?.snapshot?.settings;
+    if (!settings) return;
+    const plan = usageSettingsOf(settings);
+    const indicator = plan.indicator === "Shown" ? "Hidden" : "Shown";
+    sendCommand(store, LOCAL, saveSettingsCommand({ ...settings, plan_usage: { ...plan, indicator } }));
+  }
 
   function openArchive(group?: number) {
     const target = group ?? foundHere?.session.group ?? undefined;
@@ -182,9 +226,11 @@ export function App() {
         context={
           view === "archive"
             ? ARCHIVE_LABEL
-            : view === "review"
-              ? REVIEW_LABEL
-              : (found?.session.name ?? current ?? SESSIONS_LABEL)
+            : view === "health"
+              ? HEALTH_LABEL
+              : view === "review"
+                ? REVIEW_LABEL
+                : (found?.session.name ?? current ?? SESSIONS_LABEL)
         }
         status={status}
         attentionCount={spots.length}
@@ -195,13 +241,15 @@ export function App() {
         onReview={toggleReview}
         archiving={view === "archive"}
         onArchive={toggleArchive}
+        harnessing={view === "health"}
+        onHealth={toggleHealth}
         wide={wide}
       />
       <div
         className={`shell ${
           view === "archive"
             ? "at-archive"
-            : view === "review"
+            : view === "review" || view === "health"
               ? "at-review"
               : selected
                 ? "at-session"
@@ -243,6 +291,13 @@ export function App() {
             wide={wide}
             onClose={() => setView("sessions")}
           />
+        ) : view === "health" ? (
+          <HarnessHealthView
+            health={localView?.health ?? []}
+            place={healthPlace}
+            checking={healthChecking}
+            onCheck={checkHealth}
+          />
         ) : (
           <SessionArea
             store={store}
@@ -255,6 +310,7 @@ export function App() {
           />
         )}
       </div>
+      <UsageBar store={store} view={localView} environment={current} />
       <CommandPalette
         open={paletteOpen}
         state={state}
@@ -270,10 +326,19 @@ export function App() {
         onTogglePanel={togglePanel}
         onReview={() => setView("review")}
         onArchive={() => openArchive()}
+        onToggleUsage={toggleUsage}
+        onHealth={openHealth}
       />
       <ToastStack lifetime={toastLifetime} />
       <DelegationInbox />
       <DialogHost />
+      {onboarding.show && (
+        <HarnessOnboardingSheet
+          health={localView?.health ?? []}
+          onCheck={onboarding.recheck}
+          onDismiss={onboarding.dismiss}
+        />
+      )}
     </div>
   );
 }

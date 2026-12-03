@@ -9,6 +9,8 @@ const REVIEW = "Review merge requests";
 const CLOSE_REVIEW = "Close review";
 const ARCHIVE = "Open the group's Archive";
 const CLOSE_ARCHIVE = "Close Archive";
+const HEALTH = "Harness health";
+const CLOSE_HEALTH = "Close harness health";
 
 export function TopBar({
   context,
@@ -21,6 +23,8 @@ export function TopBar({
   onReview,
   archiving,
   onArchive,
+  harnessing,
+  onHealth,
   wide,
 }: {
   context: string;
@@ -33,6 +37,8 @@ export function TopBar({
   onReview: () => void;
   archiving: boolean;
   onArchive: () => void;
+  harnessing: boolean;
+  onHealth: () => void;
   wide: boolean;
 }) {
   const connection = connectionCopy(status);
@@ -84,6 +90,16 @@ export function TopBar({
           onClick={onArchive}
         >
           <Icon name="book-open-01" size="sm" />
+        </button>
+        <button
+          className="top-button"
+          type="button"
+          title={harnessing ? CLOSE_HEALTH : HEALTH}
+          aria-label={harnessing ? CLOSE_HEALTH : HEALTH}
+          aria-pressed={harnessing}
+          onClick={onHealth}
+        >
+          <Icon name="checkmark-circle-02" size="sm" />
         </button>
         {wide && (
           <button

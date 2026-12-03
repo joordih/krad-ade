@@ -1,0 +1,122 @@
+.usage-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--krad-space-5);
+  height: var(--krad-web-usage-bar-h);
+  padding: 0 calc(var(--krad-window-inset) + var(--krad-space-2)) var(--krad-space-1);
+  overflow: hidden;
+}
+
+.usage-bar-blocks {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--krad-space-5);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.usage-block {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--krad-space-1-5);
+  color: var(--krad-text-default);
+  font-size: var(--krad-text-2xs);
+  font-weight: 500;
+  line-height: var(--krad-line-2xs);
+  white-space: nowrap;
+}
+
+.usage-meter {
+  display: inline-flex;
+  flex: none;
+  width: var(--krad-web-usage-meter-w);
+  height: var(--krad-web-usage-meter-h);
+  overflow: hidden;
+  border-radius: var(--krad-web-usage-meter-radius);
+  background: var(--krad-divider);
+}
+
+.usage-meter-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--krad-accent);
+}
+
+.usage-meter.tone-warn .usage-meter-fill {
+  background: var(--krad-attention);
+}
+
+.usage-meter.tone-limit .usage-meter-fill {
+  background: var(--krad-error);
+}
+
+.usage-meter.stale .usage-meter-fill {
+  background: var(--krad-text-disabled);
+}
+
+.usage-cell {
+  color: var(--krad-text-muted);
+}
+
+.usage-cell.tone-warn {
+  color: var(--krad-attention-text);
+}
+
+.usage-cell.tone-limit {
+  color: var(--krad-error);
+}
+
+.usage-cell.stale {
+  color: var(--krad-text-disabled);
+}
+
+.usage-separator {
+  color: var(--krad-text-disabled);
+}
+
+.usage-status {
+  color: var(--krad-text-subtle);
+}
+
+.usage-refresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--krad-icon-button-sm);
+  height: var(--krad-icon-button-sm);
+  border-radius: 50%;
+  color: var(--krad-text-muted);
+}
+
+.usage-refresh:hover,
+.usage-refresh:focus-visible {
+  background: var(--krad-bg-hover);
+  color: var(--krad-text-strong);
+}
+
+.usage-refresh:focus-visible {
+  outline: var(--krad-web-hairline) solid var(--krad-accent);
+}
+
+@media (max-width: 899px) {
+  .usage-bar {
+    gap: var(--krad-space-3);
+    height: auto;
+    min-height: var(--krad-web-usage-bar-h);
+    padding: 0 var(--krad-space-3) var(--krad-space-1);
+  }
+
+  .usage-bar-blocks {
+    gap: var(--krad-space-4);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .usage-bar-blocks::-webkit-scrollbar {
+    display: none;
+  }
+}

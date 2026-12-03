@@ -41,7 +41,9 @@ import { sessionChangesKey } from "./changes";
 import { applyChange, ordered, withEnvironment } from "./environments";
 import { applyFolderChanged, withFileDiagnostics, withListing, type FileDiagnosticMap, type FolderListings } from "./files";
 import { sameHost, withGitRead } from "./git";
+import { applyHealth, EMPTY_HEALTH, healthFromSnapshot, type Health } from "./health";
 import { kraddieKey } from "./kraddies";
+import { applyUsage, EMPTY_USAGE, usageFromSnapshot, type Usage } from "./usage";
 import { applyCodeHostLogin, applyReviewAnswer, EMPTY_REVIEW, reviewKey, type ReviewState } from "./review";
 
 export type { ChatKey, ChatView } from "./chats";
@@ -55,6 +57,8 @@ export type RuntimeView = {
   asks: PendingAsk[];
   statuses: StatusReport[];
   attention: Attention;
+  usage: Usage;
+  health: Health;
   folders: FolderListings;
   diagnostics: FileDiagnosticMap;
   acpSeeds: AcpSeeds;
@@ -72,6 +76,8 @@ export const EMPTY_VIEW: RuntimeView = {
   asks: [],
   statuses: [],
   attention: EMPTY_ATTENTION,
+  usage: EMPTY_USAGE,
+  health: EMPTY_HEALTH,
   folders: {},
   diagnostics: {},
   acpSeeds: {},
@@ -91,6 +97,8 @@ export function fromSnapshot(snapshot: Snapshot): RuntimeView {
     asks: snapshot.bus.asks,
     statuses: snapshot.bus.statuses,
     attention: attentionFromSnapshot(snapshot.attention),
+    usage: usageFromSnapshot(snapshot.usage),
+    health: healthFromSnapshot(snapshot.health),
   };
 }
 
@@ -210,6 +218,14 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
       return { ...view, attention: attentionLeft(view.attention, kind.target) };
     case "attention_history_cleared":
       return { ...view, attention: attentionCleared(view.attention) };
+    case "usage_shown": {
+      const { type: _type, ...shown } = kind;
+      return { ...view, usage: applyUsage(view.usage, shown) };
+    }
+    case "harness_checked": {
+      const { type: _type, ...checked } = kind;
+      return { ...view, health: applyHealth(view.health, checked) };
+    }
     case "git_read": {
       if (!view.snapshot) return view;
       const { type: _type, ...read } = kind;
