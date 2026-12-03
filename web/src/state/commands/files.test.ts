@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  createFileCommand,
+  createFolderCommand,
+  deleteFileCommand,
   listFolderCommand,
   MAX_READ_BYTES,
+  moveFileCommand,
   readFileCommand,
+  renameFileCommand,
   unwatchFolderCommand,
   watchFolderCommand,
 } from "./files";
@@ -37,6 +42,34 @@ describe("file commands", () => {
         limit: MAX_READ_BYTES,
         over: "truncate",
       },
+    });
+  });
+
+  it("creates, renames, moves and deletes entries", () => {
+    expect(createFileCommand("main", "/r/src", "main.rs")).toEqual({
+      area: "file",
+      environment: "main",
+      ask: { verb: "create_file", dir: "/r/src", name: "main.rs" },
+    });
+    expect(createFolderCommand("main", "/r", "docs")).toEqual({
+      area: "file",
+      environment: "main",
+      ask: { verb: "create_dir", dir: "/r", name: "docs" },
+    });
+    expect(renameFileCommand("main", "/r/src/main.rs", "lib.rs")).toEqual({
+      area: "file",
+      environment: "main",
+      ask: { verb: "rename", path: "/r/src/main.rs", name: "lib.rs" },
+    });
+    expect(moveFileCommand("main", "/r/src/lib.rs", "/r/tests")).toEqual({
+      area: "file",
+      environment: "main",
+      ask: { verb: "move", path: "/r/src/lib.rs", into: "/r/tests" },
+    });
+    expect(deleteFileCommand("main", "/r/src/lib.rs")).toEqual({
+      area: "file",
+      environment: "main",
+      ask: { verb: "delete", path: "/r/src/lib.rs" },
     });
   });
 });

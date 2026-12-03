@@ -1,10 +1,10 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { DirEntry } from "../../protocol/DirEntry";
 import type { FileOpening } from "../../protocol/FileOpening";
 import type { FileView } from "../../protocol/FileView";
 import type { Host } from "../../protocol/Host";
 import type { TerminalGroup } from "../../protocol/TerminalGroup";
-import { listingOf } from "../../state/files";
+import { listedFolders, listingOf } from "../../state/files";
 import { fileCounts, problemsByFile } from "../../state/problems";
 import { panelStyle, readWidth, resizedWidth, writeWidth } from "../../state/panelWidth";
 import { changeMarks, groupGit, hasGitRead, totalLines } from "../../state/git";
@@ -15,9 +15,11 @@ import { ProblemsPanel } from "../problems/ProblemsPanel";
 import { SearchPanel } from "../search/SearchPanel";
 import { ChangesList } from "./ChangesList";
 import { paletteFor } from "./fileIcons";
+import type { FileRowActions } from "./FileTreeRow";
 import { readSideSection, writeSideSection, type SideSection } from "./filesToggle";
 import { FileTree } from "./FileTree";
-import { toggled } from "./treeRows";
+import { packageLoads, toggled } from "./treeRows";
+import { useFileActions } from "./useFileActions";
 import { useFolderWatches } from "./useFolderWatches";
 import { useSheetDark } from "./useSheetDark";
 
@@ -70,6 +72,7 @@ export function FilesPanel({
   const view = state.views[runtime];
   const palette = paletteFor(view?.snapshot?.settings.file_icon_colors, useSheetDark());
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [browsed, setBrowsed] = useState<string | undefined>(undefined);
   const [section, setSection] = useState<SideSection>(() => readSideSection(localStorage));
   const [width, setWidth] = useState(() => readWidth(localStorage));
   const drag = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -89,15 +92,40 @@ export function FilesPanel({
     drag.current = null;
     writeWidth(localStorage, width);
   }
-  const root = group?.root ?? undefined;
+  const groupRoot = group?.root ?? undefined;
+  const root = browsed ?? groupRoot;
   const refresh = useFolderWatches({ store, runtime, environment, root, expanded, connected });
   const reads = view?.snapshot?.git ?? [];
-  const git = root ? groupGit(reads, host ?? LOCAL_HOST, root) : undefined;
-  const gitRead = root ? hasGitRead(reads, host ?? LOCAL_HOST, root) : false;
+  const git = groupRoot ? groupGit(reads, host ?? LOCAL_HOST, groupRoot) : undefined;
+  const gitRead = groupRoot ? hasGitRead(reads, host ?? LOCAL_HOST, groupRoot) : false;
   const totals = git ? totalLines(git) : undefined;
   const changed = git?.status.changes.length ?? 0;
-  const problemFiles = root ? problemsByFile(view?.diagnostics ?? {}, environment, root) : [];
+  const problemFiles = groupRoot ? problemsByFile(view?.diagnostics ?? {}, environment, groupRoot) : [];
   const problemTotals = fileCounts(problemFiles);
+  const actions = useFileActions({
+    store,
+    runtime,
+    environment,
+    root: root ?? "",
+    onOpen,
+    onRefresh: refresh,
+    onExpand: expand,
+  });
+
+  useEffect(() => {
+    if (!root || section !== "explorer") return;
+    const folders = view?.folders ?? {};
+    const dirs = listedFolders(folders, environment).filter((dir) => dir === root || dir.startsWith(`${root}/`));
+    const needed = packageLoads(dirs, (dir) => listingOf(folders, environment, dir));
+    for (const dir of needed) void store.loadFolder(runtime, environment, dir).catch(warn);
+  }, [root, section, environment, runtime, store, view?.folders]);
+
+  function expand(path: string) {
+    setExpanded((previous) => new Set(previous).add(path));
+    if (!listingOf(view?.folders ?? {}, environment, path)) {
+      void store.loadFolder(runtime, environment, path).catch(warn);
+    }
+  }
 
   function toggle(entry: DirEntry) {
     const opening = !expanded.has(entry.path);
@@ -106,6 +134,25 @@ export function FilesPanel({
       void store.loadFolder(runtime, environment, entry.path).catch(warn);
     }
   }
+
+  function browse(path: string) {
+    setBrowsed(path);
+    setExpanded(new Set());
+  }
+
+  const rowActions: FileRowActions = {
+    canDrive: actions.canDrive,
+    onOpen: (path, opening) => onOpen(path, "edit", opening),
+    onToggle: toggle,
+    onRename: actions.rename,
+    onMove: actions.move,
+    onDelete: actions.remove,
+    onCreateFile: actions.createFile,
+    onCreateFolder: actions.createFolder,
+    onCopyPath: actions.copyPath,
+    onMoveInto: actions.moveInto,
+    onUpload: actions.uploadFiles,
+  };
 
   function pickSection(next: SideSection) {
     writeSideSection(localStorage, next);
@@ -122,14 +169,14 @@ export function FilesPanel({
         </div>
       );
     }
-    if (section === "changes" && group) {
+    if (section === "changes" && group && groupRoot) {
       return (
         <ChangesList
           store={store}
           state={state}
           runtime={runtime}
           environment={environment}
-          root={root}
+          root={groupRoot}
           group={group}
           git={git}
           gitRead={gitRead}
@@ -142,13 +189,13 @@ export function FilesPanel({
         />
       );
     }
-    if (section === "search") {
+    if (section === "search" && groupRoot) {
       return (
         <SearchPanel
           store={store}
           runtime={runtime}
           environment={environment}
-          root={root}
+          root={groupRoot}
           onOpen={onOpen}
         />
       );
@@ -161,12 +208,15 @@ export function FilesPanel({
         view={view}
         environment={environment}
         root={root}
+        groupRoot={groupRoot ?? root}
+        wide={wide}
         expanded={expanded}
         selected={viewed}
         palette={palette}
         marks={changeMarks(git)}
-        onOpen={(path, opening) => onOpen(path, "edit", opening)}
-        onToggle={toggle}
+        actions={rowActions}
+        onBrowse={browse}
+        onSearch={() => pickSection("search")}
         onCollapseAll={() => setExpanded(new Set())}
         onRefresh={refresh}
       />

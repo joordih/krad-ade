@@ -50,6 +50,7 @@ export function SessionView({
   filesHint,
   onFiles,
   jump,
+  onJump,
 }: {
   store: AppStore;
   state: AppState;
@@ -63,6 +64,7 @@ export function SessionView({
   filesHint: string;
   onFiles: () => void;
   jump: ProblemJump | undefined;
+  onJump: (path: string, line: number) => void;
 }) {
   const add = useMenu();
   const found = placedSession(state, selected);
@@ -252,7 +254,17 @@ export function SessionView({
     if (node.kind === "Chat") {
       return <ChatView key={`${key}/${node.id}`} store={store} state={state} runtime={runtime} chat={ref} node={node} root={root} wide={wide} onPick={pick} />;
     }
-    return <TerminalView key={`${key}/${node.id}`} store={store} runtime={runtime} terminal={ref} wide={wide} />;
+    return (
+      <TerminalView
+        key={`${key}/${node.id}`}
+        store={store}
+        runtime={runtime}
+        terminal={ref}
+        wide={wide}
+        root={root}
+        onOpenPath={onJump}
+      />
+    );
   }
 
   function renderBody(tabKey: TabKey) {

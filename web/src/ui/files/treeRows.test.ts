@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { DirEntry } from "../../protocol/DirEntry";
-import { baseName, folderLabel, gutterDigits, openFolders, relativePath, toggled, treeRows } from "./treeRows";
+import {
+  baseName,
+  canMoveInto,
+  entryNameError,
+  folderLabel,
+  gutterDigits,
+  inPackageFolder,
+  joinPath,
+  openFolders,
+  packageLoads,
+  parentFolders,
+  relativePath,
+  toggled,
+  treeRows,
+} from "./treeRows";
 
 function entry(path: string, kind: DirEntry["kind"] = "file"): DirEntry {
   return { name: path.slice(path.lastIndexOf("/") + 1), path, kind };
@@ -49,5 +63,79 @@ describe("the file tree", () => {
     expect(folderLabel("/home/me/krad-ade")).toBe("krad-ade");
     expect(folderLabel("/home/me/krad-ade/")).toBe("krad-ade");
     expect(folderLabel("/")).toBe("/");
+  });
+
+  it("folds a package chain into one row like the desktop", () => {
+    const dir = (path: string) => entry(path, "directory");
+    const file = (path: string) => entry(path);
+    const root = "/r/src/main/java";
+    const dev = `${root}/dev`;
+    const neuralabs = `${dev}/neuralabs`;
+    const listings: Record<string, DirEntry[]> = {
+      [root]: [dir(dev)],
+      [dev]: [dir(neuralabs)],
+      [neuralabs]: [dir(`${neuralabs}/crypto`), file(`${neuralabs}/Main.java`)],
+    };
+    const listing = (path: string) => listings[path];
+    const rows = treeRows(root, listing, new Set([neuralabs]));
+    expect(rows.map((row) => [row.label ?? row.entry.name, row.entry.path, row.depth, row.expanded])).toEqual([
+      ["dev.neuralabs", neuralabs, 0, true],
+      ["crypto", `${neuralabs}/crypto`, 1, false],
+      ["Main.java", `${neuralabs}/Main.java`, 1, false],
+    ]);
+    expect(treeRows(root, listing, new Set(), new Set()).map((row) => row.entry.name)).toEqual(["dev"]);
+    expect(treeRows(root, listing, new Set([dev])).map((row) => row.label ?? row.entry.name)).toEqual([
+      "dev.neuralabs",
+      "crypto",
+      "Main.java",
+    ]);
+  });
+
+  it("folds a package only below src and only for source folders", () => {
+    expect(inPackageFolder("/p/loader/src/main/java/dev")).toBe(true);
+    expect(inPackageFolder("/p/src/test/java/dev/neuralabs")).toBe(true);
+    expect(inPackageFolder("/p/src/main/java")).toBe(false);
+    expect(inPackageFolder("/p/docs/java/dev")).toBe(false);
+    expect(inPackageFolder("/p/src/main/kotlin/dev")).toBe(true);
+    expect(inPackageFolder("/p/src/main/rust/dev")).toBe(false);
+  });
+
+  it("loads the folders needed to see a package chain", () => {
+    const dir = (path: string) => entry(path, "directory");
+    const first: Record<string, DirEntry[]> = { "/r": [dir("/r/src")] };
+    const second: Record<string, DirEntry[]> = { ...first, "/r/src": [dir("/r/src/main")] };
+    const third: Record<string, DirEntry[]> = { ...second, "/r/src/main": [dir("/r/src/main/java")] };
+    expect(packageLoads(["/r"], (path) => first[path])).toEqual(["/r/src"]);
+    expect(packageLoads(["/r", "/r/src"], (path) => second[path])).toEqual(["/r/src/main"]);
+    expect(packageLoads(["/r", "/r/src", "/r/src/main"], (path) => third[path])).toEqual(["/r/src/main/java"]);
+  });
+
+  it("walks parent folders and joins names without breaking the disk root", () => {
+    expect(parentFolders("/Users/ana/project")).toEqual([
+      { label: "ana", path: "/Users/ana" },
+      { label: "Users", path: "/Users" },
+      { label: "/", path: "/" },
+    ]);
+    expect(parentFolders("/")).toEqual([]);
+    expect(joinPath("/r", "src")).toBe("/r/src");
+    expect(joinPath("/", "src")).toBe("/src");
+    expect(joinPath("/r/", "src")).toBe("/r/src");
+  });
+
+  it("allows a move only into another folder that is not inside the source", () => {
+    expect(canMoveInto("/r/src/main.rs", "/r/tests")).toBe(true);
+    expect(canMoveInto("/r/src", "/r/tests")).toBe(true);
+    expect(canMoveInto("/r/src", "/r/src")).toBe(false);
+    expect(canMoveInto("/r/src/main.rs", "/r/src")).toBe(false);
+    expect(canMoveInto("/r/src", "/r/src/nested")).toBe(false);
+    expect(canMoveInto("/", "/r")).toBe(false);
+  });
+
+  it("rejects names that cannot be a single entry", () => {
+    expect(entryNameError("main.rs")).toBeUndefined();
+    expect(entryNameError(" notes ")).toBeUndefined();
+    expect(entryNameError("  ")).toBe("Enter a name.");
+    expect(entryNameError("..")).toBe("That name is reserved.");
+    expect(entryNameError("src/main.rs")).toBe("Names cannot contain a slash.");
   });
 });

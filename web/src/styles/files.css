@@ -132,6 +132,23 @@
   gap: var(--krad-space-1-5);
   padding: 0 var(--krad-space-2);
   border-radius: var(--krad-radius-xs);
+  cursor: pointer;
+}
+.files-root-folder:hover {
+  background: var(--krad-bg-hover);
+}
+.files-upload-input {
+  display: none;
+}
+.files-row-wrap {
+  width: 100%;
+}
+.files-row-wrap.drop-target .files-row {
+  background: var(--krad-bg-selected);
+  box-shadow: inset 0 0 0 var(--krad-web-hairline) var(--krad-accent);
+}
+.files-tree.drop-target .files-tree-scroll {
+  background: color-mix(in srgb, var(--krad-accent) 12%, transparent);
 }
 .files-tree-actions {
   display: flex;

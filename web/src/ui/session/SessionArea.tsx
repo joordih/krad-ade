@@ -83,6 +83,7 @@ export function SessionArea({
           filesHint={files.hint}
           onFiles={files.toggle}
           jump={jump}
+          onJump={jumpTo}
         />
       </main>
       {files.shown && runtime && environment && (

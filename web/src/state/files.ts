@@ -24,6 +24,13 @@ export function listingOf(listings: FolderListings, environment: string, dir: st
   return listings[folderKey(environment, dir)];
 }
 
+export function listedFolders(listings: FolderListings, environment: string): string[] {
+  const prefix = `${environment}${SEPARATOR}`;
+  return Object.keys(listings)
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => key.slice(prefix.length));
+}
+
 export function applyFolderChanged(listings: FolderListings, event: FolderChanged): FolderListings {
   return withListing(listings, event.environment, event.dir, event.entries);
 }

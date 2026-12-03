@@ -28,3 +28,23 @@ export function readFileCommand(environment: string, path: string): Command {
     over: "truncate",
   });
 }
+
+export function createFileCommand(environment: string, dir: string, name: string): Command {
+  return fileCommand(environment, { verb: "create_file", dir, name });
+}
+
+export function createFolderCommand(environment: string, dir: string, name: string): Command {
+  return fileCommand(environment, { verb: "create_dir", dir, name });
+}
+
+export function renameFileCommand(environment: string, path: string, name: string): Command {
+  return fileCommand(environment, { verb: "rename", path, name });
+}
+
+export function moveFileCommand(environment: string, path: string, into: string): Command {
+  return fileCommand(environment, { verb: "move", path, into });
+}
+
+export function deleteFileCommand(environment: string, path: string): Command {
+  return fileCommand(environment, { verb: "delete", path });
+}
