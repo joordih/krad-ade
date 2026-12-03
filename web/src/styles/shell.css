@@ -56,7 +56,8 @@
   .shell.at-archive .sidebar,
   .shell.at-health .sidebar,
   .shell.at-cloud .sidebar,
-  .shell.at-variants .sidebar {
+  .shell.at-variants .sidebar,
+  .shell.at-notes .sidebar {
     display: none;
   }
   .main {

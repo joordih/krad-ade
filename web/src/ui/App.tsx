@@ -225,6 +225,7 @@ export function App() {
     else if (command === "toggle-panel") dispatchEvent(new Event(TOGGLE_PANEL_EVENT));
     else if (command === "review") setView("review");
     else if (command === "archive") openArchive();
+    else if (command === "notes") setView("notes");
     else if (command === "toggle-usage") toggleUsage();
     else if (command === "harness-health") openHealth();
     else if (command === "cloud") setView("cloud");

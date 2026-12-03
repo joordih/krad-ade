@@ -6,6 +6,7 @@ describe("shell views", () => {
     expect(shellLabel("sessions")).toBe("Sessions");
     expect(shellLabel("review")).toBe("Review");
     expect(shellLabel("archive")).toBe("Archive");
+    expect(shellLabel("notes")).toBe("Notes");
     expect(shellLabel("health")).toBe("Harness health");
     expect(shellLabel("cloud")).toBe("Cloud");
     expect(shellLabel("variants")).toBe("Variants");
@@ -25,6 +26,7 @@ describe("shell views", () => {
     expect(shellClass("review", true)).toBe("at-review");
     expect(shellClass("health", false)).toBe("at-health");
     expect(shellClass("archive", true)).toBe("at-archive");
+    expect(shellClass("notes", true)).toBe("at-notes");
     expect(shellClass("cloud", true)).toBe("at-cloud");
     expect(shellClass("variants", true)).toBe("at-variants");
   });

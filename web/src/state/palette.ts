@@ -19,6 +19,7 @@ export type PaletteCommand =
   | "toggle-panel"
   | "review"
   | "archive"
+  | "notes"
   | "toggle-usage"
   | "harness-health"
   | "cloud"
@@ -160,6 +161,7 @@ const COMMANDS: ReadonlyArray<{ command: PaletteCommand; title: string; icon: st
   { command: "toggle-panel", title: "Toggle files panel", icon: "sidebar-right", keywords: ["files", "explorer", "changes", "panel"] },
   { command: "review", title: "Review merge requests", icon: "git-pull-request", keywords: ["review", "pull", "merge", "github", "gitlab", "approve"] },
   { command: "archive", title: "Open the group's Archive…", icon: "book-open-01", keywords: ["archive", "closed", "sessions", "chats", "reopen", "restore"] },
+  { command: "notes", title: "Open the group's Notes…", icon: "note-01", keywords: ["notes", "vault", "markdown", "docs", "documentation"] },
   { command: "toggle-usage", title: "Toggle usage bar", icon: "layout-bottom", keywords: ["usage", "plan", "limits", "subscription", "quota"] },
   { command: "harness-health", title: "Harness health", icon: "checkmark-circle-02", keywords: ["agents", "harness", "installed", "version", "sign in", "setup"] },
   { command: "cloud", title: "Cloud runners and sessions", icon: "cloud", keywords: ["cloud", "runner", "session", "remote", "ssh", "sign-in"] },

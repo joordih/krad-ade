@@ -6,6 +6,7 @@ import type { AppState, AppStore } from "../../state/store";
 import { ArchiveView } from "../archive/ArchiveView";
 import { CloudView } from "../cloud/CloudView";
 import { HarnessHealthView } from "../health/HarnessHealthView";
+import { NotesView } from "../notes/NotesView";
 import { ReviewView } from "../review/ReviewView";
 import { VariantsView } from "../variants/VariantsView";
 import type { ShellView } from "./shellViews";
@@ -63,6 +64,18 @@ export function ViewRouter({
   if (!environment) return null;
   if (view === "archive") {
     return <ArchiveView store={store} state={state} environment={environment} group={archiveGroup} onClose={onClose} />;
+  }
+  if (view === "notes") {
+    return (
+      <NotesView
+        key={`${environment}:${group ?? ""}`}
+        store={store}
+        state={state}
+        environment={environment}
+        group={group}
+        onClose={onClose}
+      />
+    );
   }
   if (view === "variants") {
     return (
