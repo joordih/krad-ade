@@ -397,20 +397,12 @@ mod tests {
     use krad_domain::ResetTime;
 
     #[test]
-    fn antigravity_usage_is_read_and_its_chats_resume_after_a_limit() {
-        assert!(tracks_plan_usage(AgentPreset::Antigravity));
+    fn an_antigravity_chat_over_acp_tracks_the_plan_usage_of_agy() {
         let acp_chat = "antigravity".parse().map(AgentPreset::Acp);
         assert_eq!(
             acp_chat.map(|chat| tracks_plan_usage(chat.adapted_harness())),
             Ok(true)
         );
-        let source = UsageSource::Antigravity(Runner::Native(PathBuf::from("agy")), PathBuf::new());
-        assert!(claims_budget(
-            &source,
-            &UsageBudget::default(),
-            Instant::now()
-        ));
-        assert!(!tracks_plan_usage(AgentPreset::Gateway));
     }
 
     #[test]

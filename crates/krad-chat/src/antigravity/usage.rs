@@ -9,23 +9,38 @@ use crate::process::{harness_command, Runner};
 
 const USAGE_ARGS: [&str; 2] = ["usage", "--json"];
 const USAGE_TIMEOUT: Duration = Duration::from_secs(30);
-const SUCCESS_STATUS: &str = "SUCCESS";
-const FIVE_HOUR_WINDOW: &str = "5h";
-const WEEKLY_WINDOW: &str = "weekly";
 const FULL_PERCENT: f64 = 100.0;
 const UNSET_RESET: ResetTime = ResetTime::from_epoch_secs(0);
 
 #[derive(Deserialize)]
-struct Reply {
-    status: String,
-    #[serde(default)]
-    response: String,
-    #[serde(default)]
-    command: Option<Command>,
+enum Status {
+    #[serde(rename = "SUCCESS")]
+    Success,
+    #[serde(other)]
+    Failed,
 }
 
 #[derive(Deserialize)]
-struct Command {
+enum BucketWindow {
+    #[serde(rename = "5h")]
+    FiveHours,
+    #[serde(rename = "weekly")]
+    Weekly,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+struct Reply {
+    status: Status,
+    #[serde(default)]
+    response: String,
+    #[serde(default)]
+    command: Option<UsageCommand>,
+}
+
+#[derive(Deserialize)]
+struct UsageCommand {
     data: Data,
 }
 
@@ -45,17 +60,17 @@ struct Group {
 #[derive(Deserialize)]
 struct Bucket {
     name: String,
-    window: String,
+    window: BucketWindow,
     remaining_fraction: f64,
     #[serde(default)]
     reset_time: Option<String>,
 }
 
 fn span_of(bucket: &Bucket) -> WindowSpan {
-    match bucket.window.as_str() {
-        FIVE_HOUR_WINDOW => WindowSpan::FiveHours,
-        WEEKLY_WINDOW => WindowSpan::Weekly,
-        _ => WindowSpan::Named(bucket.name.clone()),
+    match bucket.window {
+        BucketWindow::FiveHours => WindowSpan::FiveHours,
+        BucketWindow::Weekly => WindowSpan::Weekly,
+        BucketWindow::Other => WindowSpan::Named(bucket.name.clone()),
     }
 }
 
@@ -80,26 +95,26 @@ fn bucket_window(group: &str, bucket: &Bucket) -> Option<UsageWindow> {
     })
 }
 
-fn tightest(windows: &[UsageWindow]) -> Vec<UsageWindow> {
-    let mut tightest: Vec<UsageWindow> = Vec::new();
+fn most_used_per_span(windows: &[UsageWindow]) -> Vec<UsageWindow> {
+    let mut most_used: Vec<UsageWindow> = Vec::new();
     for window in windows {
         let unscoped = UsageWindow {
             scope: None,
             ..window.clone()
         };
-        match tightest.iter_mut().find(|shown| shown.span == window.span) {
+        match most_used.iter_mut().find(|shown| shown.span == window.span) {
             Some(shown) if shown.used < window.used => *shown = unscoped,
             Some(_) => {}
-            None => tightest.push(unscoped),
+            None => most_used.push(unscoped),
         }
     }
-    tightest
+    most_used
 }
 
 fn antigravity_plan_usage(stdout: &str) -> Result<PlanUsage, UsageFailure> {
     let reply: Reply =
         serde_json::from_str(stdout.trim()).map_err(|_| UsageFailure::Unrecognised)?;
-    if reply.status != SUCCESS_STATUS {
+    if let Status::Failed = reply.status {
         return Err(usage_failure_of(&reply.response));
     }
     let groups = reply.command.ok_or(UsageFailure::Unrecognised)?.data.groups;
@@ -117,7 +132,10 @@ fn antigravity_plan_usage(stdout: &str) -> Result<PlanUsage, UsageFailure> {
     }
     Ok(PlanUsage {
         plan: None,
-        windows: tightest(&scoped).into_iter().chain(scoped).collect(),
+        windows: most_used_per_span(&scoped)
+            .into_iter()
+            .chain(scoped)
+            .collect(),
         alert: None,
     })
 }

@@ -7,7 +7,13 @@ use std::time::SystemTime;
 use super::super::super::usage_bar::tracks_plan_usage;
 use super::super::super::EnvironmentShell;
 use super::super::Backend;
-use super::structured_mut;
+use super::{structured_mut, StructuredChat};
+
+impl StructuredChat {
+    fn plan_harness(&self) -> AgentPreset {
+        self.harness.adapted_harness()
+    }
+}
 
 impl EnvironmentShell {
     fn resumes_on_quota(&self, harness: AgentPreset) -> bool {
@@ -27,7 +33,7 @@ impl EnvironmentShell {
 
     pub(super) fn quota_turn_ended(&mut self, env: &EnvironmentName, id: TerminalId, failed: bool) {
         let Some(harness) =
-            structured_mut(self, env, id).map(|structured| structured.harness.adapted_harness())
+            structured_mut(self, env, id).map(|structured| structured.plan_harness())
         else {
             return;
         };
@@ -57,8 +63,7 @@ impl EnvironmentShell {
                 live.chats.iter().filter_map(move |(id, chat)| {
                     let structured = chat.structured()?;
                     let resume_at = structured.quota.resume_at()?;
-                    (now >= resume_at)
-                        .then(|| (env.clone(), *id, structured.harness.adapted_harness()))
+                    (now >= resume_at).then(|| (env.clone(), *id, structured.plan_harness()))
                 })
             })
             .collect();
