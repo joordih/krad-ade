@@ -9,20 +9,24 @@ version: finish what its line says is missing.
 ## 1. Shell
 
 - [~] **Pairing and connection.** Pair with a code, show connection state (connecting, waiting to
-  retry, refused, open), forget this browser. Done: the pairing screen with its connection pill
-  (connecting, retrying with its countdown, refused, disconnected), a normalized code field that
-  auto-pairs from `#pair=` once, inline pairing errors, and the unreleased code hint
-  (`src/ui/pairing/Pairing.tsx`, `src/ui/pairing/pairingState.ts`, `src/ui/App.tsx`); forget this
-  browser in the sidebar's small "This browser" menu (`forgetPairing`). Missing: the desktop's
-  pairing screen states and wording beyond the pill, and a pass against a live runtime.
-  Desktop counterpart: Settings → Cloud runners pairing. `src/runtime/http.ts`, `client.onStatus`.
+  retry, refused, open), forget this browser. Done: the pairing screen with the desktop's hint
+  (Settings → Cloud runners → Web access → Pair a browser), an 8-character normalized code field that
+  auto-pairs from `#pair=` once, inline pairing errors, Pair / Pairing… / Try again, Clear and Forget
+  this browser, and the connection pill with connecting, connected, reconnecting with its countdown,
+  disconnected and refused states and their details (`src/ui/pairing/Pairing.tsx`,
+  `src/ui/pairing/pairingState.ts`, `src/ui/shell/TopBar.tsx`, `src/ui/App.tsx`); forget this browser
+  in the sidebar's "This browser" menu (`forgetPairing`), with a confirmation. Missing: the desktop's
+  pairing screen states and wording beyond the pill, and a pass against a live runtime. Desktop
+  counterpart: Settings → Cloud runners pairing. `src/runtime/http.ts`, `client.onStatus`.
 - [~] **Window frame, backdrop, top bar.** `../window_frame.rs`, `backdrop.rs`, `top_bar.rs`,
   `../theme.rs` (backdrop gradient, surface levels, shadows: `--krad-shadow-*`). Done: the backdrop
-  gradient with its veil, and a top bar with the current session's context, the connection pill, an
-  attention jump button when something waits, and a sidebar collapse toggle on wide screens
-  (`src/ui/shell/Backdrop.tsx`, `src/ui/shell/TopBar.tsx`, `src/styles/chrome.css`). Missing: window
-  material and tint, backdrop images, the desktop's titlebar buttons, and a pass against a live
-  runtime.
+  gradient with its veil, the runtime's window material (opaque, blurred, mica, glass) and tint (hue
+  and opacity), rebuilt when settings change, and a top bar with the current session's or screen's
+  context, the connection pill, an attention jump button with its count when something waits, one
+  toggle per shell section, and a sidebar collapse toggle on wide screens
+  (`src/ui/shell/Backdrop.tsx`, `src/ui/shell/TopBar.tsx`, `src/ui/shell/windowMaterial.ts`,
+  `src/styles/chrome.css`). Missing: backdrop images, the desktop's titlebar buttons, a persisted
+  sidebar collapse, and a pass against a live runtime.
 - [~] **Sidebar.** Environments, groups, sessions, agent status dots, attention badges. `sidebar/`,
   `sessions_view.rs`, `attention/`. Areas: `environments`, `session`, `group`, `attention`. Done:
   environment switch, groups with branch, sessions with state, cloud sessions merged in
@@ -43,42 +47,53 @@ version: finish what its line says is missing.
   (`src/state/panes.ts`, `src/ui/session/PaneSplit.tsx`, `usePanes.ts`).
   Missing: a pass against a live runtime and the desktop side by side.
 - [~] **Command palette.** `palette/`, `../components`, key bindings in `../keymap.rs`. Done: the
-  palette with fuzzy search across commands, sessions and open tabs, sectioned results with their
-  shortcut hints, arrow/Enter/Escape navigation, and the global key map (⌘K/Ctrl+K, quick open, new
-  session, next attention, toggle panel, toggle sidebar)
-  (`src/state/keymap.ts`, `src/state/palette.ts`, `src/ui/palette/`, `src/styles/palette.css`).
-  Missing: the desktop's remaining bindings and its live-runtime check.
+  palette with fuzzy search across twelve commands, sessions in every environment and the open tabs
+  of the selected session, sectioned results with their shortcut hints and icons, arrow/Enter/Escape
+  navigation with a scroll-into-view active row, and the global key map (⌘K or ⌘⇧P palette, ⇧⌘O quick
+  open, ⌘T new session, ⌘⇧J next attention, ⌥⌘B files panel, ⌃⌘S sidebar, ⌘, settings, and the
+  Ctrl+Alt chords for Notes, Kraddies, Review, Cloud, Variants and Archive, plus Alt+1…9 tab slots)
+  (`src/state/keymap.ts`, `src/state/palette.ts`, `src/ui/palette/`, `src/ui/shell/useGlobalShortcuts.ts`,
+  `src/styles/palette.css`). Missing: a filesystem quick open (quick open only opens the palette),
+  section scoping and recent items, the desktop's remaining bindings, and its live-runtime check.
 - [~] **Toasts and dialogs.** `toasts/`, `dialog_parts/`, `name_dialogs/`, `context_menu/`. Done:
-  the four toast levels with the runtime's lifetime, a pause while pointed at, a close button, dedup
-  and a cap of five, runtime problems and failed commands as errors, and Promise-based confirmation
-  and prompt dialogs (Escape cancels, Enter confirms, backdrop click cancels, destructive tone) that
-  replaced every `window.confirm` (`src/state/toasts.ts`, `src/state/dialogs.ts`,
-  `src/ui/toasts/ToastStack.tsx`, `src/ui/dialogs/`). Missing: the desktop's free toast placement
-  with snapping, its context menu, and a pass against a live runtime.
+  the four toast levels with the runtime's lifetime, a pause while pointed at or focused, a close
+  button, an action button, dedup and a cap of five, runtime problems and failed commands as errors,
+  and Promise-based confirmation and prompt dialogs (Escape cancels, Enter confirms, backdrop click
+  cancels, destructive tone) that replaced every `window.confirm` (`src/state/toasts.ts`,
+  `src/state/dialogs.ts`, `src/ui/toasts/ToastStack.tsx`, `src/ui/dialogs/`). Free placement is
+  implemented too: drag by the grip, snapping to the edges and midlines, ⌥/Alt to drop freely, Done
+  and Reset, kept per browser and falling back to the runtime's placement
+  (`src/state/toastPlacement.ts`). Missing: the desktop's toast context menu and a pass against a
+  live runtime.
 
 ## 2. Chat and terminal
 
 - [~] **Chat transcript.** Messages, tool calls, diffs, thinking, images, bookmarks, checkpoints,
   earlier pages. `surface/` (largest folder), `chat/`, `chat_search/`. Area: `chat`. Done: messages,
-  markdown, thinking, tool rows, earlier pages, follow scroll, opening or resuming a chat that the
-  runtime has not started yet from its tab, tool output and inline file edit diffs (tap a tool call
-  to open them, failed calls open themselves), and image mentions on user messages with thumbnails
-  that open full size (`src/ui/chat/`). Missing: checklists, bookmarks, checkpoints and rewind,
-  search.
+  markdown, thinking, tool rows and grouped calls, checklists with their done count and Show all,
+  earlier pages, follow scroll, opening or resuming a chat that the runtime has not started yet from
+  its tab, tool output and inline file edit diffs (tap a tool call to open them, failed calls open
+  themselves), image mentions on user messages with thumbnails that open full size, message bookmarks
+  kept per browser with a jump menu, transcript search with snippets and older/newer matches, and
+  rewind from a user message with the conversation-only or conversation-and-files choice after the
+  desktop's confirmation (`src/ui/chat/`, `src/ui/chat/transcript/`, `src/state/chatBookmarks.ts`).
+  Missing: a pass against a live runtime; search reads message text, not tool output.
 - [~] **Composer.** Text, mentions, attachments (`/upload` then the path), queueing, interrupt, model,
   effort, permission mode, slash commands. `surface/composer*`, `surface/mentions*`, `model_picker/`.
   Done: the desktop's classic composer (`src/ui/chat/composer/`): field with send/stop, permission
   mode, run-on chooser, model menu (harness rail with every harness found here while the chat is
   fresh, so picking another harness's model moves the chat to it as the desktop does: close, node
-  harness, open, set model; search, sections, badges, favorites and default marks for admins), effort with its meter, context ring, `@` file mentions and `/` skills from the
-  chat's commands, attachments uploaded into the group folder, queued list with cancel; popovers on
-  wide screens, bottom sheets on phones. ACP chats get the agent's own mode picker, its remaining
-  config options as pills and its thought level on the effort meter (`src/ui/chat/composer/acp.ts`),
-  and images attach from the picker or a paste with previews that can be removed. Missing: the
-  effort slider popover (a list here), extended thinking, the Tray composer design.
+  harness, open, set model; search, sections, badges, favorites and default marks for admins), the
+  effort slider popover with its meter, an extended-thinking toggle, context ring, `@` file mentions
+  and `/` skills from the chat's commands, attachments uploaded into the group folder, queued list
+  with cancel; popovers on wide screens, bottom sheets on phones. ACP chats get the agent's own mode
+  picker, its remaining config options as pills and its thought level on the effort meter
+  (`src/ui/chat/composer/acp.ts`), and images attach from the picker or a paste with previews that can
+  be removed. The beta Tray composer from Settings → Beta is built too (`Composer.tsx`). Missing: a
+  pass against a live runtime.
 - [~] **Asks, questions and plans.** `ask/`, `surface/answer*`, `surface/choice.rs`. Areas: `chat`,
   `bus` (`answer_ask`). Done: permission, questions, plan approval, ACP options, denying with a
-  message and plan feedback (`src/ui/chat/AskCard.tsx`). Missing: the desktop's exact wording
+  message and plan feedback (`src/ui/chat/ask/AskCard.tsx`). Missing: the desktop's exact wording
   everywhere else.
 - [x] **Workers.** `workers/`, `agent_bus/` (lead and members). Done: the composer's Orchestrator
   toggle that starts a lead, worker cards inline in the lead's transcript with live activity, state,
@@ -90,9 +105,12 @@ version: finish what its line says is missing.
 - [~] **Terminal.** Emulator fed by `watchTerminal`, keys and resize back, search, selection, links.
   `terminal_body*`, `terminal_actions.rs`, `live_terminal.rs`, `input.rs`. Area: `terminal`. Done:
   ghostty-web emulator fed by `watchTerminal`, keys and grid size back, the runtime emulator's own
-  query replies discarded, theme from `--krad-ansi-0..15`, and an extra-keys row on phones (Esc,
-  Tab, sticky Ctrl, arrows, Ctrl+C) (`src/ui/terminal/`). Missing: search, links and the desktop's
-  terminal actions.
+  query replies discarded, theme from `--krad-ansi-0..15`, 20k scrollback, refit on resize and on
+  reconnect; search with ⌘F, match case and older/newer matches; file links (`path:line[:col]`) that
+  open a pinned tab at their line and http(s) links that open in a new tab; copy selection and paste
+  from the toolbar; clear, scroll to bottom, zoom and interrupt; and an extra-keys row on phones (Esc,
+  Tab, sticky Ctrl, arrows, Ctrl+C) (`src/ui/terminal/`). Missing: match highlighting and regex in
+  search, a context menu and the runtime's copy mode, and a pass against a live runtime.
 
 ## 3. Git and review
 
@@ -144,14 +162,19 @@ version: finish what its line says is missing.
   `diagnostics`, git change colours with their M/A/D/R/U/! letters and the dot on folders holding
   changes (from the group's `git_read`), the root folder row with its chevron and the reload and
   collapse-all pill, a click opening a preview tab and a double click a pinned one, in a side panel
-  right of the session with the Explorer and Changes sections (Changes: staged and unstaged lists
-  with line counts, the section kept per browser, the header's +/− totals), toggled by the strip's
-  right panel button or Cmd+Alt+B (Ctrl+Alt+B off macOS), its open state kept per browser; a bottom
-  sheet on phones, a resizable panel on wide screens, and the Changes toolbar, commit box,
-  staging, discard, tree layout and commit history (`src/ui/files/FilesPanel.tsx`,
-  `src/ui/files/ChangesList.tsx`, `src/state/files.ts`, `src/state/git.ts`,
-  `src/state/panelWidth.ts`). Missing: drag and drop, upload, create, rename, move and delete,
-  package-folder folding, the parent-folder menu and the search and new-entry header buttons.
+  right of the session with the Explorer, Changes, Search and Problems sections and their count
+  badges (Changes: staged and unstaged lists with line counts, the section kept per browser, the
+  header's +/− totals), toggled by the strip's right panel button or Cmd+Alt+B (Ctrl+Alt+B off macOS),
+  its open state kept per browser; a bottom sheet on phones, a resizable panel on wide screens, and
+  the Changes toolbar, commit box, staging, discard, tree layout and commit history
+  (`src/ui/files/FilesPanel.tsx`, `src/ui/files/ChangesList.tsx`, `src/state/files.ts`,
+  `src/state/git.ts`, `src/state/panelWidth.ts`). The tree's header has a parent-folder menu, search,
+  new file, new folder, upload, reload and collapse all; rows have a menu (new file, new folder,
+  rename, move, copy path, delete) with dialogs and the desktop's confirmations; files and folders
+  drag onto folders to move, dropped OS files upload, and chains under `src/**/{java,kotlin,scala,groovy}`
+  fold into one package row (`src/ui/files/useFileActions.ts`, `treeRows.ts`). Missing: multi-select
+  and cut/copy/paste, drag and drop by touch (phones use the Move dialog), upload progress, and a
+  pass against a live runtime.
 - [~] **File viewer.** Read-only, Shiki-highlighted, with line numbers and the file's diagnostics.
   `code_viewer/`, `file_tab/` (look only). Area: `file` (`read`). Done: reading through `file/read`,
   line numbers, the language picked from the file name, grammars loaded lazily, a Shiki theme built
@@ -182,8 +205,35 @@ version: finish what its line says is missing.
   when an agent waits or finishes (`src/runtime/push.ts`, bell in the sidebar). The runtime sends
   them; on iPhone they need the app added to the home screen.
 
-- [ ] **Notes.** `notes_view/` (vault tree, editor, graph, inspector). Area: `file` (vault verbs).
-- [ ] **Kraddies and automations.** `kraddies/`, `automations/`, `kraddie_memory/`. Area: `kraddie`.
+- [~] **Notes.** `notes_view/` (vault tree, editor, graph, inspector). Area: `file` (vault verbs).
+  Done: the group's vault at `docs/notes` from the top bar, palette (⌃⌥N) or sidebar, with a tree of
+  folders and notes (expand/collapse, attachments, tags filter), an inline-renamed and deletable
+  tree, a search over titles, stems and aliases, and New note, New folder, Collapse all, Graph and
+  Reload tools, all gated by `drive` (`src/ui/notes/VaultTree.tsx`, `src/state/notes.ts`); tabs with
+  dirty dots and a Graph pseudo-tab; Source, Reading and Split modes (Split hidden on phones) with a
+  markdown format toolbar, an 8 MiB attachment picker, autosave after a short debounce and Save with
+  Saving…/Saved/Unsaved states; wiki `[[links]]`, relative links and heading jumps, creating a note
+  from an unresolved wiki link; a force-directed graph of the whole vault with drag, wheel zoom and
+  reset; and an inspector with Outline, Links, Backlinks, Tags and Properties tabs
+  (`NotesView.tsx`, `NoteEditor.tsx`, `NoteGraph.tsx`, `NoteInspector.tsx`, `useNotesVault.ts`,
+  `useNoteDrafts.ts`, `src/state/noteSyntax.ts`, `src/state/commands/notes.ts`). Missing: editing
+  shortcuts and find-in-note, attachment preview or open, drag/move and multi-select in the tree, a
+  local graph in the UI, and a pass against a live runtime.
+- [~] **Kraddies and automations.** `kraddies/`, `automations/`, `kraddie_memory/`. Area: `kraddie`.
+  Done: the Kraddies screen from the top bar, palette (⌃⌥K) or sidebar, with a Den of cards (avatar,
+  awake switch, mood, routine and run counts, recent runs, wake, edit, delete), a profile (facts,
+  routines with their switches and Run it now, a logbook, Open chat, Memory, Edit, Reset conversation
+  and Delete) and a Hatch/Edit form for name, agent, model, environment, repository, compass,
+  keepsakes and awake state (`src/ui/kraddies/KraddiesView.tsx`, `KraddieProfile.tsx`,
+  `KraddieEditor.tsx`); an Automations board with tallies, search and cards (switch, cue, last and
+  next run, Run it now with a steering prompt, run history, delete) over a Compose form for owner,
+  brief, clock or event cues, harness, model, working copy, conversation continuity, catch-up and
+  on-duty state (`AutomationsBoard.tsx`, `AutomationEditor.tsx`); and the Memory tab with the
+  compass, keepsakes (200 lines), chat digests with edit and forget, and per-Kraddie memory sharing
+  (`KraddieMemoryView.tsx`, `src/state/kraddies.ts`, `src/state/commands/kraddies.ts`). Every
+  mutation needs `drive`. Missing: Kraddie design editing and the activity heatmap, stopping a
+  running routine, run transcripts, import/export and "use these notes", and a pass against a live
+  runtime.
 - [x] **Variants.** `variants/`. Area: `variant`. Done: the Variants comparison view from the top bar
   and palette (`src/ui/variants/`): run tabs, side-by-side variant columns with cheapest/fastest
   badges, live elapsed time, cost/tokens, test verdicts, diff summaries, open-terminal, retest and
@@ -205,9 +255,26 @@ version: finish what its line says is missing.
   and command palette (`src/ui/archive/`), with live search, closed sessions and closed chats, chat
   counts and ages, reopen and delete-for-good actions gated by `drive` (`src/state/archive.ts`,
   `src/state/commands/archive.ts`).
-- [ ] **Settings.** `settings_view/` (largest screen): appearance and theme tuning (reload
+- [~] **Settings.** `settings_view/` (largest screen): appearance and theme tuning (reload
   `/theme.css` after saving), harnesses, models, MCP, ACP, webhooks, code hosts, runners, extensions,
-  skills. Area: `settings` (needs `admin`).
+  skills. Area: `settings` (needs `admin`). Done: the screen from the top bar, palette or ⌘, with a
+  searchable, grouped nav (App, Agents, Workspace) and all seventeen sections: General, Appearance &
+  Theme Tuning (appearance, light and dark themes, accent, surfaces, diff colours, interface scale and
+  font, sidebar density, file icon colours, window material and tint), Chat & Composer, Terminal
+  fonts, Harnesses & Models, Gateway (key save, check and forget, context windows), MCP, ACP, Skills,
+  Webhooks (add, remove, send a test), Code Hosts (GitHub and GitLab sign-in states and GitLab
+  host/client id), Cloud Runners (add, reconnect, remove), Extensions & Toolchains (installed
+  extensions, language servers, activation, Java engine, voice), Notifications & Toasts (attention
+  toggles, quiet hours, per-event notify/sound/badge rules, toast lifetime and position), Spending &
+  Plan Usage, Worktrees & Archive, and Beta (Tray composer and model picker)
+  (`src/ui/settings/`, `src/state/settingsSections.ts`, `src/state/settings.ts`). Dirty tracking over
+  a canonical diff, Save and Discard, a read-only banner and disabled fieldset without `admin`, theme
+  reload only when appearance keys changed, webhook diffs followed by `events/use_webhooks`, and the
+  nav's arrow navigation and auto-selection of the first match (`SettingsView.tsx`,
+  `src/state/commands/settings.ts`, `src/runtime/http.ts`). Phones get a scrolling pill nav and a
+  pinned save bar from `src/styles/settings.css`. Missing: installing, updating or removing
+  extensions and their machine views (desktop-only, shown as such), toolchain handoffs, a
+  dirty-navigation guard, and a pass against a live runtime.
 
 Not reachable from a browser yet, because the runtime does not run them: extension programs and
 their machine views, servers that need a toolchain handoff (Python, Java), and terminals the desktop
