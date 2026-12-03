@@ -3,6 +3,7 @@ import {
   createFileCommand,
   createFolderCommand,
   deleteFileCommand,
+  indexFilesCommand,
   listFolderCommand,
   MAX_READ_BYTES,
   moveFileCommand,
@@ -28,6 +29,11 @@ describe("file commands", () => {
       area: "file",
       environment: "main",
       ask: { verb: "unwatch", dir: "/r" },
+    });
+    expect(indexFilesCommand("main", "/r")).toEqual({
+      area: "file",
+      environment: "main",
+      ask: { verb: "index", root: "/r" },
     });
   });
 

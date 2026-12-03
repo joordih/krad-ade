@@ -5,6 +5,7 @@ import {
   DEFAULT_BETA,
   DEFAULT_TOASTS,
   DEFAULT_WEBHOOKS,
+  confirmLeaveSettings,
   nextSection,
   nextWebhookId,
   patchSettings,
@@ -162,6 +163,20 @@ describe("theme reload", () => {
     const saved = settings();
     expect(settingsReloadNeeded(saved, { ...saved, copy_mode: "Both" })).toBe(false);
     expect(settingsReloadNeeded(saved, { ...saved, app_updates: "Manual" })).toBe(false);
+  });
+});
+
+describe("settings navigation guard", () => {
+  it("asks before leaving only when there are unsaved changes", async () => {
+    let asked = 0;
+    const ask = async () => {
+      asked += 1;
+      return false;
+    };
+    await expect(confirmLeaveSettings(false, ask)).resolves.toBe(true);
+    expect(asked).toBe(0);
+    await expect(confirmLeaveSettings(true, ask)).resolves.toBe(false);
+    expect(asked).toBe(1);
   });
 });
 

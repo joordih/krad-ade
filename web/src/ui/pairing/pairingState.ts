@@ -26,6 +26,10 @@ export const PAIRING_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export const UNKNOWN_CODE_DETAIL =
   "That code is unknown, used or expired. Make a new code in Settings, Cloud runners, Web access.";
 export const THROTTLED_DETAIL = "Too many codes were tried. Wait a minute, then try again.";
+export const PAIRING_ACCESS_TITLE = "What this browser can do";
+export const PAIRING_ACCESS_DETAIL =
+  "This browser can read sessions, answer agents and drive terminals. It cannot administer this computer.";
+export const PAIRING_PERMISSIONS = ["Read sessions", "Answer agents", "Drive terminals"] as const;
 
 const CONNECTING_LABEL = "Connecting…";
 const CONNECTED_LABEL = "Connected";
@@ -71,6 +75,21 @@ export function connectionCopy(status: ConnectionStatus | undefined): Connection
 export function pairingStatus(status: ConnectionStatus, problem: string | undefined): ConnectionCopy {
   if (problem) return { label: FAILED_LABEL, tone: "broken", detail: problemDetail(problem) };
   return connectionCopy(status);
+}
+
+export function pairingNote(status: ConnectionStatus): string {
+  switch (status.status) {
+    case "open":
+      return "This browser stays paired until you forget it here or in Settings, Cloud runners, Web access.";
+    case "connecting":
+      return "Checking whether this browser is already paired…";
+    case "waiting":
+      return "The computer is not reachable right now. This page keeps trying.";
+    case "closed":
+      return "The computer is not reachable. It may be asleep or web access may be off.";
+    case "refused":
+      return "The computer refused this browser. Make a new code in Settings, Cloud runners, Web access.";
+  }
 }
 
 export function canForget(status: ConnectionStatus | undefined): boolean {

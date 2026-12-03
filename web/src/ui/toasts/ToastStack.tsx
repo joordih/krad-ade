@@ -4,6 +4,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -22,9 +23,11 @@ import {
   type ToastFrame,
 } from "../../state/toastPlacement";
 import { Icon } from "../primitives/Icon";
+import { ToastMenu, type ToastMenuPoint } from "./ToastMenu";
 
 const TICK_MS = 250;
 const DISMISS_LABEL = "Dismiss notification";
+const MENU_LABEL = "Notification actions";
 const MOVE_LABEL = "Move notifications";
 const DONE_LABEL = "Done";
 const RESET_LABEL = "Reset";
@@ -81,12 +84,21 @@ function inset(value: number, edge: "top" | "right" | "bottom" | "left"): string
   return `calc(${value}px + env(safe-area-inset-${edge}))`;
 }
 
-function ToastCard({ toast }: { toast: Toast }) {
+function ToastCard({ toast, onMenu }: { toast: Toast; onMenu: (toast: Toast, point: ToastMenuPoint) => void }) {
   const alert = toast.level === "warning" || toast.level === "error";
+  function menuAt(event: ReactMouseEvent<HTMLElement>) {
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    onMenu(toast, { x: rect.left, y: rect.bottom });
+  }
   return (
     <div
       className={`toast toast-${toast.level}`}
       role={alert ? "alert" : "status"}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu(toast, { x: event.clientX, y: event.clientY });
+      }}
       onPointerEnter={() => toasts.hold(toast.id, true)}
       onPointerLeave={() => toasts.hold(toast.id, false)}
       onFocusCapture={() => toasts.hold(toast.id, true)}
@@ -109,6 +121,9 @@ function ToastCard({ toast }: { toast: Toast }) {
           {toast.action.label}
         </button>
       )}
+      <button className="toast-close" title={MENU_LABEL} aria-label={MENU_LABEL} onClick={menuAt}>
+        <Icon name="more-horizontal" size="sm" />
+      </button>
       <button className="toast-close" title={DISMISS_LABEL} aria-label={DISMISS_LABEL} onClick={() => toasts.dismiss(toast.id)}>
         <Icon name="cancel-01" size="sm" />
       </button>
@@ -122,6 +137,7 @@ export function ToastStack({ lifetime, placement }: { lifetime?: ToastLifetime; 
   const [stored, setStored] = useState<ToastPlacement | null>(() => readStoredPlacement());
   const [placing, setPlacing] = useState(false);
   const [draft, setDraft] = useState<ToastPlacement>();
+  const [menu, setMenu] = useState<{ toast: Toast; point: ToastMenuPoint }>();
   const dragStart = useRef<DragStart | undefined>(undefined);
   const mac = isMacPlatform(navigator.platform);
   const chosen = draft ?? stored ?? placement ?? null;
@@ -142,6 +158,10 @@ export function ToastStack({ lifetime, placement }: { lifetime?: ToastLifetime; 
     const timer = window.setInterval(() => toasts.expire(Date.now(), lifetimeOf(lifetime)), TICK_MS);
     return () => window.clearInterval(timer);
   }, [lifetime]);
+
+  useEffect(() => {
+    if (menu && !state.shown.some((toast) => toast.id === menu.toast.id)) setMenu(undefined);
+  }, [menu, state.shown]);
 
   function startDrag(event: ReactPointerEvent<HTMLButtonElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
@@ -234,8 +254,17 @@ export function ToastStack({ lifetime, placement }: { lifetime?: ToastLifetime; 
         <Icon name="drag-drop" size="sm" />
       </button>
       {state.shown.map((toast) => (
-        <ToastCard key={toast.id} toast={toast} />
+        <ToastCard key={toast.id} toast={toast} onMenu={(picked, point) => setMenu({ toast: picked, point })} />
       ))}
+      {menu && (
+        <ToastMenu
+          toast={menu.toast}
+          point={menu.point}
+          onClose={() => setMenu(undefined)}
+          onMove={() => setPlacing(true)}
+          onReset={reset}
+        />
+      )}
     </div>,
     document.body,
   );

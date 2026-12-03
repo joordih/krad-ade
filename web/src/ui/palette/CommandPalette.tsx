@@ -1,42 +1,75 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { FileOpening } from "../../protocol/FileOpening";
 import { shortcutHint } from "../../state/keymap";
 import {
   clamped,
   groupEntries,
   moved,
   paletteEntries,
+  parsePaletteQuery,
+  readRecent,
+  rememberRecent,
   resetPalette,
   typed,
+  withRecents,
+  writeRecent,
   type PaletteCommand,
   type PaletteEntry,
+  type PaletteScope,
   type PaletteState,
 } from "../../state/palette";
 import type { SessionPlace } from "../../state/sessions";
 import type { AppState } from "../../state/store";
 import { Icon } from "../primitives/Icon";
 
-const PLACEHOLDER = "Search commands, sessions and open tabs…";
+export type PaletteMode = "all" | "files";
+
+const ALL_PLACEHOLDER = "Search files, commands, sessions and open tabs…";
+const FILES_PLACEHOLDER = "Search files by name or path…";
+const EMPTY_PLACEHOLDER = "Search commands, sessions and open tabs…";
+
+const SCOPE_PLACEHOLDER: Record<PaletteScope, string> = {
+  all: ALL_PLACEHOLDER,
+  commands: "Search commands…",
+  sessions: "Search sessions and open tabs…",
+  files: FILES_PLACEHOLDER,
+};
+
+const NO_GROUP = "Select a session with a group folder to search files.";
 
 export function CommandPalette({
   open,
+  mode,
   state,
   selected,
   mac,
+  files,
+  root,
+  indexing,
+  fileProblem,
   onClose,
   onOpen,
   onCommand,
+  onFile,
 }: {
   open: boolean;
+  mode: PaletteMode;
   state: AppState;
   selected: SessionPlace | undefined;
   mac: boolean;
+  files: readonly string[];
+  root: string;
+  indexing: boolean;
+  fileProblem?: string;
   onClose: () => void;
   onOpen: (place: SessionPlace | undefined, terminal?: number) => void;
   onCommand: (command: PaletteCommand) => void;
+  onFile: (path: string, opening: FileOpening) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [palette, setPalette] = useState<PaletteState>(() => resetPalette());
+  const [recent, setRecent] = useState<string[]>(readRecent);
 
   const hints = useMemo<Partial<Record<PaletteCommand, string>>>(
     () => ({
@@ -54,15 +87,29 @@ export function CommandPalette({
     [mac],
   );
 
-  const entries = useMemo(() => paletteEntries(state, selected, hints), [state, selected, hints]);
-  const groups = useMemo(() => groupEntries(entries, palette.query), [entries, palette.query]);
+  const entries = useMemo(
+    () => paletteEntries(state, selected, hints, files, root),
+    [state, selected, hints, files, root],
+  );
+  const parsed = useMemo(
+    () => parsePaletteQuery(palette.query, mode === "files" ? "files" : "all"),
+    [palette.query, mode],
+  );
+  const visible = useMemo(
+    () => (parsed.scope === "all" && !parsed.query.trim() ? withRecents(entries, recent) : entries),
+    [entries, parsed, recent],
+  );
+  const groups = useMemo(() => groupEntries(visible, parsed.query, parsed.scope), [visible, parsed]);
   const rows = useMemo(() => groups.flatMap((group) => group.items), [groups]);
+  const fileScope = parsed.scope === "files";
+  const placeholder = parsed.explicit ? SCOPE_PLACEHOLDER[parsed.scope] : mode === "files" ? FILES_PLACEHOLDER : EMPTY_PLACEHOLDER;
 
   useEffect(() => {
     if (!open) return;
     setPalette(resetPalette());
+    setRecent(readRecent());
     input.current?.focus();
-  }, [open]);
+  }, [open, mode]);
 
   useEffect(() => {
     setPalette((current) => clamped(current, rows.length));
@@ -75,8 +122,11 @@ export function CommandPalette({
 
   if (!open) return null;
 
-  function choose(entry: PaletteEntry | undefined) {
+  function choose(entry: PaletteEntry | undefined, pinned = false) {
     if (!entry) return;
+    const nextRecent = rememberRecent(recent, entry.id);
+    writeRecent(nextRecent);
+    setRecent(nextRecent);
     onClose();
     const action = entry.action;
     if (action.kind === "command") {
@@ -87,8 +137,16 @@ export function CommandPalette({
       onOpen({ runtime: action.runtime, environment: action.environment, session: action.session });
       return;
     }
-    onOpen({ runtime: action.runtime, environment: action.environment, session: action.session }, action.terminal);
+    if (action.kind === "tab") {
+      onOpen({ runtime: action.runtime, environment: action.environment, session: action.session }, action.terminal);
+      return;
+    }
+    onFile(action.path, pinned ? "pinned" : "preview");
   }
+
+  const emptyText =
+    fileProblem ??
+    (indexing ? "Finding files…" : fileScope && !root ? NO_GROUP : `Nothing matches “${parsed.query}”.`);
 
   return createPortal(
     <div className="palette-layer">
@@ -97,7 +155,7 @@ export function CommandPalette({
         className="palette"
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={mode === "files" ? "Quick open" : "Command palette"}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") {
             event.preventDefault();
@@ -107,7 +165,7 @@ export function CommandPalette({
             setPalette((current) => moved(current, -1, rows.length));
           } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            choose(rows[palette.active]);
+            choose(rows[palette.active], event.metaKey || event.altKey);
           } else if (event.key === "Escape") {
             event.preventDefault();
             onClose();
@@ -125,7 +183,7 @@ export function CommandPalette({
             aria-controls="krad-palette-list"
             aria-autocomplete="list"
             aria-activedescendant={rows[palette.active] ? `krad-palette-row-${palette.active}` : undefined}
-            placeholder={PLACEHOLDER}
+            placeholder={placeholder}
             onChange={(event) => setPalette((current) => typed(current, event.target.value))}
           />
           {palette.query.length > 0 && (
@@ -143,7 +201,7 @@ export function CommandPalette({
         </div>
         <div className="palette-scroll" id="krad-palette-list" role="listbox" aria-label="Results">
           {rows.length === 0 ? (
-            <p className="palette-empty">Nothing matches “{palette.query}”.</p>
+            <p className="palette-empty">{emptyText}</p>
           ) : (
             groups.map((group) => (
               <div key={group.section} className="palette-group" role="group" aria-label={group.label}>
@@ -158,7 +216,7 @@ export function CommandPalette({
                       role="option"
                       aria-selected={index === palette.active}
                       onMouseEnter={() => setPalette((current) => ({ ...current, active: index }))}
-                      onClick={() => choose(entry)}
+                      onClick={(event) => choose(entry, event.metaKey || event.altKey)}
                     >
                       <Icon name={entry.icon} size="sm" tone="muted" />
                       <span className="palette-row-text">
@@ -178,8 +236,13 @@ export function CommandPalette({
             <span className="palette-foot-key">↑↓</span> navigate
           </span>
           <span className="palette-foot">
-            <span className="palette-foot-key">↵</span> run
+            <span className="palette-foot-key">↵</span> {fileScope ? "preview" : "run"}
           </span>
+          {fileScope && (
+            <span className="palette-foot">
+              <span className="palette-foot-key">{mac ? "⌘↵" : "Alt↵"}</span> pin
+            </span>
+          )}
           <span className="palette-foot">
             <span className="palette-foot-key">esc</span> close
           </span>

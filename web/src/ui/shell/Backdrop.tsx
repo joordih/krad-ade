@@ -9,7 +9,7 @@ function prefersDark(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia(DARK_QUERY).matches;
 }
 
-export function Backdrop({ settings }: { settings?: Settings }) {
+export function Backdrop({ settings, image }: { settings?: Settings; image?: string }) {
   const [systemDark, setSystemDark] = useState(prefersDark);
 
   useEffect(() => {
@@ -24,6 +24,7 @@ export function Backdrop({ settings }: { settings?: Settings }) {
   if (!settings) {
     return (
       <div className="backdrop" aria-hidden="true">
+        {image && <img className="backdrop-image" src={image} alt="" />}
         <div className="backdrop-veil" />
       </div>
     );
@@ -37,6 +38,7 @@ export function Backdrop({ settings }: { settings?: Settings }) {
 
   return (
     <div className={`backdrop ${surface.materialClass}`} style={style} aria-hidden="true">
+      {image && <img className="backdrop-image" src={image} alt="" />}
       <div className="backdrop-surface" />
       <div className="backdrop-veil" />
     </div>

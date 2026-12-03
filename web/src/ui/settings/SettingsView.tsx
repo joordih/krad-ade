@@ -44,6 +44,7 @@ type Props = {
   onClose: () => void;
   onOpenCloud: () => void;
   onOpenReview: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 function matches(section: SettingsSection, query: string): string[] {
@@ -55,7 +56,7 @@ function matches(section: SettingsSection, query: string): string[] {
   });
 }
 
-export function SettingsView({ store, state, environment, onClose, onOpenCloud, onOpenReview }: Props) {
+export function SettingsView({ store, state, environment, onClose, onOpenCloud, onOpenReview, onDirtyChange }: Props) {
   const view = state.views[LOCAL];
   const saved = view?.snapshot?.settings;
   const [draft, setDraft] = useState<Settings | undefined>(saved);
@@ -71,6 +72,10 @@ export function SettingsView({ store, state, environment, onClose, onOpenCloud, 
     if (!saved) return;
     setDraft((shown) => (shown === undefined || !settingsDirty(saved, shown) ? saved : shown));
   }, [saved]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   useEffect(() => {
     if (query.trim() === "" || results.length === 0) return;

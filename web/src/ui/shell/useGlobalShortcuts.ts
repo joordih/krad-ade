@@ -8,6 +8,7 @@ export type GlobalShortcuts = {
   mac: boolean;
   paletteOpen: boolean;
   onPalette: () => void;
+  onQuickOpen: () => void;
   onDismiss: () => void;
   onJump: () => void;
   onNewSession: () => void;
@@ -38,9 +39,12 @@ export function useGlobalShortcuts(shortcuts: GlobalShortcuts): void {
       if (!action) return;
       switch (action) {
         case "palette":
-        case "quick-open":
           event.preventDefault();
           current.onPalette();
+          return;
+        case "quick-open":
+          event.preventDefault();
+          current.onQuickOpen();
           return;
         case "dismiss":
           if (!current.paletteOpen) return;

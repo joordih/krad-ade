@@ -10,15 +10,19 @@ import {
   CODE_PLACEHOLDER,
   FORGETTING_ACTION,
   FORGET_ACTION,
+  PAIRING_ACCESS_DETAIL,
+  PAIRING_ACCESS_TITLE,
   PAIRING_ACTION,
   PAIRING_CODE_LENGTH,
   PAIRING_HINT,
+  PAIRING_PERMISSIONS,
   PAIRING_TITLE,
   PAIR_ACTION,
   RETRY_ACTION,
   canForget,
   codeComplete,
   normalizeCode,
+  pairingNote,
   pairingStatus,
 } from "./pairingState";
 
@@ -115,6 +119,7 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
             </p>
           )}
         </div>
+        <p className="pairing-note">{pairingNote(status)}</p>
         <label className="pairing-field" htmlFor={CODE_FIELD}>
           <span className="pairing-label">{CODE_LABEL}</span>
           <input
@@ -166,6 +171,19 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
         <p id={CODE_HINT_ID} className="pairing-code-hint">
           {CODE_HINT}
         </p>
+        <section className="pairing-access" aria-labelledby="pairing-access-title">
+          <h2 id="pairing-access-title" className="pairing-access-title">
+            {PAIRING_ACCESS_TITLE}
+          </h2>
+          <p className="pairing-access-detail">{PAIRING_ACCESS_DETAIL}</p>
+          <div className="pairing-access-list">
+            {PAIRING_PERMISSIONS.map((permission) => (
+              <span key={permission} className="pairing-chip">
+                {permission}
+              </span>
+            ))}
+          </div>
+        </section>
       </form>
     </main>
   );

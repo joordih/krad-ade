@@ -12,6 +12,13 @@ import { useFileTabs } from "../files/useFileTabs";
 import { sendCommand } from "../primitives/send";
 import { SessionView } from "./SessionView";
 
+export type QuickOpenRequest = {
+  path: string;
+  opening: FileOpening;
+  nonce: number;
+  onDone: () => void;
+};
+
 export function SessionArea({
   store,
   state,
@@ -20,6 +27,7 @@ export function SessionArea({
   onPick,
   onBack,
   wide,
+  quickOpen,
 }: {
   store: AppStore;
   state: AppState;
@@ -28,6 +36,7 @@ export function SessionArea({
   onPick: (terminal: number | undefined) => void;
   onBack: () => void;
   wide: boolean;
+  quickOpen?: QuickOpenRequest;
 }) {
   const files = useFilesPanel(wide);
   const fileTabs = useFileTabs(selected);
@@ -66,6 +75,12 @@ export function SessionArea({
     open(path, "edit", "pinned");
     setJump({ path, line, nonce: jumps.current });
   }
+
+  useEffect(() => {
+    if (!quickOpen) return;
+    open(quickOpen.path, "edit", quickOpen.opening);
+    quickOpen.onDone();
+  }, [quickOpen]);
 
   return (
     <>

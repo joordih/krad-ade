@@ -7,6 +7,10 @@ export function fileCommand(environment: string, ask: FileAsk): Command {
   return { area: "file", environment, ask };
 }
 
+export function indexFilesCommand(environment: string, root: string): Command {
+  return fileCommand(environment, { verb: "index", root });
+}
+
 export function listFolderCommand(environment: string, dir: string): Command {
   return fileCommand(environment, { verb: "list", dir });
 }

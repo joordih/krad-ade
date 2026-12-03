@@ -47,7 +47,7 @@ export function DesktopOnlySection({ state, settings, onChange }: Props) {
         <span>{EXTENSIONS_UNAVAILABLE}</span>
       </div>
 
-      <SettingsCard title="Extensions" hint="Enable or disable installed editor extensions. Adding and updating extensions happens in the desktop app.">
+      <SettingsCard title="Extensions" hint="Extensions add languages, and their own programs can add commands, views and tools. Installing, updating and removing extensions happens in the desktop app.">
         {extensions.map((extension) => (
           <SettingsRow key={extension.id} label={extension.id} hint={sourceLabel(extension.source)}>
             <button
@@ -66,10 +66,15 @@ export function DesktopOnlySection({ state, settings, onChange }: Props) {
             </button>
           </SettingsRow>
         ))}
-        {extensions.length === 0 ? <p className="settings-note">No extensions installed.</p> : null}
+        {extensions.length === 0 ? <p className="settings-note">No extensions yet.</p> : null}
+        <p className="settings-note">Install, update and remove happen in the desktop app.</p>
       </SettingsCard>
 
-      <SettingsCard title="Server runtimes" hint="Language servers found by the runtime. Their programs run on the machine that hosts the runtime.">
+      <SettingsCard title="Machine views" hint="Machine views show desktop apps and their windows. They need the Krad desktop app and are unavailable in this browser.">
+        <p className="settings-note">No machine views in this browser.</p>
+      </SettingsCard>
+
+      <SettingsCard title="Server runtimes" hint="What language servers run on, such as Node.js. Installing a missing one or pointing to your own copy happens in the desktop app.">
         {servers.map((server) => (
           <SettingsRow key={`${server.environment}:${server.package}`} label={server.package} hint={server.root}>
             <span className="settings-note">
@@ -80,7 +85,7 @@ export function DesktopOnlySection({ state, settings, onChange }: Props) {
         {servers.length === 0 ? <p className="settings-note">No language servers running.</p> : null}
       </SettingsCard>
 
-      <SettingsCard title="Toolchains" hint="Toolchain handoff needs the desktop app to run terminal programs.">
+      <SettingsCard title="Toolchains" hint="New terminals of a group run the activation of the toolchain the editor uses for the group's folder. A group can override this from its menu. Handoff needs the desktop app to run terminal programs.">
         <SelectRow
           label="Activation"
           value={settings.toolchain_activation ?? "off"}

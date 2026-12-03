@@ -27,6 +27,7 @@ export function ViewRouter({
   checking,
   onCheck,
   onClose,
+  onSettingsDirty,
   onOpenCloud,
   onOpenCloudView,
   onOpenReviewView,
@@ -46,6 +47,7 @@ export function ViewRouter({
   checking: boolean;
   onCheck: () => void;
   onClose: () => void;
+  onSettingsDirty: (dirty: boolean) => void;
   onOpenCloud: (session: CloudSession) => void;
   onOpenCloudView: () => void;
   onOpenReviewView: () => void;
@@ -79,6 +81,7 @@ export function ViewRouter({
         onClose={onClose}
         onOpenCloud={onOpenCloudView}
         onOpenReview={onOpenReviewView}
+        onDirtyChange={onSettingsDirty}
       />
     );
   }

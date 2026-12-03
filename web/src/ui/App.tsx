@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AttentionTarget } from "../protocol/AttentionTarget";
+import type { FileOpening } from "../protocol/FileOpening";
 import { RuntimeClient } from "../runtime/client";
 import { registerWorker } from "../runtime/push";
 import { ARCHIVE_NO_GROUP_TEXT } from "../state/archive";
 import { dismissAttentionCommand, seenAttentionCommand } from "../state/commands/attention";
+import { indexFilesCommand } from "../state/commands/files";
 import { checkHarnessHealthCommand } from "../state/commands/health";
 import { selectSessionCommand } from "../state/commands/sessions";
 import { saveSettingsCommand } from "../state/commands/settings";
@@ -12,6 +14,7 @@ import { CHECKED_HARNESSES, healthCheckFor, healthPlaceOf } from "../state/healt
 import { listedEnvironment, nextJump, reachableSpots } from "../state/jump";
 import { isMacPlatform, TOGGLE_PANEL_EVENT } from "../state/keymap";
 import type { PaletteCommand } from "../state/palette";
+import { readSidebarCollapsed, writeSidebarCollapsed } from "../state/shellPrefs";
 import {
   environmentNames,
   placedSession,
@@ -28,14 +31,16 @@ import { createHelperTerminal } from "./cloud/helperTerminal";
 import { DialogHost } from "./dialogs/DialogHost";
 import { HarnessOnboardingSheet } from "./health/HarnessOnboardingSheet";
 import { useHarnessOnboarding } from "./health/useHarnessOnboarding";
-import { CommandPalette } from "./palette/CommandPalette";
+import { CommandPalette, type PaletteMode } from "./palette/CommandPalette";
 import { Pairing } from "./pairing/Pairing";
 import { sendCommand, warn } from "./primitives/send";
-import { SessionArea } from "./session/SessionArea";
+import { SessionArea, type QuickOpenRequest } from "./session/SessionArea";
+import { useSettingsGuard } from "./settings/useSettingsGuard";
 import { pairingCodeFromHash } from "./shell/address";
 import { Backdrop } from "./shell/Backdrop";
 import { SESSIONS_LABEL, shellClass, shellLabel, type ShellSectionView, type ShellView } from "./shell/shellViews";
 import { TopBar } from "./shell/TopBar";
+import { useBackdropImage } from "./shell/useBackdropImage";
 import { useGlobalShortcuts } from "./shell/useGlobalShortcuts";
 import { useSelected } from "./shell/useSelected";
 import { useWide } from "./shell/useWide";
@@ -57,9 +62,17 @@ export function App() {
   const [selected, setSelected] = useSelected();
   const [picked, setPicked] = useState<number>();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [paletteMode, setPaletteMode] = useState<PaletteMode>("all");
+  const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
   const [view, setView] = useState<ShellView>("sessions");
   const [archiveGroup, setArchiveGroup] = useState<number>();
+  const settingsGuard = useSettingsGuard();
+  const [fileIndex, setFileIndex] = useState<{ root: string; files: string[] }>();
+  const [indexing, setIndexing] = useState(false);
+  const [fileProblem, setFileProblem] = useState<string>();
+  const [fileRequest, setFileRequest] = useState<QuickOpenRequest>();
+  const quickRequest = useRef(0);
+  const backdrop = useBackdropImage();
 
   useEffect(() => {
     registerWorker((url) => {
@@ -108,35 +121,74 @@ export function App() {
     (harness) => healthCheckFor(localView?.health ?? [], healthPlace, harness)?.state === "checking",
   );
   const onboarding = useHarnessOnboarding(store, state);
+  const indexRoot = selected?.runtime === LOCAL ? groupRoot : undefined;
+  const paletteFiles = fileIndex && fileIndex.root === indexRoot ? fileIndex.files : [];
+
+  useEffect(() => {
+    if (!paletteOpen || !selected || !indexRoot) {
+      setIndexing(false);
+      setFileProblem(undefined);
+      return;
+    }
+    let live = true;
+    setIndexing(true);
+    setFileProblem(undefined);
+    store
+      .ask(selected.runtime, indexFilesCommand(selected.environment, indexRoot))
+      .then((answer) => {
+        if (!live) return;
+        if (answer.kind === "indexed") setFileIndex({ root: indexRoot, files: answer.files });
+        else setFileProblem("The files could not be listed.");
+      })
+      .catch(() => {
+        if (live) setFileProblem("The files could not be listed.");
+      })
+      .finally(() => {
+        if (live) setIndexing(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [paletteOpen, selected, indexRoot, store]);
 
   useGlobalShortcuts({
     enabled: paired,
     mac,
     paletteOpen,
-    onPalette: () => setPaletteOpen((open) => !open),
+    onPalette: palette,
+    onQuickOpen: quickOpen,
     onDismiss: () => setPaletteOpen(false),
     onJump: jump,
     onNewSession: newSession,
     onSettings: () => setView("settings"),
     onView: toggleView,
     onTab: pickTab,
-    onSidebar: () => {
-      if (wide) setCollapsed((value) => !value);
-      else open(undefined);
-    },
+    onSidebar: toggleSidebar,
   });
 
   if (status.status === "refused" || linked !== undefined || !paired) {
     return (
       <>
-        <Backdrop settings={settings} />
+        <Backdrop settings={settings} image={backdrop.image} />
         <Pairing status={status} />
         <ToastStack lifetime={toastLifetime} placement={toastPlacement} />
       </>
     );
   }
 
-  function open(next: SessionPlace | undefined, terminal?: number) {
+  async function leaveSettings(next: ShellView): Promise<boolean> {
+    if (view !== "settings" || next === "settings") return true;
+    return settingsGuard.confirm();
+  }
+
+  async function goTo(next: ShellView): Promise<boolean> {
+    if (!(await leaveSettings(next))) return false;
+    setView(next);
+    return true;
+  }
+
+  async function open(next: SessionPlace | undefined, terminal?: number) {
+    if (!(await leaveSettings("sessions"))) return;
     setPicked(terminal);
     if (next) sendCommand(store, next.runtime, selectSessionCommand(next.environment, next.session));
     setSelected(next);
@@ -151,6 +203,35 @@ export function App() {
     }
     setEnvironment(listedEnvironment(state, runtime, target.environment));
     open({ runtime, environment: target.environment, session: session.id }, target.terminal);
+  }
+
+  function palette() {
+    setPaletteMode("all");
+    setPaletteOpen((open) => !open);
+  }
+
+  function quickOpen() {
+    setPaletteMode("files");
+    setPaletteOpen(true);
+  }
+
+  function toggleSidebar() {
+    if (!wide) {
+      open(undefined);
+      return;
+    }
+    setCollapsed((value) => {
+      writeSidebarCollapsed(!value);
+      return !value;
+    });
+  }
+
+  async function requestFile(path: string, opening: FileOpening) {
+    if (!selected) return;
+    if (!(await leaveSettings("sessions"))) return;
+    quickRequest.current += 1;
+    setView("sessions");
+    setFileRequest({ path, opening, nonce: quickRequest.current, onDone: () => setFileRequest(undefined) });
   }
 
   function jump() {
@@ -172,10 +253,11 @@ export function App() {
     startSession(store, state, current, group, open);
   }
 
-  function pickTab(slot: number) {
+  async function pickTab(slot: number) {
     if (!found) return;
     const node = sessionNodes(found.environment, found.session)[slot - 1];
     if (!node) return;
+    if (!(await leaveSettings("sessions"))) return;
     setPicked(node.id);
     setView("sessions");
   }
@@ -185,7 +267,8 @@ export function App() {
     sendCommand(store, LOCAL, checkHarnessHealthCommand(current, groupRoot));
   }
 
-  function openHealth() {
+  async function openHealth() {
+    if (!(await leaveSettings("health"))) return;
     setView("health");
     checkHealth();
   }
@@ -198,26 +281,29 @@ export function App() {
     sendCommand(store, LOCAL, saveSettingsCommand({ ...settings, plan_usage: { ...plan, indicator } }));
   }
 
-  function openArchive(group?: number) {
+  async function openArchive(group?: number) {
     const target = group ?? foundHere?.session.group ?? undefined;
     if (target === undefined) {
       pushToast({ level: "warning", text: ARCHIVE_NO_GROUP_TEXT });
       return;
     }
+    if (!(await leaveSettings("archive"))) return;
     setArchiveGroup(target);
     setView("archive");
   }
 
-  function toggleView(next: ShellSectionView) {
+  async function toggleView(next: ShellSectionView) {
     if (next === "archive" && view !== "archive") {
-      openArchive();
+      await openArchive();
       return;
     }
     if (next === "health" && view !== "health") {
-      openHealth();
+      await openHealth();
       return;
     }
-    setView((shown) => (shown === next ? "sessions" : next));
+    const shown = view === next ? "sessions" : next;
+    if (!(await leaveSettings(shown))) return;
+    setView(shown);
   }
 
   function openVariantTerminal(terminal: number) {
@@ -232,19 +318,19 @@ export function App() {
 
   const helperTerminal = createHelperTerminal({ store, state, selected, current, open });
 
-  function runCommand(command: PaletteCommand) {
+  async function runCommand(command: PaletteCommand) {
     if (command === "new-session") newSession();
     else if (command === "next-attention") jump();
     else if (command === "toggle-panel") dispatchEvent(new Event(TOGGLE_PANEL_EVENT));
-    else if (command === "review") setView("review");
-    else if (command === "archive") openArchive();
-    else if (command === "notes") setView("notes");
+    else if (command === "review") await goTo("review");
+    else if (command === "archive") await openArchive();
+    else if (command === "notes") await goTo("notes");
     else if (command === "toggle-usage") toggleUsage();
-    else if (command === "harness-health") openHealth();
-    else if (command === "cloud") setView("cloud");
-    else if (command === "variants") setView("variants");
-    else if (command === "kraddies") setView("kraddies");
-    else if (command === "settings") setView("settings");
+    else if (command === "harness-health") await openHealth();
+    else if (command === "cloud") await goTo("cloud");
+    else if (command === "variants") await goTo("variants");
+    else if (command === "kraddies") await goTo("kraddies");
+    else if (command === "settings") await goTo("settings");
   }
 
   const context = view === "sessions" ? (found?.session.name ?? current ?? SESSIONS_LABEL) : shellLabel(view);
@@ -254,17 +340,21 @@ export function App() {
 
   return (
     <div className="window">
-      <Backdrop settings={settings} />
+      <Backdrop settings={settings} image={backdrop.image} />
       <TopBar
         context={context}
         status={status}
         attentionCount={spots.length}
         onJump={jump}
         collapsed={collapsed}
-        onCollapse={() => setCollapsed((value) => !value)}
+        onCollapse={toggleSidebar}
         view={view}
         onView={toggleView}
         wide={wide}
+        backdropImage={backdrop.image}
+        onBackdropChoose={backdrop.choose}
+        onBackdropClear={backdrop.clear}
+        onPanel={() => dispatchEvent(new Event(TOGGLE_PANEL_EVENT))}
       />
       <div className={`shell ${shellClass(view, selected !== undefined)}${collapsed ? " sidebar-collapsed" : ""}`}>
         {current && (
@@ -299,10 +389,11 @@ export function App() {
             place={healthPlace}
             checking={healthChecking}
             onCheck={checkHealth}
-            onClose={() => setView("sessions")}
-            onOpenCloud={(session) => open(cloudSessionPlace(session))}
-            onOpenCloudView={() => setView("cloud")}
-            onOpenReviewView={() => setView("review")}
+            onClose={() => void goTo("sessions")}
+            onSettingsDirty={settingsGuard.setDirty}
+            onOpenCloud={(session) => void open(cloudSessionPlace(session))}
+            onOpenCloudView={() => void goTo("cloud")}
+            onOpenReviewView={() => void goTo("review")}
             onHelperTerminal={helperTerminal}
             onVariantTerminal={openVariantTerminal}
           />
@@ -315,21 +406,28 @@ export function App() {
             onPick={setPicked}
             onBack={() => open(undefined)}
             wide={wide}
+            quickOpen={fileRequest}
           />
         )}
       </div>
       <UsageBar store={store} view={localView} environment={current} />
       <CommandPalette
         open={paletteOpen}
+        mode={paletteMode}
         state={state}
         selected={selected}
         mac={mac}
+        files={paletteFiles}
+        root={indexRoot ?? ""}
+        indexing={indexing}
+        fileProblem={fileProblem}
         onClose={() => setPaletteOpen(false)}
         onOpen={(place, terminal) => {
           if (place) setEnvironment(place.environment);
           open(place, terminal);
         }}
         onCommand={runCommand}
+        onFile={requestFile}
       />
       <ToastStack lifetime={toastLifetime} placement={toastPlacement} />
       <DelegationInbox />

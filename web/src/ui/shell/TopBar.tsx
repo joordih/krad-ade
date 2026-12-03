@@ -1,11 +1,13 @@
 import type { ConnectionStatus } from "../../runtime/client";
 import { connectionCopy } from "../pairing/pairingState";
 import { Icon } from "../primitives/Icon";
+import { BackdropMenu } from "./BackdropMenu";
 import { SHELL_SECTIONS, type ShellSectionView, type ShellView } from "./shellViews";
 
 const ATTENTION_TITLE = "Jump to what needs attention";
 const HIDE_SIDEBAR = "Hide sidebar";
 const SHOW_SIDEBAR = "Show sidebar";
+const TOGGLE_PANEL_TITLE = "Files and terminals";
 
 export function TopBar({
   context,
@@ -17,6 +19,10 @@ export function TopBar({
   view,
   onView,
   wide,
+  backdropImage,
+  onBackdropChoose,
+  onBackdropClear,
+  onPanel,
 }: {
   context: string;
   status: ConnectionStatus;
@@ -27,6 +33,10 @@ export function TopBar({
   view: ShellView;
   onView: (view: ShellSectionView) => void;
   wide: boolean;
+  backdropImage?: string;
+  onBackdropChoose: (file: File) => void;
+  onBackdropClear: () => void;
+  onPanel: () => void;
 }) {
   const connection = connectionCopy(status);
   const sidebarTitle = collapsed ? SHOW_SIDEBAR : HIDE_SIDEBAR;
@@ -59,6 +69,18 @@ export function TopBar({
             <span className="attention-badge">{attentionCount}</span>
           </button>
         )}
+        {view === "sessions" && (
+          <button
+            className="top-button"
+            type="button"
+            title={TOGGLE_PANEL_TITLE}
+            aria-label={TOGGLE_PANEL_TITLE}
+            onClick={onPanel}
+          >
+            <Icon name="sidebar-right" size="sm" />
+          </button>
+        )}
+        <BackdropMenu image={backdropImage} wide={wide} onChoose={onBackdropChoose} onClear={onBackdropClear} />
         {SHELL_SECTIONS.map((section) => {
           const active = view === section.view;
           const title = active ? section.close : section.open;

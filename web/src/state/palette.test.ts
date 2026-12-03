@@ -5,20 +5,32 @@ import type { TerminalGroup } from "../protocol/TerminalGroup";
 import type { TerminalNode } from "../protocol/TerminalNode";
 import { EMPTY_VIEW } from "./runtimeView";
 import {
+  absoluteFilePath,
   activeEntry,
   clamped,
   commandEntries,
   EMPTY_PALETTE_STATE,
   entryScore,
+  fileEntries,
   filterEntries,
   groupEntries,
   moved,
   paletteEntries,
   paletteRows,
+  PALETTE_FILE_LIMIT,
+  PALETTE_RECENT_KEY,
+  PALETTE_RECENT_LIMIT,
+  parsePaletteQuery,
+  parseRecent,
+  readRecent,
+  relativeFilePath,
+  rememberRecent,
   resetPalette,
   sessionEntries,
   tabEntries,
   typed,
+  withRecents,
+  writeRecent,
   type PaletteEntry,
 } from "./palette";
 import type { AppState } from "./store";
@@ -199,6 +211,79 @@ describe("palette entries", () => {
     expect(entries.map((item) => item.icon)).toEqual(["bubble-chat", "computer-terminal-01", "file-01", "plug-socket"]);
     expect(entries[0]?.action).toEqual({ kind: "tab", runtime: "local", environment: "main", session: 1, terminal: 1 });
     expect(tabEntries(state, undefined)).toEqual([]);
+  });
+
+  it("filters files by relative path and opens the absolute path", () => {
+    const files = fileEntries(["src/main.ts", "README.md", "src/app/main.ts"], "/work/repo");
+    expect(files.map((item) => item.title)).toEqual(["src/main.ts", "README.md", "src/app/main.ts"]);
+    expect(files[0]?.subtitle).toBe("src");
+    expect(files[1]?.subtitle).toBeUndefined();
+    expect(files[0]?.action).toEqual({ kind: "file", path: "/work/repo/src/main.ts" });
+    expect(filterEntries(files, "app/main").map((item) => item.title)).toEqual(["src/app/main.ts"]);
+    expect(filterEntries(files, "readme").map((item) => item.title)).toEqual(["README.md"]);
+    expect(absoluteFilePath("/work/repo", "src/main.ts")).toBe("/work/repo/src/main.ts");
+    expect(absoluteFilePath("/work/repo", "/other/main.ts")).toBe("/other/main.ts");
+    expect(relativeFilePath("/work/repo/src/main.ts", "/work/repo")).toBe("src/main.ts");
+    expect(relativeFilePath("/other/main.ts", "/work/repo")).toBe("/other/main.ts");
+  });
+
+  it("parses scoping prefixes and keeps the quick-open fallback", () => {
+    expect(parsePaletteQuery(">open settings")).toEqual({ scope: "commands", query: "open settings", explicit: true });
+    expect(parsePaletteQuery("@palette")).toEqual({ scope: "sessions", query: "palette", explicit: true });
+    expect(parsePaletteQuery("?src")).toEqual({ scope: "files", query: "src", explicit: true });
+    expect(parsePaletteQuery("plain")).toEqual({ scope: "all", query: "plain", explicit: false });
+    expect(parsePaletteQuery("", "files")).toEqual({ scope: "files", query: "", explicit: false });
+  });
+
+  it("limits groups to the scoped sections and caps files", () => {
+    const files = Array.from({ length: PALETTE_FILE_LIMIT + 5 }, (_, index) => `src/file-${index}.ts`);
+    const entries = [...commandEntries(), entry("s1", "Session"), { ...entry("t1", "Tab"), section: "tabs" as const }, ...fileEntries(files, "/work")];
+    expect(groupEntries(entries, "", "files").map((group) => group.section)).toEqual(["files"]);
+    expect(groupEntries(entries, "", "files")[0]?.items).toHaveLength(PALETTE_FILE_LIMIT);
+    expect(groupEntries(entries, "", "sessions").map((group) => group.section)).toEqual(["sessions", "tabs"]);
+    expect(groupEntries(entries, "", "commands").map((group) => group.section)).toEqual(["commands"]);
+    expect(groupEntries(entries, "", "all").map((group) => group.section)).toEqual(["commands", "sessions", "tabs"]);
+    expect(groupEntries(entries, "file-1", "all").map((group) => group.section)).toEqual(["files"]);
+  });
+
+  it("remembers recent items in order, without duplicates and within the cap", () => {
+    expect(rememberRecent(["a", "b"], "b")).toEqual(["b", "a"]);
+    const ids = Array.from({ length: PALETTE_RECENT_LIMIT + 2 }, (_, index) => `id-${index}`);
+    expect(rememberRecent(ids, "new")).toHaveLength(PALETTE_RECENT_LIMIT);
+    expect(rememberRecent(ids, "new")[0]).toBe("new");
+  });
+
+  it("stores recent ids safely and retags the matching entries", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        values.set(key, value);
+      },
+    };
+    const entries = [...commandEntries(), entry("s1", "Session"), { ...entry("t1", "Tab"), section: "tabs" as const }];
+    writeRecent(["s1", "command/new-session"], storage);
+    expect(values.get(PALETTE_RECENT_KEY)).toBe('["s1","command/new-session"]');
+    expect(readRecent(storage)).toEqual(["s1", "command/new-session"]);
+    expect(withRecents(entries, ["s1", "command/new-session"]).map((item) => [item.id, item.section])).toEqual([
+      ["s1", "recent"],
+      ["command/new-session", "recent"],
+      ["command/next-attention", "commands"],
+      ["command/toggle-panel", "commands"],
+      ["command/review", "commands"],
+      ["command/archive", "commands"],
+      ["command/notes", "commands"],
+      ["command/toggle-usage", "commands"],
+      ["command/harness-health", "commands"],
+      ["command/cloud", "commands"],
+      ["command/variants", "commands"],
+      ["command/kraddies", "commands"],
+      ["command/settings", "commands"],
+      ["t1", "tabs"],
+    ]);
+    expect(parseRecent("{oops")).toEqual([]);
+    expect(parseRecent('["a",1,"b"]')).toEqual(["a", "b"]);
+    expect(readRecent({ getItem: () => { throw new Error("blocked"); } })).toEqual([]);
   });
 
   it("concatenates commands, sessions and open tabs", () => {

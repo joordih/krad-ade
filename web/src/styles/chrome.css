@@ -7,6 +7,14 @@
   background: linear-gradient(135deg, var(--krad-backdrop-from), var(--krad-backdrop-to));
 }
 
+.backdrop-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .backdrop-surface {
   position: absolute;
   inset: 0;
@@ -73,6 +81,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.top-menu {
+  display: inline-flex;
+}
+
+.top-file {
+  display: none;
 }
 
 .top-actions {

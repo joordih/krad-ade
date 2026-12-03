@@ -142,6 +142,11 @@ export function settingsDirty(saved: Settings, draft: Settings): boolean {
   return canonical(saved) !== canonical(draft);
 }
 
+export async function confirmLeaveSettings(dirty: boolean, ask: () => Promise<boolean>): Promise<boolean> {
+  if (!dirty) return true;
+  return ask();
+}
+
 export function resetSettings(saved: Settings): Settings {
   return saved;
 }

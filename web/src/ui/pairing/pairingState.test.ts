@@ -7,10 +7,14 @@ import {
   FORGETTING_ACTION,
   FORGET_ACTION,
   PAIR_ACTION,
+  PAIRING_ACCESS_DETAIL,
+  PAIRING_ACCESS_TITLE,
   PAIRING_ACTION,
   PAIRING_CODE_LENGTH,
   PAIRING_HINT,
+  PAIRING_PERMISSIONS,
   PAIRING_TITLE,
+  pairingNote,
   RETRY_ACTION,
   THROTTLED_DETAIL,
   UNKNOWN_CODE_DETAIL,
@@ -118,5 +122,26 @@ describe("pairing copy", () => {
     expect(CLEAR_ACTION).toBe("Clear");
     expect(FORGET_ACTION).toBe("Forget this browser");
     expect(FORGETTING_ACTION).toBe("Forgetting…");
+    expect(PAIRING_ACCESS_TITLE).toBe("What this browser can do");
+    expect(PAIRING_ACCESS_DETAIL).toBe(
+      "This browser can read sessions, answer agents and drive terminals. It cannot administer this computer.",
+    );
+    expect(PAIRING_PERMISSIONS).toEqual(["Read sessions", "Answer agents", "Drive terminals"]);
+  });
+
+  it("explains each connection state beyond the status pill", () => {
+    expect(pairingNote(OPEN)).toBe(
+      "This browser stays paired until you forget it here or in Settings, Cloud runners, Web access.",
+    );
+    expect(pairingNote({ status: "connecting" })).toBe("Checking whether this browser is already paired…");
+    expect(pairingNote({ status: "waiting", retryInMs: 1000 })).toBe(
+      "The computer is not reachable right now. This page keeps trying.",
+    );
+    expect(pairingNote({ status: "closed" })).toBe(
+      "The computer is not reachable. It may be asleep or web access may be off.",
+    );
+    expect(pairingNote({ status: "refused", code: "pairing", message: "no" })).toBe(
+      "The computer refused this browser. Make a new code in Settings, Cloud runners, Web access.",
+    );
   });
 });

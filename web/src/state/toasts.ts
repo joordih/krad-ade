@@ -30,6 +30,26 @@ export type Toasts = {
   shown: readonly Toast[];
 };
 
+export type ToastMenuAction = "copy" | "dismiss" | "dismiss-all" | "move" | "reset";
+
+export type ToastMenuItem = {
+  action: ToastMenuAction;
+  label: string;
+  icon: string;
+};
+
+export const TOAST_MENU_ITEMS: readonly ToastMenuItem[] = [
+  { action: "copy", label: "Copy message", icon: "copy-01" },
+  { action: "dismiss", label: "Dismiss", icon: "cancel-01" },
+  { action: "dismiss-all", label: "Dismiss all", icon: "notification-off-01" },
+  { action: "move", label: "Move notifications", icon: "drag-drop" },
+  { action: "reset", label: "Reset placement", icon: "refresh" },
+];
+
+export function toastMenuItems(): ToastMenuItem[] {
+  return [...TOAST_MENU_ITEMS];
+}
+
 export const TOAST_LIMIT = 5;
 export const TOAST_LIFETIME_MS = 6000;
 export const TOAST_SHORT_MS = 3000;
