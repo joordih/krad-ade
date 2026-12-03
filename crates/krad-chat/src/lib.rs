@@ -35,7 +35,7 @@ pub use antigravity::{
     antigravity_conversation_in, antigravity_conversations_in, antigravity_models,
     antigravity_subagent_file, antigravity_subagents, antigravity_transcript_file,
     antigravity_turn_state, read_antigravity_subagent, read_antigravity_transcript,
-    AntigravityError, AntigravitySubagent,
+    read_antigravity_usage, AntigravityError, AntigravitySubagent,
 };
 pub use codex::{codex_models, read_codex_transcript, read_codex_usage, CodexError};
 pub use control::{

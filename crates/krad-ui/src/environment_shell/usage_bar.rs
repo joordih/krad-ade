@@ -3,7 +3,10 @@ mod view;
 
 use gpui_kit::{AppContext as _, Context, Task};
 use krad_agents::AgentStatus;
-use krad_chat::{read_claude_usage, read_codex_usage, read_opencode_usage, OpencodeServer, Runner};
+use krad_chat::{
+    read_antigravity_usage, read_claude_usage, read_codex_usage, read_opencode_usage,
+    OpencodeServer, Runner,
+};
 use krad_domain::{
     AgentPreset, Host, LimitAlert, PlanUsage, UsageBudget, UsageCadence, UsageFailure,
     UsageIndicator, UsageReading, UsageSchedule, UsageTrigger, UsageWindow, WindowSpan,
@@ -22,10 +25,11 @@ use model::UsageNote;
 pub(super) use view::USAGE_BAR_H;
 
 const USAGE_TICK: Duration = Duration::from_secs(30);
-const USAGE_HARNESSES: [AgentPreset; 3] = [
+const USAGE_HARNESSES: [AgentPreset; 4] = [
     AgentPreset::ClaudeCode,
     AgentPreset::Codex,
     AgentPreset::Opencode,
+    AgentPreset::Antigravity,
 ];
 const STATUSLINE_HARNESS: AgentPreset = AgentPreset::ClaudeCode;
 const OPENCODE_FAILED_TEXT: &str = "The opencode server did not start";
@@ -57,6 +61,7 @@ enum UsageSource {
     Claude(Runner, PathBuf),
     Codex(Runner, PathBuf),
     Opencode(Arc<OpencodeServer>),
+    Antigravity(Runner, PathBuf),
 }
 
 pub(super) fn tracks_plan_usage(harness: AgentPreset) -> bool {
@@ -66,7 +71,7 @@ pub(super) fn tracks_plan_usage(harness: AgentPreset) -> bool {
 fn claims_budget(source: &UsageSource, budget: &UsageBudget, now: Instant) -> bool {
     match source {
         UsageSource::Claude(..) => budget.try_spend(now, UsageCadence::of(AgentPreset::ClaudeCode)),
-        UsageSource::Codex(..) | UsageSource::Opencode(_) => true,
+        UsageSource::Codex(..) | UsageSource::Opencode(_) | UsageSource::Antigravity(..) => true,
     }
 }
 
@@ -76,6 +81,7 @@ impl UsageSource {
             Self::Claude(runner, cwd) => read_claude_usage(&runner, &cwd),
             Self::Codex(runner, cwd) => read_codex_usage(&runner, &cwd),
             Self::Opencode(server) => read_opencode_usage(&server),
+            Self::Antigravity(runner, cwd) => read_antigravity_usage(&runner, &cwd),
         }
     }
 }
@@ -248,10 +254,10 @@ impl EnvironmentShell {
             AgentPreset::Opencode => self.opencode_usage_source(link, cx),
             AgentPreset::ClaudeCode => self.runner_source(link, harness, UsageSource::Claude),
             AgentPreset::Codex => self.runner_source(link, harness, UsageSource::Codex),
-            AgentPreset::Antigravity
-            | AgentPreset::Gateway
-            | AgentPreset::Shell
-            | AgentPreset::Acp(_) => SourceState::Waiting(UsageNote::HostNotReady),
+            AgentPreset::Antigravity => self.runner_source(link, harness, UsageSource::Antigravity),
+            AgentPreset::Gateway | AgentPreset::Shell | AgentPreset::Acp(_) => {
+                SourceState::Waiting(UsageNote::HostNotReady)
+            }
         }
     }
 
@@ -389,6 +395,15 @@ mod tests {
         assert!(claims_budget(&claude(), &budget, later));
     }
     use krad_domain::ResetTime;
+
+    #[test]
+    fn an_antigravity_chat_over_acp_tracks_the_plan_usage_of_agy() {
+        let acp_chat = "antigravity".parse().map(AgentPreset::Acp);
+        assert_eq!(
+            acp_chat.map(|chat| tracks_plan_usage(chat.adapted_harness())),
+            Ok(true)
+        );
+    }
 
     #[test]
     fn the_statusline_reports_the_five_hour_and_weekly_windows_it_carries() {
