@@ -44,7 +44,7 @@ import { applyChange, ordered, withEnvironment } from "./environments";
 import { applyFolderChanged, withFileDiagnostics, withListing, type FileDiagnosticMap, type FolderListings } from "./files";
 import { sameHost, withGitRead } from "./git";
 import { applyHealth, EMPTY_HEALTH, healthFromSnapshot, type Health } from "./health";
-import { kraddieKey } from "./kraddies";
+import { kraddieKey, memoryOwnerKey } from "./kraddies";
 import { applyUsage, EMPTY_USAGE, usageFromSnapshot, type Usage } from "./usage";
 import { applyCodeHostLogin, applyReviewAnswer, EMPTY_REVIEW, reviewKey, type ReviewState } from "./review";
 
@@ -140,6 +140,14 @@ function withKraddies(view: RuntimeView, change: (known: KraddieState[]) => Krad
   if (!view.snapshot) return view;
   const kraddies = view.snapshot.kraddies;
   return { ...view, snapshot: { ...view.snapshot, kraddies: { ...kraddies, kraddies: change(kraddies.kraddies) } } };
+}
+
+function withDigests(view: RuntimeView, owner: Snapshot["kraddies"]["digests"][number]["owner"], book: Snapshot["kraddies"]["digests"][number]["book"]): RuntimeView {
+  if (!view.snapshot) return view;
+  const kraddies = view.snapshot.kraddies;
+  const key = memoryOwnerKey(owner);
+  const digests = kraddies.digests.filter((known) => memoryOwnerKey(known.owner) !== key);
+  return { ...view, snapshot: { ...view.snapshot, kraddies: { ...kraddies, digests: [...digests, { owner, book }] } } };
 }
 
 function changeChat(view: RuntimeView, chat: AgentRef, change: (known: ChatView) => ChatView): RuntimeView {
@@ -281,6 +289,8 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
       ]);
     case "kraddie_removed":
       return withKraddies(view, (known) => known.filter((state) => kraddieKey(state) !== kind.kraddie));
+    case "digests_changed":
+      return withDigests(view, kind.owner, kind.book);
     case "chat_opened":
     case "chat_state":
       return changeChat(view, kind.chat, (chat) => ({ ...chat, state: kind.state }));

@@ -230,10 +230,11 @@ export function App() {
     else if (command === "harness-health") openHealth();
     else if (command === "cloud") setView("cloud");
     else if (command === "variants") setView("variants");
+    else if (command === "kraddies") setView("kraddies");
   }
 
   const context = view === "sessions" ? (found?.session.name ?? current ?? SESSIONS_LABEL) : shellLabel(view);
-  const overlaid = view !== "sessions" && (view === "health" || view === "cloud" || current !== undefined);
+  const overlaid = view !== "sessions" && (view === "health" || view === "cloud" || view === "kraddies" || current !== undefined);
 
   return (
     <div className="window">

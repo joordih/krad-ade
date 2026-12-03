@@ -1,4 +1,4 @@
-export type ShellView = "sessions" | "review" | "archive" | "notes" | "health" | "cloud" | "variants";
+export type ShellView = "sessions" | "review" | "archive" | "notes" | "health" | "cloud" | "variants" | "kraddies";
 
 export type ShellSectionView = Exclude<ShellView, "sessions">;
 
@@ -54,6 +54,13 @@ export const SHELL_SECTIONS: readonly ShellSection[] = [
     open: "Compare variants",
     close: "Close variants",
     icon: "workflow-square-10",
+  },
+  {
+    view: "kraddies",
+    label: "Kraddies",
+    open: "Kraddies and automations",
+    close: "Close Kraddies",
+    icon: "kraddie",
   },
 ];
 

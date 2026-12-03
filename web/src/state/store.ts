@@ -44,6 +44,7 @@ export class AppStore {
     });
     local.onFeed((feed) => {
       this.handleCloudEvent(feed);
+      this.handleKraddieEvent(feed);
       if (feed.feed === "event" && feed.kind.type === "settings_changed") reloadTheme();
       if (feed.feed === "event" && feed.kind.type === "problem") pushProblem(feed.kind);
       this.announce(LOCAL, feed);
@@ -104,6 +105,15 @@ export class AppStore {
     this.send(LOCAL, answerCloudPatchCommand(draft, answer)).catch((error: unknown) =>
       pushToast({ level: "error", text: messageOf(error) }),
     );
+  }
+
+  private handleKraddieEvent(feed: Feed): void {
+    if (feed.feed !== "event") return;
+    const kind = feed.kind;
+    if (kind.type === "kraddie_not_saved") pushToast({ level: "error", text: kind.error });
+    if (kind.type === "kraddie_run_failed") {
+      pushToast({ level: "error", text: `${kind.task}: ${kind.reason}` });
+    }
   }
 
   private handleCloudEvent(feed: Feed): void {
@@ -188,6 +198,7 @@ export class AppStore {
       this.runners.set(key, client);
       delegations.bind(key, client);
       client.onFeed((feed) => {
+        this.handleKraddieEvent(feed);
         if (feed.feed === "event" && feed.kind.type === "problem") pushProblem(feed.kind);
         this.announce(key, feed);
         this.setView(key, applyFeed(this.view(key), feed));

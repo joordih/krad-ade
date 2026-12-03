@@ -430,3 +430,43 @@ describe("cloud events", () => {
     expect(view.cloud.opened).toMatchObject({ environment: "main", session: 4 });
   });
 });
+
+describe("kraddie events", () => {
+  const empty = (): RuntimeView => ({
+    ...EMPTY_VIEW,
+    snapshot: { kraddies: { kraddies: [], digests: [] } } as never,
+  });
+
+  it("adds, replaces and removes Kraddies by their key", () => {
+    let view = applyEvent(empty(), event({ type: "kraddie_changed", kraddie: { key: "fable", kraddie: { name: "Fable" } } as never }));
+    expect(view.snapshot?.kraddies.kraddies.map((known) => known.key)).toEqual(["fable"]);
+    view = applyEvent(
+      view,
+      event({ type: "kraddie_changed", kraddie: { key: "fable", kraddie: { name: "Fable II" } } as never }, 2),
+    );
+    expect(view.snapshot?.kraddies.kraddies).toHaveLength(1);
+    expect(view.snapshot?.kraddies.kraddies[0]?.kraddie.name).toBe("Fable II");
+    view = applyEvent(view, event({ type: "kraddie_removed", kraddie: "fable" }, 3));
+    expect(view.snapshot?.kraddies.kraddies).toEqual([]);
+  });
+
+  it("keeps each owner's digest book apart", () => {
+    const book = [
+      {
+        id: 1,
+        chat: { environment: "main", session: 1, terminal: 2, title: "Refunds" },
+        written: { secs_since_epoch: 10, nanos_since_epoch: 0 },
+        facts: ["Refunds fail on Safari"],
+        covered: 3,
+        author: "harness" as const,
+      },
+    ];
+    let view = applyEvent(empty(), event({ type: "digests_changed", owner: { kraddie: "fable" }, book }));
+    expect(view.snapshot?.kraddies.digests).toEqual([{ owner: { kraddie: "fable" }, book }]);
+    view = applyEvent(view, event({ type: "digests_changed", owner: "ordinary", book: [] }, 2));
+    expect(view.snapshot?.kraddies.digests).toHaveLength(2);
+    view = applyEvent(view, event({ type: "digests_changed", owner: { kraddie: "fable" }, book: [] }, 3));
+    expect(view.snapshot?.kraddies.digests).toHaveLength(2);
+    expect(view.snapshot?.kraddies.digests.find((owned) => owned.owner !== "ordinary")?.book).toEqual([]);
+  });
+});

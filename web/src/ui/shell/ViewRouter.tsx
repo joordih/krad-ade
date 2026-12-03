@@ -9,6 +9,7 @@ import { HarnessHealthView } from "../health/HarnessHealthView";
 import { NotesView } from "../notes/NotesView";
 import { ReviewView } from "../review/ReviewView";
 import { VariantsView } from "../variants/VariantsView";
+import { KraddiesView } from "../kraddies/KraddiesView";
 import type { ShellView } from "./shellViews";
 
 export function ViewRouter({
@@ -60,6 +61,9 @@ export function ViewRouter({
         onHelperTerminal={onHelperTerminal}
       />
     );
+  }
+  if (view === "kraddies") {
+    return <KraddiesView store={store} state={state} environment={environment} />;
   }
   if (!environment) return null;
   if (view === "archive") {

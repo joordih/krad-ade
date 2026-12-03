@@ -57,7 +57,8 @@
   .shell.at-health .sidebar,
   .shell.at-cloud .sidebar,
   .shell.at-variants .sidebar,
-  .shell.at-notes .sidebar {
+  .shell.at-notes .sidebar,
+  .shell.at-kraddies .sidebar {
     display: none;
   }
   .main {
