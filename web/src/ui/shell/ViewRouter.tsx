@@ -6,10 +6,11 @@ import type { AppState, AppStore } from "../../state/store";
 import { ArchiveView } from "../archive/ArchiveView";
 import { CloudView } from "../cloud/CloudView";
 import { HarnessHealthView } from "../health/HarnessHealthView";
+import { KraddiesView } from "../kraddies/KraddiesView";
 import { NotesView } from "../notes/NotesView";
 import { ReviewView } from "../review/ReviewView";
+import { SettingsView } from "../settings/SettingsView";
 import { VariantsView } from "../variants/VariantsView";
-import { KraddiesView } from "../kraddies/KraddiesView";
 import type { ShellView } from "./shellViews";
 
 export function ViewRouter({
@@ -27,6 +28,8 @@ export function ViewRouter({
   onCheck,
   onClose,
   onOpenCloud,
+  onOpenCloudView,
+  onOpenReviewView,
   onHelperTerminal,
   onVariantTerminal,
 }: {
@@ -44,6 +47,8 @@ export function ViewRouter({
   onCheck: () => void;
   onClose: () => void;
   onOpenCloud: (session: CloudSession) => void;
+  onOpenCloudView: () => void;
+  onOpenReviewView: () => void;
   onHelperTerminal: (label: string, focus?: boolean) => AgentRef | undefined;
   onVariantTerminal: (terminal: number) => void;
 }) {
@@ -64,6 +69,18 @@ export function ViewRouter({
   }
   if (view === "kraddies") {
     return <KraddiesView store={store} state={state} environment={environment} />;
+  }
+  if (view === "settings") {
+    return (
+      <SettingsView
+        store={store}
+        state={state}
+        environment={environment}
+        onClose={onClose}
+        onOpenCloud={onOpenCloudView}
+        onOpenReview={onOpenReviewView}
+      />
+    );
   }
   if (!environment) return null;
   if (view === "archive") {

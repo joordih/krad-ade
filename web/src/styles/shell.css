@@ -58,7 +58,8 @@
   .shell.at-cloud .sidebar,
   .shell.at-variants .sidebar,
   .shell.at-notes .sidebar,
-  .shell.at-kraddies .sidebar {
+  .shell.at-kraddies .sidebar,
+  .shell.at-settings .sidebar {
     display: none;
   }
   .main {

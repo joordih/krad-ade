@@ -168,4 +168,15 @@
   --krad-web-cloud-w: 760px;
   --krad-web-cloud-patch-w: 420px;
   --krad-web-cloud-icon: 30px;
+  --krad-web-settings-w: 1040px;
+  --krad-web-settings-nav-w: 264px;
+  --krad-web-settings-pane-max: 760px;
+  --krad-web-settings-nav-row-min-h: 44px;
+  --krad-web-settings-search-h: 44px;
+  --krad-web-settings-switch-w: 36px;
+  --krad-web-settings-switch-h: 20px;
+  --krad-web-settings-switch-knob: 16px;
+  --krad-web-settings-rule-col: 120px;
+  --krad-web-settings-sound-w: 120px;
+  --krad-web-settings-touch: 44px;
 }

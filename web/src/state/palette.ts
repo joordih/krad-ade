@@ -24,7 +24,8 @@ export type PaletteCommand =
   | "harness-health"
   | "cloud"
   | "variants"
-  | "kraddies";
+  | "kraddies"
+  | "settings";
 
 export type PaletteAction =
   | { kind: "command"; command: PaletteCommand }
@@ -168,6 +169,7 @@ const COMMANDS: ReadonlyArray<{ command: PaletteCommand; title: string; icon: st
   { command: "cloud", title: "Cloud runners and sessions", icon: "cloud", keywords: ["cloud", "runner", "session", "remote", "ssh", "sign-in"] },
   { command: "variants", title: "Compare variants", icon: "workflow-square-10", keywords: ["variants", "compare", "agents", "worktree", "winner"] },
   { command: "kraddies", title: "Kraddies and automations", icon: "kraddie", keywords: ["kraddies", "automations", "routines", "memory", "keepsakes", "schedules"] },
+  { command: "settings", title: "Settings", icon: "settings-02", keywords: ["settings", "preferences", "appearance", "theme", "admin"] },
 ];
 
 export function commandEntries(hints: Partial<Record<PaletteCommand, string>> = {}): PaletteEntry[] {

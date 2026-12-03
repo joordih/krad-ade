@@ -231,10 +231,13 @@ export function App() {
     else if (command === "cloud") setView("cloud");
     else if (command === "variants") setView("variants");
     else if (command === "kraddies") setView("kraddies");
+    else if (command === "settings") setView("settings");
   }
 
   const context = view === "sessions" ? (found?.session.name ?? current ?? SESSIONS_LABEL) : shellLabel(view);
-  const overlaid = view !== "sessions" && (view === "health" || view === "cloud" || view === "kraddies" || current !== undefined);
+  const overlaid =
+    view !== "sessions" &&
+    (view === "health" || view === "cloud" || view === "kraddies" || view === "settings" || current !== undefined);
 
   return (
     <div className="window">
@@ -285,6 +288,8 @@ export function App() {
             onCheck={checkHealth}
             onClose={() => setView("sessions")}
             onOpenCloud={(session) => open(cloudSessionPlace(session))}
+            onOpenCloudView={() => setView("cloud")}
+            onOpenReviewView={() => setView("review")}
             onHelperTerminal={helperTerminal}
             onVariantTerminal={openVariantTerminal}
           />

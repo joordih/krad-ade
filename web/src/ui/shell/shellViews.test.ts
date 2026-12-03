@@ -11,6 +11,7 @@ describe("shell views", () => {
     expect(shellLabel("cloud")).toBe("Cloud");
     expect(shellLabel("variants")).toBe("Variants");
     expect(shellLabel("kraddies")).toBe("Kraddies");
+    expect(shellLabel("settings")).toBe("Settings");
   });
 
   it("gives every section an icon and open/close titles", () => {
@@ -31,5 +32,6 @@ describe("shell views", () => {
     expect(shellClass("cloud", true)).toBe("at-cloud");
     expect(shellClass("variants", true)).toBe("at-variants");
     expect(shellClass("kraddies", true)).toBe("at-kraddies");
+    expect(shellClass("settings", true)).toBe("at-settings");
   });
 });

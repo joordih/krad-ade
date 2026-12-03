@@ -109,6 +109,7 @@ describe("palette grouping", () => {
       "command/cloud",
       "command/variants",
       "command/kraddies",
+      "command/settings",
       "s1",
       "t1",
     ]);
@@ -155,11 +156,13 @@ describe("palette entries", () => {
       "Cloud runners and sessions",
       "Compare variants",
       "Kraddies and automations",
+      "Settings",
     ]);
     expect(entries.map((item) => item.hint)).toEqual([
       "⌘T",
       "⌘⇧J",
       "⌥⌘B",
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -202,6 +205,7 @@ describe("palette entries", () => {
     const state = stateOf([environment("main", [alpha], [session(1, "Palette work", 1, [alpha])], [group(1, "krad-ade")])]);
     const selected = { runtime: "local", environment: "main", session: 1 };
     expect(paletteEntries(state, selected).map((item) => item.section)).toEqual([
+      "commands",
       "commands",
       "commands",
       "commands",
