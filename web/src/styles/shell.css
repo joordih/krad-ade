@@ -53,7 +53,8 @@
   .shell.at-list .main,
   .shell.at-session .sidebar,
   .shell.at-review .sidebar,
-  .shell.at-cloud .sidebar {
+  .shell.at-cloud .sidebar,
+  .shell.at-variants .sidebar {
     display: none;
   }
   .main {

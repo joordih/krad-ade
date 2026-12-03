@@ -46,6 +46,7 @@ import { startSession } from "./sidebar/newSession";
 import { Sidebar } from "./sidebar/Sidebar";
 import { ToastStack } from "./toasts/ToastStack";
 import { UsageBar } from "./usage/UsageBar";
+import { VariantsView } from "./variants/VariantsView";
 import { DelegationInbox } from "./workers/DelegationInbox";
 
 const BUILD = `krad-web-${__KRAD_WEB_VERSION__}`;
@@ -54,9 +55,11 @@ const REVIEW_LABEL = "Review";
 const ARCHIVE_LABEL = "Archive";
 const HEALTH_LABEL = "Harness health";
 const CLOUD_LABEL = "Cloud";
+const VARIANTS_LABEL = "Variants";
 const HELPER_NO_SESSION = "Open a session first";
 const HELPER_PRESET: AgentPreset = "Shell";
-type ShellView = "sessions" | "review" | "archive" | "health" | "cloud";
+const VARIANT_GONE = "That variant is no longer open";
+type ShellView = "sessions" | "review" | "archive" | "health" | "cloud" | "variants";
 
 export function App() {
   const store = useMemo(() => new AppStore(new RuntimeClient({ build: BUILD })), []);
@@ -218,6 +221,7 @@ export function App() {
     setView((shown) => (shown === "review" ? "sessions" : "review"));
   }
 
+<<<<<<< HEAD
   function checkHealth() {
     if (!current) return;
     sendCommand(store, LOCAL, checkHarnessHealthCommand(current, groupRoot));
@@ -267,6 +271,22 @@ export function App() {
     open(cloudSessionPlace(session));
   }
 
+  function toggleVariants() {
+    setView((shown) => (shown === "variants" ? "sessions" : "variants"));
+  }
+
+  function openVariantTerminal(terminal: number) {
+    if (!current) return;
+    const session = terminalSession(state, LOCAL, current, terminal);
+    if (!session) {
+      warn(VARIANT_GONE);
+      return;
+    }
+    open({ runtime: LOCAL, environment: current, session: session.id }, terminal);
+  }
+
+  const canDrive = store.client(LOCAL)?.permissions?.includes("drive") ?? false;
+
   return (
     <div className="window">
       <Backdrop />
@@ -278,9 +298,11 @@ export function App() {
               ? HEALTH_LABEL
               : view === "cloud"
                 ? CLOUD_LABEL
-                : view === "review"
-                  ? REVIEW_LABEL
-                  : (found?.session.name ?? current ?? SESSIONS_LABEL)
+                : view === "variants"
+                  ? VARIANTS_LABEL
+                  : view === "review"
+                    ? REVIEW_LABEL
+                    : (found?.session.name ?? current ?? SESSIONS_LABEL)
         }
         status={status}
         attentionCount={spots.length}
@@ -295,6 +317,8 @@ export function App() {
         onHealth={toggleHealth}
         clouding={view === "cloud"}
         onCloud={toggleCloud}
+        viewingVariants={view === "variants"}
+        onVariants={toggleVariants}
         wide={wide}
       />
       <div
@@ -303,11 +327,13 @@ export function App() {
             ? "at-archive"
             : view === "cloud"
               ? "at-cloud"
-              : view === "review" || view === "health"
-                ? "at-review"
-                : selected
-                  ? "at-session"
-                  : "at-list"
+              : view === "variants"
+                ? "at-variants"
+                : view === "review" || view === "health"
+                  ? "at-review"
+                  : selected
+                    ? "at-session"
+                    : "at-list"
         }${collapsed ? " sidebar-collapsed" : ""}`}
       >
         {current && (
@@ -335,6 +361,15 @@ export function App() {
             environment={current}
             group={archiveGroup}
             onClose={() => setView("sessions")}
+          />
+        ) : view === "variants" && current ? (
+          <VariantsView
+            store={store}
+            state={state}
+            environment={current}
+            group={foundHere?.session.group ?? undefined}
+            canDrive={canDrive}
+            onOpenTerminal={openVariantTerminal}
           />
         ) : view === "review" && current ? (
           <ReviewView
@@ -392,6 +427,7 @@ export function App() {
         onToggleUsage={toggleUsage}
         onHealth={openHealth}
         onCloud={() => setView("cloud")}
+        onVariants={() => setView("variants")}
       />
       <ToastStack lifetime={toastLifetime} />
       <DelegationInbox />

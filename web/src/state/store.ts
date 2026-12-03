@@ -17,6 +17,7 @@ import { delegations } from "./delegations";
 import { answeredPatch, applyFeed, EMPTY_VIEW, prependPage, withBuild, withFolderListing, type RuntimeView } from "./runtimeView";
 import { LOCAL, runnerKey, type RuntimeKey } from "./runtimes";
 import { messageOf, pushProblem, pushToast } from "./toasts";
+import { appEventNotice } from "./variants";
 
 export { LOCAL, runnerKey, type RuntimeKey } from "./runtimes";
 
@@ -45,6 +46,7 @@ export class AppStore {
       this.handleCloudEvent(feed);
       if (feed.feed === "event" && feed.kind.type === "settings_changed") reloadTheme();
       if (feed.feed === "event" && feed.kind.type === "problem") pushProblem(feed.kind);
+      this.announce(LOCAL, feed);
       this.setView(LOCAL, applyFeed(this.view(LOCAL), feed));
       this.reachRunners();
     });
@@ -168,6 +170,15 @@ export class AppStore {
     this.set({ ...this.state, views: { ...this.state.views, [key]: view } });
   }
 
+  private announce(key: RuntimeKey, feed: Feed): void {
+    if (feed.feed !== "event" || feed.kind.type !== "app_event") return;
+    const kind = feed.kind;
+    const view = this.view(key);
+    const runs = view.environments.find((known) => known.name === kind.environment)?.variant_runs?.runs;
+    const notice = appEventNotice(kind.event, runs, view.snapshot?.settings ?? {});
+    if (notice) pushToast(notice);
+  }
+
   private reachRunners(): void {
     const shown = this.view(LOCAL).snapshot?.runners.shown ?? [];
     for (const { runner, state } of shown) {
@@ -178,6 +189,7 @@ export class AppStore {
       delegations.bind(key, client);
       client.onFeed((feed) => {
         if (feed.feed === "event" && feed.kind.type === "problem") pushProblem(feed.kind);
+        this.announce(key, feed);
         this.setView(key, applyFeed(this.view(key), feed));
       });
       client.onStatus((status) => {

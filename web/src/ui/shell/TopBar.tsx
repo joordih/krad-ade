@@ -13,6 +13,8 @@ const HEALTH = "Harness health";
 const CLOSE_HEALTH = "Close harness health";
 const CLOUD = "Cloud runners and sessions";
 const CLOSE_CLOUD = "Close cloud";
+const VARIANTS = "Compare variants";
+const CLOSE_VARIANTS = "Close variants";
 
 export function TopBar({
   context,
@@ -29,6 +31,8 @@ export function TopBar({
   onHealth,
   clouding,
   onCloud,
+  viewingVariants,
+  onVariants,
   wide,
 }: {
   context: string;
@@ -45,6 +49,8 @@ export function TopBar({
   onHealth: () => void;
   clouding: boolean;
   onCloud: () => void;
+  viewingVariants: boolean;
+  onVariants: () => void;
   wide: boolean;
 }) {
   const connection = connectionCopy(status);
@@ -116,6 +122,16 @@ export function TopBar({
           onClick={onCloud}
         >
           <Icon name="cloud" size="sm" />
+        </button>
+        <button
+          className="top-button"
+          type="button"
+          title={viewingVariants ? CLOSE_VARIANTS : VARIANTS}
+          aria-label={viewingVariants ? CLOSE_VARIANTS : VARIANTS}
+          aria-pressed={viewingVariants}
+          onClick={onVariants}
+        >
+          <Icon name="workflow-square-10" size="sm" />
         </button>
         {wide && (
           <button

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../protocol/ChatMessage";
 import type { Event } from "../protocol/Event";
 import type { Snapshot } from "../protocol/Snapshot";
-import { answeredPatch, applyEvent, chatKey, EMPTY_VIEW, prependPage, type RuntimeView } from "./runtimeView";
+import { answeredPatch, applyEvent, chatKey, EMPTY_VIEW, fromSnapshot, prependPage, type RuntimeView } from "./runtimeView";
 import { diagnosticsKey, folderKey } from "./files";
 import { acpSeedKey } from "./acp";
 import { reviewKey } from "./review";
@@ -33,6 +33,55 @@ function opened(): RuntimeView {
     chats: { [chatKey(chat)]: { chat, state: undefined, from: 10, messages: [message("hi", "user")], asks: [], attached: [] } },
   };
 }
+
+describe("variant runs", () => {
+  const runs = {
+    runs: [
+      {
+        id: 1,
+        group: 2,
+        base_root: "/repo",
+        prompt: "Fix refunds",
+        test: null,
+        created_at: { secs_since_epoch: 1, nanos_since_epoch: 0 },
+        variants: [],
+        decision: null,
+        announced_finished: false,
+      },
+    ],
+    next: 2,
+  };
+
+  it("hydrates variant runs from the snapshot", () => {
+    const view = fromSnapshot({
+      seq: 1,
+      environments: [{ name: "main", variant_runs: runs }],
+      chats: [],
+      bus: { asks: [], statuses: [] },
+      attention: { waiting: [], history: [] },
+      usage: { shown: [] },
+      health: { checks: [] },
+    } as never);
+    expect(view.environments[0]?.variant_runs).toEqual(runs);
+  });
+
+  it("replaces variant runs on an environment change", () => {
+    const view = fromSnapshot({
+      seq: 1,
+      environments: [{ name: "main" }],
+      chats: [],
+      bus: { asks: [], statuses: [] },
+      attention: { waiting: [], history: [] },
+      usage: { shown: [] },
+      health: { checks: [] },
+    } as never);
+    const changed = applyEvent(
+      view,
+      event({ type: "environment_changed", environment: "main", changes: [{ change: "variant_runs", runs }] }),
+    );
+    expect(changed.environments[0]?.variant_runs).toEqual(runs);
+  });
+});
 
 describe("chat events", () => {
   it("adds, streams and cuts messages by their absolute index", () => {

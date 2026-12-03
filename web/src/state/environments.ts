@@ -35,6 +35,8 @@ export function applyChange(environment: EnvironmentData, change: EnvironmentCha
       return { ...environment, host: change.host };
     case "archive":
       return { ...environment, archive: change.archive };
+    case "variant_runs":
+      return { ...environment, variant_runs: change.runs };
     default:
       return environment;
   }
