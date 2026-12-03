@@ -215,7 +215,7 @@ fn keep_models(chat: &Chat, models: Vec<ModelOffer>, work: &mut ChatWork<'_>) {
 fn usage_heard(chat: &Chat, news: UsageNews, work: &mut ChatWork<'_>) {
     work.effects.push(ChatEffect::Usage {
         host: chat.place.host.clone(),
-        harness: chat.harness,
+        harness: chat.harness.adapted_harness(),
         news,
     });
 }

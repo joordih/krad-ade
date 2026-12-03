@@ -233,10 +233,10 @@ impl Runtime {
             AgentPreset::Opencode => self.opencode_source(spotted, sited),
             AgentPreset::ClaudeCode => runner_source(sited, broken, UsageSource::Claude),
             AgentPreset::Codex => runner_source(sited, broken, UsageSource::Codex),
-            AgentPreset::Gateway
-            | AgentPreset::Shell
-            | AgentPreset::Acp(_)
-            | AgentPreset::Antigravity => SourceState::Waiting(UsageNote::HostNotReady),
+            AgentPreset::Antigravity => runner_source(sited, broken, UsageSource::Antigravity),
+            AgentPreset::Gateway | AgentPreset::Shell | AgentPreset::Acp(_) => {
+                SourceState::Waiting(UsageNote::HostNotReady)
+            }
         }
     }
 

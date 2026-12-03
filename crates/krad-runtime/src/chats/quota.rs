@@ -16,9 +16,10 @@ pub(super) fn heard(chat: &mut Chat, alert: LimitAlert) {
 }
 
 pub(super) fn turn_ended(chat: &mut Chat, failed: bool, work: &ChatWork<'_>) {
-    let resumes = resumes_on_quota(chat.harness, work.facts.settings.plan_usage.auto_resume);
+    let harness = chat.harness.adapted_harness();
+    let resumes = resumes_on_quota(harness, work.facts.settings.plan_usage.auto_resume);
     let usage = resumes
-        .then(|| work.usage.usage(&(chat.place.host.clone(), chat.harness)))
+        .then(|| work.usage.usage(&(chat.place.host.clone(), harness)))
         .flatten();
     chat.quota
         .turn_ended(failed && resumes, usage, SystemTime::now());
@@ -39,9 +40,15 @@ impl Chats {
     ) -> Vec<(AgentRef, Host, AgentPreset)> {
         self.open
             .iter()
-            .filter(|(_, chat)| resumes_on_quota(chat.harness, auto_resume))
+            .filter(|(_, chat)| resumes_on_quota(chat.harness.adapted_harness(), auto_resume))
             .filter(|(_, chat)| chat.quota.resume_at().is_some_and(|at| now >= at))
-            .map(|(id, chat)| (id.clone(), chat.place.host.clone(), chat.harness))
+            .map(|(id, chat)| {
+                (
+                    id.clone(),
+                    chat.place.host.clone(),
+                    chat.harness.adapted_harness(),
+                )
+            })
             .collect()
     }
 

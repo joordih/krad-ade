@@ -19,10 +19,11 @@ const FIVE_HOURS: Duration = Duration::from_hours(5);
 const WEEK: Duration = Duration::from_hours(168);
 const DEFAULT_PLAN_WARNING: WarnPercent = WarnPercent::known(80);
 pub const UNTIMED_ALERT_LASTS: Duration = Duration::from_mins(30);
-pub const PLAN_USAGE_HARNESSES: [AgentPreset; 3] = [
+pub const PLAN_USAGE_HARNESSES: [AgentPreset; 4] = [
     AgentPreset::ClaudeCode,
     AgentPreset::Codex,
     AgentPreset::Opencode,
+    AgentPreset::Antigravity,
 ];
 
 #[must_use]
@@ -214,6 +215,7 @@ impl PlanUsageSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::AgentPreset;
 
     fn window(span: WindowSpan, used: u16) -> UsageWindow {
         UsageWindow {
@@ -223,6 +225,19 @@ mod tests {
             resets_at: None,
             limited: false,
         }
+    }
+
+    #[test]
+    fn an_acp_antigravity_preset_tracks_the_plan_usage_of_the_harness_it_adapts() {
+        let acp = "antigravity".parse().map(AgentPreset::Acp);
+        assert_eq!(
+            acp.map(AgentPreset::adapted_harness),
+            Ok(AgentPreset::Antigravity)
+        );
+        assert!(
+            acp.is_ok_and(|preset| tracks_plan_usage(preset.adapted_harness())),
+            "an ACP chat over Antigravity resumes and reads the native plan"
+        );
     }
 
     #[test]
