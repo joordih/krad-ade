@@ -92,6 +92,8 @@ export function App() {
   const fromSelection = selected?.runtime === LOCAL ? selected.environment : undefined;
   const current = environment && names.includes(environment) ? environment : (fromSelection ?? names[0]);
   const toastLifetime = state.views[LOCAL]?.snapshot?.settings.toasts?.lifetime;
+  const toastPlacement = state.views[LOCAL]?.snapshot?.settings.toasts?.placement;
+  const settings = state.views[LOCAL]?.snapshot?.settings;
   const status = state.status;
   const linked = pairingCodeFromHash(location.hash);
   const localView = state.views[LOCAL];
@@ -115,6 +117,9 @@ export function App() {
     onDismiss: () => setPaletteOpen(false),
     onJump: jump,
     onNewSession: newSession,
+    onSettings: () => setView("settings"),
+    onView: toggleView,
+    onTab: pickTab,
     onSidebar: () => {
       if (wide) setCollapsed((value) => !value);
       else open(undefined);
@@ -124,9 +129,9 @@ export function App() {
   if (status.status === "refused" || linked !== undefined || !paired) {
     return (
       <>
-        <Backdrop />
+        <Backdrop settings={settings} />
         <Pairing status={status} />
-        <ToastStack lifetime={toastLifetime} />
+        <ToastStack lifetime={toastLifetime} placement={toastPlacement} />
       </>
     );
   }
@@ -165,6 +170,14 @@ export function App() {
     if (!current) return;
     const group = selected?.runtime === LOCAL && found?.environment.name === current ? (found.session.group ?? null) : null;
     startSession(store, state, current, group, open);
+  }
+
+  function pickTab(slot: number) {
+    if (!found) return;
+    const node = sessionNodes(found.environment, found.session)[slot - 1];
+    if (!node) return;
+    setPicked(node.id);
+    setView("sessions");
   }
 
   function checkHealth() {
@@ -241,7 +254,7 @@ export function App() {
 
   return (
     <div className="window">
-      <Backdrop />
+      <Backdrop settings={settings} />
       <TopBar
         context={context}
         status={status}
@@ -318,7 +331,7 @@ export function App() {
         }}
         onCommand={runCommand}
       />
-      <ToastStack lifetime={toastLifetime} />
+      <ToastStack lifetime={toastLifetime} placement={toastPlacement} />
       <DelegationInbox />
       <DialogHost />
       {onboarding.show && (

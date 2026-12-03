@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import type { ConnectionStatus } from "../../runtime/client";
-import { redeemPairingCode } from "../../runtime/http";
+import { forgetPairing, redeemPairingCode } from "../../runtime/http";
 import { pairingCodeFromHash } from "../shell/address";
 import { Icon } from "../primitives/Icon";
 import {
+  CLEAR_ACTION,
   CODE_HINT,
   CODE_LABEL,
   CODE_PLACEHOLDER,
+  FORGETTING_ACTION,
+  FORGET_ACTION,
   PAIRING_ACTION,
   PAIRING_CODE_LENGTH,
   PAIRING_HINT,
   PAIRING_TITLE,
   PAIR_ACTION,
+  RETRY_ACTION,
+  canForget,
   codeComplete,
   normalizeCode,
   pairingStatus,
@@ -37,7 +42,9 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
   const [code, setCode] = useState(() => normalizeCode(pairingCodeFromHash(location.hash) ?? ""));
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [forgetting, setForgetting] = useState(false);
   const autoPaired = useRef(false);
+  const field = useRef<HTMLInputElement>(null);
   const connection = pairingStatus(status, problem);
 
   async function pair(entered: string) {
@@ -54,6 +61,25 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
     }
   }
 
+  async function forget() {
+    if (busy || forgetting) return;
+    setForgetting(true);
+    try {
+      await forgetPairing();
+      history.replaceState(null, "", location.pathname);
+      location.reload();
+    } catch (error) {
+      setProblem(messageOf(error));
+      setForgetting(false);
+    }
+  }
+
+  function clear() {
+    setCode("");
+    setProblem(undefined);
+    field.current?.focus();
+  }
+
   useEffect(() => {
     if (autoPaired.current) return;
     autoPaired.current = true;
@@ -65,7 +91,7 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
     <main className="pairing-screen">
       <form
         className="pairing"
-        aria-busy={busy}
+        aria-busy={busy || forgetting}
         onSubmit={(event) => {
           event.preventDefault();
           void pair(code);
@@ -92,6 +118,7 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
         <label className="pairing-field" htmlFor={CODE_FIELD}>
           <span className="pairing-label">{CODE_LABEL}</span>
           <input
+            ref={field}
             id={CODE_FIELD}
             className="pairing-code"
             value={code}
@@ -112,9 +139,30 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
             aria-describedby={CODE_HINT_ID}
           />
         </label>
-        <button className="button primary pairing-submit" type="submit" disabled={busy || !codeComplete(code)}>
-          {busy ? PAIRING_ACTION : PAIR_ACTION}
-        </button>
+        <div className="pairing-actions">
+          <button
+            className="button primary pairing-submit"
+            type="submit"
+            disabled={busy || forgetting || !codeComplete(code)}
+          >
+            {busy ? PAIRING_ACTION : problem ? RETRY_ACTION : PAIR_ACTION}
+          </button>
+          {code.length > 0 && (
+            <button className="button pairing-secondary" type="button" onClick={clear} disabled={busy}>
+              {CLEAR_ACTION}
+            </button>
+          )}
+          {canForget(status) && (
+            <button
+              className="button pairing-secondary"
+              type="button"
+              onClick={() => void forget()}
+              disabled={busy || forgetting}
+            >
+              {forgetting ? FORGETTING_ACTION : FORGET_ACTION}
+            </button>
+          )}
+        </div>
         <p id={CODE_HINT_ID} className="pairing-code-hint">
           {CODE_HINT}
         </p>

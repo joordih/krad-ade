@@ -7,6 +7,21 @@
   background: linear-gradient(135deg, var(--krad-backdrop-from), var(--krad-backdrop-to));
 }
 
+.backdrop-surface {
+  position: absolute;
+  inset: 0;
+  background: color-mix(
+    in srgb,
+    var(--krad-shell-ink) 82%,
+    var(--krad-web-tint-hue, var(--krad-shell-ink)) 18%
+  );
+  opacity: var(--krad-web-shell-alpha, 0);
+}
+
+.backdrop-material-opaque .backdrop-surface {
+  background: linear-gradient(135deg, var(--krad-backdrop-from), var(--krad-backdrop-to));
+}
+
 .backdrop-veil {
   position: absolute;
   inset: 0;

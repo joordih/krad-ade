@@ -43,6 +43,13 @@ export function CommandPalette({
       "new-session": shortcutHint("new-session", mac),
       "next-attention": shortcutHint("next-attention", mac),
       "toggle-panel": shortcutHint("toggle-panel", mac),
+      review: shortcutHint("review", mac),
+      archive: shortcutHint("archive", mac),
+      notes: shortcutHint("notes", mac),
+      cloud: shortcutHint("cloud", mac),
+      variants: shortcutHint("variants", mac),
+      kraddies: shortcutHint("kraddies", mac),
+      settings: shortcutHint("settings", mac),
     }),
     [mac],
   );

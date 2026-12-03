@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { dialogs } from "../../state/dialogs";
-import { isTextEntry, shortcutFor, TOGGLE_PANEL_EVENT } from "../../state/keymap";
+import { isTextEntry, shortcutFor, tabSlotFor, TOGGLE_PANEL_EVENT } from "../../state/keymap";
+import type { ShellSectionView } from "./shellViews";
 
 export type GlobalShortcuts = {
   enabled: boolean;
@@ -11,6 +12,9 @@ export type GlobalShortcuts = {
   onJump: () => void;
   onNewSession: () => void;
   onSidebar: () => void;
+  onSettings: () => void;
+  onView: (view: ShellSectionView) => void;
+  onTab: (slot: number) => void;
 };
 
 export function useGlobalShortcuts(shortcuts: GlobalShortcuts): void {
@@ -21,7 +25,16 @@ export function useGlobalShortcuts(shortcuts: GlobalShortcuts): void {
     const pressed = (event: KeyboardEvent) => {
       const current = latest.current;
       if (!current.enabled || dialogs.snapshot().current) return;
-      const action = shortcutFor(event, current.mac, isTextEntry(event.target));
+      const editable = isTextEntry(event.target);
+      if (!editable) {
+        const slot = tabSlotFor(event);
+        if (slot !== undefined) {
+          event.preventDefault();
+          current.onTab(slot);
+          return;
+        }
+      }
+      const action = shortcutFor(event, current.mac, editable);
       if (!action) return;
       switch (action) {
         case "palette":
@@ -41,6 +54,19 @@ export function useGlobalShortcuts(shortcuts: GlobalShortcuts): void {
         case "new-session":
           event.preventDefault();
           current.onNewSession();
+          return;
+        case "settings":
+          event.preventDefault();
+          current.onSettings();
+          return;
+        case "notes":
+        case "kraddies":
+        case "review":
+        case "cloud":
+        case "variants":
+        case "archive":
+          event.preventDefault();
+          current.onView(action);
           return;
         case "toggle-panel":
           event.preventDefault();

@@ -5,7 +5,14 @@ export type ShortcutAction =
   | "next-attention"
   | "new-session"
   | "toggle-panel"
-  | "toggle-sidebar";
+  | "toggle-sidebar"
+  | "settings"
+  | "notes"
+  | "kraddies"
+  | "review"
+  | "cloud"
+  | "variants"
+  | "archive";
 
 export type ShortcutEvent = Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & { key?: string };
 
@@ -26,8 +33,18 @@ type Binding = {
 };
 
 const MAC_PLATFORM = /mac|iphone|ipad/i;
+const TAB_SLOT_CODES = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"];
 
 export const TOGGLE_PANEL_EVENT = "krad-web:toggle-panel";
+
+const VIEW_CHORDS: readonly Chord[] = [
+  { code: "KeyN", ctrl: true, alt: true },
+  { code: "KeyK", ctrl: true, alt: true },
+  { code: "KeyR", ctrl: true, alt: true },
+  { code: "KeyC", ctrl: true, alt: true },
+  { code: "KeyV", ctrl: true, alt: true },
+  { code: "KeyA", ctrl: true, alt: true },
+];
 
 const BINDINGS: readonly Binding[] = [
   {
@@ -66,6 +83,13 @@ const BINDINGS: readonly Binding[] = [
     otherHint: "Ctrl+T",
   },
   {
+    action: "settings",
+    mac: [{ code: "Comma", meta: true }],
+    other: [{ code: "Comma", ctrl: true }],
+    macHint: "⌘,",
+    otherHint: "Ctrl+,",
+  },
+  {
     action: "toggle-panel",
     mac: [{ code: "KeyB", meta: true, alt: true }],
     other: [{ code: "KeyB", ctrl: true, alt: true }],
@@ -78,6 +102,48 @@ const BINDINGS: readonly Binding[] = [
     other: [{ code: "KeyB", ctrl: true, shift: true }],
     macHint: "⌃⌘S",
     otherHint: "Ctrl+Shift+B",
+  },
+  {
+    action: "notes",
+    mac: [VIEW_CHORDS[0]!],
+    other: [VIEW_CHORDS[0]!],
+    macHint: "⌃⌥N",
+    otherHint: "Ctrl+Alt+N",
+  },
+  {
+    action: "kraddies",
+    mac: [VIEW_CHORDS[1]!],
+    other: [VIEW_CHORDS[1]!],
+    macHint: "⌃⌥K",
+    otherHint: "Ctrl+Alt+K",
+  },
+  {
+    action: "review",
+    mac: [VIEW_CHORDS[2]!],
+    other: [VIEW_CHORDS[2]!],
+    macHint: "⌃⌥R",
+    otherHint: "Ctrl+Alt+R",
+  },
+  {
+    action: "cloud",
+    mac: [VIEW_CHORDS[3]!],
+    other: [VIEW_CHORDS[3]!],
+    macHint: "⌃⌥C",
+    otherHint: "Ctrl+Alt+C",
+  },
+  {
+    action: "variants",
+    mac: [VIEW_CHORDS[4]!],
+    other: [VIEW_CHORDS[4]!],
+    macHint: "⌃⌥V",
+    otherHint: "Ctrl+Alt+V",
+  },
+  {
+    action: "archive",
+    mac: [VIEW_CHORDS[5]!],
+    other: [VIEW_CHORDS[5]!],
+    macHint: "⌃⌥A",
+    otherHint: "Ctrl+Alt+A",
   },
 ];
 
@@ -121,8 +187,18 @@ export function shortcutFor(event: ShortcutEvent, mac: boolean, editable = false
   return undefined;
 }
 
+export function tabSlotFor(event: ShortcutEvent): number | undefined {
+  if (!event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return undefined;
+  const index = TAB_SLOT_CODES.indexOf(event.code);
+  return index < 0 ? undefined : index + 1;
+}
+
 export function shortcutHint(action: ShortcutAction, mac: boolean): string {
   const binding = BINDINGS.find((candidate) => candidate.action === action);
   if (!binding) return "";
   return mac ? binding.macHint : binding.otherHint;
+}
+
+export function tabSlotHint(mac: boolean): string {
+  return mac ? "⌥1…9" : "Alt+1…9";
 }

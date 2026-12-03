@@ -1,17 +1,25 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectionStatus } from "../../runtime/client";
 import {
+  CLEAR_ACTION,
   CODE_HINT,
   CODE_LABEL,
+  FORGETTING_ACTION,
+  FORGET_ACTION,
   PAIR_ACTION,
   PAIRING_ACTION,
   PAIRING_CODE_LENGTH,
   PAIRING_HINT,
   PAIRING_TITLE,
+  RETRY_ACTION,
+  THROTTLED_DETAIL,
+  UNKNOWN_CODE_DETAIL,
+  canForget,
   codeComplete,
   connectionCopy,
   normalizeCode,
   pairingStatus,
+  problemDetail,
   retryDetail,
 } from "./pairingState";
 
@@ -32,7 +40,7 @@ describe("connectionCopy", () => {
     expect(connectionCopy({ status: "refused", code: "pairing", message: "that pairing code is unknown, used or expired" })).toEqual({
       label: "Could not connect",
       tone: "broken",
-      detail: "that pairing code is unknown, used or expired",
+      detail: UNKNOWN_CODE_DETAIL,
     });
     expect(connectionCopy(OPEN)).toEqual({ label: "Connected", tone: "ready" });
     expect(connectionCopy({ status: "closed" })).toEqual({ label: "Disconnected", tone: "off" });
@@ -43,14 +51,37 @@ describe("connectionCopy", () => {
     expect(retryDetail(1001)).toBe("Retrying in 2 s");
     expect(retryDetail(30000)).toBe("Retrying in 30 s");
   });
+});
+
+describe("pairing problems", () => {
+  it("guides expired or unknown codes to a fresh one", () => {
+    expect(problemDetail("that pairing code is unknown, used or expired")).toBe(UNKNOWN_CODE_DETAIL);
+    expect(problemDetail("That code expired")).toBe(UNKNOWN_CODE_DETAIL);
+    expect(problemDetail("something else broke")).toBe("something else broke");
+  });
+
+  it("explains code throttling", () => {
+    expect(problemDetail("too many pairing codes were tried, wait a minute")).toBe(THROTTLED_DETAIL);
+  });
 
   it("lets a pairing problem replace the live connection state", () => {
     expect(pairingStatus(OPEN, "that pairing code is unknown, used or expired")).toEqual({
       label: "Could not connect",
       tone: "broken",
-      detail: "that pairing code is unknown, used or expired",
+      detail: UNKNOWN_CODE_DETAIL,
     });
     expect(pairingStatus({ status: "connecting" }, undefined)).toEqual({ label: "Connecting…", tone: "pending" });
+  });
+});
+
+describe("pairing actions", () => {
+  it("offers forgetting once a browser has connected or been refused", () => {
+    expect(canForget(OPEN)).toBe(true);
+    expect(canForget({ status: "refused", code: "pairing", message: "no" })).toBe(true);
+    expect(canForget({ status: "closed" })).toBe(true);
+    expect(canForget({ status: "connecting" })).toBe(false);
+    expect(canForget({ status: "waiting", retryInMs: 1000 })).toBe(false);
+    expect(canForget(undefined)).toBe(false);
   });
 });
 
@@ -83,5 +114,9 @@ describe("pairing copy", () => {
     );
     expect(PAIR_ACTION).toBe("Pair");
     expect(PAIRING_ACTION).toBe("Pairing…");
+    expect(RETRY_ACTION).toBe("Try again");
+    expect(CLEAR_ACTION).toBe("Clear");
+    expect(FORGET_ACTION).toBe("Forget this browser");
+    expect(FORGETTING_ACTION).toBe("Forgetting…");
   });
 });

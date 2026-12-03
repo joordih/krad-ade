@@ -103,6 +103,17 @@
   border-color: var(--krad-error);
 }
 
+.pairing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--krad-space-2);
+}
+
+.pairing-submit {
+  flex: 1 1 auto;
+}
+
 .pairing-code-hint {
   margin: 0;
   color: var(--krad-text-muted);

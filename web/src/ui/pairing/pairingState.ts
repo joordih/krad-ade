@@ -17,8 +17,15 @@ export const CODE_HINT =
   "Scan the code with the phone's camera, or open the address and type the code. It works once, for ten minutes.";
 export const PAIR_ACTION = "Pair";
 export const PAIRING_ACTION = "Pairing…";
+export const RETRY_ACTION = "Try again";
+export const CLEAR_ACTION = "Clear";
+export const FORGET_ACTION = "Forget this browser";
+export const FORGETTING_ACTION = "Forgetting…";
 export const PAIRING_CODE_LENGTH = 8;
 export const PAIRING_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export const UNKNOWN_CODE_DETAIL =
+  "That code is unknown, used or expired. Make a new code in Settings, Cloud runners, Web access.";
+export const THROTTLED_DETAIL = "Too many codes were tried. Wait a minute, then try again.";
 
 const CONNECTING_LABEL = "Connecting…";
 const CONNECTED_LABEL = "Connected";
@@ -27,12 +34,21 @@ const DISCONNECTED_LABEL = "Disconnected";
 const FAILED_LABEL = "Could not connect";
 const RETRY_MIN_SECONDS = 1;
 const MILLIS_PER_SECOND = 1000;
+const UNKNOWN_WORDS = ["unknown", "expired", "used"];
+const THROTTLED_WORDS = ["too many"];
 
 const CODE_STRIP = new RegExp(`[^${PAIRING_CODE_ALPHABET}]`, "g");
 
 export function retryDetail(retryInMs: number): string {
   const seconds = Math.max(RETRY_MIN_SECONDS, Math.ceil(retryInMs / MILLIS_PER_SECOND));
   return `Retrying in ${seconds} s`;
+}
+
+export function problemDetail(message: string): string {
+  const lowered = message.toLowerCase();
+  if (UNKNOWN_WORDS.some((word) => lowered.includes(word))) return UNKNOWN_CODE_DETAIL;
+  if (THROTTLED_WORDS.some((words) => lowered.includes(words))) return THROTTLED_DETAIL;
+  return message;
 }
 
 export function connectionCopy(status: ConnectionStatus | undefined): ConnectionCopy {
@@ -45,7 +61,7 @@ export function connectionCopy(status: ConnectionStatus | undefined): Connection
     case "waiting":
       return { label: RECONNECTING_LABEL, tone: "pending", detail: retryDetail(status.retryInMs) };
     case "refused":
-      return { label: FAILED_LABEL, tone: "broken", detail: status.message };
+      return { label: FAILED_LABEL, tone: "broken", detail: problemDetail(status.message) };
     case "closed":
       return { label: DISCONNECTED_LABEL, tone: "off" };
   }
@@ -53,8 +69,13 @@ export function connectionCopy(status: ConnectionStatus | undefined): Connection
 }
 
 export function pairingStatus(status: ConnectionStatus, problem: string | undefined): ConnectionCopy {
-  if (problem) return { label: FAILED_LABEL, tone: "broken", detail: problem };
+  if (problem) return { label: FAILED_LABEL, tone: "broken", detail: problemDetail(problem) };
   return connectionCopy(status);
+}
+
+export function canForget(status: ConnectionStatus | undefined): boolean {
+  if (!status) return false;
+  return status.status === "open" || status.status === "refused" || status.status === "closed";
 }
 
 export function normalizeCode(raw: string): string {

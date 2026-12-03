@@ -102,6 +102,7 @@
   --krad-web-mark-radius: 6px;
   --krad-web-menu-w: 300px;
   --krad-web-toast-w: 340px;
+  --krad-web-grip-opacity: 0.55;
   --krad-web-dialog-w: 420px;
   --krad-web-dialog-margin: 32px;
   --krad-web-menu-gap: var(--krad-space-1);
