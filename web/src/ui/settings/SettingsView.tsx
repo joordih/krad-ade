@@ -23,6 +23,8 @@ import { DesktopOnlySection } from "./DesktopOnlySection";
 import { GeneralSection } from "./GeneralSection";
 import { HarnessesSection } from "./HarnessesSection";
 import { IntegrationsSection } from "./IntegrationsSection";
+import { NotificationsSection } from "./NotificationsSection";
+import { WorkspaceSection } from "./WorkspaceSection";
 
 const UNSAVED = "Unsaved changes";
 const SAVED = "All changes saved";
@@ -179,12 +181,12 @@ export function SettingsView({ store, state, environment, onClose, onOpenCloud, 
             {section === "appearance" || section === "terminal" ? (
               <AppearanceSection part={section} settings={draft} onChange={patch} />
             ) : null}
-            {section === "general" ||
-            section === "notifications" ||
-            section === "spending" ||
-            section === "worktrees" ||
-            section === "beta" ? (
+            {section === "general" || section === "beta" ? (
               <GeneralSection part={section} settings={draft} onChange={patch} />
+            ) : null}
+            {section === "notifications" ? <NotificationsSection settings={draft} onChange={patch} /> : null}
+            {section === "spending" || section === "worktrees" ? (
+              <WorkspaceSection part={section} settings={draft} onChange={patch} />
             ) : null}
             {section === "harnesses" || section === "chat" || section === "gateway" ? (
               <HarnessesSection
