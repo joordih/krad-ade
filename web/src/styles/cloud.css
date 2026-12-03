@@ -379,7 +379,7 @@
     flex: none;
   }
   .cloud-input {
-    font-size: var(--krad-text-base);
+    font-size: var(--krad-text-sm);
   }
   .cloud-patch-sheet {
     width: min(var(--krad-web-cloud-patch-w), 100%);

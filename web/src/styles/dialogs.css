@@ -163,6 +163,6 @@
     border-radius: var(--krad-radius-lg);
   }
   .dialog-sheet-input {
-    font-size: var(--krad-text-base);
+    font-size: var(--krad-text-sm);
   }
 }

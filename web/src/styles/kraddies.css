@@ -631,7 +631,7 @@
   gap: var(--krad-space-2);
 }
 
-.kraddie-field input,
+.kraddie-field input:not([type="checkbox"]):not([type="radio"]),
 .kraddie-field select,
 .kraddie-field textarea,
 .kraddie-search,
@@ -639,7 +639,7 @@
 .kraddie-memory-card textarea,
 .kraddie-digest textarea,
 .kraddie-schedule select,
-.kraddie-schedule input {
+.kraddie-schedule input:not([type="checkbox"]):not([type="radio"]) {
   inline-size: 100%;
   min-height: var(--krad-web-session-row-h);
   padding: var(--krad-space-1-5) var(--krad-space-2);
@@ -983,6 +983,7 @@
   .kraddies-main {
     gap: var(--krad-space-5);
     padding: var(--krad-space-5);
+    padding-bottom: calc(var(--krad-space-6) + env(safe-area-inset-bottom));
   }
 
   .kraddies-tabs {
@@ -992,6 +993,36 @@
   .kraddies-tab {
     flex: none;
     padding: 0 var(--krad-space-3);
+  }
+
+  .kraddie-button {
+    min-height: var(--krad-button-h);
+    font-size: var(--krad-text-sm);
+  }
+
+  .kraddie-icon-button {
+    inline-size: var(--krad-icon-button);
+    block-size: var(--krad-icon-button);
+  }
+
+  .kraddie-field input:not([type="checkbox"]):not([type="radio"]),
+  .kraddie-field select,
+  .kraddie-search,
+  .kraddie-inline input,
+  .kraddie-schedule select,
+  .kraddie-schedule input:not([type="checkbox"]):not([type="radio"]) {
+    min-height: var(--krad-input-h);
+    padding: 0 var(--krad-space-2);
+    font-size: var(--krad-text-sm);
+    line-height: var(--krad-line-sm);
+  }
+
+  .kraddie-field textarea,
+  .kraddie-memory-card textarea,
+  .kraddie-digest textarea {
+    padding: var(--krad-space-2);
+    font-size: var(--krad-text-sm);
+    line-height: var(--krad-line-sm);
   }
 
   .kraddie-field-row {

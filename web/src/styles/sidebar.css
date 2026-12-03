@@ -37,6 +37,10 @@
   font-size: var(--krad-text-base);
   color: inherit;
 }
+.env-switch .select-wrap {
+  flex: 1;
+  min-width: 0;
+}
 .sidebar-tools {
   display: inline-flex;
   align-items: center;

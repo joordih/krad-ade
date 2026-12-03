@@ -15,6 +15,7 @@ import {
   type ReviewWords,
 } from "../../state/review";
 import { Icon } from "../primitives/Icon";
+import { Select } from "../primitives/Select";
 
 const SEARCH = "Search by title, author, branch or number…";
 const SIGN_OUT = "Sign out";
@@ -151,7 +152,7 @@ export function ReviewList({
       {groups.length > 1 && (
         <label className="review-group-field">
           <span className="review-field-label">Group</span>
-          <select
+          <Select
             className="review-group"
             value={groupId ?? ""}
             onChange={(event) => onGroup(Number(event.target.value))}
@@ -161,7 +162,7 @@ export function ReviewList({
                 {group.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
       <div className="review-filters" role="tablist" aria-label="Request state">

@@ -173,6 +173,8 @@
   --krad-web-settings-nav-w: 264px;
   --krad-web-settings-pane-max: 760px;
   --krad-web-settings-nav-row-min-h: 44px;
+  --krad-web-settings-row-min-h: 56px;
+  --krad-web-settings-control-w: 260px;
   --krad-web-settings-search-h: 44px;
   --krad-web-settings-switch-w: 36px;
   --krad-web-settings-switch-h: 20px;

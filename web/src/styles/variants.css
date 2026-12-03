@@ -508,4 +508,11 @@
   .variants-instruction {
     flex: 1;
   }
+
+  .variants-textarea,
+  .variants-model,
+  .variants-instruction {
+    font-size: var(--krad-text-sm);
+    line-height: var(--krad-line-sm);
+  }
 }

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Select } from "../primitives/Select";
 
 export type Choice = { value: string; label: string };
 
@@ -162,7 +163,7 @@ export function SelectRow({
 }) {
   return (
     <SettingsRow label={label} hint={hint}>
-      <select
+      <Select
         className="settings-input settings-select"
         value={value}
         aria-label={label}
@@ -173,7 +174,7 @@ export function SelectRow({
             {option.label}
           </option>
         ))}
-      </select>
+      </Select>
     </SettingsRow>
   );
 }

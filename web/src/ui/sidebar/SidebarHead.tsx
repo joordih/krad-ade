@@ -7,6 +7,7 @@ import { LOCAL, type AppState, type AppStore, type RuntimeKey } from "../../stat
 import { DELEGATION_TOGGLE_LABEL } from "../../state/workers";
 import { Icon } from "../primitives/Icon";
 import { MenuItem, MenuSeparator, MenuSurface, MenuTrigger, useMenu } from "../primitives/Menu";
+import { Select } from "../primitives/Select";
 import { warn } from "../primitives/send";
 import { AttentionInbox } from "./AttentionInbox";
 import { NotificationsButton } from "./NotificationsButton";
@@ -74,14 +75,13 @@ export function SidebarHead({
     <div className="sidebar-head">
       <label className="env-switch">
         <Icon name="layers-01" size="sm" />
-        <select value={environment} onChange={(event) => onEnvironment(event.target.value)}>
+        <Select value={environment} onChange={(event) => onEnvironment(event.target.value)}>
           {environments.map((name) => (
             <option key={name} value={name}>
               {name}
             </option>
           ))}
-        </select>
-        <Icon name="arrow-down-01" size="sm" />
+        </Select>
       </label>
       <div className="sidebar-tools">
         <button

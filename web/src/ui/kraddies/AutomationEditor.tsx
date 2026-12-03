@@ -9,6 +9,7 @@ import type { CodeHostTrigger } from "../../protocol/CodeHostTrigger";
 import type { KraddieState } from "../../protocol/KraddieState";
 import type { Trigger } from "../../protocol/Trigger";
 import { newAutomation, nextAutomationId } from "../../state/kraddies";
+import { Select } from "../primitives/Select";
 import { harnessLabel } from "./KraddieCard";
 
 const APP_EVENTS: ReadonlyArray<{ id: AppTrigger; label: string }> = [
@@ -154,13 +155,13 @@ export function AutomationEditor({
         </label>
         <label className="kraddie-field">
           <span>Kept by</span>
-          <select value={owner} onChange={(event) => setOwner(event.target.value)}>
+          <Select value={owner} onChange={(event) => setOwner(event.target.value)}>
             {kraddies.map((known) => (
               <option value={known.key ?? known.kraddie.name} key={known.key ?? known.kraddie.name}>
                 {known.kraddie.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       <label className="kraddie-field">
@@ -184,17 +185,17 @@ export function AutomationEditor({
         </label>
         {scheduled && (
           <div className="kraddie-schedule">
-            <select value={scheduleKind} onChange={(event) => setScheduleKind(event.target.value as "every" | "at")}>
+            <Select value={scheduleKind} onChange={(event) => setScheduleKind(event.target.value as "every" | "at")}>
               <option value="every">Every so often</option>
               <option value="at">At a time</option>
-            </select>
+            </Select>
             {scheduleKind === "every" ? (
-              <select value={minutes} onChange={(event) => setMinutes(Number(event.target.value))}>
+              <Select value={minutes} onChange={(event) => setMinutes(Number(event.target.value))}>
                 <option value={15}>Every 15 minutes</option>
                 <option value={30}>Every 30 minutes</option>
                 <option value={60}>Every hour</option>
                 <option value={360}>Every 6 hours</option>
-              </select>
+              </Select>
             ) : (
               <>
                 <input type="time" value={time} onChange={(event) => setTime(event.target.value)} />
@@ -237,14 +238,14 @@ export function AutomationEditor({
       <div className="kraddie-field-row">
         <label className="kraddie-field">
           <span>Runs as</span>
-          <select value={harness} onChange={(event) => setHarness(event.target.value)}>
+          <Select value={harness} onChange={(event) => setHarness(event.target.value)}>
             <option value="default">The Kraddie's agent</option>
             {harnesses.map((preset) => (
               <option value={preset} key={preset}>
                 {harnessLabel(preset)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="kraddie-field">
           <span>Model</span>
@@ -254,28 +255,28 @@ export function AutomationEditor({
       <div className="kraddie-field-row">
         <label className="kraddie-field">
           <span>Working copy</span>
-          <select value={workingCopy} onChange={(event) => setWorkingCopy(event.target.value as typeof workingCopy)}>
+          <Select value={workingCopy} onChange={(event) => setWorkingCopy(event.target.value as typeof workingCopy)}>
             <option value="this_repo">This repository</option>
             <option value="fresh_worktree">A fresh worktree</option>
-          </select>
+          </Select>
         </label>
         <label className="kraddie-field">
           <span>Conversation</span>
-          <select value={conversation} onChange={(event) => setConversation(event.target.value as typeof conversation)}>
+          <Select value={conversation} onChange={(event) => setConversation(event.target.value as typeof conversation)}>
             <option value="start_fresh">Start fresh</option>
             <option value="continue_last">Continue the last one</option>
-          </select>
+          </Select>
         </label>
       </div>
       <label className="kraddie-field">
         <span>Catch up after the app was closed</span>
-        <select value={catchUp} onChange={(event) => setCatchUp(event.target.value as CatchUp)}>
+        <Select value={catchUp} onChange={(event) => setCatchUp(event.target.value as CatchUp)}>
           {CATCH_UPS.map((choice) => (
             <option value={choice.id} key={choice.id}>
               {choice.label}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <label className="kraddie-check">
         <input type="checkbox" checked={on} onChange={(event) => setOn(event.target.checked)} />

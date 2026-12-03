@@ -11,6 +11,7 @@ import {
   worktreesOf,
 } from "../../state/settings";
 import { NumberRow, Segmented, SelectRow, SettingsCard, SettingsRow, TextRow, ToggleRow } from "./SettingsControls";
+import { Select } from "../primitives/Select";
 
 type Part = "general" | "notifications" | "spending" | "worktrees" | "beta";
 
@@ -210,7 +211,7 @@ export function GeneralSection({
                   >
                     <span className="settings-switch-knob" />
                   </button>
-                  <select
+                  <Select
                     className="settings-input settings-select settings-rule-sound"
                     aria-label={`Sound when ${kind.label.toLowerCase()}`}
                     value={rule.sound}
@@ -221,7 +222,7 @@ export function GeneralSection({
                         {sound.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <button
                     type="button"
                     role="switch"

@@ -41,6 +41,34 @@ input {
   display: none;
 }
 
+.select-wrap {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.select-wrap > select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-wrap > select.select-field {
+  padding-right: calc(var(--krad-space-2) + var(--krad-icon-xs) + var(--krad-space-2));
+}
+
+.select-wrap > .icon {
+  position: absolute;
+  top: 50%;
+  right: var(--krad-space-2);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
 .icon {
   display: inline-flex;
   flex: none;

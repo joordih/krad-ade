@@ -12,6 +12,7 @@ import {
   newKraddie,
 } from "../../state/kraddies";
 import type { RuntimeView } from "../../state/runtimeView";
+import { Select } from "../primitives/Select";
 import { harnessLabel } from "./KraddieCard";
 
 const DEFAULT_HARNESS: AgentPreset = "ClaudeCode";
@@ -102,14 +103,14 @@ export function KraddieEditor({
       <div className="kraddie-field-row">
         <label className="kraddie-field">
           <span>Agent</span>
-          <select value={harness} onChange={(event) => setHarness(event.target.value as AgentPreset)}>
+          <Select value={harness} onChange={(event) => setHarness(event.target.value as AgentPreset)}>
             {harnesses.length === 0 ? <option value={DEFAULT_HARNESS}>{harnessLabel(DEFAULT_HARNESS)}</option> : null}
             {harnesses.map((preset) => (
               <option value={preset} key={preset}>
                 {harnessLabel(preset)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="kraddie-field">
           <span>Model</span>
@@ -123,7 +124,7 @@ export function KraddieEditor({
       <div className="kraddie-field-row">
         <label className="kraddie-field">
           <span>Environment</span>
-          <select
+          <Select
             value={environment}
             onChange={(event) => {
               const next = event.target.value;
@@ -136,18 +137,18 @@ export function KraddieEditor({
                 {known.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="kraddie-field">
           <span>Repository</span>
-          <select value={repo} onChange={(event) => setRepo(event.target.value)}>
+          <Select value={repo} onChange={(event) => setRepo(event.target.value)}>
             <option value="">No repository yet</option>
             {groups.map((group) => (
               <option value={group.root} key={group.id}>
                 {group.name} · {group.root}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       <label className="kraddie-field">

@@ -164,3 +164,9 @@
     font-size: var(--krad-text-sm);
   }
 }
+
+@media (min-width: 900px) {
+  .terminal-search-input {
+    font-size: var(--krad-text-sm);
+  }
+}
