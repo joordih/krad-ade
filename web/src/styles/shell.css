@@ -1,6 +1,9 @@
 .window {
   position: relative;
   isolation: isolate;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -14,6 +17,9 @@
 .shell {
   position: relative;
   z-index: 1;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -63,6 +69,8 @@
     display: none;
   }
   .main {
+    width: 100%;
+    max-width: 100%;
     border-radius: 0;
     box-shadow: none;
   }

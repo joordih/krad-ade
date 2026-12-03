@@ -689,11 +689,39 @@
     display: none;
   }
 
+  .settings-frame {
+    gap: var(--krad-space-2);
+    padding: var(--krad-space-2);
+    padding-bottom: max(var(--krad-space-2), env(safe-area-inset-bottom));
+  }
+
+  .settings-nav {
+    gap: var(--krad-space-2);
+  }
+
+  .settings-nav-head {
+    gap: var(--krad-space-1-5);
+  }
+
+  .settings-back {
+    min-height: var(--krad-web-settings-pill-h);
+    padding: 0 var(--krad-space-2);
+  }
+
+  .settings-search {
+    min-height: var(--krad-web-settings-pill-h);
+    padding: 0 var(--krad-space-2);
+  }
+
   .settings-nav-groups {
     flex-direction: row;
+    flex-wrap: nowrap;
+    gap: var(--krad-space-1);
     overflow-x: auto;
-    padding-bottom: var(--krad-space-1);
+    overflow-y: hidden;
+    padding-bottom: var(--krad-space-0-5);
     scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
   }
 
   .settings-nav-groups::-webkit-scrollbar {
@@ -702,20 +730,63 @@
 
   .settings-nav-group {
     flex: none;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--krad-space-1);
   }
 
   .settings-nav-title {
-    padding-left: 0;
+    display: none;
   }
 
   .settings-nav-row {
+    flex: none;
     width: auto;
-    min-width: var(--krad-web-settings-nav-row-min-h);
+    gap: var(--krad-space-1-5);
+    min-height: var(--krad-web-settings-pill-h);
+    padding: 0 var(--krad-space-2);
     border-color: var(--krad-border);
+    border-radius: var(--krad-web-usage-meter-radius);
     background: var(--krad-bg-panel);
+    white-space: nowrap;
+  }
+
+  .settings-nav-row.picked {
+    border-color: var(--krad-accent);
   }
 
   .settings-nav-label small {
+    display: none;
+  }
+
+  .settings-pane {
+    gap: var(--krad-space-2);
+    padding-bottom: var(--krad-space-6);
+  }
+
+  .settings-savebar {
+    gap: var(--krad-space-1-5);
+    padding: var(--krad-space-1-5) 0;
+    padding-bottom: max(var(--krad-space-1-5), env(safe-area-inset-bottom));
+  }
+
+  .settings-savebar .button {
+    flex: none;
+    padding: 0 var(--krad-space-3);
+    white-space: nowrap;
+  }
+
+  .settings-state {
+    font-size: var(--krad-text-2xs);
+    line-height: var(--krad-line-2xs);
+  }
+
+  .settings-segmented {
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+
+  .settings-segmented::-webkit-scrollbar {
     display: none;
   }
 

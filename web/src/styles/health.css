@@ -163,4 +163,9 @@
   .health-check {
     min-height: var(--krad-button-h);
   }
+
+  .health-fix {
+    width: var(--krad-button-h);
+    height: var(--krad-button-h);
+  }
 }

@@ -1,8 +1,10 @@
 import type { NoteTab } from "../../state/notes";
 import { noteName } from "../../state/notes";
 import { Icon } from "../primitives/Icon";
+import { useWide } from "../shell/useWide";
 import { NOTE_MODES, NOTE_MODE_LABELS, type NoteMode } from "./NoteEditor";
 
+const PHONE_MODES = NOTE_MODES.filter((item) => item !== "split");
 const GRAPH_LABEL = "Graph";
 const INSPECTOR_LABEL = "Inspector";
 const SAVE = "Save";
@@ -43,6 +45,8 @@ export function NotesTabs({
   onInspector: () => void;
   onSave: () => void;
 }) {
+  const wide = useWide();
+  const modes = wide ? NOTE_MODES : PHONE_MODES;
   const state = active === undefined ? SAVED : saving.has(active) ? SAVING : dirty.has(active) ? UNSAVED : SAVED;
   return (
     <div className="notes-tabs">
@@ -80,7 +84,7 @@ export function NotesTabs({
       <div className="notes-tab-tools">
         {active !== undefined && !graphOpen && (
           <span className="notes-modes">
-            {NOTE_MODES.map((item) => (
+            {modes.map((item) => (
               <button
                 key={item}
                 className={`notes-mode${mode === item ? " active" : ""}`}
@@ -103,9 +107,11 @@ export function NotesTabs({
         >
           <Icon name="flow-connection" size="sm" />
         </button>
-        <button className="round notes-tool" type="button" title={INSPECTOR_LABEL} aria-label={INSPECTOR_LABEL} aria-pressed={inspectorOpen} onClick={onInspector}>
-          <Icon name="layers-01" size="sm" />
-        </button>
+        {wide && (
+          <button className="round notes-tool" type="button" title={INSPECTOR_LABEL} aria-label={INSPECTOR_LABEL} aria-pressed={inspectorOpen} onClick={onInspector}>
+            <Icon name="layers-01" size="sm" />
+          </button>
+        )}
         {active !== undefined && !graphOpen && (
           <>
             <span className="notes-save-state">{state}</span>

@@ -60,12 +60,13 @@ export function NotesView({
   const { vault, refresh } = useNotesVault(store, environment, root);
   const canDrive = store.client(LOCAL)?.permissions?.includes("drive") ?? false;
   const wide = useWide();
+  const [mode, setMode] = useState<NoteMode>("reading");
+  const shownMode: NoteMode = wide || mode !== "split" ? mode : "reading";
   const [selected, setSelected] = useState<string>();
   const [selectedKind, setSelectedKind] = useState<VaultEntryKind>();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [tabs, setTabs] = useState<readonly NoteTab[]>(NO_NOTE_TABS);
   const [active, setActive] = useState<string>();
-  const [mode, setMode] = useState<NoteMode>("reading");
   const [graphOpen, setGraphOpen] = useState(false);
   const [tagFilter, setTagFilter] = useState<string>();
   const [query, setQuery] = useState("");
@@ -208,7 +209,7 @@ export function NotesView({
   }
 
   function jumpTo(line: number) {
-    if (mode === "source") setMode("reading");
+    if (shownMode === "source") setMode("reading");
     window.setTimeout(() => {
       document.getElementById(`notes-h-${line}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
     }, HEADING_DELAY);
@@ -307,7 +308,7 @@ export function NotesView({
               dirty={dirty}
               saving={saving}
               canDrive={canDrive}
-              mode={mode}
+              mode={shownMode}
               onActivate={activate}
               onClose={close}
               onPin={(path) => setTabs((previous) => pinNoteTab(previous, path))}
@@ -325,7 +326,7 @@ export function NotesView({
                 <NoteEditor
                   path={active}
                   text={activeText}
-                  mode={mode}
+                  mode={shownMode}
                   canDrive={canDrive}
                   onChange={(value) => change(active, value)}
                   onWiki={follow}

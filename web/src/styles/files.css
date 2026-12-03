@@ -530,6 +530,9 @@
   .side-sections {
     min-height: var(--krad-view-header-h);
   }
+  .files-root {
+    height: var(--krad-web-session-row-h);
+  }
   .side-section {
     height: var(--krad-button-h);
     font-size: var(--krad-text-base);

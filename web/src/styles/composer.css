@@ -519,16 +519,18 @@
     line-height: var(--krad-line-base);
   }
   .composer-settings {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--krad-space-1-5);
-    padding: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--krad-space-0-5) var(--krad-space-1);
+    padding: 0 var(--krad-space-1);
   }
   .composer-primary,
   .model-controls {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: var(--krad-space-1);
-    width: 100%;
+    width: auto;
     margin-left: 0;
   }
   .composer-account {

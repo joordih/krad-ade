@@ -486,6 +486,18 @@
   line-height: var(--krad-line-xs);
 }
 
+@media (max-width: 899px) {
+  .variants-new,
+  .variants-add {
+    height: var(--krad-button-h);
+  }
+
+  .variants-harness,
+  .variants-task {
+    min-height: var(--krad-button-h);
+  }
+}
+
 @media (min-width: 900px) {
   .variants-columns {
     flex-direction: row;

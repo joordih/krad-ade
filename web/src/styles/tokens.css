@@ -49,6 +49,7 @@
   --krad-web-fade: 120ms;
   --krad-web-column-w: 760px;
   --krad-web-round-button: 30px;
+  --krad-web-top-icon: 34px;
   --krad-web-session-row-h: 44px;
   --krad-web-tab-min-w: 110px;
   --krad-web-tab-max-w: 200px;
@@ -176,6 +177,7 @@
   --krad-web-settings-row-min-h: 56px;
   --krad-web-settings-control-w: 260px;
   --krad-web-settings-search-h: 44px;
+  --krad-web-settings-pill-h: 38px;
   --krad-web-settings-switch-w: 36px;
   --krad-web-settings-switch-h: 20px;
   --krad-web-settings-switch-knob: 16px;

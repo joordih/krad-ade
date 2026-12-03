@@ -909,7 +909,42 @@
   }
 
   .notes-top {
-    padding-top: max(var(--krad-space-2), env(safe-area-inset-top));
+    flex-wrap: wrap;
+    gap: var(--krad-space-1-5);
+    min-height: 0;
+    padding: max(var(--krad-space-2), env(safe-area-inset-top)) var(--krad-space-2) var(--krad-space-1-5);
+  }
+
+  .notes-heading {
+    flex: 1 1 auto;
+  }
+
+  .notes-subtitle {
+    display: none;
+  }
+
+  .notes-close {
+    order: 2;
+    margin-left: auto;
+  }
+
+  .notes-mobile-switch {
+    order: 3;
+    flex: 1 1 100%;
+    gap: var(--krad-space-0-5);
+    padding: var(--krad-space-0-5);
+    border-radius: var(--krad-radius-sm);
+    background: var(--krad-bg-hover);
+    overflow: visible;
+  }
+
+  .notes-mobile-tab {
+    flex: 1 1 0;
+    justify-content: center;
+    gap: var(--krad-space-1);
+    min-height: var(--krad-web-side-header-h);
+    padding: 0 var(--krad-space-1);
+    font-size: var(--krad-text-sm);
   }
 
   .notes-vault,
@@ -923,10 +958,71 @@
   .notes-tab-close,
   .notes-format-tool,
   .notes-tool,
-  .notes-save,
   .notes-inspector-tab {
     min-height: var(--krad-notes-hit);
     min-width: var(--krad-notes-hit);
+  }
+
+  .notes-tabs {
+    row-gap: var(--krad-space-1);
+  }
+
+  .notes-tab-strip {
+    flex: 1 1 100%;
+  }
+
+  .notes-tab-strip:empty {
+    display: none;
+  }
+
+  .notes-tab-tools {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--krad-space-1);
+    min-height: var(--krad-web-side-header-h);
+    margin-left: 0;
+  }
+
+  .notes-modes {
+    flex: none;
+  }
+
+  .notes-mode {
+    min-height: var(--krad-button-h);
+    padding: 0 var(--krad-space-2);
+    font-size: var(--krad-text-sm);
+  }
+
+  .notes-tab-tools .notes-tool {
+    width: var(--krad-button-h);
+    height: var(--krad-button-h);
+    min-width: var(--krad-button-h);
+    min-height: var(--krad-button-h);
+  }
+
+  .notes-save {
+    min-width: 0;
+    min-height: var(--krad-button-h);
+    height: var(--krad-button-h);
+    padding: 0 var(--krad-space-2);
+    font-size: var(--krad-text-sm);
+  }
+
+  .notes-format {
+    overflow: visible;
+  }
+
+  .notes-reading {
+    overflow-x: hidden;
+    overflow-wrap: break-word;
+  }
+
+  .notes-reading table {
+    display: block;
+    max-inline-size: 100%;
+    overflow-x: auto;
   }
 
   .notes-split {

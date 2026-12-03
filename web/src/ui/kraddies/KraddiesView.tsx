@@ -219,9 +219,11 @@ export function KraddiesView({
                   <h2>{TITLE}</h2>
                   <p>{SUBTITLE}</p>
                 </div>
-                <button className="kraddie-button primary" disabled={!canDrive} onClick={() => setEditor({ replaced: null })}>
-                  <Icon name="kraddie" size="sm" /> {HATCH}
-                </button>
+                {kraddies.length > 0 && (
+                  <button className="kraddie-button primary" disabled={!canDrive} onClick={() => setEditor({ replaced: null })}>
+                    <Icon name="kraddie" size="sm" /> {HATCH}
+                  </button>
+                )}
               </header>
               {kraddies.length === 0 ? (
                 <div className="kraddie-empty">

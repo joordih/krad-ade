@@ -21,7 +21,7 @@
 
 .kraddies-tab {
   flex: 1;
-  min-height: var(--krad-cta-sm-h);
+  min-height: var(--krad-web-side-header-h);
   padding: 0 var(--krad-space-2);
   border: 0;
   border-radius: var(--krad-radius-md);
@@ -44,9 +44,13 @@
 
 .kraddies-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--krad-space-2);
+}
+
+.kraddies-head > .kraddie-button {
+  align-self: flex-start;
 }
 
 .kraddies-head-text {
@@ -77,14 +81,14 @@
   align-items: center;
   justify-content: center;
   gap: var(--krad-space-1);
-  min-height: var(--krad-web-session-row-h);
+  min-height: var(--krad-web-side-header-h);
   padding: 0 var(--krad-space-2);
   border: var(--krad-web-hairline) solid var(--krad-border);
   border-radius: var(--krad-radius-md);
   background: var(--krad-bg-panel);
   color: var(--krad-text-default);
   font-family: inherit;
-  font-size: var(--krad-web-phone-text);
+  font-size: var(--krad-text-sm);
   line-height: var(--krad-line-sm);
   cursor: pointer;
 }
@@ -216,6 +220,12 @@
   display: flex;
   align-items: center;
   gap: var(--krad-space-2);
+  min-width: 0;
+}
+
+.kraddie-card-name-row h3 {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .kraddie-card h3,
@@ -821,7 +831,7 @@
 }
 
 .kraddies-picker-item {
-  min-height: var(--krad-cta-sm-h);
+  min-height: var(--krad-web-side-header-h);
   padding: 0 var(--krad-space-2);
   border: var(--krad-web-hairline) solid var(--krad-divider);
   border-radius: var(--krad-radius-xl);
@@ -986,13 +996,24 @@
     padding-bottom: calc(var(--krad-space-6) + env(safe-area-inset-bottom));
   }
 
+  .kraddies-head {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
   .kraddies-tabs {
     align-self: flex-start;
   }
 
   .kraddies-tab {
     flex: none;
+    min-height: var(--krad-cta-sm-h);
     padding: 0 var(--krad-space-3);
+  }
+
+  .kraddies-picker-item {
+    min-height: var(--krad-cta-sm-h);
   }
 
   .kraddie-button {

@@ -1348,6 +1348,14 @@
   .review-signin-card {
     padding: var(--krad-space-5);
   }
+
+  .review-search {
+    min-height: var(--krad-web-search-h);
+  }
+
+  .review-search-input {
+    height: var(--krad-web-search-h);
+  }
 }
 
 @media (min-width: 900px) {

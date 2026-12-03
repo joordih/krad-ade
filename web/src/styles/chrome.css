@@ -151,7 +151,10 @@
 
 @media (max-width: 899px) {
   .top-bar {
+    flex-wrap: wrap;
     gap: var(--krad-space-1);
+    row-gap: var(--krad-space-1);
+    min-height: 0;
     padding: var(--krad-space-1) var(--krad-space-2);
     padding-top: max(var(--krad-space-1), env(safe-area-inset-top));
     border: 0;
@@ -160,10 +163,46 @@
     box-shadow: none;
   }
   .top-context {
+    order: 1;
+    flex: 1 1 auto;
     gap: var(--krad-space-1);
     padding: 0;
   }
-  .status-pill {
+  .top-bar > .status-pill {
+    order: 2;
+    flex: none;
+    max-width: 50%;
     padding: 0 var(--krad-space-1-5);
+    overflow: hidden;
+  }
+  .top-bar > .status-pill .status-pill-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .top-bar > .status-pill.ready {
+    height: auto;
+    padding: 0;
+    background: transparent;
+  }
+  .top-bar > .status-pill.ready .status-pill-label {
+    display: none;
+  }
+  .top-actions {
+    order: 3;
+    flex: 1 1 100%;
+    min-width: 0;
+    gap: var(--krad-space-1);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .top-actions::-webkit-scrollbar {
+    display: none;
+  }
+  .top-button {
+    flex: none;
+    width: var(--krad-web-top-icon);
+    height: var(--krad-web-top-icon);
   }
 }

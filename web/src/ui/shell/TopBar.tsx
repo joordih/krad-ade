@@ -36,16 +36,17 @@ export function TopBar({
         <Icon name="layers-01" size="sm" tone="muted" />
         <span className="top-context-name">{context}</span>
       </div>
+      <span
+        className={`status-pill ${connection.tone}`}
+        role="status"
+        aria-live="polite"
+        aria-label={connection.label}
+        title={connection.detail}
+      >
+        <span className="status-dot" />
+        <span className="status-pill-label">{connection.label}</span>
+      </span>
       <div className="top-actions">
-        <span
-          className={`status-pill ${connection.tone}`}
-          role="status"
-          aria-live="polite"
-          title={connection.detail}
-        >
-          <span className="status-dot" />
-          <span className="status-pill-label">{connection.label}</span>
-        </span>
         {attentionCount > 0 && (
           <button
             className="top-button top-attention"
