@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../protocol/ChatMessage";
 import type { Event } from "../protocol/Event";
-import { applyEvent, chatKey, EMPTY_VIEW, prependPage, type RuntimeView } from "./runtimeView";
+import type { Snapshot } from "../protocol/Snapshot";
+import { answeredPatch, applyEvent, chatKey, EMPTY_VIEW, prependPage, type RuntimeView } from "./runtimeView";
 import { diagnosticsKey, folderKey } from "./files";
 import { acpSeedKey } from "./acp";
 import { reviewKey } from "./review";
@@ -340,5 +341,43 @@ describe("usage and health events", () => {
       event({ type: "harness_checked", place, harness: "Codex", check: { state: "forgotten" } }, 2),
     );
     expect(view.health).toEqual([]);
+  });
+});
+
+describe("cloud events", () => {
+  function withRunners(): RuntimeView {
+    const snapshot = {
+      seq: 1,
+      runners: {
+        shown: [{ runner: 3, state: { state: "connecting" } }],
+        buses: [],
+        logins: [],
+      },
+      hosted: [],
+    } as unknown as Snapshot;
+    return { ...EMPTY_VIEW, snapshot, seq: 1 };
+  }
+
+  it("keeps runner state, buses and sign-ins on the snapshot", () => {
+    let view = withRunners();
+    view = applyEvent(view, event({ type: "runner_changed", runner: 3, state: { state: "ready", linger: "enabled" } }, 2));
+    expect(view.snapshot?.runners.shown).toEqual([{ runner: 3, state: { state: "ready", linger: "enabled" } }]);
+    const logins = { runner: 3, logins: [{ cli: "claude" as const, login: "signed_in" as const }], claude_token: false };
+    view = applyEvent(view, event({ type: "runner_logins_changed", ...logins }, 3));
+    expect(view.snapshot?.runners.logins).toEqual([logins]);
+    view = applyEvent(view, event({ type: "runner_removed", runner: 3, problem: null }, 4));
+    expect(view.snapshot?.runners).toEqual({ shown: [], buses: [], logins: [] });
+  });
+
+  it("collects offered patch drafts until they are answered", () => {
+    const offered = applyEvent(EMPTY_VIEW, event({ type: "cloud_patch_offered", draft: 5 }));
+    expect(offered.cloud.drafts).toEqual([5]);
+    expect(answeredPatch(offered, 5).cloud.drafts).toEqual([]);
+  });
+
+  it("remembers the last cloud session opened", () => {
+    const opened = { environment: "main", session: 4, group: 2, starts: [] };
+    const view = applyEvent(EMPTY_VIEW, event({ type: "cloud_session_opened", ...opened }));
+    expect(view.cloud.opened).toMatchObject({ environment: "main", session: 4 });
   });
 });

@@ -11,6 +11,8 @@ const ARCHIVE = "Open the group's Archive";
 const CLOSE_ARCHIVE = "Close Archive";
 const HEALTH = "Harness health";
 const CLOSE_HEALTH = "Close harness health";
+const CLOUD = "Cloud runners and sessions";
+const CLOSE_CLOUD = "Close cloud";
 
 export function TopBar({
   context,
@@ -25,6 +27,8 @@ export function TopBar({
   onArchive,
   harnessing,
   onHealth,
+  clouding,
+  onCloud,
   wide,
 }: {
   context: string;
@@ -39,6 +43,8 @@ export function TopBar({
   onArchive: () => void;
   harnessing: boolean;
   onHealth: () => void;
+  clouding: boolean;
+  onCloud: () => void;
   wide: boolean;
 }) {
   const connection = connectionCopy(status);
@@ -100,6 +106,16 @@ export function TopBar({
           onClick={onHealth}
         >
           <Icon name="checkmark-circle-02" size="sm" />
+        </button>
+        <button
+          className="top-button"
+          type="button"
+          title={clouding ? CLOSE_CLOUD : CLOUD}
+          aria-label={clouding ? CLOSE_CLOUD : CLOUD}
+          aria-pressed={clouding}
+          onClick={onCloud}
+        >
+          <Icon name="cloud" size="sm" />
         </button>
         {wide && (
           <button

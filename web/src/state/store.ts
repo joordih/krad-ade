@@ -2,15 +2,21 @@ import { useSyncExternalStore } from "react";
 import type { AgentRef } from "../protocol/AgentRef";
 import type { Answer } from "../protocol/Answer";
 import type { Command } from "../protocol/Command";
+import type { Feed } from "../protocol/Feed";
 import type { Reply } from "../protocol/Reply";
 import { RuntimeClient, type ConnectionStatus } from "../runtime/client";
 import { reloadTheme } from "../runtime/http";
+import type { PatchAnswer } from "../protocol/PatchAnswer";
 import { pageCommand } from "./commands/chat";
+import { answerCloudPatchCommand } from "./commands/cloud";
 import { listFolderCommand } from "./commands/files";
+import { cloudNewsNotice, runnerNewsNotice, runnerRemovedNotice } from "./cloudNews";
+import { runnerName } from "./cloudRunners";
+import type { CloudRunnerId } from "../protocol/CloudRunnerId";
 import { delegations } from "./delegations";
-import { applyFeed, EMPTY_VIEW, prependPage, withFolderListing, type RuntimeView } from "./runtimeView";
+import { answeredPatch, applyFeed, EMPTY_VIEW, prependPage, withBuild, withFolderListing, type RuntimeView } from "./runtimeView";
 import { LOCAL, runnerKey, type RuntimeKey } from "./runtimes";
-import { pushProblem } from "./toasts";
+import { messageOf, pushProblem, pushToast } from "./toasts";
 
 export { LOCAL, runnerKey, type RuntimeKey } from "./runtimes";
 
@@ -31,8 +37,12 @@ export class AppStore {
 
   constructor(readonly local: RuntimeClient) {
     delegations.bind(LOCAL, local);
-    local.onStatus((status) => this.set({ ...this.state, status }));
+    local.onStatus((status) => {
+      this.set({ ...this.state, status });
+      if (status.status === "open") this.setView(LOCAL, withBuild(this.view(LOCAL), status.welcome.build));
+    });
     local.onFeed((feed) => {
+      this.handleCloudEvent(feed);
       if (feed.feed === "event" && feed.kind.type === "settings_changed") reloadTheme();
       if (feed.feed === "event" && feed.kind.type === "problem") pushProblem(feed.kind);
       this.setView(LOCAL, applyFeed(this.view(LOCAL), feed));
@@ -87,6 +97,68 @@ export class AppStore {
     this.setView(key, withFolderListing(this.view(key), environment, dir, answer.entries));
   }
 
+  answerPatch(draft: number, answer: PatchAnswer): void {
+    this.setView(LOCAL, answeredPatch(this.view(LOCAL), draft));
+    this.send(LOCAL, answerCloudPatchCommand(draft, answer)).catch((error: unknown) =>
+      pushToast({ level: "error", text: messageOf(error) }),
+    );
+  }
+
+  private handleCloudEvent(feed: Feed): void {
+    if (feed.feed !== "event") return;
+    const nameOf = (runner: CloudRunnerId) => runnerName(this.view(LOCAL).snapshot?.settings, runner);
+    const kind = feed.kind;
+    if (kind.type === "cloud_news") {
+      const notice = cloudNewsNotice(kind, nameOf);
+      if (!notice) return;
+      pushToast(notice.toast);
+      if (notice.open) window.open(notice.open, "_blank", "noopener");
+      if (kind.news === "hosted") this.refreshRunner(kind.runner);
+      if (kind.news === "preparing") this.refreshRunners();
+      return;
+    }
+    if (kind.type === "runner_news") {
+      const notice = runnerNewsNotice(kind, nameOf);
+      if (notice) pushToast(notice);
+      return;
+    }
+    if (kind.type === "runner_removed") {
+      this.dropRunner(kind.runner);
+      pushToast(runnerRemovedNotice(kind));
+      return;
+    }
+    if (kind.type === "cloud_session_opened" || kind.type === "runner_returned") this.refreshRunners();
+  }
+
+  private dropRunner(runner: CloudRunnerId): void {
+    const key = runnerKey(runner);
+    this.runners.get(key)?.close();
+    this.runners.delete(key);
+    const views = { ...this.state.views };
+    delete views[key];
+    this.set({ ...this.state, views });
+  }
+
+  private refreshRunner(runner: CloudRunnerId): void {
+    this.refreshRunnerKey(runnerKey(runner));
+  }
+
+  private refreshRunners(): void {
+    for (const key of this.runners.keys()) this.refreshRunnerKey(key);
+  }
+
+  private refreshRunnerKey(key: RuntimeKey): void {
+    const client = this.runners.get(key);
+    if (!client) return;
+    client
+      .snapshot()
+      .then((snapshot) => {
+        if (snapshot.seq < (this.view(key).seq ?? -1)) return;
+        this.setView(key, applyFeed(this.view(key), { feed: "snapshot", ...snapshot }));
+      })
+      .catch(() => undefined);
+  }
+
   private set(state: AppState): void {
     this.state = state;
     for (const listener of this.listeners) listener();
@@ -107,6 +179,9 @@ export class AppStore {
       client.onFeed((feed) => {
         if (feed.feed === "event" && feed.kind.type === "problem") pushProblem(feed.kind);
         this.setView(key, applyFeed(this.view(key), feed));
+      });
+      client.onStatus((status) => {
+        if (status.status === "open") this.setView(key, withBuild(this.view(key), status.welcome.build));
       });
       client.connect();
     }

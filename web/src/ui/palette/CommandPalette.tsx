@@ -32,6 +32,7 @@ export function CommandPalette({
   onArchive,
   onToggleUsage,
   onHealth,
+  onCloud,
 }: {
   open: boolean;
   state: AppState;
@@ -46,6 +47,7 @@ export function CommandPalette({
   onArchive: () => void;
   onToggleUsage: () => void;
   onHealth: () => void;
+  onCloud: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [palette, setPalette] = useState<PaletteState>(() => resetPalette());
@@ -92,6 +94,7 @@ export function CommandPalette({
       if (action.command === "archive") onArchive();
       if (action.command === "toggle-usage") onToggleUsage();
       if (action.command === "harness-health") onHealth();
+      if (action.command === "cloud") onCloud();
       return;
     }
     if (action.kind === "session") {

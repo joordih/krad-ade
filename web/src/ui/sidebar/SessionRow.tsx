@@ -10,6 +10,7 @@ import { MenuItem, MenuSeparator, MenuSurface, MenuTrigger, useMenu } from "../p
 import { RenameField, useRename } from "../primitives/RenameField";
 import { sendCommand, sendCommands } from "../primitives/send";
 import type { HarnessSource } from "../../state/harnesses";
+import { CloudSessionActions } from "./CloudSessionActions";
 import { NEEDS_YOU, sessionCaption, statusLook } from "./sessionDetail";
 import { sessionGlyphClass, sessionIcon } from "./sessionLook";
 import { SessionLookPopover } from "./SessionLookPopover";
@@ -187,6 +188,7 @@ export function SessionRow({
                   dismiss();
                 }}
               />
+              <CloudSessionActions store={store} item={item} onDone={dismiss} />
               <MenuSeparator />
               <MenuItem
                 icon="cancel-01"

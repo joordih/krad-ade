@@ -5,6 +5,7 @@ import { environmentNames, groupsOf, type SessionPlace } from "../../state/sessi
 import { LOCAL, type AppState, type AppStore, type RuntimeKey } from "../../state/store";
 import { Icon } from "../primitives/Icon";
 import { sendCommand } from "../primitives/send";
+import { CloudGroupButton } from "./CloudGroupButton";
 import { startSession } from "./newSession";
 import { SessionList } from "./SessionList";
 import { SidebarHead } from "./SidebarHead";
@@ -89,6 +90,9 @@ export function Sidebar({
                 <Icon name="git-branch" size="sm" />
                 {group.worktree.branch}
               </span>
+            )}
+            {group && (
+              <CloudGroupButton store={store} state={state} environment={environment} group={group} wide={wide} />
             )}
             {group && (
               <button

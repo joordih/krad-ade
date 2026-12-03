@@ -105,6 +105,7 @@ describe("palette grouping", () => {
       "command/archive",
       "command/toggle-usage",
       "command/harness-health",
+      "command/cloud",
       "s1",
       "t1",
     ]);
@@ -147,8 +148,18 @@ describe("palette entries", () => {
       "Open the group's Archive…",
       "Toggle usage bar",
       "Harness health",
+      "Cloud runners and sessions",
     ]);
-    expect(entries.map((item) => item.hint)).toEqual(["⌘T", "⌘⇧J", "⌥⌘B", undefined, undefined, undefined, undefined]);
+    expect(entries.map((item) => item.hint)).toEqual([
+      "⌘T",
+      "⌘⇧J",
+      "⌥⌘B",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
     expect(entries[0]?.action).toEqual({ kind: "command", command: "new-session" });
     expect(entries[4]?.action).toEqual({ kind: "command", command: "archive" });
   });
@@ -182,6 +193,7 @@ describe("palette entries", () => {
     const state = stateOf([environment("main", [alpha], [session(1, "Palette work", 1, [alpha])], [group(1, "krad-ade")])]);
     const selected = { runtime: "local", environment: "main", session: 1 };
     expect(paletteEntries(state, selected).map((item) => item.section)).toEqual([
+      "commands",
       "commands",
       "commands",
       "commands",

@@ -37,6 +37,8 @@ import {
   type ChatView,
 } from "./chats";
 import { seedOf, withSeed, type AcpSeeds } from "./acp";
+import { cloudAnswered, cloudOffered, cloudOpened, EMPTY_CLOUD, type CloudState } from "./cloud";
+import { withRunnerBus, withRunnerLogins, withRunnerShown, withoutRunnerShown } from "./cloudRunners";
 import { sessionChangesKey } from "./changes";
 import { applyChange, ordered, withEnvironment } from "./environments";
 import { applyFolderChanged, withFileDiagnostics, withListing, type FileDiagnosticMap, type FolderListings } from "./files";
@@ -65,6 +67,8 @@ export type RuntimeView = {
   changes: Record<string, ChangesRead>;
   reviews: Record<string, ReviewState>;
   logins: Partial<Record<CodeHost, LoginState>>;
+  cloud: CloudState;
+  build: string | undefined;
   finished: number;
 };
 
@@ -84,6 +88,8 @@ export const EMPTY_VIEW: RuntimeView = {
   changes: {},
   reviews: {},
   logins: {},
+  cloud: EMPTY_CLOUD,
+  build: undefined,
   finished: 0,
 };
 
@@ -123,6 +129,11 @@ function withHostAgents(
   const present = hosts.some((known) => known.environment === environment);
   if (present) return hosts.map((known) => (known.environment === environment ? { ...known, agents } : known));
   return [...hosts, { environment, state: { state: "not_shown" }, bus: { bus: "absent" }, agents }];
+}
+
+function changeRunners(view: RuntimeView, change: (known: Snapshot["runners"]) => Snapshot["runners"]): RuntimeView {
+  if (!view.snapshot) return view;
+  return { ...view, snapshot: { ...view.snapshot, runners: change(view.snapshot.runners) } };
 }
 
 function withKraddies(view: RuntimeView, change: (known: KraddieState[]) => KraddieState[]): RuntimeView {
@@ -249,6 +260,20 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
     }
     case "code_host_login":
       return { ...view, logins: applyCodeHostLogin(view.logins, kind) };
+    case "runner_changed":
+      return changeRunners(view, (known) => withRunnerShown(known, { runner: kind.runner, state: kind.state }));
+    case "runner_removed":
+      return changeRunners(view, (known) => withoutRunnerShown(known, kind.runner));
+    case "runner_bus_changed":
+      return changeRunners(view, (known) => withRunnerBus(known, { runner: kind.runner, bus: kind.bus }));
+    case "runner_logins_changed":
+      return changeRunners(view, (known) =>
+        withRunnerLogins(known, { runner: kind.runner, logins: kind.logins, claude_token: kind.claude_token }),
+      );
+    case "cloud_patch_offered":
+      return { ...view, cloud: cloudOffered(view.cloud, kind.draft) };
+    case "cloud_session_opened":
+      return { ...view, cloud: cloudOpened(view.cloud, kind) };
     case "kraddie_changed":
       return withKraddies(view, (known) => [
         ...known.filter((state) => kraddieKey(state) !== kraddieKey(kind.kraddie)),
@@ -301,10 +326,18 @@ export function withFolderListing(view: RuntimeView, environment: string, dir: s
   return { ...view, folders: withListing(view.folders, environment, dir, entries) };
 }
 
+export function answeredPatch(view: RuntimeView, draft: number): RuntimeView {
+  return { ...view, cloud: cloudAnswered(view.cloud, draft) };
+}
+
+export function withBuild(view: RuntimeView, build: string): RuntimeView {
+  return { ...view, build };
+}
+
 export function applyFeed(view: RuntimeView, feed: Feed): RuntimeView {
   if (feed.feed === "snapshot") {
     const { feed: _feed, ...snapshot } = feed;
-    return fromSnapshot(snapshot);
+    return { ...fromSnapshot(snapshot), build: view.build };
   }
   const { feed: _feed, ...event } = feed;
   if (view.seq !== undefined && event.seq <= view.seq) return view;
