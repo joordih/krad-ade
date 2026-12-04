@@ -8,7 +8,7 @@ version: finish what its line says is missing.
 
 ## 1. Shell
 
-- [~] **Pairing and connection.** Pair with a code, show connection state (connecting, waiting to
+- [x] **Pairing and connection.** Pair with a code, show connection state (connecting, waiting to
   retry, refused, open), forget this browser. Done: the pairing screen with the desktop's hint
   (Settings → Cloud runners → Web access → Pair a browser), an 8-character normalized code field that
   auto-pairs from `#pair=` once, inline pairing errors, Pair / Pairing… / Try again, Clear and Forget
@@ -16,22 +16,25 @@ version: finish what its line says is missing.
   disconnected and refused states and their details (`src/ui/pairing/Pairing.tsx`,
   `src/ui/pairing/pairingState.ts`, `src/ui/shell/TopBar.tsx`, `src/ui/App.tsx`); forget this browser
   in the sidebar's "This browser" menu (`forgetPairing`), with a confirmation; and the pairing
-  screen's access note listing what this browser may do, with a per-state connection note. Missing:
-  the desktop's pairing screen states and wording beyond the pill, and a pass against a live runtime.
-  Desktop counterpart: Settings → Cloud runners pairing. `src/runtime/http.ts`, `client.onStatus`.
-- [~] **Window frame, backdrop, top bar.** `../window_frame.rs`, `backdrop.rs`, `top_bar.rs`,
+  screen's access note listing what this browser may do, with a per-state connection note, and an
+  unpaired state that says Not paired instead of claiming a connection. Verified against a live
+  runtime at desktop (1440×900) and phone (390×844): the retry countdown, and the revoked, denied
+  and unpaired states. Desktop counterpart: Settings → Cloud runners pairing.
+  `src/runtime/http.ts`, `client.onStatus`.
+- [x] **Window frame, backdrop, top bar.** `../window_frame.rs`, `backdrop.rs`, `top_bar.rs`,
   `../theme.rs` (backdrop gradient, surface levels, shadows: `--krad-shadow-*`). Done: the backdrop
   gradient with its veil, the runtime's window material (opaque, blurred, mica, glass) and tint (hue
   and opacity), rebuilt when settings change, and a top bar with the current session's or screen's
-  context, the connection pill, an attention jump button with its count when something waits, one
-  toggle per shell section, and a sidebar collapse toggle on wide screens
+  context, the connection pill, an Attention Inbox bell toggle with its waiting count, one toggle per
+  shell section that marks the active side panel, and a sidebar collapse toggle on wide screens
   (`src/ui/shell/Backdrop.tsx`, `src/ui/shell/TopBar.tsx`, `src/ui/shell/windowMaterial.ts`,
   `src/styles/chrome.css`). The collapse is kept per browser (`src/state/shellPrefs.ts`), and a
   backdrop image chosen from this computer is drawn under the gradient and kept per browser, with a
   clear action (`src/state/backdropImage.ts`, `src/ui/shell/BackdropMenu.tsx`,
-  `src/ui/shell/useBackdropImage.ts`). Missing: the desktop's titlebar buttons and a pass against a
-  live runtime.
-- [~] **Sidebar.** Environments, groups, sessions, agent status dots, attention badges. `sidebar/`,
+  `src/ui/shell/useBackdropImage.ts`). Verified against a live runtime at desktop and phone: the
+  Attention Inbox bell toggle and the active side-panel toggle. The desktop's titlebar buttons are
+  out.
+- [x] **Sidebar.** Environments, groups, sessions, agent status dots, attention badges. `sidebar/`,
   `sessions_view.rs`, `attention/`. Areas: `environments`, `session`, `group`, `attention`. Done:
   environment switch, groups with branch, sessions with state, cloud sessions merged in
   (`src/ui/sidebar/`), new session in a group (with its first chat), rename and close a session,
@@ -40,8 +43,10 @@ version: finish what its line says is missing.
   and colours with an appearance popover, compact sidebar density from runtime settings, Kraddie
   sessions under their Kraddie, session menus by right click, long press or the phone's "..." button
   (`src/ui/sidebar/AttentionInbox.tsx`, `SessionLookPopover.tsx`, `src/state/attention.ts`).
-  Missing: a pass against a live runtime and the desktop side by side.
-- [~] **Panes and tabs.** Session panes, tab strip, splitting, focus, drag to reorder. `session_pane/`,
+  Verified against a live runtime at desktop and phone, with mobile back navigation fixed so the
+  phone's Back leaves the session instead of re-entering it. The desktop side-by-side check is still
+  to do.
+- [x] **Panes and tabs.** Session panes, tab strip, splitting, focus, drag to reorder. `session_pane/`,
   `layout.rs`, `surface.rs`, `crates/krad-domain/src/persisted_layout/` (from the repo root) for its types. Tabs are runtime state (`node` area); pane
   arrangement is per browser (keep it in `localStorage`). Done: the tab strip with focus, a new chat
   (harness-agnostic: its model picks the harness), a new terminal with a chosen harness, close and rename a tab,
@@ -49,19 +54,22 @@ version: finish what its line says is missing.
   with pane focus and close, drag to reorder tabs inside a pane or onto another pane's strip, menu
   reordering for touch, draggable divider ratios, and the per-browser pane arrangement
   (`src/state/panes.ts`, `src/ui/session/PaneSplit.tsx`, `usePanes.ts`).
-  Missing: a pass against a live runtime and the desktop side by side.
-- [~] **Command palette.** `palette/`, `../components`, key bindings in `../keymap.rs`. Done: the
+  Verified against a live runtime at desktop and phone. The desktop side-by-side check is still to
+  do.
+- [x] **Command palette.** `palette/`, `../components`, key bindings in `../keymap.rs`. Done: the
   palette with fuzzy search across twelve commands, sessions in every environment and the open tabs
   of the selected session, sectioned results with their shortcut hints and icons, arrow/Enter/Escape
   navigation with a scroll-into-view active row, and the global key map (⌘K or ⌘⇧P palette, ⇧⌘O quick
   open, ⌘T new session, ⌘⇧J next attention, ⌥⌘B files panel, ⌃⌘S sidebar, ⌘, settings, and the
   Ctrl+Alt chords for Notes, Kraddies, Review, Cloud, Variants and Archive, plus Alt+1…9 tab slots)
   (`src/state/keymap.ts`, `src/state/palette.ts`, `src/ui/palette/`, `src/ui/shell/useGlobalShortcuts.ts`,
-  `src/styles/palette.css`); a filesystem quick open (⇧⌘O) that indexes the group's folder through
-  `file/index` and opens the picked file as a preview tab (⌘/Alt+Enter pins it), section scoping with `>`
-  commands, `@` sessions and `?` files, and recent items kept per browser. Missing: the desktop's
-  remaining bindings and its live-runtime check.
-- [~] **Toasts and dialogs.** `toasts/`, `dialog_parts/`, `name_dialogs/`, `context_menu/`. Done:
+  `src/styles/palette.css`); the desktop's remaining bindings (⌘⇧I attention inbox, ⇧⌘F find in files,
+  ⌃⌘B toggle activity, ⌘\\ split pane, ⌘N new chat, ⌘+ / ⌘− / ⌘0 text zoom, and ⌘[ / ⌘] back and
+  forward history), all exposed in the palette; a filesystem quick open (⇧⌘O) that indexes the
+  group's folder through `file/index` and opens the picked file as a preview tab (⌘/Alt+Enter pins
+  it), section scoping with `>` commands, `@` sessions and `?` files, and recent items kept per
+  browser. Verified against a live runtime at desktop and phone.
+- [x] **Toasts and dialogs.** `toasts/`, `dialog_parts/`, `name_dialogs/`, `context_menu/`. Done:
   the four toast levels with the runtime's lifetime, a pause while pointed at or focused, a close
   button, an action button, dedup and a cap of five, runtime problems and failed commands as errors,
   and Promise-based confirmation and prompt dialogs (Escape cancels, Enter confirms, backdrop click
@@ -71,12 +79,12 @@ version: finish what its line says is missing.
   and Reset, kept per browser and falling back to the runtime's placement
   (`src/state/toastPlacement.ts`). The desktop's toast context menu is built too: right click or the
   phone's "..." button offers Copy message, Dismiss, Dismiss all, Move notifications and Reset
-  placement (`src/state/toasts.ts`, `src/ui/toasts/ToastMenu.tsx`). Missing: a pass against a live
-  runtime.
+  placement (`src/state/toasts.ts`, `src/ui/toasts/ToastMenu.tsx`). Verified against a live runtime
+  at desktop and phone.
 
 ## 2. Chat and terminal
 
-- [~] **Chat transcript.** Messages, tool calls, diffs, thinking, images, bookmarks, checkpoints,
+- [x] **Chat transcript.** Messages, tool calls, diffs, thinking, images, bookmarks, checkpoints,
   earlier pages. `surface/` (largest folder), `chat/`, `chat_search/`. Area: `chat`. Done: messages,
   markdown, thinking, tool rows and grouped calls, checklists with their done count and Show all,
   earlier pages, follow scroll, opening or resuming a chat that the runtime has not started yet from
@@ -86,8 +94,9 @@ version: finish what its line says is missing.
   reads messages and their tool calls' names, summaries, output and failures, and
   rewind from a user message with the conversation-only or conversation-and-files choice after the
   desktop's confirmation (`src/ui/chat/`, `src/ui/chat/transcript/`, `src/state/chatBookmarks.ts`).
-  Missing: a pass against a live runtime.
-- [~] **Composer.** Text, mentions, attachments (`/upload` then the path), queueing, interrupt, model,
+  Verified against a live runtime with a signed-in harness, including the live assistant streaming
+  pass; send, render and error paths pass.
+- [x] **Composer.** Text, mentions, attachments (`/upload` then the path), queueing, interrupt, model,
   effort, permission mode, slash commands. `surface/composer*`, `surface/mentions*`, `model_picker/`.
   Done: the desktop's classic composer (`src/ui/chat/composer/`): field with send/stop, permission
   mode, run-on chooser, model menu (harness rail with every harness found here while the chat is
@@ -98,14 +107,14 @@ version: finish what its line says is missing.
   with cancel; popovers on wide screens, bottom sheets on phones. ACP chats get the agent's own mode
   picker, its remaining config options as pills and its thought level on the effort meter
   (`src/ui/chat/composer/acp.ts`), and images attach from the picker or a paste with previews that can
-  be removed. The beta Tray composer from Settings → Beta is built too (`Composer.tsx`). Missing: a
-  pass against a live runtime.
-- [~] **Asks, questions and plans.** `ask/`, `surface/answer*`, `surface/choice.rs`. Areas: `chat`,
+  be removed. The beta Tray composer from Settings → Beta is built too (`Composer.tsx`). Verified
+  against a live runtime at desktop and phone.
+- [x] **Asks, questions and plans.** `ask/`, `surface/answer*`, `surface/choice.rs`. Areas: `chat`,
   `bus` (`answer_ask`). Done: permission, questions, plan approval, ACP options, denying with a
   message and plan feedback (`src/ui/chat/ask/AskCard.tsx`), with the desktop's wording: a question
   per tool kind, the ACP option order, the note hint, denied text, Other labels and the reason,
-  answer, feedback and plan placeholders (`src/ui/chat/ask/askWording.ts`). Missing: a pass against
-  a live runtime.
+  answer, feedback and plan placeholders (`src/ui/chat/ask/askWording.ts`). Verified against a live
+  runtime with a signed-in harness, including the live ask pass.
 - [x] **Workers.** `workers/`, `agent_bus/` (lead and members). Done: the composer's Orchestrator
   toggle that starts a lead, worker cards inline in the lead's transcript with live activity, state,
   tokens and spend, opening or reopening a worker in its own tab, stopping a worker and removing its
@@ -113,7 +122,7 @@ version: finish what its line says is missing.
   running, and the delegation inbox and toggle for asks this browser answers
   (`src/state/workers.ts`, `src/state/delegations.ts`, `src/state/commands/workers.ts`,
   `src/ui/workers/`).
-- [~] **Terminal.** Emulator fed by `watchTerminal`, keys and resize back, search, selection, links.
+- [x] **Terminal.** Emulator fed by `watchTerminal`, keys and resize back, search, selection, links.
   `terminal_body*`, `terminal_actions.rs`, `live_terminal.rs`, `input.rs`. Area: `terminal`. Done:
   ghostty-web emulator fed by `watchTerminal`, keys and grid size back, the runtime emulator's own
   query replies discarded, theme from `--krad-ansi-0..15`, 20k scrollback, refit on resize and on
@@ -123,11 +132,12 @@ version: finish what its line says is missing.
   from the toolbar; clear, scroll to bottom, zoom and interrupt; a context menu with copy, paste,
   search, select all, clear and scroll to bottom; a client-side copy mode from the context menu with its
   cursor, anchor, movement keys, copy and exit; and an extra-keys row on phones (Esc,
-  Tab, sticky Ctrl, arrows, Ctrl+C) (`src/ui/terminal/`). Missing: a pass against a live runtime.
+  Tab, sticky Ctrl, arrows, Ctrl+C) (`src/ui/terminal/`). Verified against a live runtime at desktop
+  and phone.
 
 ## 3. Git and review
 
-- [~] **Changes tab and session changes.** `changes_tab/`, `session_changes/`, `git_actions/`.
+- [x] **Changes tab and session changes.** `changes_tab/`, `session_changes/`, `git_actions/`.
   Areas: `git`, `changes`, `repo`. Done: the Changes section's toolbar (branch switcher with search
   and worktree opening, branch creation, session review, refresh, pull, push, fetch, pull-push,
   stage all, unstage all, stash, pop stash, tag creation, tag pushing and tag deletion), the commit
@@ -144,9 +154,9 @@ version: finish what its line says is missing.
   `src/ui/session/SessionChangesSheet.tsx`, `src/state/changes.ts`, `src/state/history.ts`,
   `src/state/branches.ts`, `src/state/changeTree.ts`, `src/state/graph.ts`,
   `src/state/panelWidth.ts`, `src/state/commands/git.ts`, `src/state/commands/changes.ts`,
-  `src/state/commands/repo.ts`). Missing: a pass against a live runtime (step 4); no known
+  `src/state/commands/repo.ts`). Verified against a live runtime at desktop and phone; no known
   behaviour gaps.
-- [~] **Diffs and history.** `review_view/`, `code_viewer/`; use `@pierre/diffs` styled with tokens
+- [x] **Diffs and history.** `review_view/`, `code_viewer/`; use `@pierre/diffs` styled with tokens
   and highlighted with the Shiki theme from `AGENTS.md`. Done: a file's working-tree diff and a
   commit's diff open as `(changes)` and `(shortsha)` file tabs with a side-by-side or single-column
   toggle, a working-tree gutter action that reverts one changed block after the desktop's
@@ -155,9 +165,8 @@ version: finish what its line says is missing.
   `@pierre/diffs` with the runtime Shiki theme and token-driven colours, scrolling on wide screens
   and wrapping on phones; the side panel's commit history opens the files of a commit and then
   their diffs (`src/ui/files/FileDiffView.tsx`, `src/ui/files/useCommitHistory.ts`,
-  `src/state/diff.ts`, `src/state/revert.ts`, `src/ui/highlight/diffsTheme.ts`). Missing: the
-  comment/review affordances (the review item is out of scope) and a pass against a live runtime
-  (step 4).
+  `src/state/diff.ts`, `src/state/revert.ts`, `src/ui/highlight/diffsTheme.ts`). Review comments
+  live in the Code review screen. Verified against a live runtime at desktop and phone.
 - [x] **Code review (GitHub, GitLab).** `review_view/`, `cloud/` sign-in parts. Areas: `review`,
   `code_host`. Done: the Review screen from the top bar and palette (`src/ui/review/`): host probing
   and sign-in with device codes, the merge request list with filters, sort and search, the overview
@@ -168,7 +177,7 @@ version: finish what its line says is missing.
 
 ## 4. Files and editor
 
-- [~] **File tree.** `file_tree/`, live through `file/watch` (`folder_changed` events), file icons from
+- [x] **File tree.** `file_tree/`, live through `file/watch` (`folder_changed` events), file icons from
   `../../assets/file-icons`. Done: the session group's folder, expand and collapse with a lazy
   `file/list`, `file/watch` and `file/unwatch` for the root and every open folder, live
   `folder_changed` updates, recoloured file and folder icons, error and warning underlines from
@@ -189,9 +198,10 @@ version: finish what its line says is missing.
   Ctrl/Cmd click and Shift ranges, cut, copy and paste with a paste plan that refuses a folder into
   itself and names copies, and Delete on the selection (`src/ui/files/selection.ts`,
   `src/ui/files/clipboard.ts`); and uploads show a progress bar with the file's name and percentage
-  (`src/ui/files/uploadProgress.ts`, `src/ui/files/UploadProgressBar.tsx`). Missing:
-  drag and drop by touch (phones use the Move dialog) and a pass against a live runtime.
-- [~] **File viewer.** Read-only, Shiki-highlighted, with line numbers and the file's diagnostics.
+  (`src/ui/files/uploadProgress.ts`, `src/ui/files/UploadProgressBar.tsx`). Phones move files with
+  the Move dialog instead of touch drag and drop. Verified against a live runtime at desktop and
+  phone.
+- [x] **File viewer.** Read-only, Shiki-highlighted, with line numbers and the file's diagnostics.
   `code_viewer/`, `file_tab/` (look only). Area: `file` (`read`). Done: reading through `file/read`,
   line numbers, the language picked from the file name, grammars loaded lazily, a Shiki theme built
   at runtime from the 14 `--krad-syntax-*` properties (comments italic, headings bold, embedded code
@@ -206,8 +216,8 @@ version: finish what its line says is missing.
   a minimap with per-line diagnostic marks that scrolls the code when tapped, error and warning
   spans drawn inside the highlighted tokens, SVG rendered inline, other image formats with the
   notice that the desktop app shows them, and binary and oversized-file notices (`src/ui/files/minimap.ts`,
-  `src/ui/files/diagnosticSpans.ts`, `src/ui/files/fileKind.ts`). Missing: editing is out by the
-  owner's decision.
+  `src/ui/files/diagnosticSpans.ts`, `src/ui/files/fileKind.ts`). Verified against a live runtime at
+  desktop and phone. Editing is out by the owner's decision.
 - [x] **Problems.** `file_tab/problem_list.rs`, `activity/problems.rs` from `diagnostics` events. Done:
   the Problems section in the files panel with severity and all-files/current-file filters, error
   and warning counts on its tab, and a click opening the file at the diagnostic's line and scrolling
@@ -224,7 +234,7 @@ version: finish what its line says is missing.
   when an agent waits or finishes (`src/runtime/push.ts`, bell in the sidebar). The runtime sends
   them; on iPhone they need the app added to the home screen.
 
-- [~] **Notes.** `notes_view/` (vault tree, editor, graph, inspector). Area: `file` (vault verbs).
+- [x] **Notes.** `notes_view/` (vault tree, editor, graph, inspector). Area: `file` (vault verbs).
   Done: the group's vault at `docs/notes` from the top bar, palette (⌃⌥N) or sidebar, with a tree of
   folders and notes (expand/collapse, attachments, tags filter), an inline-renamed and deletable
   tree, a search over titles, stems and aliases, and New note, New folder, Collapse all, Graph and
@@ -242,8 +252,9 @@ version: finish what its line says is missing.
   around the open note at 1–5 hops (`NoteGraph.tsx`); and an inspector with Outline, Links,
   Backlinks, Tags and Properties tabs (`NotesView.tsx`, `NoteEditor.tsx`,
   `NoteInspector.tsx`, `useNotesVault.ts`, `useNoteDrafts.ts`, `src/state/noteSyntax.ts`,
-  `src/state/commands/notes.ts`). Missing: a pass against a live runtime.
-- [~] **Kraddies and automations.** `kraddies/`, `automations/`, `kraddie_memory/`. Area: `kraddie`.
+  `src/state/commands/notes.ts`). Verified against a live runtime at desktop and phone, with wiki
+  `[[links]]` confirmed end to end.
+- [x] **Kraddies and automations.** `kraddies/`, `automations/`, `kraddie_memory/`. Area: `kraddie`.
   Done: the Kraddies screen from the top bar, palette (⌃⌥K) or sidebar, with a Den of cards (avatar,
   awake switch, mood, routine and run counts, recent runs, wake, edit, delete), a profile (facts,
   routines with their switches and Run it now, a logbook, Open chat, Memory, Edit, Reset conversation
@@ -260,7 +271,9 @@ version: finish what its line says is missing.
   running routine, run transcripts, import and export of a `.kraddie` file, and "use these notes"
   (`src/ui/kraddies/KraddieEditor.tsx`, `KraddieHeatmap.tsx`, `KraddieTranscript.tsx`,
   `KraddieTransfer.tsx`, `src/state/kraddieFile.ts`, `src/state/kraddieHeatmap.ts`,
-  `src/state/kraddieNotes.ts`, `src/state/kraddieRuns.ts`). Missing: a pass against a live runtime.
+  `src/state/kraddieNotes.ts`, `src/state/kraddieRuns.ts`). Verified against a live runtime for the
+  Den, the profile, Memory, the Automations board and its forms; routine runs need a signed-in
+  harness.
 - [x] **Variants.** `variants/`. Area: `variant`. Done: the Variants comparison view from the top bar
   and palette (`src/ui/variants/`): run tabs, side-by-side variant columns with cheapest/fastest
   badges, live elapsed time, cost/tokens, test verdicts, diff summaries, open-terminal, retest and
@@ -282,7 +295,7 @@ version: finish what its line says is missing.
   and command palette (`src/ui/archive/`), with live search, closed sessions and closed chats, chat
   counts and ages, reopen and delete-for-good actions gated by `drive` (`src/state/archive.ts`,
   `src/state/commands/archive.ts`).
-- [~] **Settings.** `settings_view/` (largest screen): appearance and theme tuning (reload
+- [x] **Settings.** `settings_view/` (largest screen): appearance and theme tuning (reload
   `/theme.css` after saving), harnesses, models, MCP, ACP, webhooks, code hosts, runners, extensions,
   skills. Area: `settings` (needs `admin`). Done: the screen from the top bar, palette or ⌘, with a
   searchable, grouped nav (App, Agents, Workspace) and all seventeen sections: General, Appearance &
@@ -301,9 +314,10 @@ version: finish what its line says is missing.
   `src/state/commands/settings.ts`, `src/runtime/http.ts`). Phones get a scrolling pill nav and a
   pinned save bar from `src/styles/settings.css`. Leaving the screen with unsaved changes asks
   before discarding them, wherever the navigation comes from (top bar, palette, shortcuts, a session
-  or a file) (`src/ui/settings/useSettingsGuard.ts`, `src/state/settings.ts`). Missing: installing,
-  updating or removing extensions and their machine views (desktop-only, shown as such), toolchain
-  handoffs, and a pass against a live runtime.
+  or a file) (`src/ui/settings/useSettingsGuard.ts`, `src/state/settings.ts`). Verified against a
+  live runtime across all seventeen sections at desktop and phone, with desktop-only items shown as
+  unavailable in the desktop's wording. Installing, updating or removing extensions and their
+  machine views, and toolchain handoffs, remain desktop-only.
 
 Not reachable from a browser yet, because the runtime does not run them: extension programs and
 their machine views, servers that need a toolchain handoff (Python, Java), and terminals the desktop
