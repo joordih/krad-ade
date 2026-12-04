@@ -1,4 +1,5 @@
 target/
+!crates/krad-domain/src/target/
 .opencode/
 .krad-ade/
 .claude/
