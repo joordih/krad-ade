@@ -8,14 +8,53 @@ pub(crate) use devices::paired_devices;
 use krad_domain::{DeviceName, InstallId, Pairing, PairingPermissions, PairingToken, Timestamp};
 use krad_host::new_pairing_token;
 use krad_host::runner::{clients_dir, ensure_private_dir, pairing_file, webhooks_file};
-use std::fs;
+use std::fs::{self, File, OpenOptions};
 use std::io;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 use self::stored::{read_stored, write_stored, StoredPairing, TokenHash};
 
 pub(crate) const SSH_DEVICE: &str = "paired over SSH";
 const BAD_TOKEN: &str = "the cloud runner could not make a pairing token";
+const LOCK_FILE: &str = ".lock";
+const PRIVATE_FILE: u32 = 0o600;
+
+fn open_lock(root: &Path) -> io::Result<File> {
+    let dir = clients_dir(root);
+    ensure_private_dir(root)?;
+    ensure_private_dir(&dir)?;
+    OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(PRIVATE_FILE)
+        .open(dir.join(LOCK_FILE))
+}
+
+pub(super) fn lock_exclusive(root: &Path) -> io::Result<File> {
+    let file = open_lock(root)?;
+    file.lock()?;
+    Ok(file)
+}
+
+#[cfg(any(test, feature = "runtime"))]
+pub(super) fn lock_shared(root: &Path) -> io::Result<Option<File>> {
+    let dir = clients_dir(root);
+    if !dir.is_dir() {
+        return Ok(None);
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(PRIVATE_FILE)
+        .open(dir.join(LOCK_FILE))?;
+    file.lock_shared()?;
+    Ok(Some(file))
+}
 
 pub(crate) fn pair(
     root: &Path,
@@ -23,9 +62,8 @@ pub(crate) fn pair(
     device: DeviceName,
     permissions: PairingPermissions,
 ) -> io::Result<PairingToken> {
+    let _lock = lock_exclusive(root)?;
     let token = new_pairing_token().ok_or_else(|| io::Error::other(BAD_TOKEN))?;
-    ensure_private_dir(root)?;
-    ensure_private_dir(&clients_dir(root))?;
     let stored = StoredPairing {
         token_hash: TokenHash::of(&token),
         device,
@@ -46,12 +84,20 @@ fn remove_if_present(path: &Path) -> io::Result<bool> {
 }
 
 pub(crate) fn unpair(root: &Path, install: &InstallId) -> io::Result<bool> {
+    if !clients_dir(root).is_dir() {
+        return Ok(false);
+    }
+    let _lock = lock_exclusive(root)?;
     let removed = remove_if_present(&pairing_file(root, install))?;
     remove_if_present(&webhooks_file(root, install))?;
     Ok(removed)
 }
 
 pub(crate) fn authorize(root: &Path, pairing: &Pairing) -> Option<PairingPermissions> {
+    if !clients_dir(root).is_dir() {
+        return None;
+    }
+    let _lock = lock_exclusive(root).ok()?;
     let path = pairing_file(root, &pairing.install);
     let mut stored = read_stored(&path)?;
     if !stored.token_hash.matches(&pairing.token) {

@@ -1,13 +1,16 @@
 #![cfg(unix)]
 
+#[path = "support/feed.rs"]
+mod feed;
+
+use feed::TestFeed;
 use futures::executor::block_on;
-use futures::StreamExt as _;
 use krad_domain::{
     AgentPreset, EnvironmentData, EnvironmentName, Host, LaunchIntent, RuntimeState, Settings,
     SshDestination, TerminalId, TerminalMeta, TerminalNode,
 };
 use krad_protocol::{
-    AgentRef, Command, EventKind, Feed, HostCommand, HostState, LaunchedAs, Reply, TerminalCommand,
+    AgentRef, Command, EventKind, HostCommand, HostState, LaunchedAs, Reply, TerminalCommand,
     TerminalLaunched,
 };
 use krad_runtime::{
@@ -15,18 +18,14 @@ use krad_runtime::{
 };
 use std::error::Error;
 use std::path::Path;
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::Once;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const WAIT: Duration = Duration::from_secs(20);
-const POLL: Duration = Duration::from_millis(50);
 const QUIET: Duration = Duration::from_millis(500);
 const TIMED_OUT: &str = "the awaited event never came";
-const FEED_ENDED: &str = "the feed ended";
-const NOT_A_SNAPSHOT: &str = "the feed did not start from a snapshot";
 const NO_VIEW: &str = "the launched terminal left no view";
 const FAKE_SSH_DIR: &str = "tests/fixtures/fake-ssh";
 const PATH_VAR: &str = "PATH";
@@ -104,42 +103,20 @@ fn start(
     })?)
 }
 
-fn follow(runtime: &RuntimeHandle) -> Result<Receiver<Feed>, Box<dyn Error>> {
-    let mut feed = runtime.subscribe();
-    let (heard, received) = channel();
-    std::thread::spawn(move || {
-        while let Some(next) = block_on(feed.next()) {
-            if heard.send(next).is_err() {
-                break;
-            }
-        }
-    });
-    match received.recv_timeout(WAIT)? {
-        Feed::Snapshot(_) => Ok(received),
-        Feed::Event(_) => Err(NOT_A_SNAPSHOT.into()),
-    }
+fn follow(runtime: &RuntimeHandle) -> Result<TestFeed, Box<dyn Error>> {
+    Ok(TestFeed::follow(runtime)?.0)
 }
 
 fn until(
-    feed: &Receiver<Feed>,
+    feed: &TestFeed,
     view: Option<&TerminalView>,
     mut wanted: impl FnMut(&EventKind) -> bool,
 ) -> Result<EventKind, Box<dyn Error>> {
-    let deadline = Instant::now() + WAIT;
-    while Instant::now() < deadline {
-        if let Some(view) = view {
-            drop(view.paint_frame());
-        }
-        match feed.recv_timeout(POLL) {
-            Ok(Feed::Event(event)) if wanted(&event.kind) => return Ok(event.kind),
-            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err(FEED_ENDED.into()),
-        }
-    }
-    Err(TIMED_OUT.into())
+    feed.until(WAIT, view, |kind| wanted(&kind).then_some(kind))?
+        .ok_or_else(|| TIMED_OUT.into())
 }
 
-fn launched(feed: &Receiver<Feed>) -> Result<TerminalLaunched, Box<dyn Error>> {
+fn launched(feed: &TestFeed) -> Result<TerminalLaunched, Box<dyn Error>> {
     match until(feed, None, |kind| {
         matches!(kind, EventKind::TerminalLaunched(_))
     })? {
@@ -148,17 +125,18 @@ fn launched(feed: &Receiver<Feed>) -> Result<TerminalLaunched, Box<dyn Error>> {
     }
 }
 
-fn launches_within(feed: &Receiver<Feed>, quiet: Duration) -> Vec<TerminalLaunched> {
-    let deadline = Instant::now() + quiet;
+fn launches_within(
+    feed: &TestFeed,
+    quiet: Duration,
+) -> Result<Vec<TerminalLaunched>, Box<dyn Error>> {
     let mut heard = Vec::new();
-    while Instant::now() < deadline {
-        if let Ok(Feed::Event(event)) = feed.recv_timeout(POLL) {
-            if let EventKind::TerminalLaunched(launched) = event.kind {
-                heard.push(launched);
-            }
+    feed.until(quiet, None, |kind| {
+        if let EventKind::TerminalLaunched(launched) = kind {
+            heard.push(launched);
         }
-    }
-    heard
+        None::<()>
+    })?;
+    Ok(heard)
 }
 
 fn screen_text(view: &TerminalView) -> String {
@@ -171,7 +149,7 @@ fn screen_text(view: &TerminalView) -> String {
         .join("\n")
 }
 
-fn shows(feed: &Receiver<Feed>, view: &TerminalView, text: &str) -> TestResult {
+fn shows(feed: &TestFeed, view: &TerminalView, text: &str) -> TestResult {
     until(feed, Some(view), |kind| {
         matches!(kind, EventKind::TerminalChanged { .. }) && screen_text(view).contains(text)
     })?;
@@ -187,7 +165,7 @@ fn terminal_command(
     )?)
 }
 
-fn host_connected(feed: &Receiver<Feed>) -> TestResult {
+fn host_connected(feed: &TestFeed) -> TestResult {
     until(feed, None, |kind| {
         matches!(
             kind,
@@ -231,7 +209,7 @@ fn missing_sessions_are_opened_once_with_their_saved_scrollback() -> TestResult 
         .ok_or(NO_VIEW)?;
     shows(&feed, &view, SCROLLBACK)?;
     assert_eq!(terminal_command(&runtime, open_missing)?, Reply::Accepted);
-    assert_eq!(launches_within(&feed, QUIET), Vec::new());
+    assert_eq!(launches_within(&feed, QUIET)?, Vec::new());
     Ok(())
 }
 
@@ -280,14 +258,14 @@ fn a_deferred_launch_is_released_when_the_host_connects() -> TestResult {
         cwd: None,
     };
     assert_eq!(terminal_command(&runtime, open)?, Reply::Accepted);
-    assert_eq!(launches_within(&feed, QUIET), Vec::new());
+    assert_eq!(launches_within(&feed, QUIET)?, Vec::new());
     runtime.post(Command::Host(HostCommand::Show {
         environment: named("box"),
     }));
     host_connected(&feed)?;
     let heard = launched(&feed)?;
     assert_eq!(heard.terminal, terminal("box", 4));
-    assert_eq!(launches_within(&feed, QUIET), Vec::new());
+    assert_eq!(launches_within(&feed, QUIET)?, Vec::new());
     Ok(())
 }
 
@@ -302,7 +280,7 @@ fn missing_sessions_are_spawned_and_agents_found_when_the_host_connects() -> Tes
         environment: named("box"),
     };
     assert_eq!(terminal_command(&runtime, open_missing)?, Reply::Accepted);
-    assert_eq!(launches_within(&feed, QUIET), Vec::new());
+    assert_eq!(launches_within(&feed, QUIET)?, Vec::new());
     runtime.post(Command::Host(HostCommand::Show {
         environment: named("box"),
     }));

@@ -9,7 +9,6 @@ use krad_domain::{
     GroupId, NodeEdit, NodePlace, Prompt, SessionEdit, SessionId, TerminalId, WhenWorking,
 };
 use krad_protocol::AgentRef;
-use std::time::SystemTime;
 
 use super::Runtime;
 use crate::chats::{ChatBrief, ChatRole, ChatStart};
@@ -369,7 +368,7 @@ impl Runtime {
             let archived = if self.settings.current.archive_retention.keeps() {
                 SessionEdit::Archive {
                     session,
-                    at: SystemTime::now(),
+                    at: self.clock.wall(),
                 }
             } else {
                 SessionEdit::Leave { session }

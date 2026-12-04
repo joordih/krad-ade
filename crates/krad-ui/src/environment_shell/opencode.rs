@@ -1,5 +1,5 @@
 use gpui_kit::App;
-use krad_domain::{AgentPreset, AgentState, EnvironmentName, Host, TerminalId};
+use krad_domain::{AgentPreset, Host};
 use krad_protocol::{
     Command, HarnessSpot, OpencodeCommand, OpencodeShown, OpencodeSnapshot, OpencodeStatus,
 };
@@ -60,24 +60,6 @@ impl EnvironmentShell {
             .post(Command::Opencode(OpencodeCommand::Refresh {
                 host: Host::Local,
             }));
-    }
-
-    pub(super) fn apply_opencode_state(
-        &mut self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        state: AgentState,
-        cx: &mut App,
-    ) {
-        let runs = self
-            .envs
-            .get(env)
-            .is_some_and(|live| live.sessions.contains_key(&id));
-        if !runs {
-            return;
-        }
-        self.mark_terminal_hooked(env, id);
-        self.set_agent_state(env, id, state, cx);
     }
 }
 

@@ -179,9 +179,11 @@ impl EnvironmentShell {
             })
             .collect();
         self.forget_stale_shortcuts(&wanted, cx);
-        let planned = plan(&crate::keymap::key_bindings(), &wanted, |keys, command| {
-            load(keys, command, cx)
-        });
+        let mut taken = crate::keymap::key_bindings();
+        if let Some(user) = cx.try_global::<crate::app_commands::UserKeys>() {
+            taken.extend(user.bindings.iter().cloned());
+        }
+        let planned = plan(&taken, &wanted, |keys, command| load(keys, command, cx));
         self.extensions.conflicts = planned.conflicts;
         let fresh: Vec<KeyBinding> = planned
             .bindings

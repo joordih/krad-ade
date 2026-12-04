@@ -9,8 +9,8 @@ mod lead;
 
 pub(crate) use access::open;
 pub use access::{BusAccess, BusSetup};
+pub(crate) use delegation::DELEGATION_BUFFER;
 pub use delegation::{BusReply, Delegated, DelegationReceiver};
-pub(crate) use delegation::{DelegationId, DELEGATION_BUFFER};
 pub use lead::closed_worker_infos;
 pub(crate) use lead::{as_lead, closed_worker_answer};
 
@@ -21,7 +21,8 @@ use krad_agents::{
 };
 use krad_domain::{EnvironmentName, TerminalId};
 use krad_protocol::{
-    AgentRef, AskRequest, BusCommand, BusSnapshot, EventKind, Reply, StatusReport,
+    AgentRef, AskRequest, BusCommand, BusSnapshot, DelegationId, EventKind, PendingAsk, Reply,
+    StatusReport,
 };
 use std::collections::HashMap;
 use std::sync::mpsc::SyncSender;
@@ -43,6 +44,11 @@ fn agent_of(handle: &TerminalHandle) -> AgentRef {
         environment: EnvironmentName::new(handle.environment.clone()),
         terminal: TerminalId(handle.terminal),
     }
+}
+
+pub(crate) enum BusNotice {
+    Status(StatusReport),
+    Ask(PendingAsk),
 }
 
 #[derive(Debug)]
@@ -71,7 +77,11 @@ impl Bus {
     }
 
     #[tracing::instrument(skip_all)]
-    pub(crate) fn answer(&mut self, incoming: Incoming, outbox: &mut Vec<EventKind>) {
+    pub(crate) fn answer(
+        &mut self,
+        incoming: Incoming,
+        outbox: &mut Vec<EventKind>,
+    ) -> Option<BusNotice> {
         let Incoming {
             from,
             request,
@@ -79,25 +89,27 @@ impl Bus {
         } = incoming;
         if matches!(request, Request::Check { .. }) {
             reply_with(reply, check_answer());
-            return;
+            return None;
         }
         let Caller::Terminal(terminal) = &from else {
             if matches!((&from, &request), (Caller::Client, Request::List)) {
                 reply_with(reply, Response::Agents(self.directory.every_agent()));
-                return;
+                return None;
             }
             self.delegate(from, request, reply);
-            return;
+            return None;
         };
         match request {
             Request::Status(status) => {
                 let agent = agent_of(terminal);
-                outbox.push(EventKind::AgentStatus(StatusReport {
+                let report = StatusReport {
                     agent: agent.clone(),
                     status: status.clone(),
-                }));
+                };
+                outbox.push(EventKind::AgentStatus(report.clone()));
                 self.statuses.insert(agent, status);
                 reply_with(reply, Response::Noted);
+                Some(BusNotice::Status(report))
             }
             Request::Ask {
                 tool,
@@ -111,15 +123,24 @@ impl Bus {
                     suggestions,
                     call,
                 };
-                self.asks.hold(agent_of(terminal), request, reply, outbox);
+                Some(BusNotice::Ask(self.asks.hold(
+                    agent_of(terminal),
+                    request,
+                    reply,
+                    outbox,
+                )))
             }
             Request::List => {
                 let agents = self
                     .directory
                     .agents_in(&terminal.environment, Some(terminal.terminal));
                 reply_with(reply, Response::Agents(agents));
+                None
             }
-            request => self.delegate(from, request, reply),
+            request => {
+                self.delegate(from, request, reply);
+                None
+            }
         }
     }
 
@@ -142,6 +163,7 @@ impl Bus {
             }
             BusCommand::Answer { ask, answer } => Some(self.asks.answer_with(*ask, answer, outbox)),
             BusCommand::PublishDiscovery { file } => Some(discovery::publish(&self.access, *file)),
+            BusCommand::ShowingAsk { ask } => Some(self.asks.claim(*ask)),
             BusCommand::ReplayHook { .. }
             | BusCommand::ObserveAgent { .. }
             | BusCommand::ReconcileAgents { .. }
@@ -181,6 +203,18 @@ impl Bus {
 
     pub(crate) fn every_agent(&self) -> Vec<AgentInfo> {
         self.directory.every_agent()
+    }
+
+    pub(crate) fn front_ask(&self, agent: &AgentRef) -> Option<krad_domain::AttentionKind> {
+        self.asks.front_kind(agent)
+    }
+
+    pub(crate) fn known_agent(&self, key: &AgentKey) -> Option<&AgentInfo> {
+        self.directory.known(key)
+    }
+
+    pub(crate) fn known_keys(&self) -> Vec<AgentKey> {
+        self.directory.keys()
     }
 
     pub(crate) fn tick(&mut self, outbox: &mut Vec<EventKind>) {

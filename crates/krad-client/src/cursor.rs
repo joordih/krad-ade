@@ -29,13 +29,15 @@ impl Cursor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use krad_protocol::{Event, EventKind, ProtocolVersion};
+    use krad_protocol::{Event, EventKind, ProtocolRevision, ProtocolVersion};
 
     const BUILD: &str = "0.0.0";
 
     fn welcome(run: u64) -> Welcome {
         Welcome {
             protocol: ProtocolVersion::CURRENT,
+            revision: ProtocolRevision::CURRENT,
+            min_revision: ProtocolRevision::MIN,
             build: BUILD.to_owned(),
             run: RuntimeRun(run),
             permissions: None,

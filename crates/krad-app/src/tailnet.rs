@@ -1,11 +1,14 @@
 use krad_web_listener::{write_web_access, TlsFiles, WebAccess};
 use serde::Deserialize;
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::net::{IpAddr, SocketAddr};
 use std::os::unix::fs::OpenOptionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, SystemTime};
 
 const WEB_PORT: u16 = 7421;
 const CERTIFICATE_FILE: &str = "web.crt";
@@ -24,6 +27,9 @@ const PEM_CERTIFICATE: &str = "-----BEGIN CERTIFICATE-----";
 const PEM_PRIVATE_KEY: &str = "PRIVATE KEY";
 const STDOUT: &str = "-";
 const PRIVATE_FILE: u32 = 0o600;
+const RENEW_AFTER: Duration = Duration::from_hours(24 * 60);
+const RENEW_CHECK_INTERVAL: Duration = Duration::from_hours(12);
+const RENEW_THREAD: &str = "krad-tailnet-cert-renew";
 
 #[derive(Deserialize)]
 struct TailscaleStatus {
@@ -90,13 +96,98 @@ fn split_pem(output: &str) -> Option<(&str, &str)> {
 }
 
 fn write_private(path: &Path, contents: &str) -> io::Result<()> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(PRIVATE_FILE)
-        .open(path)?;
-    file.write_all(contents.as_bytes())
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("tls");
+    let temp = path.with_file_name(format!(".{name}.tmp.{}", std::process::id()));
+    let written = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(PRIVATE_FILE)
+            .open(&temp)?;
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()
+    })();
+    if let Err(error) = written {
+        drop(fs::remove_file(&temp));
+        return Err(error);
+    }
+    if let Err(error) = fs::rename(&temp, path) {
+        drop(fs::remove_file(&temp));
+        return Err(error);
+    }
+    Ok(())
+}
+
+pub(crate) fn needs_renewal(cert: &Path, now: SystemTime) -> bool {
+    fs::metadata(cert)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| now.duration_since(modified).ok())
+        .is_some_and(|age| age >= RENEW_AFTER)
+}
+
+pub(crate) fn renew_certificate(root: &Path, expected_name: &str) -> io::Result<()> {
+    let tailnet = tailnet()?;
+    if tailnet.name != expected_name {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "the tailnet name changed",
+        ));
+    }
+    certificate(&tailnet, root).map(drop)
+}
+
+pub(crate) struct CertRenewer {
+    stop: Arc<(Mutex<bool>, Condvar)>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl CertRenewer {
+    pub(crate) fn start(root: PathBuf, cert: PathBuf, name: String) -> Option<Self> {
+        let stop = Arc::new((Mutex::new(false), Condvar::new()));
+        let signal = Arc::clone(&stop);
+        let thread = thread::Builder::new()
+            .name(RENEW_THREAD.to_owned())
+            .spawn(move || {
+                let (stopped, woke) = &*signal;
+                let mut guard = stopped.lock().unwrap_or_else(PoisonError::into_inner);
+                loop {
+                    let (next, _) = woke
+                        .wait_timeout(guard, RENEW_CHECK_INTERVAL)
+                        .unwrap_or_else(PoisonError::into_inner);
+                    guard = next;
+                    if *guard {
+                        break;
+                    }
+                    if needs_renewal(&cert, SystemTime::now()) {
+                        if let Err(error) = renew_certificate(&root, &name) {
+                            tracing::warn!(%error, "could not renew the tailscale certificate");
+                        }
+                    }
+                }
+            })
+            .inspect_err(|error| tracing::warn!(%error, "certificate renewal did not start"))
+            .ok()?;
+        Some(Self {
+            stop,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for CertRenewer {
+    fn drop(&mut self) {
+        let (stopped, woke) = &*self.stop;
+        *stopped.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        woke.notify_all();
+        if let Some(thread) = self.thread.take() {
+            drop(thread.join());
+        }
+    }
 }
 
 fn certificate(tailnet: &Tailnet, root: &Path) -> io::Result<TlsFiles> {
@@ -160,5 +251,33 @@ mod tests {
         assert!(!chain.contains("PRIVATE KEY"));
         assert!(key.starts_with("-----BEGIN EC PRIVATE KEY-----"));
         assert!(split_pem("-----BEGIN CERTIFICATE-----\nA\n").is_none());
+    }
+
+    #[test]
+    fn write_private_is_atomic_and_respects_mode_and_renewal_threshold(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = std::env::temp_dir().join(format!("krad-tailnet-{}", std::process::id()));
+        fs::create_dir_all(&dir)?;
+        let cert = dir.join("web.crt");
+        write_private(&cert, "first")?;
+        write_private(&cert, "second")?;
+        assert_eq!(fs::read_to_string(&cert)?, "second");
+        assert_eq!(
+            fs::metadata(&cert)?.permissions().mode() & 0o777,
+            PRIVATE_FILE
+        );
+        let modified = fs::metadata(&cert)?.modified()?;
+        assert!(!needs_renewal(
+            &cert,
+            modified + Duration::from_hours(24 * 59)
+        ));
+        assert!(needs_renewal(
+            &cert,
+            modified + Duration::from_hours(24 * 61)
+        ));
+        fs::remove_dir_all(&dir)?;
+        Ok(())
     }
 }

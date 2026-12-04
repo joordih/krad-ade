@@ -1,6 +1,5 @@
 import { useState } from "react";
 import type { Question } from "../../../protocol/Question";
-import { answerQuestionCommand } from "../../../state/commands/chat";
 import { answersComplete, pickedAnswers, togglePick, type Picks } from "./questions";
 import type { AskProps } from "./types";
 
@@ -30,7 +29,7 @@ export function QuestionsAsk({ chat, ask, send, questions }: AskProps & { questi
         <button
           className="button primary"
           disabled={!answersComplete(answers)}
-          onClick={() => send(answerQuestionCommand(chat, ask, answers))}
+          onClick={() => send({ area: "chat", verb: "answer_question", chat, ask, answers })}
         >
           Answer
         </button>

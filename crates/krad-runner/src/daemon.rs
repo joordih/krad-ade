@@ -5,8 +5,9 @@ use krad_host::runner::{ensure_private_dir, runner_socket, PROCESS_ENV};
 
 use crate::pairings::authorize;
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -20,6 +21,9 @@ use crate::pty::start_pty;
 use crate::restart::adopt_previous;
 
 pub(crate) const PROCESSES_DIR: &str = "processes";
+const LOCK_FILE: &str = "daemon.lock";
+const DAEMON_RUNNING: &str = "another cloud runner daemon already runs in this root";
+const PRIVATE_FILE: u32 = 0o600;
 const CONNECTION_THREAD: &str = "krad-cloud-connection";
 const NOT_PAIRED: &str = "this installation is not paired with the cloud runner";
 const UNKNOWN_PROCESS: &str = "the cloud runner has no process with that id";
@@ -33,6 +37,33 @@ fn marked(mut launch: CloudLaunch, id: &CloudProcessId) -> CloudLaunch {
         .env
         .push((PROCESS_ENV.to_owned(), id.as_str().to_owned()));
     launch
+}
+
+pub struct DaemonLock {
+    _file: File,
+}
+
+impl DaemonLock {
+    /// # Errors
+    ///
+    /// Fails when the root directory cannot be prepared or another daemon holds the lock.
+    pub fn acquire(root: &Path) -> io::Result<Self> {
+        ensure_private_dir(root)?;
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .mode(PRIVATE_FILE)
+            .open(root.join(LOCK_FILE))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Self { _file: file }),
+            Err(TryLockError::WouldBlock) => {
+                Err(io::Error::new(io::ErrorKind::WouldBlock, DAEMON_RUNNING))
+            }
+            Err(TryLockError::Error(error)) => Err(error),
+        }
+    }
 }
 
 pub struct RunnerDaemon {
@@ -179,5 +210,26 @@ impl RunnerDaemon {
         };
         processes.insert(id.clone(), Arc::clone(&tracked));
         Ok(tracked)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_daemon_lock_on_same_root_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!("krad-daemon-lock-{}", std::process::id()));
+        let first = DaemonLock::acquire(&root)?;
+        let second = DaemonLock::acquire(&root);
+        assert!(matches!(
+            second,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock
+        ));
+        drop(first);
+        let third = DaemonLock::acquire(&root)?;
+        drop(third);
+        drop(fs::remove_dir_all(&root));
+        Ok(())
     }
 }

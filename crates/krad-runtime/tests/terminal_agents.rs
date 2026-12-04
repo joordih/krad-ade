@@ -1,22 +1,24 @@
 #![cfg(unix)]
 
+#[path = "support/feed.rs"]
+mod feed;
+
+use feed::TestFeed;
 use futures::executor::block_on;
-use futures::StreamExt as _;
 use krad_agents::{call, AgentsError, Caller, Request, Response, TerminalHandle, TerminalState};
 use krad_domain::{
     AgentPreset, AgentState, EnvironmentData, EnvironmentName, ResumeId, RuntimeState, SessionId,
     SessionLead, TerminalId, TerminalNode, WebhookId, WorkerSpawn,
 };
 use krad_protocol::{
-    AgentRef, BusCommand, Command, Conversation, EventKind, Feed, HookHeard, HookOrigin,
-    HookReport, Reply, Scope, TerminalCommand, Typing,
+    AgentRef, BusCommand, Command, Conversation, EventKind, HookHeard, HookOrigin, HookReport,
+    Reply, Scope, TerminalCommand, Typing,
 };
 use krad_runtime::{
     BusSetup, EnvironmentsSetup, Runtime, RuntimeHandle, RuntimeSetup, TerminalLaunch,
     TerminalPlace,
 };
 use std::error::Error;
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -87,7 +89,7 @@ fn shell() -> TerminalLaunch {
     }
 }
 
-fn start() -> Result<(RuntimeHandle, Receiver<Feed>), Box<dyn Error>> {
+fn start() -> Result<(RuntimeHandle, TestFeed), Box<dyn Error>> {
     let (data, _) = led_environment()?;
     let runtime = Runtime::start(RuntimeSetup {
         bus: Some(BusSetup::default()),
@@ -100,16 +102,8 @@ fn start() -> Result<(RuntimeHandle, Receiver<Feed>), Box<dyn Error>> {
         },
         ..RuntimeSetup::default()
     })?;
-    let mut feed = runtime.subscribe();
-    let (heard, received) = channel();
-    thread::spawn(move || {
-        while let Some(next) = block_on(feed.next()) {
-            if heard.send(next).is_err() {
-                break;
-            }
-        }
-    });
-    Ok((runtime, received))
+    let (feed, _) = TestFeed::follow(&runtime)?;
+    Ok((runtime, feed))
 }
 
 fn call_from(
@@ -138,20 +132,12 @@ fn asked(
     Ok(asked.join().map_err(|_| CALLER_PANICKED)??)
 }
 
-fn heard_hook(feed: &Receiver<Feed>) -> Result<HookHeard, Box<dyn Error>> {
-    let deadline = Instant::now() + WAIT;
-    while Instant::now() < deadline {
-        match feed.recv_timeout(POLL) {
-            Ok(Feed::Event(event)) => {
-                if let EventKind::AgentHooked(heard) = event.kind {
-                    return Ok(heard);
-                }
-            }
-            Ok(Feed::Snapshot(_)) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err("the feed ended".into()),
-        }
-    }
-    Err(TIMED_OUT.into())
+fn heard_hook(feed: &TestFeed) -> Result<HookHeard, Box<dyn Error>> {
+    feed.until(WAIT, None, |kind| match kind {
+        EventKind::AgentHooked(heard) => Some(heard),
+        _ => None,
+    })?
+    .ok_or_else(|| TIMED_OUT.into())
 }
 
 fn hook(event: &str, tool: Option<&str>, resume: &str) -> Request {
@@ -275,7 +261,7 @@ fn a_terminal_hook_is_answered_by_the_runtime_which_keeps_its_resume_and_tells_c
 #[test]
 fn agents_type_into_wait_on_and_read_runtime_terminals_and_a_lead_sends_to_its_worker() -> TestResult
 {
-    let (runtime, _feed) = start()?;
+    let (runtime, feed) = start()?;
     drop(runtime.open_terminal(agent(PLAIN), shell()));
     drop(runtime.open_terminal(agent(WORKER), shell()));
 
@@ -322,22 +308,18 @@ fn agents_type_into_wait_on_and_read_runtime_terminals_and_a_lead_sends_to_its_w
             text: "exit".to_owned(),
         },
     )?;
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let answer = settled(&runtime, WORKER)?;
-        if answer
-            == (Response::Settled {
-                target: WORKER.0,
-                state: TerminalState::Exited,
-            })
-        {
-            break;
+    feed.until(WAIT, None, |kind| match kind {
+        EventKind::TerminalEnded(ended) if ended.terminal == agent(WORKER) => Some(()),
+        _ => None,
+    })?
+    .ok_or("the worker never exited")?;
+    assert_eq!(
+        settled(&runtime, WORKER)?,
+        Response::Settled {
+            target: WORKER.0,
+            state: TerminalState::Exited,
         }
-        if Instant::now() > deadline {
-            return Err(format!("the worker never exited: {answer:?}").into());
-        }
-        thread::sleep(POLL);
-    }
+    );
     Ok(())
 }
 

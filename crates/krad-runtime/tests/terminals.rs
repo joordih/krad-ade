@@ -1,13 +1,16 @@
 #![cfg(unix)]
 
+#[path = "support/feed.rs"]
+mod feed;
+
+use feed::TestFeed;
 use futures::executor::block_on;
-use futures::StreamExt as _;
 use krad_domain::{
     AgentPreset, AgentState, EnvironmentChange, EnvironmentData, EnvironmentName, GridSize,
     NodeEdit, ProcessRun, RuntimeState, TerminalId, TerminalMeta,
 };
 use krad_protocol::{
-    AgentRef, Command, EnvironmentCommand, ErrorCode, EventKind, Feed, NodeCommand, Reply, Scope,
+    AgentRef, Command, EnvironmentCommand, ErrorCode, EventKind, NodeCommand, Reply, Scope,
     TerminalClassified, TerminalCommand, TerminalSummary, WriteBy,
 };
 use krad_runtime::{
@@ -17,17 +20,13 @@ use krad_runtime::{
 use krad_session::PtyError;
 use std::error::Error;
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const SHELL: &str = "/bin/sh";
 const WAIT: Duration = Duration::from_secs(10);
 const TIMED_OUT: &str = "the awaited event never came";
-const FEED_ENDED: &str = "the feed ended";
-const NOT_A_SNAPSHOT: &str = "the feed did not start from a snapshot";
-const POLL: Duration = Duration::from_millis(50);
 
 struct Folder(PathBuf);
 
@@ -70,39 +69,17 @@ fn shell(harness: Option<AgentPreset>) -> TerminalLaunch {
     }
 }
 
-fn follow(runtime: &RuntimeHandle) -> Result<Receiver<Feed>, Box<dyn Error>> {
-    let mut feed = runtime.subscribe();
-    let (heard, received) = channel();
-    std::thread::spawn(move || {
-        while let Some(next) = block_on(feed.next()) {
-            if heard.send(next).is_err() {
-                break;
-            }
-        }
-    });
-    match received.recv_timeout(WAIT)? {
-        Feed::Snapshot(_) => Ok(received),
-        Feed::Event(_) => Err(NOT_A_SNAPSHOT.into()),
-    }
+fn follow(runtime: &RuntimeHandle) -> Result<TestFeed, Box<dyn Error>> {
+    Ok(TestFeed::follow(runtime)?.0)
 }
 
 fn until(
-    feed: &Receiver<Feed>,
+    feed: &TestFeed,
     view: Option<&TerminalView>,
     mut wanted: impl FnMut(&EventKind) -> bool,
 ) -> Result<EventKind, Box<dyn Error>> {
-    let deadline = Instant::now() + WAIT;
-    while Instant::now() < deadline {
-        if let Some(view) = view {
-            drop(view.paint_frame());
-        }
-        match feed.recv_timeout(POLL) {
-            Ok(Feed::Event(event)) if wanted(&event.kind) => return Ok(event.kind),
-            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err(FEED_ENDED.into()),
-        }
-    }
-    Err(TIMED_OUT.into())
+    feed.until(WAIT, view, |kind| wanted(&kind).then_some(kind))?
+        .ok_or_else(|| TIMED_OUT.into())
 }
 
 fn screen_text(view: &TerminalView) -> String {
@@ -115,7 +92,7 @@ fn screen_text(view: &TerminalView) -> String {
         .join("\n")
 }
 
-fn shows(feed: &Receiver<Feed>, view: &TerminalView, text: &str) -> TestResult {
+fn shows(feed: &TestFeed, view: &TerminalView, text: &str) -> TestResult {
     until(feed, Some(view), |kind| {
         matches!(kind, EventKind::TerminalChanged { .. }) && screen_text(view).contains(text)
     })?;
@@ -168,6 +145,7 @@ fn a_shell_in_the_runtime_echoes_input_resizes_and_tells_its_exit() -> TestResul
         EventKind::TerminalEnded(TerminalSummary {
             terminal: terminal(1),
             run: exited.clone(),
+            program: Vec::new(),
         })
     );
     assert_eq!(view.status().run, exited);
@@ -177,6 +155,7 @@ fn a_shell_in_the_runtime_echoes_input_resizes_and_tells_its_exit() -> TestResul
         vec![TerminalSummary {
             terminal: terminal(1),
             run: exited,
+            program: Vec::new(),
         }]
     );
     Ok(())
@@ -322,5 +301,48 @@ fn the_runtime_owns_terminal_meta_and_ignores_a_client_writing_it() -> TestResul
         saved(&block_on(runtime.snapshot(Scope::Runtime))?.environments),
         None
     );
+    Ok(())
+}
+
+#[test]
+fn oversized_or_zero_terminal_resize_is_refused_as_invalid() -> TestResult {
+    let runtime = Runtime::start(RuntimeSetup::default())?;
+    let _feed = follow(&runtime)?;
+    let _view = runtime.open_terminal(terminal(1), shell(None));
+    block_on(runtime.settle())?;
+    for bad in [
+        GridSize {
+            cols: 0,
+            rows: 24,
+            cell_width_px: 8,
+            cell_height_px: 16,
+        },
+        GridSize {
+            cols: 2000,
+            rows: 24,
+            cell_width_px: 8,
+            cell_height_px: 16,
+        },
+        GridSize {
+            cols: 80,
+            rows: 24,
+            cell_width_px: 500,
+            cell_height_px: 16,
+        },
+    ] {
+        assert!(matches!(
+            send(
+                &runtime,
+                TerminalCommand::Resize {
+                    terminal: terminal(1),
+                    size: bad,
+                }
+            )?,
+            Reply::Refused {
+                code: ErrorCode::Invalid,
+                ..
+            }
+        ));
+    }
     Ok(())
 }

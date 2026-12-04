@@ -1,7 +1,6 @@
 use futures::channel::oneshot;
 use krad_agents::{
-    ApiError, Caller, ErrorCode, Incoming, LeadHandle, Request, Response, TerminalHandle,
-    VariantsRequest,
+    Caller, ErrorCode, Incoming, LeadHandle, Request, Response, TerminalHandle, VariantsRequest,
 };
 use krad_domain::{
     EnvironmentName, GroupId, ProjectTask, SessionId, TerminalId, VariantId, VariantRemoval,
@@ -15,7 +14,6 @@ use crate::jobs::JobDone;
 use crate::variants::{chosen_task, BusOrder, VariantJob};
 
 const NO_ENVIRONMENT: &str = "The caller's environment is not open";
-const NO_CALLER_GROUP: &str = "The caller is in no group; name one";
 const NO_SUCH_GROUP: &str = "No group with that name in the caller's environment";
 const NOT_CONFIRMED: &str =
     "Picking a winner discards the other variants and removes their worktrees; confirm it";
@@ -135,15 +133,7 @@ impl Runtime {
         let Some(data) = self.environments.data(environment) else {
             return reply_with(reply, Response::error(ErrorCode::NotFound, NO_ENVIRONMENT));
         };
-        let group = match group.as_deref() {
-            None => caller.ok_or_else(|| ApiError::new(ErrorCode::Unsupported, NO_CALLER_GROUP)),
-            Some(name) => data
-                .groups
-                .iter()
-                .find(|found| found.name == name)
-                .map(|found| found.id)
-                .ok_or_else(|| ApiError::new(ErrorCode::NotFound, NO_SUCH_GROUP)),
-        };
+        let group = krad_domain::agents_api::target_group(data, caller, group.as_deref());
         let group = match group {
             Ok(group) => group,
             Err(error) => return reply_with(reply, Response::Error(error)),

@@ -14,6 +14,14 @@ const FLAG_INSTRUCTION: &str = "--instruction";
 const FLAG_TEST: &str = "--test";
 const FLAG_APPLY: &str = "--apply";
 const FLAG_YES: &str = "--yes";
+pub(super) const VARIANT_FLAGS: [&str; 6] = [
+    FLAG_VARIANT,
+    FLAG_MODEL,
+    FLAG_INSTRUCTION,
+    FLAG_TEST,
+    FLAG_APPLY,
+    FLAG_YES,
+];
 const RUN_ID: &str = "run id";
 const VARIANT_ID: &str = "variant number";
 const WORD_SEPARATOR: &str = " ";

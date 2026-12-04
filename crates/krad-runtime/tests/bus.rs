@@ -6,12 +6,12 @@ use krad_agents::{
 };
 use krad_domain::agents_api::{session_infos, SessionInfo};
 use krad_domain::{
-    AgentPreset, AgentState, AskAnswer, AskKind, EnvironmentData, EnvironmentName, TerminalId,
-    ToolDecision,
+    AgentPreset, AgentState, AskAnswer, AskKind, AttentionKind, AttentionTarget, EnvironmentData,
+    EnvironmentName, ResetTime, TerminalId, ToolDecision,
 };
 use krad_protocol::{
     AgentRef, AskSettlement, BusCommand, Command, EnvironmentCommand, ErrorCode, EventKind, Feed,
-    PendingAsk, Reply, StatusReport,
+    PendingAsk, Reply, Scope, StatusReport,
 };
 use krad_runtime::{BusSetup, EventReceiver, Runtime, RuntimeHandle, RuntimeSetup};
 use std::error::Error;
@@ -103,6 +103,14 @@ fn a_bus_ask_waits_for_an_answer_and_the_first_answer_wins() -> TestResult {
     };
     assert_eq!(pending.agent, caller_ref());
     assert_eq!(pending.request.tool, ASKED_TOOL);
+    let EventKind::AttentionRaised(attention) = next_event(&mut events)? else {
+        return Err("the runtime did not raise attention for the bus ask".into());
+    };
+    assert_eq!(
+        attention.target,
+        AttentionTarget::new(pending.agent.environment.clone(), pending.agent.terminal)
+    );
+    assert_eq!(attention.kind, AttentionKind::Permission);
     thread::sleep(ASK_STILL_WAITING);
     assert!(!asked.is_finished(), "the caller waits for the answer");
 
@@ -235,6 +243,7 @@ fn agents_list_the_directory_the_app_reports() -> TestResult {
         state: TerminalState::Running(AgentState::Idle),
         harness: Some(AgentPreset::Codex),
         is_self: false,
+        program: krad_domain::AgentProgress::default(),
     };
     let observed = block_on(runtime.send(
         runtime.next_request(),
@@ -346,5 +355,31 @@ fn an_old_client_still_gets_answers_to_check_and_to_a_peer_send_without_the_app(
     };
     assert_eq!(refusal.code, krad_agents::ErrorCode::Forbidden);
     assert!(refusal.message.contains("lead") && refusal.message.contains("workers"));
+    Ok(())
+}
+
+#[test]
+fn a_status_line_report_updates_usage_without_the_app() -> TestResult {
+    let runtime = with_bus()?;
+    let mut events = runtime.subscribe();
+    let status = AgentStatus {
+        five_hour_used: Some(45),
+        five_hour_resets_at: Some(ResetTime::from_epoch_secs(100)),
+        ..AgentStatus::default()
+    };
+    let reported = call_in_background(&runtime, Request::Status(status))?;
+    assert_eq!(
+        reported.join().map_err(|_| "the caller panicked")??,
+        Response::Noted
+    );
+    let EventKind::AgentStatus(_) = next_event(&mut events)? else {
+        return Err("agent status was not emitted".into());
+    };
+    let EventKind::UsageShown(shown) = next_event(&mut events)? else {
+        return Err("usage was not updated directly by the runtime".into());
+    };
+    assert_eq!(shown.harness, AgentPreset::ClaudeCode);
+    let snapshot = block_on(runtime.snapshot(Scope::Runtime))?;
+    assert_eq!(snapshot.usage.shown, vec![shown]);
     Ok(())
 }

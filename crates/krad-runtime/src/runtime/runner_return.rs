@@ -98,7 +98,7 @@ impl Runtime {
             let shown = self.runners.buses.preparing(runner);
             self.outbox.push(EventKind::RunnerBusChanged(shown));
         }
-        let started = Instant::now();
+        let started = self.clock.instant();
         let link = ready.link;
         let run = self.jobs.run(move || {
             let events = take_events(&link, take);
@@ -166,7 +166,7 @@ impl Runtime {
             .and_then(|data| data.nodes.iter().find(|node| node.id == agent.terminal))
             .is_some_and(|node| node.cloud.is_some());
         if cloud {
-            self.runners.buses.hear(agent.clone(), Instant::now());
+            self.runners.buses.hear(agent.clone(), self.clock.instant());
         }
     }
 

@@ -104,7 +104,7 @@ impl AppEvents {
         self.publish(environment, group, event, &BTreeSet::new(), outbox);
     }
 
-    fn publish(
+    pub(crate) fn publish(
         &self,
         environment: &EnvironmentName,
         group: Option<GroupId>,

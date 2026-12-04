@@ -1,8 +1,8 @@
 use futures::channel::{mpsc, oneshot};
-use krad_domain::{CloudRunnerId, TerminalId};
+use krad_domain::CloudRunnerId;
 use krad_protocol::{
-    read_frame, DelegatedRequest, Feed, Frame, Message, PairingAnswer, Reply, RequestId, Snapshot,
-    TerminalBytes, Welcome,
+    read_frame, AgentRef, Answer, DelegatedRequest, Feed, Frame, Message, PairingAnswer, Reply,
+    RequestId, Snapshot, TerminalBytes, Welcome,
 };
 use std::sync::Arc;
 
@@ -14,6 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub(super) enum Awaiting {
     Reply(oneshot::Sender<Result<Reply, Reply>>),
+    Query(oneshot::Sender<Result<Answer, ClientError>>),
     Snapshot(oneshot::Sender<Result<Snapshot, Reply>>),
     Pairing(oneshot::Sender<Result<PairingAnswer, Reply>>),
 }
@@ -22,7 +23,8 @@ pub(super) enum Awaiting {
 struct Expected {
     answers: HashMap<RequestId, Awaiting>,
     feed: Option<FeedSink>,
-    terminals: HashMap<TerminalId, mpsc::UnboundedSender<Vec<u8>>>,
+    next_watch_generation: u64,
+    terminals: HashMap<AgentRef, (u64, mpsc::UnboundedSender<Vec<u8>>)>,
     delegate: Option<mpsc::UnboundedSender<DelegatedRequest>>,
     relays: HashMap<CloudRunnerId, Arc<Waiting>>,
     welcome: Option<oneshot::Sender<Result<Welcome, ClientError>>>,
@@ -59,11 +61,27 @@ impl Waiting {
         self.expected().feed = None;
     }
 
-    pub(super) fn watch(&self, terminal: TerminalId, bytes: mpsc::UnboundedSender<Vec<u8>>) {
+    pub(super) fn watch(&self, terminal: AgentRef, bytes: mpsc::UnboundedSender<Vec<u8>>) -> u64 {
         let mut expected = self.expected();
-        if !expected.closed {
-            expected.terminals.insert(terminal, bytes);
+        if expected.closed {
+            return 0;
         }
+        expected.next_watch_generation = expected.next_watch_generation.wrapping_add(1).max(1);
+        let generation = expected.next_watch_generation;
+        expected.terminals.insert(terminal, (generation, bytes));
+        generation
+    }
+
+    pub(super) fn unwatch_if(&self, terminal: &AgentRef, generation: u64) -> bool {
+        let mut expected = self.expected();
+        let Some((current, _)) = expected.terminals.get(terminal) else {
+            return false;
+        };
+        if *current != generation {
+            return false;
+        }
+        expected.terminals.remove(terminal);
+        true
     }
 
     pub(super) fn delegate_to(&self, delegate: mpsc::UnboundedSender<DelegatedRequest>) {
@@ -105,16 +123,22 @@ impl Waiting {
         self.expected().welcome.take()
     }
 
-    fn terminal(&self, terminal: TerminalId) -> Option<mpsc::UnboundedSender<Vec<u8>>> {
-        self.expected().terminals.get(&terminal).cloned()
-    }
-
-    fn unwatch(&self, terminal: TerminalId) {
-        self.expected().terminals.remove(&terminal);
+    fn terminal(&self, terminal: &AgentRef) -> Option<(u64, mpsc::UnboundedSender<Vec<u8>>)> {
+        self.expected().terminals.get(terminal).cloned()
     }
 
     fn take(&self, id: RequestId) -> Option<Awaiting> {
         self.expected().answers.remove(&id)
+    }
+
+    fn take_reply(&self, id: RequestId, reply: &Reply) -> Option<Awaiting> {
+        let mut expected = self.expected();
+        if matches!(expected.answers.get(&id), Some(Awaiting::Query(_)))
+            && *reply == Reply::Accepted
+        {
+            return None;
+        }
+        expected.answers.remove(&id)
     }
 
     fn hand_feed(&self, feed: Feed) {
@@ -146,6 +170,7 @@ impl Waiting {
 fn hand_reply(awaiting: Awaiting, reply: Reply) {
     let handed = match awaiting {
         Awaiting::Reply(sender) => sender.send(Ok(reply)).is_ok(),
+        Awaiting::Query(sender) => sender.send(Err(ClientError::from(reply))).is_ok(),
         Awaiting::Snapshot(sender) => sender.send(Err(reply)).is_ok(),
         Awaiting::Pairing(sender) => sender.send(Err(reply)).is_ok(),
     };
@@ -176,8 +201,13 @@ fn take(message: Message, waiting: &Waiting) {
     match message {
         Message::ViaRunner { runner, message } => take_relayed(runner, *message, waiting),
         Message::Reply { id, reply } => {
-            if let Some(awaiting) = waiting.take(id) {
+            if let Some(awaiting) = waiting.take_reply(id, &reply) {
                 hand_reply(awaiting, reply);
+            }
+        }
+        Message::Answered { id, answer } => {
+            if let Some(Awaiting::Query(sender)) = waiting.take(id) {
+                drop(sender.send(Ok(*answer)));
             }
         }
         Message::Snapshot { id, snapshot } => {
@@ -216,11 +246,11 @@ fn take(message: Message, waiting: &Waiting) {
 }
 
 fn take_terminal(bytes: TerminalBytes, waiting: &Waiting) {
-    let Some(sink) = waiting.terminal(bytes.terminal) else {
+    let Some((generation, sink)) = waiting.terminal(&bytes.terminal) else {
         return;
     };
     if sink.unbounded_send(bytes.bytes).is_err() {
-        waiting.unwatch(bytes.terminal);
+        waiting.unwatch_if(&bytes.terminal, generation);
     }
 }
 

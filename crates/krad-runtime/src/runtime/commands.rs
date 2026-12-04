@@ -1,20 +1,28 @@
 use krad_agents::{AgentKey, Caller, Incoming, Request};
 use krad_domain::{AppEvent, Edited, EnvironmentEdit, EnvironmentName, NodeEdit};
 use krad_protocol::{
-    AgentRef, BusCommand, Command, ErrorCode, EventKind, EventsCommand, HookOrigin, HostCommand,
-    Reply, RequestId, RuntimeCommand, UsageCommand,
+    runtime_catalog, AgentRef, Answer, BusCommand, Command, ErrorCode, EventKind, EventsCommand,
+    HookOrigin, HostCommand, Reply, RequestId, RuntimeCommand, UsageCommand,
 };
 
 use super::hooking::{agent_of, hook_report};
-use super::{refused, Runtime, NO_BUS, UNSUPPORTED_COMMAND};
-use crate::bus::{as_lead, closed_worker_answer};
+use super::{refused, AnswerSink, Runtime, NO_BUS, UNSUPPORTED_COMMAND};
+use crate::bus::{as_lead, closed_worker_answer, BusNotice};
 use crate::environments::UNKNOWN_ENVIRONMENT;
 use crate::git::answer_git;
 use crate::input::Input;
 
 impl Runtime {
-    pub(super) fn execute(&mut self, id: RequestId, command: Command) -> Reply {
+    pub(super) fn execute(&mut self, id: RequestId, command: Command, sink: AnswerSink) -> Reply {
         match command {
+            Command::Target(command) => self.execute_target(command, sink),
+            Command::Prompt(command) => self.execute_prompt(command, sink),
+            Command::Client(command) => self.execute_client(command),
+            Command::Integration(command) => self.execute_integration(command, sink),
+            Command::Runtime(RuntimeCommand::Describe) => {
+                sink.deliver(Answer::Catalog(Box::new(runtime_catalog())));
+                Reply::Accepted
+            }
             Command::Runtime(RuntimeCommand::Ping) => {
                 self.outbox.push(EventKind::Pong { request: id });
                 Reply::Accepted
@@ -60,27 +68,29 @@ impl Runtime {
                 ask @ (HostCommand::SshHosts
                 | HostCommand::AcpPackages { .. }
                 | HostCommand::InstallAcpPackage { .. }),
-            ) => self.execute_host_ask(id, ask),
-            Command::Repo(command) => self.execute_repo(id, command),
-            Command::File(command) => self.execute_file(id, command),
-            Command::Editor(command) => self.execute_editor(id, command),
-            Command::Language(command) => self.execute_language(id, command),
+            ) => self.execute_host_ask(ask, sink),
+            Command::Repo(command) => self.execute_repo(command, sink),
+            Command::File(command) => self.execute_file(id, command, sink),
             Command::Host(command) => self
                 .execute_host(command)
                 .unwrap_or_else(|| refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND)),
             Command::Chat(command) => self
-                .execute_chat(id, command)
+                .execute_chat(command, sink)
                 .unwrap_or_else(|| refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND)),
             Command::Gateway(command) => self
                 .gateway
                 .execute(command, (&self.jobs, &self.secrets), &mut self.outbox)
                 .unwrap_or_else(|| refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND)),
             Command::Settings(command) => {
+                let retention_before = self.settings.current.archive_retention;
                 let reply = self.settings.execute(command, &mut self.outbox);
                 self.hosts.use_timeouts(self.settings.current.host_timeouts);
                 self.runners.webhooks.check_soon();
                 self.flush_chats();
                 self.run_ready_stops();
+                if self.settings.current.archive_retention != retention_before {
+                    self.sweep_expired_archives();
+                }
                 reply.unwrap_or_else(|| refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND))
             }
             Command::Terminal(command) => self
@@ -225,6 +235,9 @@ impl Runtime {
         };
         let Some(incoming) = self
             .list_all(incoming)
+            .and_then(|incoming| self.answer_target_requests(incoming))
+            .and_then(|incoming| self.answer_prompt_requests(incoming))
+            .and_then(|incoming| self.answer_app_commands(incoming))
             .and_then(|incoming| self.answer_kraddie_requests(incoming))
             .and_then(|incoming| self.answer_git_requests(incoming))
             .and_then(|incoming| self.answer_variant_requests(incoming))
@@ -233,13 +246,33 @@ impl Runtime {
             .and_then(|incoming| self.answer_for_leads(incoming))
             .and_then(|incoming| self.answer_on_chats(incoming))
             .and_then(|incoming| self.answer_on_terminals(incoming))
-            .and_then(|incoming| self.answer_code_requests(incoming))
             .and_then(|incoming| self.answer_unreached(incoming))
         else {
             return;
         };
-        if let Some(bus) = &mut self.bus {
-            bus.answer(incoming, &mut self.outbox);
+        let notice = self
+            .bus
+            .as_mut()
+            .and_then(|bus| bus.answer(incoming, &mut self.outbox));
+        match notice {
+            Some(BusNotice::Ask(pending)) => {
+                self.raise_agent_attention(&pending.agent, pending.kind.attention());
+            }
+            Some(BusNotice::Status(report)) => {
+                let host = self
+                    .environments
+                    .host_of(&report.agent.environment)
+                    .unwrap_or_default();
+                self.usage.execute(
+                    &UsageCommand::Statusline {
+                        host,
+                        status: report.status,
+                    },
+                    &self.jobs,
+                    &mut self.outbox,
+                );
+            }
+            None => {}
         }
     }
 
@@ -257,15 +290,18 @@ impl Runtime {
             Input::Command { .. }
             | Input::Subscribe { .. }
             | Input::Snapshot { .. }
+            | Input::Settings(_)
             | Input::Bus(_)
             | Input::WebhookTested(_)
             | Input::JobDone(_)
             | Input::SettingsNotSaved(_)
+            | Input::LayoutNotSaved(_)
             | Input::KraddieNotSaved(_)
             | Input::DigestHeard { .. }
             | Input::OpenTerminal { .. }
             | Input::TerminalAction { .. }
             | Input::WatchTerminal { .. }
+            | Input::UnwatchTerminal { .. }
             | Input::TerminalPalette(_)
             | Input::Runner(_)
             | Input::MachineChannel { .. }

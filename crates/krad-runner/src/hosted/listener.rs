@@ -4,12 +4,18 @@ use std::io::{self, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::time::Duration;
 
 pub trait Stream: Read + Write + Send + Sized + 'static {
     /// # Errors
     ///
     /// Fails when the connection cannot be shared with another thread.
     fn try_clone(&self) -> io::Result<Self>;
+
+    /// # Errors
+    ///
+    /// Fails when the connection cannot apply the read timeout.
+    fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()>;
 
     fn close(&self);
 }
@@ -26,6 +32,10 @@ pub trait Listener {
 impl Stream for UnixStream {
     fn try_clone(&self) -> io::Result<Self> {
         Self::try_clone(self)
+    }
+
+    fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        Self::set_read_timeout(self, timeout)
     }
 
     fn close(&self) {

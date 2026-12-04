@@ -1,6 +1,5 @@
 use krad_domain::{
-    Edited, EnvironmentChange, EnvironmentData, EnvironmentEdit, ModelPrices, NodeKind, TerminalId,
-    UsageReport,
+    Edited, EnvironmentChange, EnvironmentData, EnvironmentEdit, NodeKind, TerminalId,
 };
 use krad_protocol::RequestId;
 use std::ops::Deref;
@@ -69,17 +68,6 @@ impl EnvironmentCopy {
         self.data.edit(edit)
     }
 
-    pub(in crate::environment_shell) fn record_usage(
-        &mut self,
-        chat: TerminalId,
-        report: &UsageReport,
-        prices: &ModelPrices,
-        request: RequestId,
-    ) {
-        self.awaiting = Some(request);
-        self.data.record_usage(chat, report, prices);
-    }
-
     pub(in crate::environment_shell) fn heard(
         &mut self,
         changes: &[EnvironmentChange],
@@ -124,6 +112,24 @@ impl EnvironmentCopy {
         }
         let before = nodes_of(&self.data);
         self.data.adopt_runtime_items(runtime);
+        moved(&before, &nodes_of(&self.data))
+    }
+
+    pub(in crate::environment_shell) fn rollback(
+        &mut self,
+        request: RequestId,
+        runtime: &EnvironmentData,
+    ) -> NodesMoved {
+        if self.awaiting != Some(request) {
+            if self.awaiting.is_some() {
+                self.missed = true;
+            }
+            return NodesMoved::default();
+        }
+        self.awaiting = None;
+        self.missed = false;
+        let before = nodes_of(&self.data);
+        self.data = runtime.clone();
         moved(&before, &nodes_of(&self.data))
     }
 

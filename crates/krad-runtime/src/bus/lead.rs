@@ -73,6 +73,7 @@ pub fn closed_worker_infos(data: &EnvironmentData) -> Vec<AgentInfo> {
             state: TerminalState::Closed,
             harness: worker.reopen.as_ref().map(|reopen| reopen.harness),
             is_self: false,
+            program: krad_domain::AgentProgress::default(),
         })
         .collect()
 }
@@ -133,6 +134,7 @@ mod tests {
                 state: TerminalState::Closed,
                 harness: Some(AgentPreset::ClaudeCode),
                 is_self: false,
+                program: krad_domain::AgentProgress::default(),
             }]
         );
     }

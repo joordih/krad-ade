@@ -1,4 +1,4 @@
-import { closeSessionCommands, renameSessionCommand, toggleAttentionCommand } from "../../state/commands/sessions";
+import { closeSessionCommands, renameSessionCommand } from "../../state/commands/sessions";
 import type { SessionItem } from "../../state/sessions";
 import type { AppStore } from "../../state/store";
 import { Icon } from "../primitives/Icon";
@@ -51,7 +51,12 @@ export function SessionRow({
 
   const needsYou = item.state === "WaitingForInput" || waiting > 0;
   const status = statusLook(item.state);
-  const toggleMute = () => sendCommand(store, runtime, toggleAttentionCommand(environment, session.id));
+  const toggleMute = () =>
+    sendCommand(store, runtime, {
+      area: "session",
+      environment,
+      edit: { verb: "toggle_attention", session: session.id },
+    });
   const classes = ["session-row"];
   if (selected) classes.push("selected");
   if (needsYou) classes.push("unread");

@@ -15,16 +15,25 @@ use std::time::SystemTime;
 use crate::chats::{ChatPage, HistoryPart, SubagentsRead, TranscriptRead};
 use crate::command::ErrorCode;
 use crate::files::{TextRead, Unreadable, VaultNoteText};
-use crate::language::LanguageAnswer;
 
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Answer {
-    Language {
-        answer: LanguageAnswer,
-    },
     ChatPage(ChatPage),
+    Catalog(Box<crate::catalog::RuntimeCatalog>),
+    Targets {
+        resolved: Vec<krad_domain::Resolution>,
+    },
+    Prompted {
+        settled: crate::prompts::PromptSettled,
+    },
+    Integration {
+        report: Box<krad_domain::IntegrationReport>,
+    },
+    Completions {
+        completions: Vec<krad_domain::TargetCompletion>,
+    },
     Transcript(Box<TranscriptRead>),
     Subagents(Box<SubagentsRead>),
     History(Box<HistoryPart>),
@@ -163,6 +172,16 @@ pub enum Answer {
     Unknown,
 }
 
+impl Answer {
+    #[must_use]
+    pub fn failed(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self::Failed {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FoundMentions {
@@ -187,15 +206,15 @@ pub struct AcpPackageShown {
 mod tests {
     use super::*;
     use crate::bus::AgentRef;
-    use crate::event::EventKind;
+    use crate::frame::Message;
     use crate::ids::RequestId;
     use krad_domain::{EntryKind, EnvironmentName, TerminalId};
     use std::path::PathBuf;
 
     #[test]
     fn an_answer_names_its_request_and_kind_on_the_wire() -> serde_json::Result<()> {
-        let answered = EventKind::Answered {
-            request: RequestId(7),
+        let answered = Message::Answered {
+            id: RequestId(7),
             answer: Box::new(Answer::Mentions(FoundMentions {
                 entries: vec![IndexEntry {
                     path: PathBuf::from("src/main.rs"),
@@ -204,9 +223,10 @@ mod tests {
             })),
         };
         let json = serde_json::to_value(&answered)?;
+        assert_eq!(json["type"], "answered");
         assert_eq!(json["answer"]["kind"], "mentions");
         assert_eq!(json["answer"]["entries"][0]["kind"], "file");
-        assert_eq!(serde_json::from_value::<EventKind>(json)?, answered);
+        assert_eq!(serde_json::from_value::<Message>(json)?, answered);
         let page = Answer::ChatPage(ChatPage {
             chat: AgentRef {
                 environment: EnvironmentName::new("main".to_owned()),

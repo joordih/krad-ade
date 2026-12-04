@@ -180,6 +180,12 @@ impl EnvironmentShell {
             | Request::MemorySearch { .. }
             | Request::MemoryRead { .. }
             | Request::Hello
+            | Request::Describe { .. }
+            | Request::Resolve { .. }
+            | Request::Complete { .. }
+            | Request::Prompt(_)
+            | Request::AppCommands
+            | Request::Do { .. }
             | Request::Sessions
             | Request::CreateSession { .. }
             | Request::CloseSession { .. }

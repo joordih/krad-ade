@@ -100,6 +100,24 @@ fn resize_clamps_and_reports() {
     assert_eq!(filled_size(&mut engine), (100, 40));
     engine.resize(0, 0, DEFAULT_CELL);
     assert_eq!(filled_size(&mut engine), (1, 1));
+    engine.resize(
+        5000,
+        5000,
+        CellPixels {
+            width: 999,
+            height: 999,
+        },
+    );
+    let max_dim = usize::from(MAX_TERMINAL_DIM);
+    engine.push(&vec![FILL; max_dim + 1]);
+    assert_eq!(filled_size(&mut engine), (max_dim, max_dim));
+    assert_eq!(
+        engine.cell,
+        CellPixels {
+            width: u32::from(MAX_CELL_PX),
+            height: u32::from(MAX_CELL_PX),
+        }
+    );
 }
 
 #[test]
@@ -405,4 +423,62 @@ fn clearing_the_screen_and_scrollback_leaves_no_typed_command() {
         .collect();
     assert_eq!(left, Vec::<String>::new());
     assert!(!grid_contains(&engine, "typed command"));
+}
+
+#[test]
+fn a_program_status_report_reaches_the_engine_decoded() {
+    let mut engine = engine(40, 10);
+    engine.push(
+        b"\x1b]7501;state=blocked:kind=permission:app=terraform:progress=40:msg=QXBwbHk/\x1b\\",
+    );
+    assert_eq!(
+        engine.take_program_signals(),
+        vec![ProgramSignal::Report(StatusReport {
+            state: ReportState::Blocked,
+            kind: Some(ReportKind::Permission),
+            progress: Some(40),
+            id: String::new(),
+            app: "terraform".to_owned(),
+            title: String::new(),
+            message: "Apply?".to_owned(),
+        })]
+    );
+    assert_eq!(engine.take_program_signals(), Vec::new());
+}
+
+#[test]
+fn a_malformed_report_is_dropped_and_the_query_gets_an_answer() {
+    let mut engine = engine(40, 10);
+    engine.push(b"\x1b]7501;state=sleeping\x1b\\");
+    assert_eq!(engine.take_program_signals(), Vec::new());
+    engine.push(b"\x1b]7501;?\x1b\\");
+    let reply = engine.take_replies();
+    assert!(reply.starts_with(b"\x1b]7501;?:states="));
+}
+
+#[test]
+fn a_clear_a_full_reset_and_a_new_prompt_are_signalled() {
+    let mut engine = engine(40, 10);
+    engine.push(b"\x1b]7501;state=working:id=build\x1b\\");
+    engine.push(b"\x1b]7501;state=clear:id=build\x1b\\");
+    engine.push(b"\x1b]133;A\x07");
+    engine.push(b"\x1bc");
+    let signals = engine.take_program_signals();
+    let states: Vec<Option<ReportState>> = signals
+        .iter()
+        .map(|signal| match signal {
+            ProgramSignal::Report(report) => Some(report.state),
+            ProgramSignal::PromptStarted => None,
+        })
+        .collect();
+    assert_eq!(
+        states,
+        vec![
+            Some(ReportState::Working),
+            Some(ReportState::Clear),
+            None,
+            Some(ReportState::Clear),
+        ]
+    );
+    assert!(matches!(&signals[3], ProgramSignal::Report(report) if report.id.is_empty()));
 }

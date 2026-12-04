@@ -1,5 +1,6 @@
 mod action;
 mod launch;
+mod program;
 mod pump;
 mod remote_pty;
 mod terminal;
@@ -12,12 +13,12 @@ pub use launch::{
     remote_terminal, remote_terminal_opener, HostShell, OutputTap, TerminalLaunch, TerminalPlace,
 };
 pub use view::{ShownImage, TerminalFrame, TerminalStatus, TerminalSurface, TerminalView};
-pub use watch::TerminalWatch;
+pub use watch::{TerminalWatch, WatchId};
 
 pub(crate) use typed::Typed;
 pub(crate) use view::Shared;
 
-use krad_domain::{ProcessRun, TerminalMeta};
+use krad_domain::{ProcessRun, StateReport, TerminalMeta};
 use krad_protocol::{
     AgentRef, ErrorCode, EventKind, Reply, TerminalClassified, TerminalCommand, TerminalSummary,
 };
@@ -41,6 +42,11 @@ use crate::runtime::refused;
 const UNKNOWN_TERMINAL: &str = "this runtime runs no terminal of that name";
 const ENGINE_FAILED: &str = "The terminal could not start";
 const PLACEMENT_FAILED: &str = "The terminal could not start on the host";
+const BAD_TERMINAL_SIZE: &str = "the terminal size is out of bounds";
+const MAX_PUMP_PER_BATCH: usize = 256;
+const MAX_TERMINAL_COLS: u16 = 1000;
+const MAX_TERMINAL_ROWS: u16 = 1000;
+const MAX_CELL_PX: u16 = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Settling {
@@ -55,6 +61,7 @@ pub(crate) struct Terminals {
     palette: AnsiPalette,
     generations: u64,
     watchers: Watchers,
+    program: Vec<(AgentRef, StateReport)>,
 }
 
 impl std::fmt::Debug for Terminals {
@@ -76,6 +83,7 @@ impl Terminals {
             palette: XTERM_PALETTE,
             generations: 0,
             watchers: Watchers::default(),
+            program: Vec::new(),
         }
     }
 
@@ -90,6 +98,7 @@ impl Terminals {
         if let Some(replaced) = self.live.remove(&terminal) {
             replaced.kill();
         }
+        self.program.push((terminal.clone(), StateReport::Reset));
         self.generations += 1;
         let generation = Generation(self.generations);
         let mut engine = match VtEngine::new(DEFAULT_COLS.into(), DEFAULT_ROWS.into()) {
@@ -175,7 +184,15 @@ impl Terminals {
             run: run.clone(),
             ..TerminalStatus::default()
         });
-        outbox.push(EventKind::TerminalEnded(TerminalSummary { terminal, run }));
+        outbox.push(EventKind::TerminalEnded(TerminalSummary {
+            terminal,
+            run,
+            program: Vec::new(),
+        }));
+    }
+
+    pub(crate) fn take_program_reports(&mut self) -> Vec<(AgentRef, StateReport)> {
+        std::mem::take(&mut self.program)
     }
 
     pub(crate) fn runs(&self, terminal: &AgentRef) -> bool {
@@ -195,10 +212,18 @@ impl Terminals {
             .then(|| self.watchers.watch(terminal))
     }
 
-    pub(crate) fn pumped(&mut self, outbox: &mut Vec<EventKind>) {
-        while let Ok(Pumped { generation, msg }) = self.pumped.try_recv() {
+    pub(crate) fn unwatch(&mut self, terminal: &AgentRef, id: WatchId) {
+        self.watchers.unwatch(terminal, id);
+    }
+
+    pub(crate) fn pumped(&mut self, outbox: &mut Vec<EventKind>) -> bool {
+        for _ in 0..MAX_PUMP_PER_BATCH {
+            let Ok(Pumped { generation, msg }) = self.pumped.try_recv() else {
+                return false;
+            };
             self.apply(generation, msg, outbox);
         }
+        true
     }
 
     fn apply(&mut self, generation: Generation, msg: PumpMsg, outbox: &mut Vec<EventKind>) {
@@ -225,7 +250,14 @@ impl Terminals {
                     return;
                 };
                 self.watchers.heard(&key, &bytes);
-                if let Some(state) = live.feed(&bytes) {
+                let classified_state = live.feed(&bytes);
+                self.program.extend(
+                    live.program_signals()
+                        .iter()
+                        .filter_map(program::state_report)
+                        .map(|report| (key.clone(), report)),
+                );
+                if let Some(state) = classified_state {
                     outbox.push(classified(key, state));
                 }
             }
@@ -252,6 +284,7 @@ impl Terminals {
         outbox.push(EventKind::TerminalEnded(TerminalSummary {
             terminal: key.clone(),
             run: live.run().clone(),
+            program: Vec::new(),
         }));
     }
 
@@ -269,6 +302,8 @@ impl Terminals {
             | TerminalCommand::OpenMissing { .. }
             | TerminalCommand::Type { .. }
             | TerminalCommand::Watch { .. }
+            | TerminalCommand::Unwatch { .. }
+            | TerminalCommand::Seen { .. }
             | TerminalCommand::Unknown => return None,
         };
         if let TerminalCommand::Close { terminal } = command {
@@ -287,13 +322,26 @@ impl Terminals {
                     self.ended(&terminal, outbox, |_| {});
                 }
             }
-            TerminalCommand::Resize { size, .. } => live.resize(size),
+            TerminalCommand::Resize { size, .. } => {
+                if size.cols == 0
+                    || size.rows == 0
+                    || size.cols > MAX_TERMINAL_COLS
+                    || size.rows > MAX_TERMINAL_ROWS
+                    || size.cell_width_px > MAX_CELL_PX
+                    || size.cell_height_px > MAX_CELL_PX
+                {
+                    return Some(refused(ErrorCode::Invalid, BAD_TERMINAL_SIZE));
+                }
+                live.resize(size);
+            }
             TerminalCommand::Scroll { scroll, .. } => live.scroll(scroll),
             TerminalCommand::Close { .. }
             | TerminalCommand::Open { .. }
             | TerminalCommand::OpenMissing { .. }
             | TerminalCommand::Type { .. }
             | TerminalCommand::Watch { .. }
+            | TerminalCommand::Unwatch { .. }
+            | TerminalCommand::Seen { .. }
             | TerminalCommand::Unknown => {}
         }
         Some(Reply::Accepted)
@@ -359,11 +407,13 @@ impl Terminals {
             .map(|(terminal, live)| TerminalSummary {
                 terminal: terminal.clone(),
                 run: live.run().clone(),
+                program: Vec::new(),
             })
             .collect()
     }
 
     pub(crate) fn stop(&mut self) {
+        self.watchers.clear();
         self.live.drain().for_each(|(_, live)| live.kill());
     }
 }

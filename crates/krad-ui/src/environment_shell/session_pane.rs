@@ -24,8 +24,8 @@ use gpui_kit::{
     ParentElement, Pixels, Point, SharedString, Stateful, StatefulInteractiveElement, Styled,
     Window,
 };
+use krad_domain::{leading_record, GridSize, ProcessRun, ProgramRecord};
 use krad_domain::{AgentPreset, AgentState, FileView, PaneId, SessionPanes, TerminalId, UnitRect};
-use krad_domain::{GridSize, ProcessRun};
 
 use super::context_menu::{MenuAction, MenuEntry, MenuPlacement};
 use super::sessions_view::session_terminals;
@@ -43,6 +43,7 @@ use crate::terminal_theme::terminal_colors;
 use crate::theme::{
     mono_family, palette, row_fill, row_shadow, Palette, CAPSULE_H, CAPSULE_PAD, LINE_SM,
     RADIUS_LG, RADIUS_XS, SPACE_0_5, SPACE_1, SPACE_1_5, SPACE_2, TAB_H, TAB_STRIP_MARGIN, TEXT_SM,
+    TEXT_XS,
 };
 
 const TAB_MIN_W: f32 = 110.0;
@@ -51,6 +52,8 @@ const TAB_DIVIDER_H: f32 = 14.0;
 const CLOSE_BUTTON: f32 = 18.0;
 const STATUS_ICON: f32 = 12.0;
 const DIRTY_DOT: f32 = 6.0;
+const PROGRESS_SUFFIX: &str = "%";
+const HINT_SEPARATOR: &str = ": ";
 const UNZOOMED: f32 = 1.0;
 const TERMINAL_TAB_PREFIX: &str = "session-tab";
 const TAB_CLOSE_PREFIX: &str = "session-tab-close";
@@ -216,6 +219,49 @@ fn position_of(event: &ClickEvent) -> (f32, f32) {
     (x.as_f32(), y.as_f32())
 }
 
+fn edits_unsaved(live: &LiveEnv, id: TerminalId) -> bool {
+    live.editors
+        .get(&id)
+        .is_some_and(super::file_tab::FileEditor::is_dirty)
+}
+
+fn leading_program(live: &LiveEnv, id: TerminalId) -> Option<&ProgramRecord> {
+    live.program
+        .get(&id)
+        .and_then(|records| leading_record(records))
+}
+
+fn with_program_marks(
+    tab: Stateful<Div>,
+    record: Option<&ProgramRecord>,
+    pal: &Palette,
+) -> Stateful<Div> {
+    let progress = record
+        .and_then(|record| record.progress)
+        .map(|progress| format!("{}{PROGRESS_SUFFIX}", progress.percent()));
+    let hint = record.and_then(program_hint);
+    tab.when_some(progress, |tab, progress| {
+        tab.child(
+            div()
+                .flex_none()
+                .text_size(px(TEXT_XS))
+                .text_color(rgb(pal.text_muted))
+                .child(progress),
+        )
+    })
+    .when_some(hint, |tab, hint| {
+        tab.tooltip(move |_, cx| tooltip_view(hint.clone().into(), cx))
+    })
+}
+
+fn program_hint(record: &ProgramRecord) -> Option<String> {
+    let message = record.message.as_ref()?;
+    Some(match record.title.as_ref() {
+        Some(title) => format!("{title}{HINT_SEPARATOR}{message}"),
+        None => message.to_string(),
+    })
+}
+
 impl EnvironmentShell {
     pub(super) fn session_pane(&self, cx: &mut Context<Self>) -> AnyElement {
         if let Some(hosted) = self.hosted_chat_pane(cx) {
@@ -378,10 +424,7 @@ impl EnvironmentShell {
         let leads = live.data.session_led_by(id).is_some();
         let file = node.file.as_ref();
         let preview = file.is_some_and(|file| !file.pinned);
-        let dirty = live
-            .editors
-            .get(&id)
-            .is_some_and(super::file_tab::FileEditor::is_dirty);
+        let dirty = edits_unsaved(live, id);
         let (mark, mark_color) = if leads {
             (IconName::Crown, pal.text_default)
         } else if file.is_some() {
@@ -389,7 +432,8 @@ impl EnvironmentShell {
         } else {
             harness_icon(preset, pal)
         };
-        let status = CardStatus::of(node.state, session);
+        let program = leading_program(live, id);
+        let status = CardStatus::of(node.state, session).with_program(program);
         let on_chat = live.chats.contains_key(&id);
         let in_cloud = self.cloud_placement_of(&live.data.name, id).is_some();
         let is_file = file.is_some();
@@ -457,6 +501,7 @@ impl EnvironmentShell {
                             .bg(rgb(pal.text_default)),
                     )
                 })
+                .map(|tab| with_program_marks(tab, program, pal))
                 .children(
                     tab_marks(on_chat, in_cloud)
                         .map(|glyph| icon(glyph, STATUS_ICON, pal.text_muted)),

@@ -54,15 +54,27 @@ impl AppSettings {
         command: SettingsCommand,
         outbox: &mut Vec<EventKind>,
     ) -> Option<Reply> {
-        let SettingsCommand::Save { settings } = command else {
-            return None;
-        };
-        if *settings != self.current {
-            self.current = (*settings).clone();
-            self.dirty = true;
-            outbox.push(EventKind::SettingsChanged { settings });
+        match command {
+            SettingsCommand::Save { mut settings } => {
+                settings.cloud.keep_runtime_fields_from(&self.current.cloud);
+                settings.mcp.keep_projects_from(&self.current.mcp);
+                if *settings != self.current {
+                    self.current = (*settings).clone();
+                    self.dirty = true;
+                    outbox.push(EventKind::SettingsChanged { settings });
+                }
+                Some(Reply::Accepted)
+            }
+            SettingsCommand::SetMcpProjectTrust { folder, trust } => {
+                self.trust_mcp_project(&folder, trust, outbox);
+                Some(Reply::Accepted)
+            }
+            SettingsCommand::ForgetMcpProjectTrust { folder } => {
+                self.forget_mcp_project(&folder, outbox);
+                Some(Reply::Accepted)
+            }
+            SettingsCommand::Unknown => None,
         }
-        Some(Reply::Accepted)
     }
 
     pub(crate) fn trust_mcp_project(
@@ -75,6 +87,17 @@ impl AppSettings {
             return;
         }
         self.current.mcp.set_project_trust(folder, trust);
+        self.dirty = true;
+        outbox.push(EventKind::SettingsChanged {
+            settings: Box::new(self.current.clone()),
+        });
+    }
+
+    pub(crate) fn forget_mcp_project(&mut self, folder: &Path, outbox: &mut Vec<EventKind>) {
+        if self.current.mcp.project_trust(folder).is_none() {
+            return;
+        }
+        self.current.mcp.forget_project(folder);
         self.dirty = true;
         outbox.push(EventKind::SettingsChanged {
             settings: Box::new(self.current.clone()),
@@ -167,6 +190,79 @@ mod tests {
         assert_eq!(kept.take_cloud_stops(gpu, &mut outbox), Vec::new());
         assert_eq!(outbox.len(), 1);
         assert_eq!(kept.current.cloud.take_stops(other).len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn whole_struct_save_preserves_runtime_owned_cloud_stops_and_mcp_projects(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut settings = Settings::default();
+        let kept_runner = settings.cloud.add("kept".parse()?, "me@kept".parse()?);
+        let dropped_runner = settings.cloud.add("drop".parse()?, "me@drop".parse()?);
+        let kept_proc: CloudProcessId = "api-1-aaaaaa".parse()?;
+        settings.cloud.queue_stop(kept_runner, kept_proc.clone());
+        settings
+            .cloud
+            .queue_stop(dropped_runner, "web-2-bbbbbb".parse()?);
+        let folder = PathBuf::from("/work/trusted-repo");
+        settings
+            .mcp
+            .set_project_trust(&folder, McpProjectTrust::Trusted);
+
+        let (inbox, _input) = sync_channel(1);
+        let mut kept = AppSettings::start(
+            SettingsSetup {
+                settings,
+                file: None,
+            },
+            &inbox,
+        );
+        let mut outbox = Vec::new();
+        let mut stale = Settings::default();
+        let _ = stale.cloud.add("kept".parse()?, "me@kept".parse()?);
+        assert_eq!(
+            kept.execute(
+                SettingsCommand::Save {
+                    settings: Box::new(stale)
+                },
+                &mut outbox
+            ),
+            Some(Reply::Accepted)
+        );
+        assert_eq!(
+            kept.current.mcp.project_trust(&folder),
+            Some(McpProjectTrust::Trusted)
+        );
+        assert_eq!(
+            kept.take_cloud_stops(kept_runner, &mut outbox),
+            vec![kept_proc]
+        );
+        assert_eq!(kept.take_cloud_stops(dropped_runner, &mut outbox), []);
+
+        assert_eq!(
+            kept.execute(
+                SettingsCommand::SetMcpProjectTrust {
+                    folder: folder.clone(),
+                    trust: McpProjectTrust::Ignored,
+                },
+                &mut outbox
+            ),
+            Some(Reply::Accepted)
+        );
+        assert_eq!(
+            kept.current.mcp.project_trust(&folder),
+            Some(McpProjectTrust::Ignored)
+        );
+        assert_eq!(
+            kept.execute(
+                SettingsCommand::ForgetMcpProjectTrust {
+                    folder: folder.clone(),
+                },
+                &mut outbox
+            ),
+            Some(Reply::Accepted)
+        );
+        assert_eq!(kept.current.mcp.project_trust(&folder), None);
         Ok(())
     }
 }

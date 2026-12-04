@@ -34,13 +34,6 @@ pub(crate) fn failed(error: &RepoError) -> Answer {
     }
 }
 
-fn refused(code: ErrorCode, message: &str) -> Answer {
-    Answer::Failed {
-        code,
-        message: message.to_owned(),
-    }
-}
-
 pub(crate) fn stat_of(metadata: &Metadata) -> FileStat {
     FileStat {
         kind: if metadata.is_dir() {
@@ -71,9 +64,9 @@ fn create_files(
     }
     for file in files {
         if link.exists(&file.path) {
-            return Ok(refused(
+            return Ok(Answer::failed(
                 ErrorCode::Failed,
-                &format!("{} {ALREADY_EXISTS_TEXT}", file.path.display()),
+                format!("{} {ALREADY_EXISTS_TEXT}", file.path.display()),
             ));
         }
         if let Some(parent) = file.path.parent() {
@@ -88,7 +81,7 @@ fn create_files(
 pub(crate) fn answer(link: &HostLink, ask: FileAsk) -> Answer {
     match ask {
         FileAsk::Write { text, .. } if text.len() > MAX_WRITE_BYTES => {
-            refused(ErrorCode::Invalid, TOO_LARGE_TO_WRITE)
+            Answer::failed(ErrorCode::Invalid, TOO_LARGE_TO_WRITE)
         }
         ask => worked(link, ask).unwrap_or_else(|error| failed(&error)),
     }
@@ -210,6 +203,6 @@ fn worked(link: &HostLink, ask: FileAsk) -> Result<Answer, RepoError> {
         | FileAsk::CancelUpload { .. }
         | FileAsk::Watch { .. }
         | FileAsk::Unwatch { .. }
-        | FileAsk::Unknown => refused(ErrorCode::Unsupported, UNKNOWN_ASK),
+        | FileAsk::Unknown => Answer::failed(ErrorCode::Unsupported, UNKNOWN_ASK),
     })
 }

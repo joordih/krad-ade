@@ -5,14 +5,14 @@ use krad_domain::{
 };
 use krad_host::{read_ssh_config, HostLink};
 use krad_protocol::{
-    AcpPackageShown, Answer, ErrorCode, HarnessSpot, HostCommand, Reply, RepoCommand, RequestId,
-    SubagentsAsk, TranscriptAsk,
+    AcpPackageShown, Answer, ErrorCode, HarnessSpot, HostCommand, Reply, RepoCommand, SubagentsAsk,
+    TranscriptAsk,
 };
 use krad_session::find_program;
 use std::path::{Path, PathBuf};
 
 use super::harness_spots::Spotted;
-use super::{refused, Runtime, UNSUPPORTED_COMMAND};
+use super::{refused, AnswerSink, Runtime, UNSUPPORTED_COMMAND};
 use crate::chats::{read_subagents, read_tail};
 use crate::environments::UNKNOWN_ENVIRONMENT;
 use crate::jobs::JobDone;
@@ -77,11 +77,11 @@ fn installed(npm: &Runner, cwd: &Path, package: NpmPackage) -> Result<AcpPackage
 impl Runtime {
     pub(super) fn answer_in_job(
         &self,
-        request: RequestId,
+        sink: AnswerSink,
         work: impl FnOnce() -> Answer + Send + 'static,
     ) -> Reply {
         let started = self.jobs.run(move || JobDone::Answered {
-            request,
+            sink,
             answer: Box::new(work()),
         });
         match started {
@@ -90,54 +90,54 @@ impl Runtime {
         }
     }
 
-    pub(super) fn execute_repo(&self, id: RequestId, command: RepoCommand) -> Reply {
+    pub(super) fn execute_repo(&self, command: RepoCommand, sink: AnswerSink) -> Reply {
         let Some(host) = self.environments.host_of(&command.environment) else {
             return refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT);
         };
         let link = self.hosts.link(&host);
-        self.answer_in_job(id, move || repo_asks::answer(&link, command.ask))
+        self.answer_in_job(sink, move || repo_asks::answer(&link, command.ask))
     }
 
     pub(super) fn ask_transcript(
         &self,
-        id: RequestId,
         environment: &EnvironmentName,
         ask: TranscriptAsk,
+        sink: AnswerSink,
     ) -> Reply {
         let Some(host) = self.environments.host_of(environment) else {
             return refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT);
         };
         let link = self.hosts.link(&host);
-        self.answer_in_job(id, move || {
+        self.answer_in_job(sink, move || {
             Answer::Transcript(Box::new(read_tail(&link, ask)))
         })
     }
 
     pub(super) fn ask_subagents(
         &self,
-        id: RequestId,
         environment: &EnvironmentName,
         ask: SubagentsAsk,
+        sink: AnswerSink,
     ) -> Reply {
         let Some(host) = self.environments.host_of(environment) else {
             return refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT);
         };
         let link = self.hosts.link(&host);
-        self.answer_in_job(id, move || {
+        self.answer_in_job(sink, move || {
             Answer::Subagents(Box::new(read_subagents(&link, ask)))
         })
     }
 
-    pub(super) fn execute_host_ask(&self, id: RequestId, command: HostCommand) -> Reply {
+    pub(super) fn execute_host_ask(&self, command: HostCommand, sink: AnswerSink) -> Reply {
         match command {
-            HostCommand::SshHosts => self.answer_in_job(id, || Answer::SshHosts {
+            HostCommand::SshHosts => self.answer_in_job(sink, || Answer::SshHosts {
                 aliases: std::env::home_dir().map_or_else(Vec::new, |home| {
                     ssh_config_aliases(&read_ssh_config(&HostLink::Local, &home))
                 }),
             }),
-            HostCommand::AcpPackages { spot } => self.ask_packages(id, &spot, None),
+            HostCommand::AcpPackages { spot } => self.ask_packages(&spot, None, sink),
             HostCommand::InstallAcpPackage { spot, agent } => {
-                self.ask_packages(id, &spot, Some(agent))
+                self.ask_packages(&spot, Some(agent), sink)
             }
             _ => refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND),
         }
@@ -145,9 +145,9 @@ impl Runtime {
 
     fn ask_packages(
         &self,
-        id: RequestId,
         spot: &HarnessSpot,
         install: Option<AcpAgentId>,
+        sink: AnswerSink,
     ) -> Reply {
         let Some(spotted) = self.spotted(spot) else {
             return refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT);
@@ -166,7 +166,7 @@ impl Runtime {
         } else {
             checked
         };
-        self.answer_in_job(id, move || Answer::AcpPackages {
+        self.answer_in_job(sink, move || Answer::AcpPackages {
             packages: wanted
                 .into_iter()
                 .map(|(agent, package)| AcpPackageShown {

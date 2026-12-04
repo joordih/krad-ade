@@ -182,10 +182,14 @@ impl EnvironmentShell {
             return;
         };
         job.cancelled = true;
-        self.runtime.client.post(Command::File(FileCommand {
-            environment: self.active.clone(),
-            ask: FileAsk::CancelUpload { upload: job.upload },
-        }));
+        let upload = job.upload;
+        self.send_checked(
+            Command::File(FileCommand {
+                environment: self.active.clone(),
+                ask: FileAsk::CancelUpload { upload },
+            }),
+            cx,
+        );
         cx.notify();
     }
 

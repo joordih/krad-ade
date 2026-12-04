@@ -28,8 +28,10 @@
     "cloud",
     "repo",
     "file",
-    "editor",
-    "language"
+    "target",
+    "prompt",
+    "client",
+    "integration"
   ],
   "commands": {
     "agent_close_worker": {
@@ -194,6 +196,22 @@
       },
       "verb": "send"
     },
+    "client_declare": {
+      "area": "client",
+      "commands": [
+        {
+          "id": "view.toggle_sidebar",
+          "title": "Toggle sidebar"
+        }
+      ],
+      "verb": "declare"
+    },
+    "client_performed": {
+      "area": "client",
+      "call": 2,
+      "outcome": "done",
+      "verb": "performed"
+    },
     "cloud_create": {
       "area": "cloud",
       "environment": "main",
@@ -249,33 +267,6 @@
       "area": "code_host",
       "host": "Github",
       "verb": "check"
-    },
-    "editor_close": {
-      "area": "editor",
-      "buffer": 1,
-      "verb": "close"
-    },
-    "editor_edit": {
-      "area": "editor",
-      "based_on": 7,
-      "buffer": 1,
-      "edit": {
-        "end": 12,
-        "start": 12,
-        "text": "\n    run();"
-      },
-      "verb": "edit"
-    },
-    "editor_open": {
-      "area": "editor",
-      "environment": "main",
-      "path": "/home/dev/app/src/main.rs",
-      "verb": "open"
-    },
-    "editor_save": {
-      "area": "editor",
-      "buffer": 1,
-      "verb": "save"
     },
     "environments_order": {
       "area": "environments",
@@ -417,6 +408,12 @@
       "area": "host",
       "verb": "ssh_hosts"
     },
+    "integration_status": {
+      "area": "integration",
+      "environment": "main",
+      "task": "status",
+      "verb": "run"
+    },
     "kraddie_run_kraddie": {
       "area": "kraddie",
       "kraddie": "night-owl",
@@ -429,36 +426,6 @@
       "reader": "night-owl",
       "switch": "on",
       "verb": "share_memory"
-    },
-    "language_hover": {
-      "area": "language",
-      "ask": {
-        "at": {
-          "character": 4,
-          "line": 0
-        },
-        "verb": "hover"
-      },
-      "buffer": 1
-    },
-    "language_install_server": {
-      "area": "language",
-      "ask": {
-        "verb": "install_server"
-      },
-      "buffer": 1
-    },
-    "language_rename": {
-      "area": "language",
-      "ask": {
-        "at": {
-          "character": 7,
-          "line": 3
-        },
-        "new_name": "start",
-        "verb": "rename"
-      },
-      "buffer": 1
     },
     "models_keep": {
       "area": "models",
@@ -492,6 +459,43 @@
         "root": "/home/dev/krad"
       },
       "verb": "start"
+    },
+    "prompt_answer": {
+      "area": "prompt",
+      "prompt": 3,
+      "reply": {
+        "id": "yes",
+        "reply": "chosen"
+      },
+      "verb": "answer"
+    },
+    "prompt_cancel": {
+      "area": "prompt",
+      "prompt": 3,
+      "verb": "cancel"
+    },
+    "prompt_raise": {
+      "area": "prompt",
+      "spec": {
+        "allow_other": false,
+        "asker": "extension",
+        "extension": "deployer",
+        "form": "choice",
+        "items": [
+          {
+            "id": "yes",
+            "title": "Deploy"
+          },
+          {
+            "id": "no",
+            "title": "Not now"
+          }
+        ],
+        "timeout_secs": 300,
+        "title": "Deploy to staging?",
+        "when_nobody": "wait"
+      },
+      "verb": "raise"
     },
     "repo_commit_log": {
       "area": "repo",
@@ -554,6 +558,10 @@
       "runner": 1,
       "verb": "reconnect"
     },
+    "runtime_describe": {
+      "area": "runtime",
+      "verb": "describe"
+    },
     "runtime_ping": {
       "area": "runtime",
       "verb": "ping"
@@ -579,6 +587,11 @@
       },
       "environment": "main"
     },
+    "settings_forget_mcp_project_trust": {
+      "area": "settings",
+      "folder": "/work/api",
+      "verb": "forget_mcp_project_trust"
+    },
     "settings_save": {
       "area": "settings",
       "settings": {
@@ -601,6 +614,32 @@
         "window_material": "Glass"
       },
       "verb": "save"
+    },
+    "settings_set_mcp_project_trust": {
+      "area": "settings",
+      "folder": "/work/api",
+      "trust": "trusted",
+      "verb": "set_mcp_project_trust"
+    },
+    "target_complete": {
+      "area": "target",
+      "kinds": [
+        "terminal"
+      ],
+      "prefix": "Do",
+      "verb": "complete"
+    },
+    "target_resolve": {
+      "area": "target",
+      "kinds": [
+        "terminal",
+        "session"
+      ],
+      "queries": [
+        "Docs",
+        "@2"
+      ],
+      "verb": "resolve"
     },
     "terminal_resize": {
       "area": "terminal",
@@ -626,6 +665,22 @@
         "terminal": 4
       },
       "verb": "scroll"
+    },
+    "terminal_seen": {
+      "area": "terminal",
+      "terminal": {
+        "environment": "main",
+        "terminal": 4
+      },
+      "verb": "seen"
+    },
+    "terminal_unwatch": {
+      "area": "terminal",
+      "terminal": {
+        "environment": "main",
+        "terminal": 4
+      },
+      "verb": "unwatch"
     },
     "usage_place": {
       "area": "usage",
@@ -661,96 +716,19 @@
     "failed"
   ],
   "events": {
-    "answered": {
+    "agent_state_changed": {
       "feed": "event",
       "kind": {
-        "answer": {
-          "entries": [
-            {
-              "kind": "file",
-              "path": "src/main.rs"
-            }
-          ],
-          "kind": "mentions"
+        "agent": {
+          "environment": "main",
+          "terminal": 4
         },
-        "request": 15,
-        "type": "answered"
+        "previous": "Working",
+        "reason": "permission_pending",
+        "state": "WaitingForInput",
+        "type": "agent_state_changed"
       },
-      "seq": 50
-    },
-    "answered_failed": {
-      "feed": "event",
-      "kind": {
-        "answer": {
-          "code": "failed",
-          "kind": "failed",
-          "message": "`git log` failed: not a repository"
-        },
-        "request": 16,
-        "type": "answered"
-      },
-      "seq": 51
-    },
-    "answered_file_text": {
-      "feed": "event",
-      "kind": {
-        "answer": {
-          "kind": "file_text",
-          "len": 13,
-          "modified": {
-            "nanos_since_epoch": 0,
-            "secs_since_epoch": 1700000000
-          },
-          "text": "fn main() {}\n",
-          "truncated": false
-        },
-        "request": 18,
-        "type": "answered"
-      },
-      "seq": 53
-    },
-    "answered_hover": {
-      "feed": "event",
-      "kind": {
-        "answer": {
-          "answer": {
-            "kind": "hover",
-            "markdown": "`fn main()`"
-          },
-          "kind": "language"
-        },
-        "request": 23,
-        "type": "answered"
-      },
-      "seq": 67
-    },
-    "answered_text_replaced": {
-      "feed": "event",
-      "kind": {
-        "answer": {
-          "kind": "text_replaced",
-          "replaced": false
-        },
-        "request": 17,
-        "type": "answered"
-      },
-      "seq": 52
-    },
-    "answered_unreadable": {
-      "feed": "event",
-      "kind": {
-        "answer": {
-          "kind": "unreadable",
-          "unreadable": {
-            "len": 9000000,
-            "limit": 2097152,
-            "reason": "too_large"
-          }
-        },
-        "request": 19,
-        "type": "answered"
-      },
-      "seq": 54
+      "seq": 45
     },
     "attention_left": {
       "feed": "event",
@@ -762,62 +740,6 @@
         "type": "attention_left"
       },
       "seq": 46
-    },
-    "buffer_closed": {
-      "feed": "event",
-      "kind": {
-        "buffer": 1,
-        "type": "buffer_closed"
-      },
-      "seq": 63
-    },
-    "buffer_edited": {
-      "feed": "event",
-      "kind": {
-        "author": 21,
-        "buffer": 1,
-        "edit": {
-          "end": 12,
-          "start": 12,
-          "text": "\n    run();"
-        },
-        "type": "buffer_edited",
-        "version": 8
-      },
-      "seq": 61
-    },
-    "buffer_not_opened": {
-      "feed": "event",
-      "kind": {
-        "environment": "main",
-        "message": "the file is not UTF-8 text",
-        "path": "/home/dev/app/logo.png",
-        "request": 22,
-        "type": "buffer_not_opened"
-      },
-      "seq": 64
-    },
-    "buffer_opened": {
-      "feed": "event",
-      "kind": {
-        "buffer": 1,
-        "environment": "main",
-        "path": "/home/dev/app/src/main.rs",
-        "saved": 0,
-        "text": "fn main() {}\n",
-        "type": "buffer_opened",
-        "version": 0
-      },
-      "seq": 60
-    },
-    "buffer_saved": {
-      "feed": "event",
-      "kind": {
-        "buffer": 1,
-        "type": "buffer_saved",
-        "version": 8
-      },
-      "seq": 62
     },
     "chat_ask_settled": {
       "feed": "event",
@@ -849,26 +771,26 @@
       "kind": {
         "diagnostics": [
           {
-            "message": "expected `;`",
+            "message": "unused variable",
             "range": {
               "end": {
-                "character": 2,
-                "line": 0
+                "character": 9,
+                "line": 3
               },
               "start": {
-                "character": 0,
-                "line": 0
+                "character": 4,
+                "line": 3
               }
             },
-            "severity": "error",
-            "source": "rustc"
+            "severity": "warning",
+            "source": "rust-analyzer"
           }
         ],
         "environment": "main",
         "path": "/home/dev/app/src/main.rs",
         "type": "diagnostics"
       },
-      "seq": 65
+      "seq": 57
     },
     "environment_changed": {
       "feed": "event",
@@ -895,19 +817,6 @@
         "type": "folder_changed"
       },
       "seq": 56
-    },
-    "language_server": {
-      "feed": "event",
-      "kind": {
-        "environment": "main",
-        "package": "rust-analyzer",
-        "root": "/home/dev/app",
-        "state": {
-          "state": "running"
-        },
-        "type": "language_server"
-      },
-      "seq": 66
     },
     "pong": {
       "feed": "event",
@@ -979,6 +888,30 @@
           "terminal": 4
         },
         "type": "terminal_changed"
+      },
+      "seq": 45
+    },
+    "terminal_program_status": {
+      "feed": "event",
+      "kind": {
+        "records": [
+          {
+            "app": "terraform",
+            "kind": "permission",
+            "message": "Apply 3 changes?",
+            "progress": 40,
+            "state": "blocked"
+          },
+          {
+            "id": "eu-west",
+            "state": "working"
+          }
+        ],
+        "terminal": {
+          "environment": "main",
+          "terminal": 4
+        },
+        "type": "terminal_program_status"
       },
       "seq": 45
     },
@@ -1207,8 +1140,8 @@
         "feed": "event",
         "kind": {
           "asker": {
-            "asker": "extension",
-            "extension": "vm"
+            "asker": "robot",
+            "robot": "vm"
           },
           "kind": "secret",
           "prompt": 3,
@@ -1270,18 +1203,22 @@
     }
   ],
   "frames": {
+    "env_length_bytes": 2,
     "kinds": {
       "message": 1,
+      "runner_terminal": 3,
       "terminal": 2
     },
     "length": "big-endian unsigned length of the body that follows, kind byte included",
     "length_prefix_bytes": 4,
     "max_frame_bytes": 8388608,
     "message": "the kind byte, then one message as UTF-8 JSON",
-    "terminal": "the kind byte, the terminal id as a big-endian u64, then the raw bytes",
+    "runner_id_bytes": 8,
+    "runner_terminal": "the kind byte, big-endian u64 runner id, then the terminal payload",
+    "terminal": "the kind byte, big-endian u16 environment length, UTF-8 environment name, big-endian u64 terminal id, then the raw bytes",
     "terminal_id_bytes": 8
   },
-  "handshake": "The client sends Hello with its protocol version and build; the runtime answers Welcome with its own protocol version, build and run, or Refused(unsupported) when the major versions differ. A runner's runtime also asks for a pairing in Hello and names in Welcome the permissions it grants (read, drive, answer, admin) and the first request id of the connection's own range, which the client counts up from; a Hello with no pairing may only redeem a pairing code, and pairing commands are answered only to the connection that sent them. The run names this start of the runtime: a client whose remembered run differs subscribes without since.",
+  "handshake": "The client sends Hello with its protocol version, revision and build; the runtime answers Welcome with its own protocol version, revision, min_revision, build and run, or Refused(unsupported) when the major versions differ or the client's revision is below min_revision. A runner's runtime also asks for a pairing in Hello and names in Welcome the permissions it grants (read, drive, answer, admin) and the first request id of the connection's own range, which the client counts up from; a Hello with no pairing may only redeem a pairing code, and pairing commands are answered only to the connection that sent them. The run names this start of the runtime: a client whose remembered run differs subscribes without since.",
   "idempotency": "Answers name their object by a stable id (an ask, a plan, a variant run, a session's hunks). The first answer wins; a repeated one gets Refused(already_answered).",
   "messages": {
     "accepted": {
@@ -1290,6 +1227,62 @@
         "outcome": "accepted"
       },
       "type": "reply"
+    },
+    "answered": {
+      "answer": {
+        "entries": [
+          {
+            "kind": "file",
+            "path": "src/main.rs"
+          }
+        ],
+        "kind": "mentions"
+      },
+      "id": 15,
+      "type": "answered"
+    },
+    "answered_failed": {
+      "answer": {
+        "code": "failed",
+        "kind": "failed",
+        "message": "`git log` failed: not a repository"
+      },
+      "id": 16,
+      "type": "answered"
+    },
+    "answered_file_text": {
+      "answer": {
+        "kind": "file_text",
+        "len": 13,
+        "modified": {
+          "nanos_since_epoch": 0,
+          "secs_since_epoch": 1700000000
+        },
+        "text": "fn main() {}\n",
+        "truncated": false
+      },
+      "id": 18,
+      "type": "answered"
+    },
+    "answered_text_replaced": {
+      "answer": {
+        "kind": "text_replaced",
+        "replaced": false
+      },
+      "id": 17,
+      "type": "answered"
+    },
+    "answered_unreadable": {
+      "answer": {
+        "kind": "unreadable",
+        "unreadable": {
+          "len": 9000000,
+          "limit": 2097152,
+          "reason": "too_large"
+        }
+      },
+      "id": 19,
+      "type": "answered"
     },
     "ask_snapshot": {
       "id": 14,
@@ -1327,6 +1320,7 @@
     "hello": {
       "build": "0.3.3",
       "protocol": 1,
+      "revision": 8,
       "type": "hello"
     },
     "paired_hello": {
@@ -1400,7 +1394,6 @@
         "history": [],
         "waiting": []
       },
-      "buffers": [],
       "bus": {
         "asks": [],
         "statuses": []
@@ -1426,7 +1419,6 @@
         "digests": [],
         "kraddies": []
       },
-      "language_servers": [],
       "models": {
         "listed": []
       },
@@ -1472,7 +1464,6 @@
           "history": [],
           "waiting": []
         },
-        "buffers": [],
         "bus": {
           "asks": [],
           "statuses": []
@@ -1497,7 +1488,6 @@
           "digests": [],
           "kraddies": []
         },
-        "language_servers": [],
         "models": {
           "listed": []
         },
@@ -1543,17 +1533,20 @@
     "welcome": {
       "build": "0.3.3",
       "protocol": 1,
+      "revision": 8,
       "run": 7340116812,
       "type": "welcome"
     }
   },
+  "min_revision": 0,
   "paths": "Paths in commands and events are paths on the environment's host, written with forward slashes; never paths of the client's machine.",
   "protocol_version": 1,
   "resume": "Subscribe without since starts from a Snapshot followed by every later Event. Subscribe with since gets exactly the Events after that Seq when the runtime still keeps them in its ring of recent events, otherwise a Snapshot followed by the later Events. A subscriber that falls behind also gets a fresh Snapshot. Events folded into a Snapshot are never sent again.",
+  "revision": 8,
   "scopes": [
     "runtime"
   ],
   "title": "Krad ADE runtime protocol",
   "transport": "One byte stream per client (a socket to a cloud runner, or nothing at all in process, where the client calls the runtime handle with the same types). Every frame is length-prefixed; a message frame holds one JSON message, a terminal frame holds raw terminal bytes.",
-  "versioning": "protocol_version is the major version. Within it every change is additive: new fields carry a default, new commands, events, messages and codes read as `unknown` on an older peer, which answers a command it does not know with Refused(unsupported) instead of closing. A breaking change raises the major version, and the runtime refuses a Hello of another major version."
+  "versioning": "protocol_version is the major version. Within it every change is additive: new fields carry a default, new commands, events, messages and codes read as `unknown` on an older peer, which answers a command it does not know with Refused(unsupported) instead of closing. A breaking change raises the major version, and the runtime refuses a Hello of another major version. revision grows with every additive change within the major version: the runtime names its revision and min_revision in Welcome, a client names its own in Hello, a missing one reads as 0, and the runtime refuses only a client revision below its min_revision, which rises only with a new major version. Clients check the runtime's revision before using a newer command or field."
 }

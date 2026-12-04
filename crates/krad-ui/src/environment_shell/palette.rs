@@ -1,12 +1,10 @@
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
 use gpui_kit::component::IndexPath;
 use gpui_kit::{
-    div, px, Action, AnyElement, App, Context, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Styled, WeakEntity, Window,
+    div, px, AnyElement, App, Context, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Styled, WeakEntity, Window,
 };
-use krad_domain::{
-    AgentPreset, ChatHit, EnvironmentName, EnvironmentView, FileOpening, ProjectTask, TerminalId,
-};
+use krad_domain::{AgentPreset, ChatHit, EnvironmentName, FileOpening, ProjectTask, TerminalId};
 use std::path::PathBuf;
 
 mod chat_hits;
@@ -19,15 +17,10 @@ use files::file_group;
 use row::{command_row, palette_footer, Glyph};
 use tasks::task_group;
 
-use super::cloud::CloudAction;
 use super::extensions::{ExtensionPick, PaletteEntry};
 use super::notes_view::{note_line_label, NoteLine};
 use super::EnvironmentShell;
-use crate::actions::{
-    NewAgent, NextWaitingAgent, OpenSettings, ToggleActivity, ToggleAttentionInbox,
-    ToggleAutomations, ToggleFps, ToggleKraddies, ToggleMinimap, ToggleSidePanel, ToggleSidebar,
-    ToggleWorkMode,
-};
+use crate::app_commands::{AppCommand, CommandCategory, APP_COMMANDS};
 use crate::components::floating::{backdrop_fade, dialog_backdrop, dialog_enter, floating_frame};
 use crate::components::{harness_icon, IconName};
 use crate::theme::{Palette, FLOATING_RADIUS};
@@ -59,112 +52,11 @@ const PALETTE_PLACEHOLDER: &str = "Search files, commands, tasks, notes, chats a
 const NOTE_GLYPH: Glyph = (IconName::Note, None);
 const NOTE_LINE_GLYPH: Glyph = (IconName::Search, None);
 
-const PALETTE_GROUPS: [(&str, PaletteCmd); 14] = [
-    ("Review session changes…", PaletteCmd::SessionChanges),
-    ("Open the group's Archive…", PaletteCmd::OpenArchive),
-    ("New cloud session…", PaletteCmd::NewCloudSession),
-    (
-        "Send session to cloud…",
-        PaletteCmd::Cloud(CloudAction::Send),
-    ),
-    (
-        "Push the cloud session's branch",
-        PaletteCmd::Cloud(CloudAction::Push),
-    ),
-    (
-        "Open a pull request from the cloud session",
-        PaletteCmd::Cloud(CloudAction::OpenRequest),
-    ),
-    (
-        "Bring the cloud session to local",
-        PaletteCmd::Cloud(CloudAction::BringHome),
-    ),
-    ("Run the task as variants…", PaletteCmd::RunVariants),
-    ("Compare variants", PaletteCmd::ShowVariants),
-    ("New group from a folder…", PaletteCmd::NewGroup),
-    ("Remove selected group", PaletteCmd::RemoveGroup),
-    ("New worktree from selected group…", PaletteCmd::NewWorktree),
-    ("Remove selected worktree", PaletteCmd::RemoveWorktree),
-    ("Close file viewer", PaletteCmd::CloseViewer),
-];
-
-const PALETTE_VIEW: [(&str, PaletteCmd); 25] = [
-    ("Switch work mode", PaletteCmd::ToggleWorkMode),
-    ("Select toolchain…", PaletteCmd::SelectToolchain),
-    ("Settings…", PaletteCmd::OpenSettings),
-    ("Check for updates", PaletteCmd::CheckForUpdates),
-    ("New agent with a prompt…", PaletteCmd::NewAgent),
-    (
-        "New session from a template…",
-        PaletteCmd::NewSessionFromTemplate,
-    ),
-    (
-        "Start a session from an issue…",
-        PaletteCmd::NewSessionFromIssue,
-    ),
-    (
-        "Go to the next agent waiting for you",
-        PaletteCmd::NextWaitingAgent,
-    ),
-    ("Toggle attention inbox", PaletteCmd::ToggleAttentionInbox),
-    ("Toggle automations view", PaletteCmd::ToggleAutomations),
-    ("Toggle Kraddies view", PaletteCmd::ToggleKraddies),
-    ("Hatch a Kraddie…", PaletteCmd::NewKraddie),
-    ("New WSL terminal (bash)", PaletteCmd::NewWslTerminal),
-    ("Toggle FPS", PaletteCmd::ToggleFps),
-    ("Toggle dark mode", PaletteCmd::ToggleAppearance),
-    ("Close focused terminal", PaletteCmd::CloseFocused),
-    ("Close environment", PaletteCmd::CloseEnv),
-    ("Rename focused terminal", PaletteCmd::RenameFocused),
-    ("Rename environment", PaletteCmd::RenameEnv),
-    ("Toggle utilities panel", PaletteCmd::ToggleActivity),
-    ("Toggle usage bar", PaletteCmd::ToggleUsageBar),
-    ("Toggle sidebar", PaletteCmd::ToggleSidebar),
-    ("Toggle side panel", PaletteCmd::ToggleSidePanel),
-    ("Toggle minimap", PaletteCmd::ToggleMinimap),
-    ("Reload workspace", PaletteCmd::ReloadWorkspace),
-];
-
 #[derive(Clone, Debug)]
 enum PaletteCmd {
     NewTerminal(AgentPreset),
     Goto(EnvironmentName),
-    ToggleFps,
-    ToggleAppearance,
-    NewWslTerminal,
-    RenameFocused,
-    RenameEnv,
-    ToggleActivity,
-    ToggleUsageBar,
-    ToggleSidebar,
-    ToggleSidePanel,
-    ToggleMinimap,
-    ReloadWorkspace,
-    ToggleWorkMode,
-    CloseFocused,
-    CloseEnv,
-    NewGroup,
-    RemoveGroup,
-    OpenArchive,
-    NewCloudSession,
-    Cloud(CloudAction),
-    NewWorktree,
-    RemoveWorktree,
-    CloseViewer,
-    SessionChanges,
-    RunVariants,
-    ShowVariants,
-    OpenSettings,
-    CheckForUpdates,
-    SelectToolchain,
-    NewAgent,
-    NewSessionFromTemplate,
-    NewSessionFromIssue,
-    NextWaitingAgent,
-    ToggleAttentionInbox,
-    ToggleAutomations,
-    ToggleKraddies,
-    NewKraddie,
+    App(&'static AppCommand),
     OpenNote(String, Option<u32>),
     OpenFile(PathBuf),
     Extension(ExtensionPick),
@@ -181,78 +73,24 @@ struct PaletteRows {
     extensions: Vec<PaletteEntry>,
     chat_hits: Vec<ChatHit>,
     tasks: Vec<ProjectTask>,
-    view_commands: Vec<(&'static str, PaletteCmd)>,
+    commands: Vec<&'static AppCommand>,
+}
+
+fn app_row(command: &AppCommand) -> CommandItem {
+    command_row(command.title, (command.glyph, None), Some(command.action()))
+}
+
+fn in_category<'a>(
+    commands: &'a [&'static AppCommand],
+    category: CommandCategory,
+) -> impl Iterator<Item = &'static AppCommand> + 'a {
+    commands
+        .iter()
+        .copied()
+        .filter(move |command| command.category == category)
 }
 
 impl PaletteCmd {
-    const fn opened_view(&self) -> Option<EnvironmentView> {
-        match self {
-            Self::ToggleAutomations => Some(EnvironmentView::Automations),
-            Self::ToggleKraddies => Some(EnvironmentView::Kraddies),
-            _ => None,
-        }
-    }
-
-    const fn glyph(&self) -> IconName {
-        match self {
-            Self::NewTerminal(_) | Self::NewWslTerminal => IconName::Terminal,
-            Self::Goto(_) => IconName::Home,
-            Self::ToggleFps => IconName::Flow,
-            Self::ToggleAppearance => IconName::Moon,
-            Self::CloseFocused | Self::CloseEnv | Self::CloseViewer => IconName::Close,
-            Self::ToggleActivity | Self::ToggleUsageBar => IconName::PanelBottom,
-            Self::ToggleSidebar => IconName::SidebarLeft,
-            Self::ToggleSidePanel => IconName::SidebarRight,
-            Self::ToggleMinimap => IconName::ListView,
-            Self::ToggleWorkMode | Self::SelectToolchain | Self::NewSessionFromTemplate => {
-                IconName::Layers
-            }
-            Self::OpenFile(_) => IconName::File,
-            Self::NewGroup => IconName::FolderAdd,
-            Self::RemoveGroup | Self::RemoveWorktree => IconName::Minus,
-            Self::NewWorktree => IconName::GitBranch,
-            Self::SessionChanges => IconName::Tasks,
-            Self::RunVariants | Self::ShowVariants => IconName::Workflow,
-            Self::OpenSettings => IconName::Settings,
-            Self::CheckForUpdates | Self::ReloadWorkspace => IconName::Refresh,
-            Self::NewAgent => IconName::Magic,
-            Self::NewSessionFromIssue => IconName::Flag,
-            Self::NextWaitingAgent | Self::ToggleAttentionInbox => IconName::Bell,
-            Self::ToggleAutomations => IconName::Flash,
-            Self::ToggleKraddies | Self::NewKraddie => IconName::Kraddie,
-            Self::RenameFocused | Self::RenameEnv | Self::OpenNote(_, None) => IconName::Note,
-            Self::OpenArchive => IconName::Book,
-            Self::NewCloudSession | Self::Cloud(_) => IconName::Cloud,
-            Self::OpenNote(_, Some(_)) => IconName::Search,
-            Self::Extension(_) => IconName::Plug,
-            Self::ChatHit(..) => IconName::Chat,
-            Self::RunTask(_) => IconName::Play,
-        }
-    }
-
-    fn shortcut(&self) -> Option<Box<dyn Action>> {
-        let action: Box<dyn Action> = match self {
-            Self::ToggleFps => Box::new(ToggleFps),
-            Self::ToggleActivity => Box::new(ToggleActivity),
-            Self::ToggleSidebar => Box::new(ToggleSidebar),
-            Self::ToggleSidePanel => Box::new(ToggleSidePanel),
-            Self::ToggleMinimap => Box::new(ToggleMinimap),
-            Self::ToggleWorkMode => Box::new(ToggleWorkMode),
-            Self::OpenSettings => Box::new(OpenSettings),
-            Self::NewAgent => Box::new(NewAgent),
-            Self::NextWaitingAgent => Box::new(NextWaitingAgent),
-            Self::ToggleAttentionInbox => Box::new(ToggleAttentionInbox),
-            Self::ToggleAutomations => Box::new(ToggleAutomations),
-            Self::ToggleKraddies => Box::new(ToggleKraddies),
-            _ => return None,
-        };
-        Some(action)
-    }
-
-    fn row(label: &str, cmd: &Self) -> CommandItem {
-        command_row(label.to_owned(), (cmd.glyph(), None), cmd.shortcut())
-    }
-
     fn from_path(path: &IndexPath, rows: &PaletteRows) -> Option<Self> {
         let PaletteRows {
             files,
@@ -263,7 +101,7 @@ impl PaletteCmd {
             extensions,
             chat_hits,
             tasks,
-            view_commands,
+            commands,
         } = rows;
         for (index, hit) in chat_hits.iter().enumerate() {
             if path.eq_row(IndexPath::new(index).section(PALETTE_SECTION_CHAT_HITS)) {
@@ -305,14 +143,14 @@ impl PaletteCmd {
                 return Some(Self::Goto(name.clone()));
             }
         }
-        for (index, entry) in PALETTE_GROUPS.iter().enumerate() {
-            if path.eq_row(IndexPath::new(index).section(PALETTE_SECTION_GROUPS)) {
-                return Some(entry.1.clone());
-            }
-        }
-        for (index, entry) in view_commands.iter().enumerate() {
-            if path.eq_row(IndexPath::new(index).section(PALETTE_SECTION_VIEW)) {
-                return Some(entry.1.clone());
+        for (section, category) in [
+            (PALETTE_SECTION_GROUPS, CommandCategory::GroupsAndGit),
+            (PALETTE_SECTION_VIEW, CommandCategory::View),
+        ] {
+            for (index, command) in in_category(commands, category).enumerate() {
+                if path.eq_row(IndexPath::new(index).section(section)) {
+                    return Some(Self::App(command));
+                }
             }
         }
         None
@@ -320,12 +158,11 @@ impl PaletteCmd {
 }
 
 impl EnvironmentShell {
-    fn palette_view_commands(&self) -> Vec<(&'static str, PaletteCmd)> {
+    fn palette_commands(&self) -> Vec<&'static AppCommand> {
         let layout = &self.runtime.settings.sidebar;
-        PALETTE_VIEW
+        APP_COMMANDS
             .iter()
-            .filter(|(_, cmd)| cmd.opened_view().is_none_or(|view| layout.shows_view(view)))
-            .cloned()
+            .filter(|command| command.opens.is_none_or(|view| layout.shows_view(view)))
             .collect()
     }
 
@@ -358,54 +195,11 @@ impl EnvironmentShell {
         match cmd {
             PaletteCmd::NewTerminal(preset) => self.add_terminal(preset, cx),
             PaletteCmd::Goto(name) => self.switch_env(&name, cx),
-            PaletteCmd::ToggleFps => {
-                self.fps_hud = self.fps_hud.toggle();
-                cx.notify();
+            PaletteCmd::App(command) => {
+                window.focus(&self.focus, cx);
+                window.dispatch_action(command.action(), cx);
             }
-            PaletteCmd::ToggleAppearance => self.toggle_appearance(cx),
-            PaletteCmd::NewWslTerminal => self.add_wsl_terminal(cx),
-            PaletteCmd::RenameFocused => self.start_rename_focused(cx),
-            PaletteCmd::RenameEnv => {
-                let active = self.active.clone();
-                self.start_rename_env(&active, cx);
-            }
-            PaletteCmd::ToggleActivity => self.toggle_activity(cx),
-            PaletteCmd::ToggleUsageBar => self.toggle_usage_bar(cx),
-            PaletteCmd::ToggleSidebar => self.toggle_sidebar(cx),
-            PaletteCmd::ToggleSidePanel => self.toggle_side_panel(cx),
-            PaletteCmd::ToggleMinimap => self.toggle_minimap(cx),
-            PaletteCmd::ReloadWorkspace => self.reload_workspace(cx),
-            PaletteCmd::ToggleWorkMode => self.toggle_work_mode(cx),
             PaletteCmd::OpenFile(path) => self.open_file_tab(&path, FileOpening::Pinned, cx),
-            PaletteCmd::CloseFocused => self.close_focused(window, cx),
-            PaletteCmd::CloseEnv => {
-                let active = self.active.clone();
-                self.close_env(&active, cx);
-            }
-            PaletteCmd::NewGroup => self.prompt_new_group(window, cx),
-            PaletteCmd::RemoveGroup => self.remove_selected_group(cx),
-            PaletteCmd::OpenArchive => self.open_selected_archive(window, cx),
-            PaletteCmd::NewCloudSession => self.new_cloud_session_in_selected(cx),
-            PaletteCmd::Cloud(action) => {
-                self.run_cloud_action(action, None, (PALETTE_W, PALETTE_TOP), cx);
-            }
-            PaletteCmd::NewWorktree => self.start_new_worktree(cx),
-            PaletteCmd::RemoveWorktree => self.remove_selected_worktree(cx),
-            PaletteCmd::CloseViewer => self.close_viewer(cx),
-            PaletteCmd::SessionChanges => self.open_session_changes(cx),
-            PaletteCmd::RunVariants => self.open_variants_draft(window, cx),
-            PaletteCmd::ShowVariants => self.open_variants_view(cx),
-            PaletteCmd::OpenSettings => self.open_settings(window, cx),
-            PaletteCmd::CheckForUpdates => self.ask_for_app_update(cx),
-            PaletteCmd::SelectToolchain => self.select_focused_toolchain(cx),
-            PaletteCmd::NewAgent => self.open_agent_composer(window, cx),
-            PaletteCmd::NewSessionFromTemplate => self.open_template_picker(cx),
-            PaletteCmd::NewSessionFromIssue => self.open_issue_picker(cx),
-            PaletteCmd::NextWaitingAgent => self.open_next_waiting(window, cx),
-            PaletteCmd::ToggleAttentionInbox => self.toggle_attention_inbox(cx),
-            PaletteCmd::ToggleAutomations => self.toggle_automations(cx),
-            PaletteCmd::ToggleKraddies => self.toggle_kraddies(cx),
-            PaletteCmd::NewKraddie => self.open_kraddie_editor(None, window, cx),
             PaletteCmd::OpenNote(path, line) => self.open_note_from_palette(&path, line, cx),
             PaletteCmd::Extension(pick) => self.apply_extension_pick(pick, cx),
             PaletteCmd::ChatHit(id, message) => self.open_chat_hit_menu(id, message, window, cx),
@@ -413,7 +207,7 @@ impl EnvironmentShell {
         }
     }
 
-    fn close_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let env = self.active.clone();
         let focused = self.envs.get(&env).and_then(|live| live.focused);
         if let Some(id) = focused {
@@ -444,7 +238,7 @@ impl EnvironmentShell {
             extensions: self.extension_palette_entries(),
             chat_hits: self.palette_chat_hits().to_vec(),
             tasks: self.palette_tasks.clone(),
-            view_commands: self.palette_view_commands(),
+            commands: self.palette_commands(),
         };
         let weak_cancel = weak.clone();
         let weak_query = weak.clone();
@@ -472,17 +266,13 @@ impl EnvironmentShell {
                 ))
                 .group(
                     CommandGroup::new().label(PALETTE_GROUP_GROUPS).items(
-                        PALETTE_GROUPS
-                            .iter()
-                            .map(|(label, cmd)| PaletteCmd::row(label, cmd)),
+                        in_category(&rows.commands, CommandCategory::GroupsAndGit).map(app_row),
                     ),
                 )
                 .group(
-                    CommandGroup::new().label(PALETTE_GROUP_VIEW).items(
-                        rows.view_commands
-                            .iter()
-                            .map(|(label, cmd)| PaletteCmd::row(label, cmd)),
-                    ),
+                    CommandGroup::new()
+                        .label(PALETTE_GROUP_VIEW)
+                        .items(in_category(&rows.commands, CommandCategory::View).map(app_row)),
                 )
                 .group(note_group(&rows.notes, &query))
                 .group(note_lines_group(&rows.note_lines, &query))

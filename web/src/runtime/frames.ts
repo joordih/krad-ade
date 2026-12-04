@@ -1,11 +1,13 @@
+import type { AgentRef } from "../protocol/AgentRef";
 import type { Message } from "../protocol/Message";
 
 export const MESSAGE_FRAME = 1;
 export const TERMINAL_FRAME = 2;
 export const RUNNER_TERMINAL_FRAME = 3;
+const ENV_LEN_BYTES = 2;
 const TERMINAL_ID_BYTES = 8;
 
-export type TerminalBytes = { terminal: number; bytes: Uint8Array };
+export type TerminalBytes = { terminal: AgentRef; bytes: Uint8Array };
 
 export type Frame =
   | { kind: "message"; message: Message }
@@ -14,6 +16,7 @@ export type Frame =
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 export function encodeMessage(message: Message): Uint8Array {
   const json = encoder.encode(JSON.stringify(message));
@@ -23,6 +26,27 @@ export function encodeMessage(message: Message): Uint8Array {
   return frame;
 }
 
+function readTerminalBytes(bytes: Uint8Array, offset: number): TerminalBytes | undefined {
+  if (bytes.length < offset + ENV_LEN_BYTES + TERMINAL_ID_BYTES) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset + offset);
+  const envLen = view.getUint16(0, false);
+  const envStart = offset + ENV_LEN_BYTES;
+  const idStart = envStart + envLen;
+  if (bytes.length < idStart + TERMINAL_ID_BYTES) return undefined;
+  let environment: string;
+  try {
+    environment = utf8.decode(bytes.subarray(envStart, idStart));
+  } catch {
+    return undefined;
+  }
+  const idView = new DataView(bytes.buffer, bytes.byteOffset + idStart, TERMINAL_ID_BYTES);
+  const terminal = Number(idView.getBigUint64(0, false));
+  return {
+    terminal: { environment, terminal },
+    bytes: bytes.slice(idStart + TERMINAL_ID_BYTES),
+  };
+}
+
 export function decodeFrame(data: ArrayBuffer | Uint8Array): Frame | undefined {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const kind = bytes[0];
@@ -30,23 +54,15 @@ export function decodeFrame(data: ArrayBuffer | Uint8Array): Frame | undefined {
     const message = JSON.parse(decoder.decode(bytes.subarray(1))) as Message;
     return { kind: "message", message };
   }
-  if (kind === TERMINAL_FRAME && bytes.length >= 1 + TERMINAL_ID_BYTES) {
-    const view = new DataView(bytes.buffer, bytes.byteOffset + 1, TERMINAL_ID_BYTES);
-    const terminal = Number(view.getBigUint64(0, false));
-    return {
-      kind: "terminal",
-      terminal: { terminal, bytes: bytes.slice(1 + TERMINAL_ID_BYTES) },
-    };
+  if (kind === TERMINAL_FRAME) {
+    const terminal = readTerminalBytes(bytes, 1);
+    return terminal ? { kind: "terminal", terminal } : undefined;
   }
-  if (kind === RUNNER_TERMINAL_FRAME && bytes.length >= 1 + 2 * TERMINAL_ID_BYTES) {
-    const view = new DataView(bytes.buffer, bytes.byteOffset + 1, 2 * TERMINAL_ID_BYTES);
+  if (kind === RUNNER_TERMINAL_FRAME && bytes.length >= 1 + TERMINAL_ID_BYTES) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset + 1, TERMINAL_ID_BYTES);
     const runner = Number(view.getBigUint64(0, false));
-    const terminal = Number(view.getBigUint64(TERMINAL_ID_BYTES, false));
-    return {
-      kind: "runner_terminal",
-      runner,
-      terminal: { terminal, bytes: bytes.slice(1 + 2 * TERMINAL_ID_BYTES) },
-    };
+    const terminal = readTerminalBytes(bytes, 1 + TERMINAL_ID_BYTES);
+    return terminal ? { kind: "runner_terminal", runner, terminal } : undefined;
   }
   return undefined;
 }

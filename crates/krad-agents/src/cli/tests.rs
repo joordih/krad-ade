@@ -24,6 +24,7 @@ fn agent(terminal: u64, state: TerminalState) -> AgentInfo {
         state,
         harness: Some(AgentPreset::Codex),
         is_self: false,
+        program: krad_domain::AgentProgress::default(),
     }
 }
 
@@ -67,7 +68,7 @@ fn spawn_needs_an_agent_and_a_task() -> Result<(), CliError> {
 fn the_usage_names_every_public_verb_under_the_invoked_name() {
     assert_eq!(
         usage(CLI_NAME),
-        "Usage: krad <list|agents|status|send|check|wait|read|spawn|close|sessions|session|worktree|open|changes|diff|kraddie|automation|variants|code|tools|tool|api|help> [args] [--json]"
+        "Usage: krad <list|agents|status|send|check|wait|read|spawn|close|sessions|session|worktree|open|changes|diff|kraddie|automation|variants|code|tools|tool|commands|do|api|help> [args] [--json]"
     );
     assert_eq!(program_name(OsStr::new("/usr/local/bin/krad")), CLI_NAME);
     assert_eq!(program_name(OsStr::new("krad.exe")), CLI_NAME);
@@ -299,6 +300,7 @@ fn spawn_starts_an_acp_agent_by_its_id_and_list_names_it() -> Result<(), CliErro
         state: TerminalState::Exited,
         harness: Some(gemini),
         is_self: false,
+        program: krad_domain::AgentProgress::default(),
     };
     assert_eq!(
         render::render_agent(&listed),

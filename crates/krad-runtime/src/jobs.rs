@@ -1,9 +1,9 @@
 use krad_domain::{
-    AgentPreset, AgentState, BufferVersion, DirEntry, EnvironmentName, HarnessHealth, Host,
-    HostPlatform, ModelOffer, PlanUsage, UsageFailure,
+    AgentPreset, AgentState, DirEntry, EnvironmentName, HarnessHealth, Host, HostPlatform,
+    ModelOffer, PlanUsage, UsageFailure,
 };
 use krad_host::HostError;
-use krad_protocol::{AgentRef, Answer, BufferId, HealthPlace, RequestId};
+use krad_protocol::{AgentRef, Answer, HealthPlace, RequestId};
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::SyncSender;
@@ -24,41 +24,26 @@ use crate::models::AcpOffersRead;
 use crate::opencode::{CloudOpencodeStarted, OpencodeListed, OpencodeStarted};
 use crate::reviews::ReviewDone;
 use crate::runners::RunnerDone;
-use crate::runtime::{AttachedLine, ChatImageDone, LanguageJob, LinesCounted, SignInEnvRead};
+use crate::runtime::{AnswerSink, AttachedLine, ChatImageDone, LinesCounted, SignInEnvRead};
 use crate::usage::UsageKey;
 use crate::variants::VariantJob;
 
 const JOB_THREAD: &str = "krad-runtime-job";
 
 #[derive(Debug)]
-pub(crate) enum BufferJob {
-    Read {
-        place: (EnvironmentName, PathBuf),
-        read: Result<String, String>,
-    },
-    Written {
-        buffer: BufferId,
-        version: BufferVersion,
-        environment: EnvironmentName,
-        written: Result<(), String>,
-    },
-}
-
-#[derive(Debug)]
 pub(crate) enum JobDone {
-    Buffer(BufferJob),
-    Language(LanguageJob),
     FolderListed {
         folder: (EnvironmentName, PathBuf),
         listed: Result<Vec<DirEntry>, String>,
     },
     Answered {
-        request: RequestId,
         answer: Box<Answer>,
+        sink: AnswerSink,
     },
     Uploaded {
         request: RequestId,
         answer: Box<Answer>,
+        sink: AnswerSink,
     },
     HarnessChecked {
         place: HealthPlace,

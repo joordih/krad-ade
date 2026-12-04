@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 const OUTPUT_FILE: &str = "output";
 const ERRORS_FILE: &str = "errors";
 const PID_FILE: &str = "pid";
+const STARTED_FILE: &str = "started";
 const EXIT_FILE: &str = "exit";
 const EXIT_TEMP_FILE: &str = "exit.partial";
 const INPUT_FILE: &str = "input";
@@ -48,6 +49,16 @@ impl Journal {
             .trim()
             .parse()
             .ok()
+    }
+
+    pub(crate) fn record_started(&self, identity: &str) -> io::Result<()> {
+        fs::write(self.dir.join(STARTED_FILE), identity)
+    }
+
+    pub(crate) fn started(&self) -> Option<String> {
+        let text = fs::read_to_string(self.dir.join(STARTED_FILE)).ok()?;
+        let trimmed = text.trim();
+        (!trimmed.is_empty()).then_some(trimmed.to_owned())
     }
 
     pub(crate) fn mark_terminal(&self) -> io::Result<()> {

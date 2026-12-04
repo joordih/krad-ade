@@ -12,12 +12,16 @@ use chat_support::{
     TestResult, CLAUDE_HARNESS,
 };
 use krad_chat::{new_opencode_session_id, new_session_id, ChatBackend, LiveSession, Runner};
-use krad_domain::{AgentPreset, AskAnswer, Host, Prompt, Speaker};
+use krad_domain::{
+    AgentPreset, AskAnswer, BudgetStatus, EnvironmentData, Host, Prompt, Settings, Speaker,
+    SpendSettings, UsdCost,
+};
 use krad_protocol::{
-    AgentRef, ChatCommand, ChatMirror, Command, ErrorCode, EventKind, OpencodeShown,
-    OpencodeStatus, Reply,
+    AgentRef, ChatCommand, ChatMirror, Command, EnvironmentCommand, ErrorCode, EventKind,
+    OpencodeShown, OpencodeStatus, Reply, Scope, SettingsCommand,
 };
 use krad_runtime::ChatLaunch;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::process::Command as Process;
 
@@ -244,6 +248,98 @@ fn a_gateway_chat_waits_for_the_runtime_to_reach_the_gateway_before_it_asks_anyt
     assert!(!mirror.state.working && !mirror.state.alive);
     assert_eq!(queued(&mirror), ["say it"]);
     drop(std::fs::remove_dir_all(root));
+    Ok(())
+}
+
+#[test]
+fn chat_spending_updates_environment_and_budget_without_the_app() -> TestResult {
+    let dir = std::env::temp_dir().join(format!(
+        "krad-runtime-spend-{}-{}",
+        std::process::id(),
+        new_session_id().as_str()
+    ));
+    std::fs::create_dir_all(&dir)?;
+    let script = dir.join("claude-spend");
+    let turn = dir.join("turn.jsonl");
+    std::fs::write(
+        &turn,
+        concat!(
+            "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"0b7c3a52-9f1e-4d2a-8c6b-1f2e3d4c5b6a\",\"model\":\"claude-opus\",\"tools\":[\"Read\"]}\n",
+            "{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]},\"session_id\":\"0b7c3a52-9f1e-4d2a-8c6b-1f2e3d4c5b6a\"}\n",
+            "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Done.\",\"total_cost_usd\":1.5,\"usage\":{\"input_tokens\":100,\"output_tokens\":50},\"session_id\":\"0b7c3a52-9f1e-4d2a-8c6b-1f2e3d4c5b6a\"}\n"
+        ),
+    )?;
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *'\"type\":\"user\"'*) cat \"{}\" ;;\n  esac\ndone\n",
+            turn.display()
+        ),
+    )?;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+    let runtime = start_runtime()?;
+    let mut feed = ChatFeed::follow(&runtime)?;
+    let id = chat(15);
+    let mut environment = EnvironmentData::empty(id.environment.clone());
+    let group = environment.add_group(dir.clone(), None);
+    environment
+        .nodes
+        .push(serde_json::from_value(serde_json::json!({
+            "id": id.terminal.as_u64(),
+            "title": "Claude",
+            "state": "Idle",
+            "group": group.0
+        }))?);
+    environment.next_id = id.terminal.as_u64() + 1;
+    environment.enter_sessions();
+    assert_eq!(
+        runtime.send_now(Command::Environments(EnvironmentCommand::Open {
+            environment: Box::new(environment),
+        }))?,
+        Reply::Accepted
+    );
+    let settings = Settings {
+        spending: SpendSettings {
+            group_budget: Some(UsdCost::from_nanos(1_000_000_000)),
+            ..SpendSettings::default()
+        },
+        ..Settings::default()
+    };
+    assert_eq!(
+        runtime.send_now(Command::Settings(SettingsCommand::Save {
+            settings: Box::new(settings),
+        }))?,
+        Reply::Accepted
+    );
+    runtime.open_chat(
+        id.clone(),
+        claude_start(Runner::Native(script), LiveSession::Start(new_session_id())),
+    );
+    assert_eq!(runtime.send_now(send(&id, "go"))?, Reply::Accepted);
+    feed.until_chat(&id, |mirror| answered(mirror, "Done."))
+        .map_err(|error| format!("until_chat failed: {error}"))?;
+    let crossed = |event: &EventKind| {
+        matches!(
+            event,
+            EventKind::SpendingCrossed(crossed)
+                if crossed.environment == id.environment && crossed.status == BudgetStatus::Exceeded
+        )
+    };
+    if !feed.saw(crossed) {
+        feed.until(crossed)
+            .map_err(|error| format!("spending_crossed failed: {error}"))?;
+    }
+    let snapshot = futures::executor::block_on(runtime.snapshot(Scope::Runtime))?;
+    let env = snapshot
+        .environments
+        .iter()
+        .find(|env| env.name == id.environment)
+        .ok_or("environment missing")?;
+    assert_eq!(
+        env.chat_spend(id.terminal).cost,
+        UsdCost::from_nanos(1_500_000_000)
+    );
+    drop(std::fs::remove_dir_all(&dir));
     Ok(())
 }
 

@@ -3,15 +3,26 @@ use krad_host::mux::{PromptSender, Secret, SignInPrompt};
 use krad_protocol::{ErrorCode, EventKind, HostPrompt, PromptAnswer, PromptId, Reply};
 use std::collections::BTreeMap;
 use std::sync::mpsc::{channel, Receiver};
+use std::time::{Duration, Instant};
 
 use crate::runtime::refused;
 
 const UNKNOWN_PROMPT: &str = "no sign-in prompt of that id is waiting";
+const SIGN_IN_WAIT: Duration = Duration::from_mins(5);
+const RUNNER_SIGN_IN_WAIT: Duration = Duration::from_mins(10);
+
+fn wait_of(asker: &PromptAsker) -> Duration {
+    match asker {
+        PromptAsker::Runner { .. } => RUNNER_SIGN_IN_WAIT,
+        _ => SIGN_IN_WAIT,
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct Prompts {
     arriving: Receiver<SignInPrompt>,
     waiting: BTreeMap<PromptId, SignInPrompt>,
+    deadlines: BTreeMap<PromptId, Instant>,
     declined: Vec<PromptAsker>,
     last: PromptId,
 }
@@ -22,6 +33,7 @@ impl Prompts {
         let prompts = Self {
             arriving,
             waiting: BTreeMap::new(),
+            deadlines: BTreeMap::new(),
             declined: Vec::new(),
             last: PromptId::default(),
         };
@@ -36,6 +48,8 @@ impl Prompts {
             }
             self.last = self.last.next();
             outbox.push(EventKind::HostPrompted(shown(self.last, &prompt)));
+            self.deadlines
+                .insert(self.last, Instant::now() + wait_of(&prompt.asker));
             self.waiting.insert(self.last, prompt);
         }
     }
@@ -53,6 +67,7 @@ impl Prompts {
         let Some(waiting) = self.waiting.remove(&prompt) else {
             return refused(ErrorCode::NotFound, UNKNOWN_PROMPT);
         };
+        self.deadlines.remove(&prompt);
         waiting.answer(answer.map(|answer| Secret::new(answer.into_text())));
         outbox.push(EventKind::HostPromptSettled { prompt });
         Reply::Accepted
@@ -69,6 +84,18 @@ impl Prompts {
             .map(|(id, _)| *id)
             .collect();
         for prompt in settled {
+            self.answer(prompt, None, outbox);
+        }
+    }
+
+    pub(crate) fn expire(&mut self, now: Instant, outbox: &mut Vec<EventKind>) {
+        let stale: Vec<PromptId> = self
+            .deadlines
+            .iter()
+            .filter(|(_, deadline)| **deadline <= now)
+            .map(|(prompt, _)| *prompt)
+            .collect();
+        for prompt in stale {
             self.answer(prompt, None, outbox);
         }
     }
@@ -143,5 +170,27 @@ mod tests {
         assert!(admitted.try_recv().is_err());
         assert_eq!(prompts.snapshot().len(), 2);
         Ok(())
+    }
+
+    #[test]
+    fn a_prompt_whose_asker_stopped_waiting_leaves_the_queue() {
+        let (mut prompts, sender) = Prompts::open();
+        let mut outbox = Vec::new();
+        let _git = ask(&sender, PromptAsker::Git);
+        let _runner = ask(&sender, runner());
+        prompts.collect(&mut outbox);
+        let now = Instant::now();
+        prompts.expire(now + SIGN_IN_WAIT, &mut outbox);
+        let left: Vec<PromptAsker> = prompts
+            .snapshot()
+            .into_iter()
+            .map(|prompt| prompt.asker)
+            .collect();
+        assert_eq!(left, [runner()]);
+        assert!(outbox
+            .iter()
+            .any(|event| matches!(event, EventKind::HostPromptSettled { .. })));
+        prompts.expire(now + RUNNER_SIGN_IN_WAIT, &mut outbox);
+        assert_eq!(prompts.snapshot(), Vec::new());
     }
 }

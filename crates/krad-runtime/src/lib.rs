@@ -1,9 +1,9 @@
 mod adapters;
 mod app_events;
 mod attention;
-mod buffers;
 mod bus;
 mod chats;
+mod clock;
 mod cloud;
 mod cloud_runs;
 mod code_hosts;
@@ -19,11 +19,11 @@ mod hosts;
 mod input;
 mod jobs;
 mod kraddies;
-mod languages;
 mod launches;
 mod mcp;
 mod models;
 mod opencode;
+mod prompted;
 mod repo_asks;
 mod reviews;
 mod runners;
@@ -42,12 +42,13 @@ pub use bus::{closed_worker_infos, BusAccess, BusReply, BusSetup, Delegated, Del
 pub use chats::{
     runs_in_runtime, ChatBrief, ChatLaunch, ChatPlace, ChatRole, ChatStart, PreparedLaunch,
 };
+pub use clock::{ManualClock, RuntimeClock};
 pub use cloud::{new_nonce, node_process_id};
 pub use code_hosts::{
     gitlab_token_saver, origin_repo, repo_of_remote, HostClient, HostError, HostLogin, HostRepo,
 };
-pub use environments::EnvironmentsSetup;
-pub use handle::{EventReceiver, Pending, RuntimeHandle, RuntimeStopped};
+pub use environments::{layout_opening_state, EnvironmentsSetup};
+pub use handle::{EventReceiver, Pending, RuntimeHandle, RuntimeStopped, WaitError};
 pub use hosts::{bundled_cli, remote_caller_vars, HostTools};
 pub use kraddies::{Clock, KraddiesSetup};
 pub use launches::{cli_name, local_caller_vars, AgentRole, BUS_HINT, LEAD_HINT};
@@ -61,7 +62,7 @@ pub use settings::SettingsSetup;
 pub use terminals::{
     remote_terminal, remote_terminal_opener, HostShell, OutputTap, ShownImage, TerminalAction,
     TerminalFrame, TerminalLaunch, TerminalPlace, TerminalStatus, TerminalSurface, TerminalView,
-    TerminalWatch,
+    TerminalWatch, WatchId,
 };
 pub use typing::paste_bytes;
 pub use workers::{closed_target, refusal_error, removal_outcome};

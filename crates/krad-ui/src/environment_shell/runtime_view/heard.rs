@@ -1,6 +1,6 @@
 use gpui_kit::{App, Context};
 use krad_domain::RuntimeId;
-use krad_protocol::{EventKind, Snapshot, StatusReport, TerminalClassified, TerminalSummary};
+use krad_protocol::{EventKind, ReviewAnswered, Snapshot, TerminalProgramStatus, TerminalSummary};
 
 use super::super::EnvironmentShell;
 use super::view_model::{Area, Heard, News};
@@ -108,6 +108,7 @@ impl EnvironmentShell {
     }
 
     fn snapshot_heard(&mut self, snapshot: Snapshot, moves: Vec<HostMove>, cx: &mut Context<Self>) {
+        self.declare_app_commands();
         self.gateway_replaced(cx);
         let environments = self.runtime.environments.names();
         for environment in environments {
@@ -115,7 +116,7 @@ impl EnvironmentShell {
         }
         self.advance_harness_onboarding(cx);
         self.hosts_replaced(&snapshot.hosts, moves, cx);
-        self.runtime_chats_replaced(RuntimeId::Local, snapshot.chats, cx);
+        self.runtime_chats_replaced(RuntimeId::Local, snapshot.chats);
         for summary in snapshot.terminals {
             self.adopt_launched_view(&summary.terminal, cx);
             self.terminal_summary_heard(summary, cx);
@@ -150,12 +151,13 @@ impl EnvironmentShell {
                 self.terminal_launched(launched, cx);
                 Reach::Terminals
             }
-            EventKind::TerminalClassified(TerminalClassified { terminal, state }) => {
-                if self.terminal_classified(&terminal.environment, terminal.terminal, state, cx) {
-                    Reach::Terminals
-                } else {
-                    Reach::Quietly
-                }
+            EventKind::AgentStateChanged(changed) => {
+                self.agent_state_changed(&changed);
+                Reach::Terminals
+            }
+            EventKind::TerminalProgramStatus(status) => {
+                self.program_status_heard(status);
+                Reach::Terminals
             }
             chat if chat.chat().is_some() => {
                 self.chat_event_heard(RuntimeId::Local, chat, cx);
@@ -169,7 +171,15 @@ impl EnvironmentShell {
     }
 
     fn terminal_summary_heard(&mut self, summary: TerminalSummary, cx: &mut App) {
-        let TerminalSummary { terminal, run } = summary;
+        let TerminalSummary {
+            terminal,
+            run,
+            program,
+        } = summary;
+        self.program_status_heard(TerminalProgramStatus {
+            terminal: terminal.clone(),
+            records: program,
+        });
         if !run.is_running() {
             self.terminal_ended(&terminal.environment, terminal.terminal, run, cx);
         }
@@ -183,12 +193,13 @@ impl EnvironmentShell {
             EventKind::UploadProgress(shown) => self.upload_progressed(shown, cx),
             EventKind::WebhookTested(tested) => self.webhook_tested(tested, cx),
             EventKind::AttentionRaised(notice) => self.attention_raised(notice),
-            EventKind::AgentStatus(report) => self.agent_status_heard(&report),
-            EventKind::AgentHooked(heard) => self.hook_heard(heard, cx),
+            EventKind::PromptEnded(ended) => self.ask_ended(ended.prompt),
+            EventKind::PerformRequested(requested) => self.perform_requested(&requested, cx),
+            EventKind::AgentHooked(heard) => self.hook_heard(heard),
             EventKind::ModelListFailed { error, .. } => self.model_list_failed(&error, cx),
             EventKind::AcpOffers(offers) => self.acp_offers_heard(&offers, cx),
-            EventKind::OpencodeTerminalState { terminal, state } => {
-                self.apply_opencode_state(&terminal.environment, terminal.terminal, state, cx);
+            EventKind::OpencodeTerminalState { terminal, .. } => {
+                self.mark_terminal_hooked(&terminal.environment, terminal.terminal);
             }
             gateway
             @ (EventKind::GatewayChanged { .. } | EventKind::GatewayKeyForgotten { .. }) => {
@@ -203,11 +214,7 @@ impl EnvironmentShell {
                 self.kraddie_run_failed(&task, &reason, cx);
             }
             EventKind::KraddieNotSaved { error } => self.kraddie_not_saved(&error, cx),
-            EventKind::ReviewAnswered(answered) => {
-                let answered = *answered;
-                let place = (answered.environment, answered.root);
-                self.review_answered(answered.request, place, answered.answer, cx);
-            }
+            EventKind::ReviewAnswered(answered) => self.review_heard(*answered, cx),
             EventKind::CodeHostLogin(login) => self.code_host_login_heard(login, cx),
             EventKind::RunnerChanged(shown) => self.runner_changed(shown.runner, cx),
             EventKind::RunnerRemoved(removed) => self.runner_removed(removed, cx),
@@ -247,6 +254,9 @@ impl EnvironmentShell {
             | EventKind::TerminalEnded(_)
             | EventKind::TerminalLaunched(_)
             | EventKind::TerminalClassified(_)
+            | EventKind::AgentStateChanged(_)
+            | EventKind::TerminalProgramStatus(_)
+            | EventKind::PromptRaised(_)
             | EventKind::ChatOpened { .. }
             | EventKind::ChatMessageAdded { .. }
             | EventKind::ChatMessageChanged { .. }
@@ -261,21 +271,15 @@ impl EnvironmentShell {
             | EventKind::ChatSpent { .. }
             | EventKind::RunnerReturned { .. }
             | EventKind::Pong { .. }
-            | EventKind::Answered { .. }
-            | EventKind::BufferOpened(_)
-            | EventKind::BufferEdited(_)
-            | EventKind::BufferSaved { .. }
-            | EventKind::BufferClosed { .. }
-            | EventKind::BufferNotOpened(_)
+            | EventKind::AgentStatus(_)
             | EventKind::FolderChanged(_)
             | EventKind::Diagnostics(_)
-            | EventKind::LanguageServer(_)
             | EventKind::Unknown => {}
         }
     }
 
-    fn agent_status_heard(&mut self, report: &StatusReport) {
-        let host = self.env_host(&report.agent.environment);
-        self.statusline_heard(host, &report.status);
+    fn review_heard(&mut self, answered: ReviewAnswered, cx: &mut Context<Self>) {
+        let place = (answered.environment, answered.root);
+        self.review_answered(answered.request, place, answered.answer, cx);
     }
 }

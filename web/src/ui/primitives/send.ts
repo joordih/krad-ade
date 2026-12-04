@@ -5,10 +5,25 @@ export function warn(error: unknown): void {
   console.warn(error);
 }
 
-export function sendCommand(store: AppStore, runtime: RuntimeKey, command: Command | undefined): void {
-  if (command) void store.send(runtime, command).catch(warn);
+export async function sendCommand(store: AppStore, runtime: RuntimeKey, command: Command | undefined): Promise<boolean> {
+  if (!command) return true;
+  try {
+    const reply = await store.send(runtime, command);
+    if (reply.outcome === "refused") {
+      store.notify(reply.message, reply.code);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    warn(error);
+    store.notify(error instanceof Error ? error.message : String(error));
+    return false;
+  }
 }
 
-export function sendCommands(store: AppStore, runtime: RuntimeKey, commands: readonly Command[]): void {
-  for (const command of commands) sendCommand(store, runtime, command);
+export async function sendCommands(store: AppStore, runtime: RuntimeKey, commands: readonly Command[]): Promise<boolean> {
+  for (const command of commands) {
+    if (!(await sendCommand(store, runtime, command))) return false;
+  }
+  return true;
 }

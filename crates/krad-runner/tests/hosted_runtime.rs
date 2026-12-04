@@ -4,13 +4,19 @@ use futures::executor::block_on;
 use futures::StreamExt as _;
 use krad_agents::{call, Caller, Request, Response, TerminalHandle};
 use krad_client::{ClientError, Cursor, Feeds, Runner, RuntimeClient};
-use krad_domain::{InstallId, Pairing, PairingPermission, PairingPermissions, ToolDecision};
+use krad_domain::{
+    EnvironmentData, EnvironmentName, InstallId, Pairing, PairingPermission, PairingPermissions,
+    RuntimeState, TerminalId, ToolDecision,
+};
 use krad_protocol::{
-    BusCommand, Command, ErrorCode, EventKind, Feed, Hello, PairingAnswer, PairingCommand,
-    PendingAsk, ProtocolVersion, Reply,
+    AgentRef, Answer, BusCommand, Command, ErrorCode, EventKind, Feed, Hello, PairingAnswer,
+    PairingCommand, PendingAsk, ProtocolVersion, Reply, RuntimeCommand, TerminalCommand, WriteBy,
 };
 use krad_runner::{bind_runtime_socket, pair_over_ssh, RuntimeServer};
-use krad_runtime::{BusSetup, Runtime, RuntimeHandle, RuntimeSetup};
+use krad_runtime::{
+    BusSetup, EnvironmentsSetup, Runtime, RuntimeHandle, RuntimeSetup, TerminalLaunch,
+    TerminalPlace,
+};
 use std::error::Error;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -338,5 +344,166 @@ fn a_remote_client_answers_the_bus_requests_the_runtime_delegates() -> TestResul
             ..
         }
     ));
+    Ok(())
+}
+
+#[test]
+fn a_query_answer_goes_only_to_the_asking_connection_and_never_broadcasts() -> TestResult {
+    let hosted = hosted("private-answers")?;
+    let admin = hosted.paired(hosted.pair(FIRST_INSTALL)?)?;
+    let read: PairingPermissions = [PairingPermission::Read].into_iter().collect();
+    let PairingAnswer::Code { code, .. } =
+        block_on(admin.pairing(PairingCommand::CreatePairingCode { permissions: read }))?
+    else {
+        return Err("no pairing code".into());
+    };
+    let newcomer = hosted.connect(Hello::new(BUILD))?;
+    let install: InstallId = PHONE_INSTALL.parse()?;
+    let PairingAnswer::Redeemed { token, .. } =
+        block_on(newcomer.pairing(PairingCommand::RedeemPairingCode {
+            code,
+            install: install.clone(),
+            device: "reader".parse()?,
+        }))?
+    else {
+        return Err("code not redeemed".into());
+    };
+    let bystander = hosted.paired(Pairing { install, token })?;
+    let mut bystander_feed = following(&bystander)?;
+
+    let answer = block_on(admin.ask(Command::Runtime(RuntimeCommand::Describe)))?;
+    assert!(matches!(answer, Answer::Catalog(_)));
+
+    let ping_id = admin.next_request();
+    assert_eq!(
+        block_on(admin.send_as(ping_id, Command::Runtime(RuntimeCommand::Ping)))?,
+        Reply::Accepted
+    );
+    loop {
+        let Feed::Event(event) = block_on(bystander_feed.next()).ok_or(FEED_ENDED)? else {
+            return Err("unexpected snapshot".into());
+        };
+        if event.kind == (EventKind::Pong { request: ping_id }) {
+            return Ok(());
+        }
+    }
+}
+
+fn collect_until_marker(
+    stream: &mut krad_client::TerminalBytesFeed,
+    marker: &str,
+) -> Result<String, Box<dyn Error>> {
+    let mut collected = String::new();
+    while !collected.contains(marker) {
+        let chunk = block_on(stream.next()).ok_or("terminal stream ended early")?;
+        collected.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    Ok(collected)
+}
+
+#[test]
+fn identical_terminal_ids_in_different_environments_stay_isolated_and_unwatching_stops_forwarding(
+) -> TestResult {
+    let root = std::env::temp_dir().join(format!("krad-hosted-terms-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&root));
+    std::fs::create_dir_all(&root)?;
+    let env_a = EnvironmentName::new("A".to_owned());
+    let env_b = EnvironmentName::new("B".to_owned());
+    let runtime = Runtime::start(RuntimeSetup {
+        environments: EnvironmentsSetup {
+            state: RuntimeState {
+                environments: vec![
+                    EnvironmentData::empty(env_a.clone()),
+                    EnvironmentData::empty(env_b.clone()),
+                ],
+                ..RuntimeState::default()
+            },
+            file: None,
+        },
+        ..RuntimeSetup::default()
+    })?;
+    let listener = bind_runtime_socket(&root)?;
+    let server = RuntimeServer::new(runtime.clone(), &root);
+    thread::spawn(move || server.serve(&listener));
+
+    let ref_a = AgentRef {
+        environment: env_a,
+        terminal: TerminalId(1),
+    };
+    let ref_b = AgentRef {
+        environment: env_b,
+        terminal: TerminalId(1),
+    };
+    let launch = || TerminalLaunch {
+        program: "/bin/sh".to_owned(),
+        args: Vec::new(),
+        cwd: None,
+        vars: Vec::new(),
+        place: TerminalPlace::Here,
+        harness: None,
+        prefill: Vec::new(),
+        typed: None,
+        tap: None,
+    };
+    let _view_a = runtime.open_terminal(ref_a.clone(), launch());
+    let _view_b = runtime.open_terminal(ref_b.clone(), launch());
+
+    let install: InstallId = FIRST_INSTALL.parse()?;
+    let token = pair_over_ssh(&root, &install, "laptop".parse()?)?;
+    let socket = krad_host::runner::runtime_socket(&root);
+    let stream = UnixStream::connect(socket)?;
+    let reading = stream.try_clone()?;
+    let client = Runner::connect(
+        reading,
+        stream,
+        Hello::paired(BUILD, Pairing { install, token }),
+    )?;
+
+    let (reply_a, mut watch_a) = client.watch_terminal(ref_a.clone());
+    assert_eq!(block_on(reply_a)?, Reply::Accepted);
+    let (reply_b, mut watch_b) = client.watch_terminal(ref_b.clone());
+    assert_eq!(block_on(reply_b)?, Reply::Accepted);
+
+    assert_eq!(
+        block_on(client.send(Command::Terminal(TerminalCommand::Write {
+            terminal: ref_a.clone(),
+            bytes: b"printf 'ONLY_IN_A_1\\n'\n".to_vec(),
+            by: WriteBy::User,
+        })))?,
+        Reply::Accepted
+    );
+    assert_eq!(
+        block_on(client.send(Command::Terminal(TerminalCommand::Write {
+            terminal: ref_b.clone(),
+            bytes: b"printf 'ONLY_IN_B_1\\n'\n".to_vec(),
+            by: WriteBy::User,
+        })))?,
+        Reply::Accepted
+    );
+
+    let out_a = collect_until_marker(&mut watch_a, "ONLY_IN_A_1")?;
+    let out_b = collect_until_marker(&mut watch_b, "ONLY_IN_B_1")?;
+    assert!(!out_a.contains("ONLY_IN_B_1"));
+    assert!(!out_b.contains("ONLY_IN_A_1"));
+
+    drop(watch_a);
+    let (rewatch_reply, mut watch_b2) = client.watch_terminal(ref_b.clone());
+    assert_eq!(block_on(rewatch_reply)?, Reply::Accepted);
+    let leftover: Vec<_> = block_on(watch_b.by_ref().collect());
+    assert!(leftover
+        .iter()
+        .all(|chunk| !String::from_utf8_lossy(chunk).contains("UNIQUE_MARKER_ONCE")));
+    drop(watch_b);
+    assert_eq!(
+        block_on(client.send(Command::Terminal(TerminalCommand::Write {
+            terminal: ref_b,
+            bytes: b"printf '%s%s\\n' UNIQUE _MARKER_ONCE\n".to_vec(),
+            by: WriteBy::User,
+        })))?,
+        Reply::Accepted
+    );
+    let out_b2 = collect_until_marker(&mut watch_b2, "UNIQUE_MARKER_ONCE")?;
+    assert_eq!(out_b2.matches("UNIQUE_MARKER_ONCE").count(), 1);
+    drop(std::fs::remove_dir_all(&root));
     Ok(())
 }

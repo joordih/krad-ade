@@ -1,7 +1,6 @@
 use krad_domain::{EnvironmentName, VariantEvent, VariantId, VariantRunId, VariantStatus};
 use krad_repo::{run_task, variant_diff_summary, TASK_RUN_TIMEOUT};
 use std::path::PathBuf;
-use std::time::SystemTime;
 
 use super::working::agent;
 use super::Runtime;
@@ -29,7 +28,7 @@ impl Runtime {
                     let busy = self.chats.is_busy(&chat);
                     let event = match (&variant.status, busy) {
                         (VariantStatus::Working, false) => VariantEvent::Finished {
-                            at: SystemTime::now(),
+                            at: self.clock.wall(),
                         },
                         (VariantStatus::Finished | VariantStatus::Tested { .. }, true) => {
                             VariantEvent::Working

@@ -2,16 +2,19 @@ mod feed_queue;
 mod inbox;
 
 use futures::channel::{mpsc, oneshot};
-use futures::{FutureExt as _, StreamExt as _};
+use futures::{FutureExt as _, Stream, StreamExt as _};
 use krad_domain::CloudRunnerId;
 use krad_protocol::{
-    read_frame, write_frame, AgentRef, Command, ErrorCode, Frame, Hello, Message, PairingAnswer,
-    PairingCommand, Reply, RequestId, Scope, Seq, Snapshot, TerminalCommand, Welcome,
+    read_frame, write_frame, AgentRef, Answer as ProtocolAnswer, Command, ErrorCode, Frame, Hello,
+    Message, PairingAnswer, PairingCommand, Reply, RequestId, Scope, Seq, Snapshot,
+    TerminalCommand, Welcome,
 };
 use std::io::{BufReader, BufWriter, Read, Write};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::thread;
 use std::time::Duration;
 
@@ -58,8 +61,37 @@ impl Outlet {
 pub struct Runner {
     outbox: Outlet,
     waiting: Arc<Waiting>,
-    next: AtomicU64,
+    next: Arc<AtomicU64>,
     welcome: Welcome,
+}
+
+struct WatchedTerminal {
+    terminal: AgentRef,
+    generation: u64,
+    bytes: mpsc::UnboundedReceiver<Vec<u8>>,
+    outbox: Outlet,
+    next: Arc<AtomicU64>,
+    waiting: Arc<Waiting>,
+}
+
+impl Stream for WatchedTerminal {
+    type Item = Vec<u8>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.bytes.poll_next_unpin(cx)
+    }
+}
+
+impl Drop for WatchedTerminal {
+    fn drop(&mut self) {
+        if self.waiting.unwatch_if(&self.terminal, self.generation) {
+            let id = RequestId(self.next.fetch_add(1, Ordering::Relaxed));
+            let command = Command::Terminal(TerminalCommand::Unwatch {
+                terminal: self.terminal.clone(),
+            });
+            let _ = self.outbox.send(Message::Command { id, command });
+        }
+    }
 }
 
 fn failed(message: &str) -> ClientError {
@@ -149,7 +181,7 @@ impl Runner {
         Ok(Self {
             outbox: Outlet::Direct(outbox),
             waiting,
-            next: AtomicU64::new(first.0),
+            next: Arc::new(AtomicU64::new(first.0)),
             welcome,
         })
     }
@@ -174,7 +206,7 @@ impl Runner {
                 Ok(Self {
                     outbox,
                     waiting: relay,
-                    next: AtomicU64::new(first.0),
+                    next: Arc::new(AtomicU64::new(first.0)),
                     welcome,
                 })
             })
@@ -238,6 +270,22 @@ impl RuntimeClient for Runner {
         self.ask(id, Awaiting::Reply(sender), message, answer)
     }
 
+    fn ask_as(&self, id: RequestId, command: Command) -> Answer<ProtocolAnswer> {
+        let (sender, answer) = oneshot::channel();
+        let message = Message::Command { id, command };
+        self.waiting.wait(id, Awaiting::Query(sender));
+        if !self.outbox.send(message) {
+            self.waiting.forget(id);
+        }
+        answer
+            .map(|answer| match answer {
+                Ok(Ok(answer)) => Ok(answer),
+                Ok(Err(error)) => Err(error),
+                Err(oneshot::Canceled) => Err(ClientError::Stopped),
+            })
+            .boxed()
+    }
+
     fn subscribe(&self, since: Option<Seq>) -> Feeds {
         let (sink, feeds) = feed_queue();
         self.waiting.follow(sink);
@@ -249,9 +297,17 @@ impl RuntimeClient for Runner {
 
     fn watch_terminal(&self, terminal: AgentRef) -> (Answer<Reply>, TerminalBytesFeed) {
         let (sink, bytes) = mpsc::unbounded();
-        self.waiting.watch(terminal.terminal, sink);
+        let generation = self.waiting.watch(terminal.clone(), sink);
+        let feed = WatchedTerminal {
+            terminal: terminal.clone(),
+            generation,
+            bytes,
+            outbox: self.outbox.clone(),
+            next: Arc::clone(&self.next),
+            waiting: Arc::clone(&self.waiting),
+        };
         let watch = Command::Terminal(TerminalCommand::Watch { terminal });
-        (self.send(watch), bytes.boxed())
+        (self.send(watch), feed.boxed())
     }
 
     fn snapshot(&self, scope: Scope) -> Answer<Snapshot> {

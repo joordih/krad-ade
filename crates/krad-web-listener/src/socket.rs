@@ -3,13 +3,14 @@ use krad_protocol::{read_frame, write_frame, Frame, Message};
 use krad_runner::Stream;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Message as WsMessage, WebSocket};
 
+use crate::listener::Admitted;
 use crate::stopping::Stopping;
 use crate::tls::Wire;
 
@@ -26,6 +27,7 @@ struct Inbound {
     frames: Receiver<Vec<u8>>,
     current: Vec<u8>,
     read: usize,
+    read_timeout: Option<Duration>,
 }
 
 struct Shared {
@@ -33,6 +35,7 @@ struct Shared {
     outbound: SyncSender<Vec<u8>>,
     assembling: Mutex<Vec<u8>>,
     closed: AtomicBool,
+    _admitted: Admitted,
 }
 
 pub struct WebStream {
@@ -96,13 +99,24 @@ impl Read for WebStream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let mut inbound = lock(&self.shared.inbound);
         if inbound.read == inbound.current.len() {
-            match inbound.frames.recv() {
-                Ok(frame) => {
-                    inbound.current = frame;
-                    inbound.read = 0;
-                }
-                Err(_) => return Ok(0),
-            }
+            let next = match inbound.read_timeout {
+                Some(timeout) => match inbound.frames.recv_timeout(timeout) {
+                    Ok(frame) => frame,
+                    Err(RecvTimeoutError::Timeout) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "the web stream timed out waiting for a frame",
+                        ));
+                    }
+                    Err(RecvTimeoutError::Disconnected) => return Ok(0),
+                },
+                None => match inbound.frames.recv() {
+                    Ok(frame) => frame,
+                    Err(_) => return Ok(0),
+                },
+            };
+            inbound.current = next;
+            inbound.read = 0;
         }
         let start = inbound.read;
         let count = buf.len().min(inbound.current.len() - start);
@@ -135,6 +149,11 @@ impl Stream for WebStream {
         Ok(Self {
             shared: Arc::clone(&self.shared),
         })
+    }
+
+    fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        lock(&self.shared.inbound).read_timeout = timeout;
+        Ok(())
     }
 
     fn close(&self) {
@@ -235,6 +254,7 @@ pub(crate) fn start(
     socket: WebSocket<Wire>,
     pairing: Option<Pairing>,
     stopping: Stopping,
+    admitted: Admitted,
 ) -> io::Result<WebStream> {
     socket.get_ref().set_read_timeout(POLL)?;
     let (inbound, frames) = mpsc::sync_channel(INBOUND_CAPACITY);
@@ -244,10 +264,12 @@ pub(crate) fn start(
             frames,
             current: Vec::new(),
             read: 0,
+            read_timeout: None,
         }),
         outbound,
         assembling: Mutex::new(Vec::new()),
         closed: AtomicBool::new(false),
+        _admitted: admitted,
     });
     let pump = Pump {
         socket,

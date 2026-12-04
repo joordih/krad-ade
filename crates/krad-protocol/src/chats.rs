@@ -19,7 +19,7 @@ mod transcript;
 
 pub use history::{HistoryAsk, HistoryCursor, HistoryPart};
 pub use mcp_trust::{McpOffered, McpSkippedShown, McpTrustAsk};
-pub use mirror::{ChatMirror, MirrorChange};
+pub use mirror::{ChatMirror, LogWindow, MirrorChange};
 pub use open::ChatOpen;
 pub use transcript::{
     KnownRecord, SubagentUpdate, SubagentsAsk, SubagentsFrom, SubagentsRead, TranscriptAsk,

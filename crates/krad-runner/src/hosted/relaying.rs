@@ -7,7 +7,6 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::thread;
 
 use super::outbox::Outbox;
-use super::permits::needed_for_command;
 
 const RELAY_CAPACITY: usize = 256;
 const RELAY_THREAD: &str = "krad-runner-relay";
@@ -18,6 +17,8 @@ const CLOSED: &str = "the cloud runner's line closed";
 const NOT_ALLOWED: &str = "this pairing does not allow that";
 const NOT_RELAYED: &str = "pairing and delegations are not relayed to a cloud runner";
 const LINE_FULL: &str = "the cloud runner's line is busy, try again";
+const MAX_RELAYS_PER_CONNECTION: usize = 32;
+const TOO_MANY_RELAYS: &str = "too many cloud relays are open on this connection";
 
 #[derive(Default)]
 pub(crate) struct Relays {
@@ -157,9 +158,15 @@ impl Relays {
         message: Message,
     ) {
         match message {
-            Message::Hello(_) => self.open(handle, (runner, held.clone()), outbox),
+            Message::Hello(_) => {
+                if !held.allows(PairingPermission::Read) {
+                    outbox.send(via(runner, refusal(ErrorCode::Forbidden, NOT_ALLOWED)));
+                    return;
+                }
+                self.open(handle, (runner, held.clone()), outbox);
+            }
             Message::Command { id, command } => {
-                if !held.allows(needed_for_command(&command)) {
+                if !command.allowed(|permission| held.allows(permission)) {
                     let reply = Reply::Refused {
                         code: ErrorCode::Forbidden,
                         message: NOT_ALLOWED.to_owned(),
@@ -188,6 +195,11 @@ impl Relays {
         (runner, held): (CloudRunnerId, PairingPermissions),
         outbox: &Outbox,
     ) {
+        self.lines.remove(&runner);
+        if self.lines.len() >= MAX_RELAYS_PER_CONNECTION {
+            outbox.send(via(runner, refusal(ErrorCode::Busy, TOO_MANY_RELAYS)));
+            return;
+        }
         let (frames, waiting) = sync_channel(RELAY_CAPACITY);
         self.lines.insert(runner, frames);
         let (handle, outbox) = (handle.clone(), outbox.clone());
@@ -222,6 +234,9 @@ impl Relays {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use krad_protocol::Hello;
+    use krad_runtime::{Runtime, RuntimeSetup};
+    use std::os::unix::net::UnixStream;
 
     #[test]
     fn a_relayed_client_keeps_only_the_permissions_both_sides_hold() {
@@ -231,5 +246,57 @@ mod tests {
         let kept = shared(&held, Some(PairingPermissions::all()));
         assert_eq!(kept, held);
         assert_eq!(shared(&held, None), PairingPermissions::default());
+    }
+
+    #[test]
+    fn relay_open_requires_read_permission_and_caps_concurrent_relays(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = Runtime::start(RuntimeSetup::default())?;
+        let (ours, mut theirs) = UnixStream::pair()?;
+        let outbox = Outbox::start(ours).ok_or("outbox did not start")?;
+        let mut relays = Relays::default();
+        let none = PairingPermissions::default();
+        relays.take(
+            &runtime,
+            (&none, &outbox),
+            CloudRunnerId(1),
+            Message::Hello(Hello::new("test")),
+        );
+        assert!(relays.lines.is_empty());
+        let Some(Frame::Message(message)) = read_frame(&mut theirs)? else {
+            return Err("expected refusal".into());
+        };
+        assert!(matches!(
+            *message,
+            Message::ViaRunner {
+                runner: CloudRunnerId(1),
+                message: box_msg,
+            } if matches!(*box_msg, Message::Refused { code: ErrorCode::Forbidden, .. })
+        ));
+
+        let read: PairingPermissions = [PairingPermission::Read].into_iter().collect();
+        for idx in 1..=u64::try_from(MAX_RELAYS_PER_CONNECTION)? {
+            let (tx, _rx) = sync_channel(1);
+            relays.lines.insert(CloudRunnerId(idx), tx);
+        }
+        relays.take(
+            &runtime,
+            (&read, &outbox),
+            CloudRunnerId(99),
+            Message::Hello(Hello::new("test")),
+        );
+        assert_eq!(relays.lines.len(), MAX_RELAYS_PER_CONNECTION);
+        let Some(Frame::Message(busy_msg)) = read_frame(&mut theirs)? else {
+            return Err("expected busy refusal".into());
+        };
+        assert!(matches!(
+            *busy_msg,
+            Message::ViaRunner {
+                runner: CloudRunnerId(99),
+                message: box_msg,
+            } if matches!(*box_msg, Message::Refused { code: ErrorCode::Busy, .. })
+        ));
+        outbox.close();
+        Ok(())
     }
 }

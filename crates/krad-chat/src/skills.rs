@@ -1,6 +1,7 @@
 mod library;
 
 use krad_domain::{parse_wsl_path, wsl_unc_path, SkillSettings, WslPath};
+pub(crate) use krad_domain::{AGENTS_DIR, CLAUDE_DIR, SKILLS_DIR, SKILL_FILE};
 use krad_host::HostLink;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -11,12 +12,8 @@ pub use library::{
     enabled_count, skill_library, LibraryFilter, LibrarySkill, SkillHarness, SkillPlace, SkillScope,
 };
 
-pub(crate) const CLAUDE_DIR: &str = ".claude";
-const AGENTS_DIR: &str = ".agents";
 const LINUX_ROOT: char = '/';
-const SKILLS_DIR: &str = "skills";
 const COMMANDS_DIR: &str = "commands";
-const SKILL_FILE: &str = "SKILL.md";
 const COMMAND_EXTENSION: &str = "md";
 const SETTINGS_FILE: &str = "settings.json";
 const PLUGINS_DIR: &str = "plugins";

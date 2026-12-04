@@ -1,15 +1,12 @@
-use gpui_kit::{App, Context};
-use krad_domain::{
-    AgentState, AttentionKind, ChatLogChange, ChatMessage, EnvironmentName, Mention, RuntimeId,
-    TerminalId,
-};
-use krad_protocol::{AgentRef, ChatAsk, ChatState, ChatSummary, EventKind};
+use gpui_kit::Context;
+use krad_domain::{Mention, RuntimeId, TerminalId};
+use krad_protocol::{AgentRef, ChatAsk, ChatState, ChatSummary, EventKind, MirrorChange};
 use std::time::Instant;
 
 use super::super::super::super::ask::Waiting;
 use super::super::super::super::EnvironmentShell;
 use super::super::super::{anchor, Backend, ChatPlace, ChatView};
-use super::super::{structured_chat, structured_mut};
+use super::super::structured_chat;
 use super::shown::shown_problem;
 
 fn runtime_chat<'a>(
@@ -45,56 +42,15 @@ impl EnvironmentShell {
         let place = &place;
         match kind {
             EventKind::ChatOpened { chat, state } | EventKind::ChatState { chat, state } => {
-                self.runtime_chat_state(place, chat.terminal, *state, cx);
+                self.runtime_chat_state(place, chat.terminal, *state);
             }
-            EventKind::ChatMessageAdded {
-                chat,
-                index,
-                message,
-            }
-            | EventKind::ChatMessageChanged {
-                chat,
-                index,
-                message,
-            } => {
-                self.runtime_chat_message(place, chat.terminal, (index, *message));
-                self.fetch_shown_images(place, chat.terminal, cx);
-            }
-            EventKind::ChatMessageAppended { chat, index, text } => {
-                self.runtime_chat_appended(place, chat.terminal, index, text);
-            }
-            EventKind::ChatMessagesPrepended { chat, count } => {
-                if let Some(structured) = structured_mut(self, place, chat.terminal) {
-                    structured.shown.shifted(count);
-                }
-                self.page_in_earlier(place, chat.terminal, cx);
-            }
-            EventKind::ChatCheckpointed {
-                chat,
-                point,
-                checkpoint,
-            } => {
-                if let Some(env) = place.local() {
-                    let env = env.clone();
-                    self.record_turn_checkpoint(&env, chat.terminal, point, checkpoint, cx);
-                }
-            }
-            EventKind::ChatMessagesCut { chat, len } => {
-                self.runtime_chat_cut(place, chat.terminal, len, cx);
-            }
-            EventKind::ChatAsk(ask) => self.runtime_chat_ask(place, ask, cx),
+            EventKind::ChatAsk(ask) => self.runtime_chat_ask(place, ask),
             EventKind::ChatAskSettled { chat, ask } => {
                 if let Some(chat) = runtime_chat(self, place, chat.terminal) {
                     chat.chat.asks_mut().forget_chat_ask(ask);
                 }
             }
-            EventKind::ChatSpent { chat, report } => {
-                if let Some(env) = place.local() {
-                    let env = env.clone();
-                    self.record_spend(&env, chat.terminal, report, None, cx);
-                }
-            }
-            _ => {}
+            log => self.runtime_chat_log(place, &log, cx),
         }
     }
 
@@ -102,7 +58,6 @@ impl EnvironmentShell {
         &mut self,
         runtime: RuntimeId,
         summaries: Vec<ChatSummary>,
-        cx: &mut Context<Self>,
     ) {
         for summary in summaries {
             let ChatSummary { state, tail, asks } = summary;
@@ -118,70 +73,47 @@ impl EnvironmentShell {
                 }
             }
             for ask in asks {
-                self.runtime_chat_ask(&place, ask, cx);
+                self.runtime_chat_ask(&place, ask);
             }
-            self.runtime_chat_state(&place, id, state, cx);
+            self.runtime_chat_state(&place, id, state);
         }
     }
 
-    fn runtime_chat_message(
-        &mut self,
-        place: &ChatPlace,
-        id: TerminalId,
-        (index, message): (usize, ChatMessage),
-    ) {
-        let Some((shown, index)) = runtime_chat(self, place, id).and_then(|shown| {
-            let index = shown.chat.structured()?.shown.local(index)?;
-            Some((shown, index))
-        }) else {
+    fn runtime_chat_log(&mut self, place: &ChatPlace, kind: &EventKind, cx: &mut Context<Self>) {
+        let Some(id) = kind.chat().map(|chat| chat.terminal) else {
+            return;
+        };
+        let Some(shown) = runtime_chat(self, place, id) else {
             return;
         };
         let followed = anchor::follows_tail(shown.anchor, &shown.thread);
-        ChatLogChange::Changed { index, message }.apply(&mut shown.chat.messages);
-        if followed {
-            shown.thread.scroll_to_end();
+        let Backend::Structured(structured) = &mut shown.chat.backend else {
+            return;
+        };
+        let change = structured
+            .shown
+            .window(&mut shown.chat.messages)
+            .apply(kind);
+        match change {
+            Some(MirrorChange::Message(_)) => {
+                if followed {
+                    shown.thread.scroll_to_end();
+                }
+                if !matches!(kind, EventKind::ChatMessageAppended { .. }) {
+                    self.fetch_shown_images(place, id, cx);
+                }
+            }
+            Some(MirrorChange::Prepended(_)) => self.page_in_earlier(place, id, cx),
+            Some(MirrorChange::Cut(_)) => self.runtime_chat_cut(place, id, cx),
+            Some(MirrorChange::State | MirrorChange::Asks) | None => {}
         }
     }
 
-    fn runtime_chat_appended(
-        &mut self,
-        place: &ChatPlace,
-        id: TerminalId,
-        index: usize,
-        text: String,
-    ) {
-        let Some((shown, index)) = runtime_chat(self, place, id).and_then(|shown| {
-            let index = shown.chat.structured()?.shown.local(index)?;
-            Some((shown, index))
-        }) else {
+    fn runtime_chat_cut(&mut self, place: &ChatPlace, id: TerminalId, cx: &mut Context<Self>) {
+        let Some(shown) = runtime_chat(self, place, id) else {
             return;
         };
-        let followed = anchor::follows_tail(shown.anchor, &shown.thread);
-        ChatLogChange::Appended { index, text }.apply(&mut shown.chat.messages);
-        if followed {
-            shown.thread.scroll_to_end();
-        }
-    }
-
-    fn runtime_chat_cut(
-        &mut self,
-        place: &ChatPlace,
-        id: TerminalId,
-        len: usize,
-        cx: &mut Context<Self>,
-    ) {
-        let Some((shown, len)) = runtime_chat(self, place, id).and_then(|shown| {
-            let len = shown
-                .chat
-                .structured()?
-                .shown
-                .local(len)
-                .unwrap_or_default();
-            Some((shown, len))
-        }) else {
-            return;
-        };
-        shown.chat.messages.truncate(len);
+        let len = shown.chat.messages.len();
         shown.opened_thoughts.retain(|(message, _)| *message < len);
         shown.tool_groups.retain(|(message, _), _| *message < len);
         shown.thread.remeasure();
@@ -200,7 +132,7 @@ impl EnvironmentShell {
         }
     }
 
-    fn runtime_chat_ask(&mut self, place: &ChatPlace, ask: ChatAsk, cx: &mut App) {
+    fn runtime_chat_ask(&mut self, place: &ChatPlace, ask: ChatAsk) {
         let id = ask.chat.terminal;
         let Some(shown) = runtime_chat(self, place, id) else {
             return;
@@ -209,47 +141,25 @@ impl EnvironmentShell {
             return;
         }
         shown.chat.asks_mut().push(Waiting::of_runtime(ask));
-        if let Some(env) = place.local() {
-            let env = env.clone();
-            self.set_agent_state(&env, id, AgentState::WaitingForInput, cx);
-        }
     }
 
-    fn runtime_chat_state(
-        &mut self,
-        place: &ChatPlace,
-        id: TerminalId,
-        state: ChatState,
-        cx: &mut Context<Self>,
-    ) {
-        let local = place.local().cloned();
+    fn runtime_chat_state(&mut self, place: &ChatPlace, id: TerminalId, state: ChatState) {
         let Some(shown) = runtime_chat(self, place, id) else {
-            if let Some(env) = &local {
-                self.settle_unshown(env, place, id, &state, cx);
-            }
             return;
         };
         shown.chat.problem = shown_problem(&state);
         if state.origin.is_some() {
             shown.chat.origin = state.origin;
         }
-        let failed = shown
-            .chat
-            .messages
-            .last()
-            .is_some_and(|last| last.error.is_some());
-        let waits = !shown.chat.asks().is_empty();
         let Backend::Structured(structured) = &mut shown.chat.backend else {
             return;
         };
         structured.shown.take_state(&state);
-        let asks_sign_in = state
-            .acp
-            .as_ref()
-            .is_some_and(|acp| structured.acp.adopt(acp));
+        if let Some(acp) = state.acp.as_ref() {
+            structured.acp.adopt(acp);
+        }
         structured.adopt_catalog(state.commands.clone(), state.account.clone());
         structured.launch = state.launch;
-        let was_working = structured.working;
         if state.working {
             structured.working = true;
         } else {
@@ -265,44 +175,5 @@ impl EnvironmentShell {
         if let Some(resume) = resumed {
             structured.session_reported(resume);
         }
-        if let (true, Some(env)) = (asks_sign_in, &local) {
-            self.set_agent_state(env, id, AgentState::WaitingForInput, cx);
-        }
-        if was_working == state.working {
-            return;
-        }
-        let settled = settled_state(state.working, waits);
-        if let Some(env) = &local {
-            self.set_agent_state(env, id, settled, cx);
-            if failed && !state.working {
-                self.raise_attention(env, id, AttentionKind::Error);
-            }
-        }
-    }
-}
-
-impl EnvironmentShell {
-    fn settle_unshown(
-        &mut self,
-        env: &EnvironmentName,
-        place: &ChatPlace,
-        id: TerminalId,
-        state: &ChatState,
-        cx: &mut App,
-    ) {
-        let asks = self
-            .runtime
-            .chats
-            .get(&place.chat(id))
-            .is_some_and(|mirror| !mirror.asks.is_empty());
-        self.set_agent_state(env, id, settled_state(state.working, asks), cx);
-    }
-}
-
-const fn settled_state(working: bool, asks: bool) -> AgentState {
-    match (working, asks) {
-        (true, _) => AgentState::Working,
-        (false, true) => AgentState::WaitingForInput,
-        (false, false) => AgentState::Idle,
     }
 }

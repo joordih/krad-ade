@@ -1,25 +1,26 @@
 #![cfg(unix)]
 
+#[path = "support/feed.rs"]
+mod feed;
+
+use feed::TestFeed;
 use futures::executor::block_on;
-use futures::StreamExt as _;
 use krad_domain::{
     ClaudeOauthToken, CloudRunner, CloudRunnerId, CloudSettings, OfflineWebhooks, PairingToken,
     RunnerState, Settings,
 };
 use krad_protocol::{
-    Command, ErrorCode, EventKind, Feed, Reply, RunnerCommand, RunnerRemoved, RunnerShown, Scope,
+    Command, ErrorCode, EventKind, Reply, RunnerCommand, RunnerRemoved, RunnerShown, Scope,
 };
 use krad_runtime::{Runtime, RuntimeHandle, RuntimeSetup, SettingsSetup};
 use krad_store::Secrets;
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const WAIT: Duration = Duration::from_secs(20);
-const POLL: Duration = Duration::from_millis(50);
 const TIMED_OUT: &str = "the awaited event never came";
 const FAKE_SSH_DIR: &str = "tests/fixtures/fake-ssh";
 const PATH_VAR: &str = "PATH";
@@ -70,7 +71,7 @@ fn runners_on(hosts: &[&str]) -> Result<(CloudSettings, Vec<CloudRunnerId>), Box
 fn start(
     cloud: CloudSettings,
     secrets: Secrets,
-) -> Result<(RuntimeHandle, Receiver<Feed>), Box<dyn Error>> {
+) -> Result<(RuntimeHandle, TestFeed), Box<dyn Error>> {
     let settings = Settings {
         cloud,
         ..Settings::default()
@@ -83,61 +84,33 @@ fn start(
         secrets,
         ..RuntimeSetup::default()
     })?;
-    let mut feed = runtime.subscribe();
-    let (heard, received) = channel();
-    std::thread::spawn(move || {
-        while let Some(next) = block_on(feed.next()) {
-            if heard.send(next).is_err() {
-                break;
-            }
-        }
-    });
-    Ok((runtime, received))
+    let (feed, _) = TestFeed::follow(&runtime)?;
+    Ok((runtime, feed))
 }
 
-fn states_of(
-    feed: &Receiver<Feed>,
-    runner: CloudRunnerId,
-) -> Result<Vec<RunnerState>, Box<dyn Error>> {
-    let deadline = Instant::now() + WAIT;
+fn states_of(feed: &TestFeed, runner: CloudRunnerId) -> Result<Vec<RunnerState>, Box<dyn Error>> {
     let mut states = Vec::new();
-    while Instant::now() < deadline {
-        match feed.recv_timeout(POLL) {
-            Ok(Feed::Event(event)) => {
-                let EventKind::RunnerChanged(RunnerShown { runner: of, state }) = event.kind else {
-                    continue;
-                };
-                if of != runner {
-                    continue;
-                }
-                let settled = state.is_ready() || matches!(state, RunnerState::Failed { .. });
-                states.push(state);
-                if settled {
-                    return Ok(states);
-                }
-            }
-            Ok(Feed::Snapshot(_)) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err("the feed ended".into()),
+    feed.until(WAIT, None, |kind| {
+        let EventKind::RunnerChanged(RunnerShown { runner: of, state }) = kind else {
+            return None;
+        };
+        if of != runner {
+            return None;
         }
-    }
-    Err(TIMED_OUT.into())
+        let settled = state.is_ready() || matches!(state, RunnerState::Failed { .. });
+        states.push(state);
+        settled.then_some(())
+    })?
+    .ok_or(TIMED_OUT)?;
+    Ok(states)
 }
 
-fn removal_of(
-    feed: &Receiver<Feed>,
-    runner: CloudRunnerId,
-) -> Result<RunnerRemoved, Box<dyn Error>> {
-    let deadline = Instant::now() + WAIT;
-    while Instant::now() < deadline {
-        if let Ok(Feed::Event(event)) = feed.recv_timeout(POLL) {
-            if let EventKind::RunnerRemoved(removed) = event.kind {
-                if removed.runner == runner {
-                    return Ok(removed);
-                }
-            }
-        }
-    }
-    Err(TIMED_OUT.into())
+fn removal_of(feed: &TestFeed, runner: CloudRunnerId) -> Result<RunnerRemoved, Box<dyn Error>> {
+    feed.until(WAIT, None, |kind| match kind {
+        EventKind::RunnerRemoved(removed) if removed.runner == runner => Some(removed),
+        _ => None,
+    })?
+    .ok_or_else(|| TIMED_OUT.into())
 }
 
 fn send(runtime: &RuntimeHandle, command: RunnerCommand) -> Result<Reply, Box<dyn Error>> {

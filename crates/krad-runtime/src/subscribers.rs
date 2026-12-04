@@ -1,5 +1,7 @@
 use futures::channel::mpsc;
 use krad_protocol::{Event, Feed, Seq, Snapshot};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use self::recent::Recent;
 
@@ -14,6 +16,8 @@ pub(crate) struct Subscribers {
 #[derive(Debug)]
 struct Subscriber {
     feed: mpsc::Sender<Feed>,
+    queued: Arc<AtomicUsize>,
+    capacity: usize,
     standing: Standing,
     seen: usize,
 }
@@ -32,9 +36,34 @@ enum Delivery {
 }
 
 impl Subscribers {
+    #[cfg(test)]
     pub(crate) fn add(&mut self, feed: mpsc::Sender<Feed>, since: Option<Seq>, now: Seq) {
+        self.add_tracked(feed, Arc::new(AtomicUsize::new(0)), usize::MAX, since, now);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn join(&mut self, feed: mpsc::Sender<Feed>, snapshot: Snapshot, seen: usize) {
+        self.join_tracked(
+            feed,
+            Arc::new(AtomicUsize::new(0)),
+            usize::MAX,
+            snapshot,
+            seen,
+        );
+    }
+
+    pub(crate) fn add_tracked(
+        &mut self,
+        feed: mpsc::Sender<Feed>,
+        queued: Arc<AtomicUsize>,
+        capacity: usize,
+        since: Option<Seq>,
+        now: Seq,
+    ) {
         let mut subscriber = Subscriber {
             feed,
+            queued,
+            capacity,
             standing: Standing::Behind,
             seen: 0,
         };
@@ -52,9 +81,22 @@ impl Subscribers {
         self.following.push(subscriber);
     }
 
-    pub(crate) fn join(&mut self, feed: mpsc::Sender<Feed>, snapshot: Snapshot, seen: usize) {
+    pub(crate) fn count(&self) -> usize {
+        self.following.len()
+    }
+
+    pub(crate) fn join_tracked(
+        &mut self,
+        feed: mpsc::Sender<Feed>,
+        queued: Arc<AtomicUsize>,
+        capacity: usize,
+        snapshot: Snapshot,
+        seen: usize,
+    ) {
         let mut subscriber = Subscriber {
             feed,
+            queued,
+            capacity,
             standing: Standing::Behind,
             seen,
         };
@@ -76,6 +118,12 @@ impl Subscribers {
 impl Subscriber {
     fn catch_up(&mut self, events: &[Event], snapshot: &impl Fn() -> Snapshot) -> Delivery {
         if self.standing == Standing::Behind {
+            if self.feed.is_closed() {
+                return Delivery::Gone;
+            }
+            if self.queued.load(Ordering::Acquire) >= self.capacity {
+                return Delivery::Full;
+            }
             let delivery = self.offer(Feed::Snapshot(snapshot()));
             if delivery == Delivery::Sent {
                 self.standing = Standing::Current;
@@ -106,7 +154,10 @@ impl Subscriber {
 
     fn offer(&mut self, feed: Feed) -> Delivery {
         match self.feed.try_send(feed) {
-            Ok(()) => Delivery::Sent,
+            Ok(()) => {
+                self.queued.fetch_add(1, Ordering::AcqRel);
+                Delivery::Sent
+            }
             Err(error) if error.is_full() => Delivery::Full,
             Err(_) => Delivery::Gone,
         }
@@ -147,8 +198,7 @@ mod tests {
             kraddies: Box::default(),
             runners: Box::default(),
             hosted: Vec::new(),
-            buffers: Vec::new(),
-            language_servers: Vec::new(),
+            problems: Vec::new(),
         }
     }
 
@@ -267,5 +317,35 @@ mod tests {
         drop(receiver);
         subscribers.publish(&[pong(1)], || at(1));
         assert!(subscribers.following.is_empty());
+    }
+
+    #[test]
+    fn stalled_subscriber_skips_snapshot_rebuilds_until_drained() {
+        use std::cell::Cell;
+
+        let capacity = 2;
+        let (feed, mut receiver) = mpsc::channel(capacity);
+        let queued = Arc::new(AtomicUsize::new(0));
+        let mut subscribers = Subscribers::default();
+        subscribers.add_tracked(feed, Arc::clone(&queued), capacity, None, Seq(0));
+
+        let builds = Cell::new(0usize);
+        let build = |seq: u64| {
+            builds.set(builds.get() + 1);
+            at(seq)
+        };
+        subscribers.publish(&[], || build(0));
+        assert_eq!(builds.get(), 1);
+        subscribers.publish(&[pong(1), pong(2), pong(3)], || build(3));
+        assert_eq!(builds.get(), 1);
+        subscribers.publish(&[pong(4)], || build(4));
+        assert_eq!(builds.get(), 1);
+
+        while receiver.try_recv().is_ok() {
+            queued.fetch_sub(1, Ordering::AcqRel);
+        }
+        subscribers.publish(&[pong(5)], || build(5));
+        assert_eq!(builds.get(), 2);
+        assert_eq!(drain(&mut receiver), vec![Feed::Snapshot(at(5))]);
     }
 }

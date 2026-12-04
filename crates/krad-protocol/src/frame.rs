@@ -1,11 +1,12 @@
 #[cfg(test)]
 mod tests;
 
-use krad_domain::{CloudRunnerId, TerminalId};
+use krad_domain::{CloudRunnerId, EnvironmentName, TerminalId};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
-use crate::bus::DelegatedRequest;
+use crate::answers::Answer;
+use crate::bus::{AgentRef, DelegatedRequest};
 use crate::command::{Command, ErrorCode, Reply};
 use crate::event::{Feed, Scope, Snapshot};
 use crate::hello::{Hello, Welcome};
@@ -13,6 +14,7 @@ use crate::ids::{RequestId, Seq};
 use crate::pairings::{PairingAnswer, PairingCommand};
 
 pub(crate) const LENGTH_BYTES: usize = 4;
+pub(crate) const ENV_LEN_BYTES: usize = 2;
 pub(crate) const TERMINAL_ID_BYTES: usize = 8;
 pub(crate) const RUNNER_ID_BYTES: usize = 8;
 pub(crate) const MAX_FRAME_BYTES: u32 = 8 * 1024 * 1024;
@@ -54,6 +56,10 @@ pub enum Message {
         id: RequestId,
         reply: Reply,
     },
+    Answered {
+        id: RequestId,
+        answer: Box<Answer>,
+    },
     Feed(Feed),
     AskSnapshot {
         id: RequestId,
@@ -88,7 +94,7 @@ pub enum Message {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TerminalBytes {
-    pub terminal: TerminalId,
+    pub terminal: AgentRef,
     pub bytes: Vec<u8>,
 }
 
@@ -116,6 +122,8 @@ pub enum FrameError {
     UnknownKind(u8),
     #[error("a terminal frame is shorter than its terminal id")]
     MissingTerminal,
+    #[error("a terminal frame has an invalid environment name")]
+    InvalidEnvironment,
     #[error("a message frame does not hold a message")]
     Json(#[from] serde_json::Error),
 }
@@ -165,14 +173,12 @@ pub fn write_frame(output: &mut impl Write, frame: &Frame) -> Result<(), FrameEr
         }
         Frame::Terminal(terminal) => {
             body.push(FrameKind::Terminal as u8);
-            body.extend_from_slice(&terminal.terminal.as_u64().to_be_bytes());
-            body.extend_from_slice(&terminal.bytes);
+            write_terminal(&mut body, terminal)?;
         }
         Frame::RunnerTerminal { runner, bytes } => {
             body.push(FrameKind::RunnerTerminal as u8);
             body.extend_from_slice(&runner.0.to_be_bytes());
-            body.extend_from_slice(&bytes.terminal.as_u64().to_be_bytes());
-            body.extend_from_slice(&bytes.bytes);
+            write_terminal(&mut body, bytes)?;
         }
     }
     let len = u32::try_from(body.len())
@@ -198,12 +204,33 @@ fn read_header(input: &mut impl Read, header: &mut [u8; LENGTH_BYTES]) -> Result
     Ok(true)
 }
 
+fn write_terminal(body: &mut Vec<u8>, terminal: &TerminalBytes) -> Result<(), FrameError> {
+    let env = terminal.terminal.environment.as_str().as_bytes();
+    let env_len = u16::try_from(env.len()).map_err(|_| FrameError::TooLarge)?;
+    body.extend_from_slice(&env_len.to_be_bytes());
+    body.extend_from_slice(env);
+    body.extend_from_slice(&terminal.terminal.terminal.as_u64().to_be_bytes());
+    body.extend_from_slice(&terminal.bytes);
+    Ok(())
+}
+
 fn read_terminal(payload: &[u8]) -> Result<TerminalBytes, FrameError> {
-    let (id, bytes) = payload
+    let (env_len, rest) = payload
+        .split_first_chunk::<ENV_LEN_BYTES>()
+        .ok_or(FrameError::MissingTerminal)?;
+    let env_len = usize::from(u16::from_be_bytes(*env_len));
+    let (env_bytes, rest) = rest
+        .split_at_checked(env_len)
+        .ok_or(FrameError::MissingTerminal)?;
+    let env = std::str::from_utf8(env_bytes).map_err(|_| FrameError::InvalidEnvironment)?;
+    let (id, bytes) = rest
         .split_first_chunk::<TERMINAL_ID_BYTES>()
         .ok_or(FrameError::MissingTerminal)?;
     Ok(TerminalBytes {
-        terminal: TerminalId(u64::from_be_bytes(*id)),
+        terminal: AgentRef {
+            environment: EnvironmentName::new(env.to_owned()),
+            terminal: TerminalId(u64::from_be_bytes(*id)),
+        },
         bytes: bytes.to_vec(),
     })
 }

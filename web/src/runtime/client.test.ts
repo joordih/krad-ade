@@ -1,7 +1,28 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "../protocol/Message";
-import { RuntimeClient, type SocketLike } from "./client";
-import { decodeFrame, encodeMessage, TERMINAL_FRAME } from "./frames";
+import { incompatibility, PROTOCOL_REVISION, RuntimeClient, type SocketLike } from "./client";
+import { decodeFrame, encodeMessage, RUNNER_TERMINAL_FRAME, TERMINAL_FRAME } from "./frames";
+
+function terminalFrame(env: string, terminal: number, payload: number[]): Uint8Array {
+  const envBytes = new TextEncoder().encode(env);
+  const frame = new Uint8Array(1 + 2 + envBytes.length + 8 + payload.length);
+  frame[0] = TERMINAL_FRAME;
+  const view = new DataView(frame.buffer);
+  view.setUint16(1, envBytes.length, false);
+  frame.set(envBytes, 3);
+  view.setBigUint64(3 + envBytes.length, BigInt(terminal), false);
+  frame.set(payload, 3 + envBytes.length + 8);
+  return frame;
+}
+
+function runnerTerminalFrame(runner: number, env: string, terminal: number, payload: number[]): Uint8Array {
+  const inner = terminalFrame(env, terminal, payload);
+  const frame = new Uint8Array(1 + 8 + inner.length - 1);
+  frame[0] = RUNNER_TERMINAL_FRAME;
+  new DataView(frame.buffer).setBigUint64(1, BigInt(runner), false);
+  frame.set(inner.subarray(1), 9);
+  return frame;
+}
 
 class FakeSocket implements SocketLike {
   binaryType = "blob";
@@ -50,10 +71,10 @@ describe("frames", () => {
     const hello: Message = { type: "hello", protocol: 1, build: "x" };
     const frame = decodeFrame(encodeMessage(hello));
     expect(frame).toEqual({ kind: "message", message: hello });
-    const terminal = new Uint8Array([TERMINAL_FRAME, 0, 0, 0, 0, 0, 0, 0, 9, 104, 105]);
+    const terminal = terminalFrame("main", 9, [104, 105]);
     expect(decodeFrame(terminal)).toEqual({
       kind: "terminal",
-      terminal: { terminal: 9, bytes: new Uint8Array([104, 105]) },
+      terminal: { terminal: { environment: "main", terminal: 9 }, bytes: new Uint8Array([104, 105]) },
     });
   });
 });
@@ -64,7 +85,7 @@ describe("RuntimeClient", () => {
     client.connect();
     const first = sockets[0]!;
     first.onopen?.();
-    expect(first.sent[0]).toMatchObject({ type: "hello", protocol: 1 });
+    expect(first.sent[0]).toMatchObject({ type: "hello", protocol: 1, revision: PROTOCOL_REVISION });
     first.welcome(7);
     expect(first.sent[1]).toEqual({ type: "subscribe" });
     first.deliver({ type: "feed", feed: "event", seq: 41, kind: { type: "pong", request: 1 } });
@@ -90,18 +111,55 @@ describe("RuntimeClient", () => {
     expect(sockets[1]!.sent[1]).toEqual({ type: "subscribe" });
   });
 
-  it("numbers commands from the welcome and resolves an answer that arrives as an event", async () => {
+  it("numbers commands from the welcome and resolves a direct answered message", async () => {
     const { client, sockets } = harness();
     client.connect();
     const socket = sockets[0]!;
     socket.onopen?.();
     socket.welcome(1, 500);
-    const asked = client.ask({ area: "editor", verb: "save", buffer: 1 });
+    const asked = client.ask({ area: "runtime", verb: "describe" });
     const sent = socket.sent.at(-1);
     expect(sent).toMatchObject({ type: "command", id: 500 });
     socket.deliver({ type: "reply", id: 500, reply: { outcome: "accepted" } });
-    socket.deliver({ type: "feed", feed: "event", seq: 2, kind: { type: "answered", request: 500, answer: { kind: "done" } } });
+    socket.deliver({ type: "answered", id: 500, answer: { kind: "done" } });
     await expect(asked).resolves.toEqual({ kind: "done" });
+  });
+
+  it("isolates terminal watches by environment even when terminal ids match and sends unwatch", async () => {
+    const { client, sockets } = harness();
+    client.connect();
+    const socket = sockets[0]!;
+    socket.onopen?.();
+    socket.welcome(1, 10);
+    const aBytes: Uint8Array[] = [];
+    const bBytes: Uint8Array[] = [];
+    const wA = client.watchTerminal({ environment: "A", terminal: 1 }, (chunk) => aBytes.push(chunk));
+    socket.deliver({ type: "reply", id: 10, reply: { outcome: "accepted" } });
+    await wA;
+    const wB = client.watchTerminal({ environment: "B", terminal: 1 }, (chunk) => bBytes.push(chunk));
+    socket.deliver({ type: "reply", id: 11, reply: { outcome: "accepted" } });
+    await wB;
+    socket.onmessage?.({ data: terminalFrame("A", 1, [65]) });
+    socket.onmessage?.({ data: terminalFrame("B", 1, [66]) });
+    expect(aBytes).toEqual([new Uint8Array([65])]);
+    expect(bBytes).toEqual([new Uint8Array([66])]);
+    client.unwatchTerminal({ environment: "A", terminal: 1 });
+    expect(socket.sent.at(-1)).toMatchObject({
+      type: "command",
+      command: { area: "terminal", verb: "unwatch", terminal: { environment: "A", terminal: 1 } },
+    });
+  });
+
+  it("rejects pending ask promises when the connection closes", async () => {
+    const { client, sockets } = harness();
+    client.connect();
+    const socket = sockets[0]!;
+    socket.onopen?.();
+    socket.welcome(1, 10);
+    const asked = client.ask({ area: "runtime", verb: "describe" });
+    socket.deliver({ type: "reply", id: 10, reply: { outcome: "accepted" } });
+    socket.close();
+    await expect(asked).rejects.toThrow("the runtime connection closed");
   });
 
   it("rejects a refused command with its code", async () => {
@@ -109,7 +167,7 @@ describe("RuntimeClient", () => {
     client.connect();
     sockets[0]!.onopen?.();
     sockets[0]!.welcome(1, 10);
-    const asked = client.ask({ area: "editor", verb: "close", buffer: 9 });
+    const asked = client.ask({ area: "runtime", verb: "describe" });
     sockets[0]!.deliver({ type: "reply", id: 10, reply: { outcome: "refused", code: "not_found", message: "no buffer" } });
     await expect(asked).rejects.toMatchObject({ code: "not_found" });
   });
@@ -124,6 +182,36 @@ describe("RuntimeClient", () => {
     sockets[0]!.close();
     expect(statuses).toContain("refused");
     expect(scheduled).toHaveLength(0);
+  });
+
+  it("stops as incompatible on another major version or a newer minimum revision", () => {
+    const welcome = { type: "welcome" as const, build: "test", run: 1 };
+    expect(incompatibility({ ...welcome, protocol: 1 })).toBeUndefined();
+    expect(incompatibility({ ...welcome, protocol: 1, revision: 9, min_revision: PROTOCOL_REVISION })).toBeUndefined();
+    expect(incompatibility({ ...welcome, protocol: 2 })).toBeDefined();
+    expect(incompatibility({ ...welcome, protocol: 1, min_revision: PROTOCOL_REVISION + 1 })).toBeDefined();
+
+    const { client, sockets, scheduled } = harness();
+    const statuses: string[] = [];
+    client.onStatus((status) => statuses.push(status.status));
+    client.connect();
+    sockets[0]!.onopen?.();
+    sockets[0]!.deliver({ ...welcome, protocol: 2 });
+    expect(statuses).toContain("incompatible");
+    expect(sockets[0]!.sent).toHaveLength(1);
+    sockets[0]!.close();
+    expect(scheduled).toHaveLength(0);
+  });
+
+  it("reads a refused hello of another version as incompatible, not as a pairing", () => {
+    const { client, sockets } = harness();
+    const statuses: string[] = [];
+    client.onStatus((status) => statuses.push(status.status));
+    client.connect();
+    sockets[0]!.onopen?.();
+    sockets[0]!.deliver({ type: "refused", code: "unsupported", message: "another major version" });
+    expect(statuses).toContain("incompatible");
+    expect(statuses).not.toContain("refused");
   });
 });
 
@@ -148,7 +236,7 @@ describe("relayed runners", () => {
     expect(socket.sent.at(-1)).toMatchObject({ type: "via_runner", runner: 4, message: { type: "command", id: 900 } });
     socket.deliver({ type: "via_runner", runner: 4, message: { type: "reply", id: 900, reply: { outcome: "accepted" } } });
     await expect(watching).resolves.toEqual({ outcome: "accepted" });
-    socket.onmessage?.({ data: new Uint8Array([3, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 7, 111, 107]) });
+    socket.onmessage?.({ data: runnerTerminalFrame(4, "runner", 7, [111, 107]) });
     expect(bytes).toEqual([new Uint8Array([111, 107])]);
     socket.close();
     scheduled[0]!();

@@ -1,7 +1,7 @@
 use gpui_kit::{App, Context, Window};
 use krad_domain::{
-    new_session_id, AcpWanted, AgentPreset, AgentState, ChatChoice, EnvironmentName, LiveSession,
-    NodeKind, PermissionMode, Prompt, RuntimeId, TerminalId, DEFAULT_CHAT_HARNESS,
+    new_session_id, AcpWanted, AgentPreset, ChatChoice, EnvironmentName, LiveSession, NodeKind,
+    PermissionMode, Prompt, RuntimeId, TerminalId, DEFAULT_CHAT_HARNESS,
 };
 use krad_protocol::{ChatCommand, ChatMirror, ChatOpen, ChatState};
 
@@ -75,7 +75,7 @@ impl EnvironmentShell {
                 self.post_chat(&place, ChatCommand::SetPermissionMode { chat, mode });
             }
             for prompt in seed.prompts {
-                self.send_prompt(&place, id, prompt, cx);
+                self.send_prompt(&place, id, prompt);
             }
             return;
         }
@@ -117,13 +117,9 @@ impl EnvironmentShell {
                 start: Box::new(start),
             },
         );
-        let starts_turn = !prompts.is_empty();
         for prompt in prompts {
             let chat = place.chat(id);
             self.post_chat(&place, ChatCommand::Send { chat, prompt });
-        }
-        if starts_turn {
-            self.set_agent_state(env, id, AgentState::Working, cx);
         }
         tracing::debug!(terminal = id.as_u64(), "chat opened in the runtime");
     }
@@ -204,7 +200,7 @@ impl EnvironmentShell {
             self.list_acp_models(agent, cx);
         }
         let summary = mirrored_summary(place, id, mirror);
-        self.runtime_chats_replaced(RuntimeId::Local, vec![summary], cx);
+        self.runtime_chats_replaced(RuntimeId::Local, vec![summary]);
     }
 }
 

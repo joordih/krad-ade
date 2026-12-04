@@ -34,16 +34,23 @@ impl Recent {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct WatchId(u64);
+
 #[derive(Debug)]
 pub struct TerminalWatch {
+    pub id: WatchId,
     pub replay: Vec<u8>,
     pub bytes: Receiver<Vec<u8>>,
 }
 
+type Watcher = (WatchId, SyncSender<Vec<u8>>);
+
 #[derive(Debug, Default)]
 pub(crate) struct Watchers {
+    next_id: u64,
     recent: HashMap<AgentRef, Recent>,
-    watching: HashMap<AgentRef, Vec<SyncSender<Vec<u8>>>>,
+    watching: HashMap<AgentRef, Vec<Watcher>>,
 }
 
 impl Watchers {
@@ -52,7 +59,7 @@ impl Watchers {
         let Some(watchers) = self.watching.get_mut(terminal) else {
             return;
         };
-        watchers.retain(|watcher| match watcher.try_send(bytes.to_vec()) {
+        watchers.retain(|(_, watcher)| match watcher.try_send(bytes.to_vec()) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) => {
                 tracing::debug!("a terminal watcher fell behind and was let go");
@@ -66,21 +73,37 @@ impl Watchers {
     }
 
     pub(crate) fn watch(&mut self, terminal: &AgentRef) -> TerminalWatch {
+        self.next_id += 1;
+        let id = WatchId(self.next_id);
         let (sender, bytes) = sync_channel(WATCH_BUFFER);
         self.watching
             .entry(terminal.clone())
             .or_default()
-            .push(sender);
+            .push((id, sender));
         let replay = self
             .recent
             .get(terminal)
             .map_or_else(Vec::new, Recent::replay);
-        TerminalWatch { replay, bytes }
+        TerminalWatch { id, replay, bytes }
+    }
+
+    pub(crate) fn unwatch(&mut self, terminal: &AgentRef, id: WatchId) {
+        let Some(watchers) = self.watching.get_mut(terminal) else {
+            return;
+        };
+        watchers.retain(|(entry, _)| *entry != id);
+        if watchers.is_empty() {
+            self.watching.remove(terminal);
+        }
     }
 
     pub(crate) fn forget(&mut self, terminal: &AgentRef) {
         self.recent.remove(terminal);
         self.watching.remove(terminal);
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.watching.clear();
     }
 }
 

@@ -1,5 +1,5 @@
 use gpui_kit::App;
-use krad_domain::{AgentState, EnvironmentName, NodeField, ProcessRun, TerminalId, ToastKind};
+use krad_domain::{EnvironmentName, ProcessRun, TerminalId, ToastKind};
 use krad_protocol::{AgentRef, LaunchedAs, TerminalLaunched};
 use std::time::Instant;
 
@@ -55,21 +55,6 @@ impl EnvironmentShell {
         self.keep_live_session(env, id, LiveTerminal::new(view, harness), cx);
     }
 
-    pub(in crate::environment_shell) fn terminal_classified(
-        &mut self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        state: AgentState,
-        cx: &mut App,
-    ) -> bool {
-        let unhooked = self
-            .envs
-            .get(env)
-            .and_then(|live| live.sessions.get(&id))
-            .is_some_and(|terminal| !terminal.hooked());
-        unhooked && self.set_agent_state(env, id, state, cx)
-    }
-
     pub(in crate::environment_shell) fn terminal_ended(
         &mut self,
         env: &EnvironmentName,
@@ -109,8 +94,6 @@ impl EnvironmentShell {
         if !live.sessions.contains_key(&id) {
             return false;
         }
-        self.set_node(env, id, NodeField::State(AgentState::Idle), cx);
-        self.publish_agent(env, id, None);
         let raw = id.as_u64();
         match code {
             Some(code) => self.push_toast(
@@ -135,8 +118,6 @@ impl EnvironmentShell {
 
     pub(in crate::environment_shell) fn apply_tick(&mut self) -> bool {
         let now = Instant::now();
-        let changed = self.expire_toasts(now);
-        self.reconcile_agent_feed();
-        changed
+        self.expire_toasts(now)
     }
 }

@@ -1,7 +1,9 @@
+use krad_protocol::Problem;
 use krad_store::{ChatImages, Secrets};
 
 use crate::app_events::EventsSetup;
 use crate::bus::BusSetup;
+use crate::clock::RuntimeClock;
 use crate::environments::EnvironmentsSetup;
 use crate::hosts::HostTools;
 use crate::kraddies::KraddiesSetup;
@@ -19,6 +21,8 @@ pub struct RuntimeSetup {
     pub chat_images: Option<ChatImages>,
     pub host_tools: HostTools,
     pub own_runner: Option<OwnRunner>,
+    pub startup_problems: Vec<Problem>,
+    pub clock: RuntimeClock,
 }
 
 impl Default for RuntimeSetup {
@@ -33,6 +37,8 @@ impl Default for RuntimeSetup {
             chat_images: None,
             host_tools: HostTools::default(),
             own_runner: None,
+            startup_problems: Vec::new(),
+            clock: RuntimeClock::default(),
         }
     }
 }

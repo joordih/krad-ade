@@ -1,10 +1,10 @@
 use gpui_kit::Context;
-use krad_domain::{Prompt, TerminalId};
-use krad_protocol::{Answer, ChatCommand, ChatPage, ChatState, Command, McpTrustAsk};
+use krad_domain::{ChatMessage, Prompt, TerminalId};
+use krad_protocol::{Answer, ChatCommand, ChatPage, ChatState, Command, LogWindow, McpTrustAsk};
 use std::time::{Instant, SystemTime};
 
 use super::super::super::super::EnvironmentShell;
-use super::super::super::ChatPlace;
+use super::super::super::{Backend, ChatPlace};
 use super::super::{structured_chat, structured_mut, StructuredChat};
 use super::structured_of;
 
@@ -32,12 +32,14 @@ impl RuntimeShown {
         };
     }
 
-    pub(super) const fn shifted(&mut self, count: usize) {
-        self.from += count;
-    }
-
-    pub(super) const fn local(&self, index: usize) -> Option<usize> {
-        index.checked_sub(self.from)
+    pub(super) const fn window<'a>(
+        &'a mut self,
+        messages: &'a mut Vec<ChatMessage>,
+    ) -> LogWindow<'a> {
+        LogWindow {
+            from: &mut self.from,
+            messages,
+        }
     }
 
     pub(super) const fn starts_at(&mut self, from: usize) {
@@ -165,20 +167,17 @@ impl EnvironmentShell {
         let Some(chat) = structured_chat(self, place, id) else {
             return;
         };
-        let Some(structured) = chat.chat.structured_mut() else {
+        let Backend::Structured(structured) = &mut chat.chat.backend else {
             return;
         };
         structured.shown.paging = false;
-        let Some(count) = structured.shown.from.checked_sub(page.from) else {
-            return;
-        };
-        if page.messages.len() != count {
+        if !structured
+            .shown
+            .window(&mut chat.chat.messages)
+            .prepend(page)
+        {
             return;
         }
-        structured.shown.from = page.from;
-        let mut messages = page.messages;
-        messages.append(&mut chat.chat.messages);
-        chat.chat.messages = messages;
         chat.opened_thoughts.clear();
         chat.tool_groups.clear();
         chat.editing = None;

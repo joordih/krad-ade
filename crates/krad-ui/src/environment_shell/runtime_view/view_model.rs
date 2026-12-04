@@ -5,9 +5,10 @@ use krad_domain::{
     RunnerState, Settings,
 };
 use krad_protocol::{
-    AskId, EventKind, Feed, LoginState, PendingAsk, RemoteBusState, RunnerLogins, Snapshot,
+    AskId, ErrorCode, EventKind, Feed, LoginState, PendingAsk, RemoteBusState, RunnerLogins,
+    Snapshot,
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::mem::take;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -20,9 +21,9 @@ use super::super::opencode::OpencodeMirror;
 use super::super::usage_bar::UsageMirror;
 use super::following::{Batch, Following};
 use super::settings::SettingsMirror;
-use super::{AgentSpot, AgentsMirror, GatewayMirror, HostMove, HostsMirror, Waiters};
+use super::{AgentSpot, AgentsMirror, GatewayMirror, HostMove, HostsMirror};
 use super::{
-    EnvironmentsMirror, GitMirror, GitMove, KraddiesMirror, LocalChats, NodesMoved,
+    ChatMirrors, EnvironmentsMirror, GitMirror, GitMove, KraddiesMirror, NodesMoved,
     ShownEnvironments,
 };
 
@@ -121,13 +122,13 @@ pub(in crate::environment_shell) struct ViewModel {
     pub(in crate::environment_shell) shown: ShownEnvironments,
     pub(in crate::environment_shell) git: GitMirror,
     pub(in crate::environment_shell) kraddies: KraddiesMirror,
-    pub(in crate::environment_shell) chats: Rc<LocalChats>,
+    pub(in crate::environment_shell) chats: Rc<ChatMirrors>,
     pub(in crate::environment_shell) runners: HashMap<CloudRunnerId, RunnerState>,
     pub(in crate::environment_shell) runner_buses: HashMap<CloudRunnerId, RemoteBusState>,
     pub(in crate::environment_shell) runner_logins: HashMap<CloudRunnerId, RunnerLogins>,
     pub(in crate::environment_shell) remotes: Remotes,
     pub(in crate::environment_shell) pace: Duration,
-    pub(in crate::environment_shell::runtime_view) waiters: Waiters,
+    shown_problems: HashSet<(ErrorCode, String)>,
     news: News,
 }
 
@@ -158,7 +159,7 @@ impl Default for ViewModel {
             runner_logins: HashMap::new(),
             remotes: Remotes::default(),
             pace: FIRST_PACE,
-            waiters: Waiters::default(),
+            shown_problems: HashSet::new(),
             news: News::default(),
         }
     }
@@ -188,9 +189,9 @@ impl ViewModel {
                     pace
                 }
                 Batch::Ended => {
-                    let Ok(()) = this.update(cx, |model, _| model.waiters.forget_all()) else {
+                    if this.upgrade().is_none() {
                         break;
-                    };
+                    }
                     RECONNECT_PAUSE
                 }
                 Batch::Stopped => break,

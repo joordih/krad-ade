@@ -3,10 +3,9 @@ use krad_domain::{
     BudgetStatus, EnvironmentName, EventRecord, GroupId, KraddieDay, KraddieId, KraddieOutcome,
     KraddieWorkspace, NodeEdit, SessionEdit, TerminalId,
 };
-use krad_protocol::{AgentRef, AttentionCommand, EventKind};
+use krad_protocol::{AgentRef, AttentionCommand};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::Instant;
 
 use super::Runtime;
 use crate::chats::Launch;
@@ -35,7 +34,7 @@ impl Runtime {
     }
 
     pub(super) fn tick_kraddies(&mut self) {
-        self.tick_digests(Instant::now());
+        self.tick_digests(self.clock.instant());
         let now = self.kraddies.now();
         if !self.kraddies.schedule_due(now.at) {
             return;
@@ -182,17 +181,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn hear_kraddie_events(&mut self, unread: usize) {
-        let records: Vec<EventRecord> = self
-            .outbox
-            .get(unread..)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|kind| match kind {
-                EventKind::AppEvent(record) => Some(record.clone()),
-                _ => None,
-            })
-            .collect();
+    pub(super) fn hear_kraddie_events(&mut self, records: Vec<EventRecord>) {
         for record in records {
             let Some(trigger) = AppTrigger::of(&record.event) else {
                 continue;

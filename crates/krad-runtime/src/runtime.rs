@@ -1,14 +1,15 @@
-use krad_protocol::{EventKind, Seq};
+use krad_protocol::{EventKind, Problem, Seq};
 use krad_store::{ChatImages, Secrets};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::adapters::AcpAdapters;
 use crate::app_events::AppEvents;
 use crate::attention::Attention;
-use crate::buffers::Buffers;
 use crate::bus::Bus;
 use crate::chats::{Chats, EditorBuffers};
+use crate::clock::RuntimeClock;
 use crate::cloud::CloudSessions;
 use crate::cloud_runs::CloudRuns;
 use crate::code_hosts::CodeHostWatch;
@@ -21,14 +22,12 @@ use crate::harness_health::Health;
 use crate::hosts::Hosts;
 use crate::jobs::Jobs;
 use crate::kraddies::Kraddies;
-use crate::languages::Languages;
 use crate::launches::Launches;
 use crate::models::Models;
 use crate::opencode::OpencodeServers;
 use crate::reviews::Reviews;
 use crate::runners::Runners;
 use crate::settings::AppSettings;
-use crate::subscribers::Subscribers;
 use crate::terminals::Terminals;
 use crate::typing::Typist;
 use crate::usage::Usage;
@@ -36,6 +35,7 @@ use crate::workers::Workers;
 
 mod acp_listing;
 mod agent_commands;
+mod agent_states;
 mod archive_files;
 mod batches;
 mod bus_git;
@@ -48,10 +48,9 @@ mod cloud_nodes;
 mod cloud_results;
 mod clouding;
 mod code_host_watch;
-mod code_tools;
 mod commands;
 mod digesting;
-mod editing;
+mod effects;
 mod file_asks;
 mod finished_jobs;
 mod following;
@@ -62,6 +61,7 @@ mod history_asks;
 mod hooking;
 mod host_asks;
 mod hosting;
+mod integrating;
 mod keystrokes;
 mod kraddie_bus;
 mod kraddie_chats;
@@ -70,9 +70,10 @@ mod kraddie_following;
 mod kraddie_rounds;
 mod kraddie_runs;
 mod kraddie_worktrees;
-mod languages;
 mod launching;
 mod parts;
+mod performing;
+mod prompting;
 mod removing;
 mod replies;
 mod reviewing;
@@ -90,6 +91,7 @@ mod setup;
 mod sign_in_launches;
 mod signing_in;
 mod starting;
+mod target_asks;
 mod terminal_targets;
 mod ticking;
 mod variant_bus;
@@ -104,21 +106,21 @@ pub(crate) use self::chat_images::ChatImageDone;
 pub(crate) use self::ci_fixing::PendingFix;
 pub(crate) use self::kraddie_following::LinesCounted;
 pub(crate) use self::kraddie_runs::RunPlan;
-pub(crate) use self::languages::LanguageJob;
 pub(crate) use self::launching::AttachedLine;
 
-pub(crate) use self::replies::{answer_to, refused};
+pub(crate) use self::replies::{answer_to, refused, AnswerSink};
 pub use self::setup::RuntimeSetup;
 pub(crate) use self::sign_in_launches::SignInEnvRead;
 
 const UNSUPPORTED_COMMAND: &str = "this runtime does not know the command";
 const NO_BUS: &str = "this runtime serves no agent bus";
+const MAX_RUNTIME_PROBLEMS: usize = 16;
 
 #[derive(Debug)]
 pub struct Runtime {
     seq: Seq,
     outbox: Vec<EventKind>,
-    subscribers: Subscribers,
+    subscriber_count: usize,
     bus: Option<Bus>,
     events: AppEvents,
     attention: Attention,
@@ -143,14 +145,28 @@ pub struct Runtime {
     launches: Launches,
     workers: Workers,
     sessions_seen: session_events::SessionsSeen,
+    agent_states: agent_states::AgentStates,
+    prompted: crate::prompted::Prompted,
+    performing: performing::Performing,
     git: Git,
     kraddies: Kraddies,
     typist: Typist,
     secrets: Secrets,
     chat_images: Option<ChatImages>,
     uploads: Uploads,
-    editor: Buffers,
     folders: FolderWatches,
-    languages: Languages,
+    last_archive_sweep: Option<Instant>,
+    problems: Vec<Problem>,
+    clock: RuntimeClock,
     stopped: Arc<AtomicBool>,
+}
+
+impl Runtime {
+    pub(super) fn record_problem(&mut self, problem: Problem) {
+        if self.problems.len() >= MAX_RUNTIME_PROBLEMS {
+            self.problems.remove(0);
+        }
+        self.problems.push(problem.clone());
+        self.outbox.push(EventKind::Problem(problem));
+    }
 }

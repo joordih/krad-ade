@@ -70,6 +70,17 @@ impl Directory {
             .collect()
     }
 
+    pub(crate) fn known(&self, key: &AgentKey) -> Option<&AgentInfo> {
+        self.agents
+            .iter()
+            .find(|(known, _)| known == key)
+            .map(|(_, agent)| agent)
+    }
+
+    pub(crate) fn keys(&self) -> Vec<AgentKey> {
+        self.agents.iter().map(|(key, _)| key.clone()).collect()
+    }
+
     pub(crate) fn every_agent(&self) -> Vec<AgentInfo> {
         self.agents.iter().map(|(_, agent)| agent.clone()).collect()
     }

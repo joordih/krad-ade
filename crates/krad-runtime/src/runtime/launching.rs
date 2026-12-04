@@ -8,13 +8,11 @@ use krad_domain::{
 };
 use krad_host::HostLink;
 use krad_protocol::{
-    AgentRef, ErrorCode, EventKind, HostState, LaunchedAs, Reply, TerminalCommand,
-    TerminalLaunched, WriteBy,
+    AgentRef, ErrorCode, EventKind, LaunchedAs, Reply, TerminalCommand, TerminalLaunched, WriteBy,
 };
 use krad_session::{default_shell, wsl_shell_in};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
 
 use super::{refused, Runtime};
 use crate::cloud_runs::placement_of;
@@ -104,6 +102,10 @@ impl Runtime {
                 Some(Reply::Accepted)
             }
             TerminalCommand::Type { terminal, typing } => Some(self.type_into(terminal, typing)),
+            TerminalCommand::Seen { terminal } => {
+                self.agent_seen(&terminal);
+                Some(Reply::Accepted)
+            }
             TerminalCommand::Close { terminal } => {
                 self.typist.forget(&terminal);
                 let waited = self.launches.is_waiting(&terminal);
@@ -117,19 +119,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn follow_connections(&mut self, unread: usize) {
-        let connected: Vec<EnvironmentName> = self
-            .outbox
-            .iter()
-            .skip(unread)
-            .filter_map(|event| match event {
-                EventKind::HostChanged {
-                    environment,
-                    state: HostState::Connected { .. },
-                } => Some(environment.clone()),
-                _ => None,
-            })
-            .collect();
+    pub(super) fn follow_connections(&mut self, connected: Vec<EnvironmentName>) {
         for environment in connected {
             self.forget_unshared_opencode(&environment);
             self.detect_host_agents(&environment);
@@ -222,7 +212,8 @@ impl Runtime {
         self.terminals
             .open(terminal.clone(), launch, shared, &mut self.outbox);
         if let Some(prompt) = after_start {
-            self.typist.prompt(terminal.clone(), prompt, Instant::now());
+            self.typist
+                .prompt(terminal.clone(), prompt, self.clock.instant());
         }
         let Some((attached, line)) = attached else {
             return;

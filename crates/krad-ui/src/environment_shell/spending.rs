@@ -1,9 +1,5 @@
-use gpui_kit::Context;
-use krad_domain::{
-    BudgetStatus, EnvironmentData, EnvironmentName, GroupId, ModelId, Spend, TerminalId, ToastKind,
-    UsageReport, UsdCost,
-};
-use krad_protocol::{Command, EnvironmentCommand, SpendingCrossed};
+use krad_domain::{BudgetStatus, EnvironmentData, GroupId, Spend, ToastKind, UsdCost};
+use krad_protocol::SpendingCrossed;
 
 use super::EnvironmentShell;
 
@@ -82,42 +78,6 @@ pub(super) struct GroupSpendLabel {
 }
 
 impl EnvironmentShell {
-    pub(super) fn record_spend(
-        &mut self,
-        env: &EnvironmentName,
-        chat: TerminalId,
-        report: UsageReport,
-        model: Option<&str>,
-        cx: &mut Context<Self>,
-    ) {
-        let spending = self.runtime.settings.spending.clone();
-        let report = report.or_model(model.and_then(ModelId::parse));
-        self.save_view();
-        let request = self.runtime.client.next_request();
-        let prices = spending.model_prices();
-        if self
-            .edit_shown(env, cx, |copy| {
-                copy.record_usage(chat, &report, &prices, request);
-            })
-            .is_none()
-        {
-            return;
-        }
-        let recorded = EnvironmentCommand::RecordUsage {
-            environment: env.clone(),
-            chat,
-            report,
-            spending,
-        };
-        drop(
-            self.runtime
-                .client
-                .send_as(request, Command::Environments(recorded)),
-        );
-        cx.notify();
-        self.save_view();
-    }
-
     pub(super) fn spending_crossed(&mut self, crossed: &SpendingCrossed) {
         let Some(live) = self.envs.get(&crossed.environment) else {
             return;

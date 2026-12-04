@@ -86,14 +86,9 @@ fn a_long_history_opens_at_its_tail_and_pages_in_the_start_with_its_origin() -> 
         before: mirror.from,
         count: PAGE,
     });
-    assert_eq!(block_on(runtime.send(request, page))?, Reply::Accepted);
-    let answered = feed.until(
-        |event| matches!(event, EventKind::Answered { request: answered, .. } if *answered == request),
-    )?;
-    let EventKind::Answered { answer, .. } = answered else {
-        return Err("no answer".into());
-    };
-    let Answer::ChatPage(page) = *answer else {
+    let (reply, answer) = runtime.send_asking(request, page);
+    assert_eq!(block_on(reply)?, Reply::Accepted);
+    let Answer::ChatPage(page) = block_on(answer)? else {
         return Err("not a page".into());
     };
     mirror.prepend(page);

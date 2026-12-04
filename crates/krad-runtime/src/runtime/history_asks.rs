@@ -5,14 +5,14 @@ use krad_chat::{
 use krad_domain::{AgentPreset, EnvironmentName, ResumeId};
 use krad_host::HostLink;
 use krad_protocol::{
-    Answer, ErrorCode, HarnessSpot, HistoryAsk, HistoryCursor, HistoryPart, Reply, RequestId,
+    Answer, ErrorCode, HarnessSpot, HistoryAsk, HistoryCursor, HistoryPart, Reply,
 };
 use krad_repo::workplace_home;
 use krad_store::{acp_transcript_file, gateway_sessions_dir, read_acp_transcript};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{refused, Runtime};
+use super::{refused, AnswerSink, Runtime};
 use crate::environments::UNKNOWN_ENVIRONMENT;
 
 const NO_HOME_TEXT: &str = "Cannot find the home folder Claude Code keeps conversations in";
@@ -95,9 +95,9 @@ impl HistorySource {
 impl Runtime {
     pub(super) fn ask_history(
         &self,
-        id: RequestId,
         environment: &EnvironmentName,
         ask: HistoryAsk,
+        sink: AnswerSink,
     ) -> Reply {
         let source = match self.history_source(environment, &ask) {
             Ok(source) => source,
@@ -111,7 +111,7 @@ impl Runtime {
             }
         };
         let resume = ask.resume;
-        self.answer_in_job(id, move || match source.read(&resume) {
+        self.answer_in_job(sink, move || match source.read(&resume) {
             Ok(part) => Answer::History(Box::new(part)),
             Err(message) => Answer::Failed {
                 code: ErrorCode::Failed,

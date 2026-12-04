@@ -43,11 +43,16 @@ pub(super) fn take_first(chat: &mut Chat, batch: Batch, jobs: &Jobs) -> bool {
     true
 }
 
-pub(super) fn prompted(chat: &mut Chat, point: &RewindPoint, outbox: &mut Vec<EventKind>) {
+pub(super) fn prompted(chat: &mut Chat, point: &RewindPoint, work: &mut ChatWork<'_>) {
     let Some(Some(checkpoint)) = chat.checkpoints.pop_front() else {
         return;
     };
-    outbox.push(EventKind::ChatCheckpointed {
+    work.outbox.push(EventKind::ChatCheckpointed {
+        chat: chat.id.clone(),
+        point: point.clone(),
+        checkpoint: checkpoint.clone(),
+    });
+    work.effects.push(super::ChatEffect::Checkpointed {
         chat: chat.id.clone(),
         point: point.clone(),
         checkpoint,

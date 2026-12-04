@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::journal::Journal;
-use crate::process::{exit_code_of, group_alive, Tracked, SPAWN_FAILED};
+use crate::process::{exit_code_of, process_matches, Tracked, SPAWN_FAILED};
 use krad_host::runner::wire::CloudLaunch;
 
 const SHELL: &str = "/bin/sh";
@@ -50,7 +50,7 @@ impl Watch {
                     return CloudProcessRun::Running;
                 }
                 *checked = Instant::now();
-                if group_alive(*group) {
+                if process_matches(*group, journal.started().as_deref()) {
                     return CloudProcessRun::Running;
                 }
                 CloudProcessRun::Ended(journal.exit_code())

@@ -2,7 +2,7 @@ use krad_domain::{
     AgentPreset, AskAnswer, AskKind, EnvironmentName, PermissionMode, PlanDialogKeys, SettledAsks,
     TerminalId, ToolDecision,
 };
-use krad_protocol::{AskId, AskRequest, PendingAsk};
+use krad_protocol::{AskId, AskRequest, BusCommand, Command, PendingAsk};
 
 use super::super::agent_bus::ENTER;
 use super::super::surface::Backend;
@@ -57,19 +57,20 @@ impl EnvironmentShell {
             .and_then(|live| live.chats.get_mut(&agent.terminal))
             .filter(|chat| matches!(chat.chat.backend, Backend::Transcript(_)));
         let Some(chat) = chat else {
-            held.decide(ToolDecision::Pass);
             return;
         };
         let reply = if matches!(kind, AskKind::Plan { .. }) {
             held.decide(ToolDecision::Pass);
             AskReply::Keys
         } else {
+            self.runtime
+                .client
+                .post(Command::Bus(BusCommand::ShowingAsk { ask }));
             AskReply::Hook(held)
         };
         chat.chat
             .asks_mut()
             .push(Waiting::held(kind, can_allow_always, reply, tool, call));
-        self.raise_front_ask(&agent.environment, agent.terminal);
     }
 
     pub(in crate::environment_shell) fn forget_held_ask(&mut self, ask: AskId) -> bool {

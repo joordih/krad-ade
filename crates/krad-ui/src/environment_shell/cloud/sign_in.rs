@@ -72,13 +72,14 @@ impl EnvironmentShell {
         let Some((env, id)) = self.open_helper_terminal(label, cx) else {
             return;
         };
-        self.runtime
-            .client
-            .post(Command::Runner(RunnerCommand::OpenSignIn {
+        self.send_checked(
+            Command::Runner(RunnerCommand::OpenSignIn {
                 terminal: terminal_ref(&env, id),
                 runner,
                 cli,
-            }));
+            }),
+            cx,
+        );
         self.show_utilities(UtilityTab::Terminals, cx);
         self.save_view();
         cx.notify();

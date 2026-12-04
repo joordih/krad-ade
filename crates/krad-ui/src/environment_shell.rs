@@ -2,6 +2,7 @@ mod activity;
 mod agent_bus;
 mod agent_composer;
 mod agent_hooks;
+mod app_command_actions;
 mod app_events;
 mod app_update;
 mod arcade;
@@ -275,7 +276,7 @@ impl EnvironmentShell {
             entry_input: None,
             template_popup: None,
             palette: None,
-            self_ref: None,
+            self_ref: Some(cx.weak_entity()),
             ticker: None,
             toasts: Toasts::default(),
             unseen: HashSet::new(),
@@ -375,7 +376,6 @@ impl EnvironmentShell {
         self.load_language_tools(cx);
         self.load_extensions(cx);
         self.start_kraddie_clocks(cx);
-        self.start_archive_sweeps(cx);
     }
 
     pub(super) fn frame_interval(&self) -> Duration {
@@ -415,11 +415,12 @@ impl EnvironmentShell {
             }
         }
         self.runtime.close_shown(name, cx);
-        self.runtime
-            .client
-            .post(Command::Environments(EnvironmentCommand::Close {
+        self.send_checked(
+            Command::Environments(EnvironmentCommand::Close {
                 environment: name.clone(),
-            }));
+            }),
+            cx,
+        );
         self.unseen.remove(name);
         if self.runtime.order.is_empty() {
             let data = EnvironmentData::empty(EnvironmentName::new(DEFAULT_ENVIRONMENT.to_owned()));

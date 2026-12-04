@@ -1,6 +1,5 @@
 import { useState } from "react";
 import type { PermissionMode } from "../../../protocol/PermissionMode";
-import { answerAskCommand, approvePlanCommand } from "../../../state/commands/chat";
 import { NoteField } from "./NoteField";
 import type { AskProps } from "./types";
 
@@ -23,7 +22,7 @@ export function PlanAsk({ chat, ask, send, wide, plan }: AskProps & { plan: stri
           <button
             key={approval.mode}
             className={approval.primary ? "button primary" : "button"}
-            onClick={() => send(approvePlanCommand(chat, ask, approval.mode))}
+            onClick={() => send({ area: "chat", verb: "approve_plan", chat, ask, mode: approval.mode })}
           >
             {approval.label}
           </button>
@@ -39,7 +38,7 @@ export function PlanAsk({ chat, ask, send, wide, plan }: AskProps & { plan: stri
           onCancel={() => setPlanning(false)}
           onSend={(message) => {
             setPlanning(false);
-            send(answerAskCommand(chat, ask, { deny: { message } }));
+            send({ area: "chat", verb: "answer_ask", chat, ask, answer: { deny: { message } } });
           }}
         />
       )}

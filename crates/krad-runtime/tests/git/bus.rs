@@ -1,13 +1,11 @@
+use super::feed::TestFeed;
 use super::repo::{committed_repo, TRACKED};
 use super::{main_name, until, TestResult, CHANGED_TEXT};
-use futures::executor::block_on;
-use futures::StreamExt as _;
 use krad_agents::{call, Caller, Request, Response, TerminalHandle};
 use krad_domain::{EnvironmentData, RuntimeState, TerminalId};
 use krad_protocol::EventKind;
 use krad_runtime::{BusSetup, EnvironmentsSetup, Runtime, RuntimeSetup};
 use std::path::Path;
-use std::sync::mpsc::channel;
 
 const TERMINAL: TerminalId = TerminalId(1);
 const NO_BUS: &str = "the runtime serves no bus";
@@ -32,17 +30,9 @@ fn a_terminal_reads_its_groups_changes_and_branches_a_worktree_through_the_runti
         },
         ..RuntimeSetup::default()
     })?;
-    let mut feed = runtime.subscribe();
-    let (heard, received) = channel();
-    std::thread::spawn(move || {
-        while let Some(next) = block_on(feed.next()) {
-            if heard.send(next).is_err() {
-                break;
-            }
-        }
-    });
+    let (feed, _) = TestFeed::follow(&runtime)?;
     until(
-        &received,
+        &feed,
         |kind| matches!(kind, EventKind::GitRead(read) if read.root == repo.0 && read.git.is_some()),
     )?;
     let endpoint = &runtime.bus().ok_or(NO_BUS)?.endpoint;

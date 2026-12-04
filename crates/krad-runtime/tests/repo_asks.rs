@@ -10,8 +10,8 @@ use krad_domain::{
     WorktreeState,
 };
 use krad_protocol::{
-    Answer, Command, DiffOf, ErrorCode, EventKind, Feed, Reply, RepoAsk, RepoCommand,
-    WorktreeChecked, WorktreeProbe, WorktreeRemoval,
+    Answer, Command, DiffOf, ErrorCode, Reply, RepoAsk, RepoCommand, WorktreeChecked,
+    WorktreeProbe, WorktreeRemoval,
 };
 use krad_runtime::{EnvironmentsSetup, EventReceiver, Runtime, RuntimeHandle, RuntimeSetup};
 use repo::{committed_repo, FIRST_TEXT, TRACKED};
@@ -50,7 +50,7 @@ fn start(root: &Path) -> Result<(RuntimeHandle, EventReceiver), Box<dyn Error>> 
 
 fn ask(
     runtime: &RuntimeHandle,
-    feed: &mut EventReceiver,
+    _feed: &mut EventReceiver,
     ask: RepoAsk,
 ) -> Result<Answer, Box<dyn Error>> {
     let request = runtime.next_request();
@@ -58,25 +58,12 @@ fn ask(
         environment: main_name(),
         ask,
     });
-    let reply = block_on(runtime.send(request, command))?;
+    let (reply, answer) = runtime.send_asking(request, command);
+    let reply = block_on(reply)?;
     if reply != Reply::Accepted {
         return Err(format!("{reply:?}").into());
     }
-    while let Some(feed) = block_on(feed.next()) {
-        let Feed::Event(event) = feed else {
-            continue;
-        };
-        if let EventKind::Answered {
-            request: heard,
-            answer,
-        } = event.kind
-        {
-            if heard == request {
-                return Ok(*answer);
-            }
-        }
-    }
-    Err("the runtime stopped".into())
+    Ok(block_on(answer)?)
 }
 
 fn tracked_change() -> FileChange {

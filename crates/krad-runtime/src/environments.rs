@@ -1,18 +1,85 @@
 use krad_domain::{
     BudgetStatus, Edited, EnvironmentChange, EnvironmentData, EnvironmentEdit, EnvironmentName,
-    Host, RuntimeState, SpendSettings, TerminalId, TerminalMeta, UsageReport,
+    Host, Layout, RuntimeState, SpendSettings, TerminalId, TerminalMeta, UsageReport,
 };
 use krad_protocol::{
-    AgentRef, EnvironmentCommand, ErrorCode, EventKind, Reply, RequestId, SpendingCrossed,
+    AgentRef, EnvironmentCommand, ErrorCode, EventKind, Problem, ProblemScope, Reply, RequestId,
+    SpendingCrossed,
 };
-use krad_store::{config_dir, LayoutFile, LayoutWriter};
+use krad_store::{config_dir, LayoutFile, LayoutOpening, LayoutWriter, OpenedLayout};
 use std::path::PathBuf;
+use std::sync::mpsc::SyncSender;
 
+use crate::input::Input;
 use crate::runtime::refused;
 
 mod variants;
 
 pub(crate) const UNKNOWN_ENVIRONMENT: &str = "this runtime has no environment of that name";
+
+#[must_use]
+pub fn layout_opening_state(
+    OpenedLayout { layout, opening }: OpenedLayout,
+    state_file: Option<PathBuf>,
+) -> (Layout, EnvironmentsSetup, Vec<Problem>) {
+    let readonly = matches!(
+        opening,
+        LayoutOpening::StateUnreadable { .. } | LayoutOpening::SingleFileFromNewerApp { .. }
+    );
+    let file = if readonly { None } else { state_file };
+    let mut problems = Vec::new();
+    match &opening {
+        LayoutOpening::Empty | LayoutOpening::Read => {}
+        LayoutOpening::Migrated { from, .. } => {
+            tracing::info!(
+                from,
+                "split the layout into state and view files, kept the old one"
+            );
+        }
+        LayoutOpening::MigratedUnsaved { from, error } => {
+            tracing::warn!(from, %error, "could not save the split layout; the old file stays");
+            problems.push(Problem {
+                scope: ProblemScope::Runtime,
+                code: ErrorCode::Unavailable,
+                message: format!("Could not save the migrated layout from version {from}: {error}"),
+            });
+        }
+        LayoutOpening::SingleFileFromNewerApp { version } => {
+            tracing::warn!(version, "the layout is from a newer app; left untouched");
+            problems.push(Problem {
+                scope: ProblemScope::Runtime,
+                code: ErrorCode::Invalid,
+                message: format!(
+                    "The state file came from a newer version ({version}); opened read-only without overwriting it."
+                ),
+            });
+        }
+        LayoutOpening::StateSetAside { .. } => {
+            tracing::warn!("the state file could not be read; kept it aside and started empty");
+            problems.push(Problem {
+                scope: ProblemScope::Runtime,
+                code: ErrorCode::Invalid,
+                message: "The previous state file was unreadable; set it aside and started empty."
+                    .to_owned(),
+            });
+        }
+        LayoutOpening::StateUnreadable { error } => {
+            tracing::error!(%error, "could not read the state file; it will not be written");
+            problems.push(Problem {
+                scope: ProblemScope::Runtime,
+                code: ErrorCode::Unavailable,
+                message: format!(
+                    "Could not read the state file ({error}); opened read-only without saving changes."
+                ),
+            });
+        }
+    }
+    let setup = EnvironmentsSetup {
+        state: layout.state.clone(),
+        file,
+    };
+    (layout, setup, problems)
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct EnvironmentsSetup {
@@ -37,14 +104,14 @@ pub(crate) struct Environments {
     dirty: bool,
 }
 
-struct UsageRecord {
-    chat: TerminalId,
-    report: UsageReport,
-    spending: SpendSettings,
+pub(crate) struct UsageRecord {
+    pub(crate) chat: TerminalId,
+    pub(crate) report: UsageReport,
+    pub(crate) spending: SpendSettings,
 }
 
 impl Environments {
-    pub(crate) fn start(mut setup: EnvironmentsSetup) -> Self {
+    pub(crate) fn start(mut setup: EnvironmentsSetup, inbox: &SyncSender<Input>) -> Self {
         for environment in &mut setup.state.environments {
             environment.restart();
         }
@@ -54,9 +121,20 @@ impl Environments {
                 "kept environments this version cannot read; they stay in the state file"
             );
         }
+        let inbox = inbox.clone();
+        let writer = setup.file.and_then(|file| {
+            LayoutWriter::spawn_reporting(file, move |error| {
+                if inbox
+                    .send(Input::LayoutNotSaved(error.to_string()))
+                    .is_err()
+                {
+                    tracing::trace!("the layout failed to save after the runtime stopped");
+                }
+            })
+        });
         Self {
             state: setup.state,
-            writer: setup.file.and_then(LayoutWriter::spawn_at),
+            writer,
             dirty: false,
         }
     }
@@ -93,7 +171,7 @@ impl Environments {
                     report,
                     spending,
                 },
-                request,
+                Some(request),
                 outbox,
             ),
             EnvironmentCommand::Unknown => return None,
@@ -150,7 +228,13 @@ impl Environments {
     }
 
     pub(crate) fn snapshot(&self) -> Vec<EnvironmentData> {
-        self.state.environments.clone()
+        let mut environments = self.state.environments.clone();
+        for environment in &mut environments {
+            for meta in environment.meta.values_mut() {
+                meta.scrollback.clear();
+            }
+        }
+        environments
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = &EnvironmentData> {
@@ -307,20 +391,22 @@ impl Environments {
         });
     }
 
-    fn record_usage(
+    pub(crate) fn record_usage(
         &mut self,
         environment: EnvironmentName,
         record: &UsageRecord,
-        request: RequestId,
+        request: Option<RequestId>,
         outbox: &mut Vec<EventKind>,
     ) -> Reply {
         let Some(kept) = self.find_mut(&environment) else {
-            outbox.push(EventKind::EnvironmentChanged {
-                environment,
-                changes: Vec::new(),
-                answers: Some(request),
-            });
-            return refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT);
+            if request.is_some() {
+                outbox.push(EventKind::EnvironmentChanged {
+                    environment,
+                    changes: Vec::new(),
+                    answers: request,
+                });
+            }
+            return Reply::refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT);
         };
         let group = kept.group_of_chat(record.chat);
         let before = kept.group_spend(group).cost;
@@ -336,11 +422,13 @@ impl Environments {
             .enumerate()
             .find(|(_, node)| node.id == record.chat)
         else {
-            outbox.push(EventKind::EnvironmentChanged {
-                environment,
-                changes: Vec::new(),
-                answers: Some(request),
-            });
+            if request.is_some() {
+                outbox.push(EventKind::EnvironmentChanged {
+                    environment,
+                    changes: Vec::new(),
+                    answers: request,
+                });
+            }
             return Reply::Accepted;
         };
         let changes = std::iter::once(EnvironmentChange::Node {
@@ -359,7 +447,7 @@ impl Environments {
         outbox.push(EventKind::EnvironmentChanged {
             environment: environment.clone(),
             changes,
-            answers: Some(request),
+            answers: request,
         });
         if let Some((status, budget)) = crossed {
             outbox.push(EventKind::SpendingCrossed(SpendingCrossed {
@@ -371,5 +459,51 @@ impl Environments {
             }));
         }
         Reply::Accepted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_opening_state_disables_writing_and_reports_problems_on_unreadable_or_newer_state() {
+        let path = Some(PathBuf::from("/tmp/state.json"));
+        let (_, newer_setup, newer_problems) = layout_opening_state(
+            OpenedLayout {
+                layout: Layout::default(),
+                opening: LayoutOpening::SingleFileFromNewerApp { version: 99 },
+            },
+            path.clone(),
+        );
+        assert_eq!(newer_setup.file, None);
+        assert_eq!(newer_problems.len(), 1);
+        assert_eq!(newer_problems[0].code, ErrorCode::Invalid);
+
+        let (_, unreadable_setup, unreadable_problems) = layout_opening_state(
+            OpenedLayout {
+                layout: Layout::default(),
+                opening: LayoutOpening::StateUnreadable {
+                    error: std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "permission denied",
+                    ),
+                },
+            },
+            path.clone(),
+        );
+        assert_eq!(unreadable_setup.file, None);
+        assert_eq!(unreadable_problems.len(), 1);
+        assert_eq!(unreadable_problems[0].code, ErrorCode::Unavailable);
+
+        let (_, read_setup, read_problems) = layout_opening_state(
+            OpenedLayout {
+                layout: Layout::default(),
+                opening: LayoutOpening::Read,
+            },
+            path.clone(),
+        );
+        assert_eq!(read_setup.file, path);
+        assert_eq!(read_problems, []);
     }
 }

@@ -3,8 +3,9 @@ use krad_domain::{
     Edited, EnvironmentChange, EnvironmentData, EnvironmentEdit, EnvironmentName,
     EnvironmentViewPreferences, NodeEdit, NodeField, NodeKind, SessionEdit, TerminalId,
 };
-use krad_protocol::{Command, EnvironmentCommand};
+use krad_protocol::{Command, EnvironmentCommand, Reply};
 
+use super::problems::toast_kind;
 use super::runtime_view::{EnvironmentCopy, NodesMoved};
 use super::{EnvironmentShell, LiveEnv};
 
@@ -20,11 +21,33 @@ impl EnvironmentShell {
         let Some(edited) = self.edit_shown(env, cx, |copy| copy.edit(&edit, request)) else {
             return Edited::Ignored;
         };
-        drop(
-            self.runtime
-                .client
-                .send_as(request, Command::from((env.clone(), edit))),
-        );
+        let pending = self
+            .runtime
+            .client
+            .send_as(request, Command::from((env.clone(), edit)));
+        if let Some(this) = self.self_ref.clone() {
+            let env = env.clone();
+            cx.spawn(async move |cx| {
+                let Ok(Reply::Refused { code, message }) = pending.await else {
+                    return;
+                };
+                this.update(cx, |shell, cx| {
+                    if let Some(live) = shell.envs.get_mut(&env) {
+                        let moved = shell
+                            .runtime
+                            .rollback_shown(&env, request, &mut live.data, cx);
+                        if !moved.is_empty() {
+                            shell.nodes_moved(&env, moved, cx);
+                        }
+                    }
+                    shell.toast(toast_kind(code), &message, cx);
+                })
+                .unwrap_or_default();
+            })
+            .detach();
+        } else {
+            drop(pending);
+        }
         edited
     }
 
@@ -61,22 +84,24 @@ impl EnvironmentShell {
         {
             return;
         }
-        self.runtime
-            .client
-            .post(Command::Environments(EnvironmentCommand::Change {
+        self.send_checked_app(
+            Command::Environments(EnvironmentCommand::Change {
                 environment: env.clone(),
                 changes: vec![EnvironmentChange::Title { title }],
-            }));
+            }),
+            cx,
+        );
     }
 
     pub(super) fn open_environment(&mut self, mut data: EnvironmentData, cx: &mut App) {
         let name = data.name.clone();
         let preferences = data.take_view();
-        self.runtime
-            .client
-            .post(Command::Environments(EnvironmentCommand::Open {
+        self.send_checked_app(
+            Command::Environments(EnvironmentCommand::Open {
                 environment: Box::new(data.clone()),
-            }));
+            }),
+            cx,
+        );
         self.runtime.open_shown(data, cx);
         self.attach_live_env(&name, preferences, cx);
     }

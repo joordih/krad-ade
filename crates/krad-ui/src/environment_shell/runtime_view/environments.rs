@@ -1,4 +1,5 @@
 use krad_domain::{EnvironmentChange, EnvironmentData, EnvironmentName};
+use krad_protocol::EventKind;
 
 #[derive(Clone, Default)]
 pub(in crate::environment_shell) struct EnvironmentsMirror(Vec<EnvironmentData>);
@@ -23,18 +24,31 @@ impl EnvironmentsMirror {
         self.0.iter().map(|kept| kept.name.clone()).collect()
     }
 
-    pub(in crate::environment_shell) fn opened(&mut self, environment: EnvironmentData) {
+    pub(super) fn heard(&mut self, kind: &EventKind) -> bool {
+        match kind {
+            EventKind::EnvironmentOpened { environment } => self.opened(environment),
+            EventKind::EnvironmentClosed { environment } => {
+                self.0.retain(|kept| kept.name != *environment);
+            }
+            EventKind::EnvironmentsOrdered { order } => self.ordered(order),
+            EventKind::EnvironmentChanged {
+                environment,
+                changes,
+                ..
+            } => self.changed(environment, changes),
+            _ => return false,
+        }
+        true
+    }
+
+    fn opened(&mut self, environment: &EnvironmentData) {
         match self.find_mut(&environment.name) {
-            Some(kept) => *kept = environment,
-            None => self.0.push(environment),
+            Some(kept) => kept.clone_from(environment),
+            None => self.0.push(environment.clone()),
         }
     }
 
-    pub(in crate::environment_shell) fn closed(&mut self, name: &EnvironmentName) {
-        self.0.retain(|kept| kept.name != *name);
-    }
-
-    pub(in crate::environment_shell) fn ordered(&mut self, order: &[EnvironmentName]) {
+    fn ordered(&mut self, order: &[EnvironmentName]) {
         self.0.sort_by_key(|kept| {
             order
                 .iter()
@@ -43,14 +57,10 @@ impl EnvironmentsMirror {
         });
     }
 
-    pub(in crate::environment_shell) fn changed(
-        &mut self,
-        name: &EnvironmentName,
-        changes: Vec<EnvironmentChange>,
-    ) {
+    fn changed(&mut self, name: &EnvironmentName, changes: &[EnvironmentChange]) {
         if let Some(kept) = self.find_mut(name) {
             for change in changes {
-                kept.apply(change);
+                kept.apply(change.clone());
             }
         }
     }

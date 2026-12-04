@@ -1,5 +1,5 @@
 import type { AgentPreset } from "../../protocol/AgentPreset";
-import { closeNodeCommands, newChatCommands, newTerminalCommands, pinFileCommand, renameNodeCommand, selectSessionCommand } from "../../state/commands/sessions";
+import { closeNodeCommands, newChatCommands, newTerminalCommands, renameNodeCommand } from "../../state/commands/sessions";
 import { defaultChatHarness, harnessLabel } from "../../state/harnesses";
 import { newResumeId } from "../../state/ids";
 import { placedSession, sessionNodes, shownNode, type SessionPlace } from "../../state/sessions";
@@ -54,7 +54,9 @@ export function SessionView({
   const key = `${runtime}/${name}`;
 
   function openTab(commands: ReturnType<typeof newChatCommands>, id: number) {
-    if (environment.active_session !== session.id) sendCommand(store, runtime, selectSessionCommand(name, session.id));
+    if (environment.active_session !== session.id) {
+      sendCommand(store, runtime, { area: "session", environment: name, edit: { verb: "select", session: session.id } });
+    }
     sendCommands(store, runtime, commands);
     pick(id);
   }
@@ -113,7 +115,9 @@ export function SessionView({
         onShowFile={fileTabs.show}
         onPinFile={fileTabs.pin}
         onCloseFile={fileTabs.close}
-        onPinNode={(id) => sendCommand(store, runtime, pinFileCommand(name, id))}
+        onPinNode={(id) =>
+          sendCommand(store, runtime, { area: "node", environment: name, edit: { verb: "pin_file", terminal: id } })
+        }
       />
       {add.open && <NewTabMenu settings={settings} wide={wide} onClose={add.close} onChat={newChat} onTerminal={newTerminal} />}
       {body()}

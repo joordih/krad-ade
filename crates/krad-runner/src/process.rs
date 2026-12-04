@@ -1,3 +1,5 @@
+mod identity;
+
 use krad_domain::{CloudProcessRun, JournalOffset};
 use portable_pty::MasterPty;
 use std::fs::File;
@@ -8,6 +10,8 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
+
+pub(super) use identity::{process_identity, MIN_USER_PID};
 
 use crate::journal::{append, Journal};
 use krad_host::mux::TerminalSize;
@@ -65,6 +69,11 @@ impl Tracked {
         if let Some(pid) = group {
             if let Err(error) = journal.record_pid(pid) {
                 tracing::debug!(%error, "could not record a cloud process id");
+            }
+            if let Some(identity) = process_identity(pid) {
+                if let Err(error) = journal.record_started(&identity) {
+                    tracing::debug!(%error, "could not record a cloud process start time");
+                }
             }
         }
         Self {
@@ -240,6 +249,9 @@ pub(super) fn stream_output(
 }
 
 pub(super) fn stop_group(group: u32) {
+    if group < MIN_USER_PID {
+        return;
+    }
     signal_group(TERMINATE_SIGNAL, &format!("-{group}"));
     thread::sleep(KILL_GRACE);
     if group_alive(group) {
@@ -248,12 +260,27 @@ pub(super) fn stop_group(group: u32) {
 }
 
 pub(super) fn group_alive(group: u32) -> bool {
+    if group < MIN_USER_PID {
+        return false;
+    }
     Command::new(KILL_PROGRAM)
         .args([PROBE_SIGNAL, END_OF_OPTIONS, &format!("-{group}")])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|status| status.success())
+}
+
+pub(super) fn process_matches(group: u32, expected: Option<&str>) -> bool {
+    if group < MIN_USER_PID {
+        return false;
+    }
+    if let Some(expected) = expected {
+        if process_identity(group).as_deref() != Some(expected) {
+            return false;
+        }
+    }
+    group_alive(group)
 }
 
 pub(super) fn exit_code_of(status: ExitStatus) -> Option<i32> {

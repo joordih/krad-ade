@@ -53,7 +53,7 @@ impl EnvironmentShell {
             .read(cx)
             .remotes
             .chat(key.runner, &key.chat)
-            .map(|chat| chat.mirror.state.harness);
+            .map(|chat| chat.state.harness);
         let title =
             harness.map(|harness| self.runtime.settings.acp.harness_name(harness).into_owned());
         let caption = format!("{ON_RUNNER} {}", self.runner_name(key.runner));

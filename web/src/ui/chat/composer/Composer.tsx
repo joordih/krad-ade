@@ -6,14 +6,7 @@ import type { Host } from "../../../protocol/Host";
 import type { Session } from "../../../protocol/Session";
 import { upload } from "../../../runtime/http";
 import type { AppStore, RuntimeKey } from "../../../state/store";
-import {
-  interruptCommand,
-  pickModelCommands,
-  promptCommand,
-  setEffortCommand,
-  setPermissionModeCommand,
-  unqueueCommand,
-} from "../../../state/commands/chat";
+import { pickModelCommands, promptCommand } from "../../../state/commands/chat";
 import { hasRemote } from "../../../state/git";
 import { harnessIcon, harnessTone } from "../../../state/harnesses";
 import { newResumeId } from "../../../state/ids";
@@ -198,7 +191,7 @@ export function Composer({
   return (
     <div className="composer">
       <AttachedChips paths={attached} onRemove={(index) => setAttached((known) => known.filter((_, at) => at !== index))} />
-      <QueuedPrompts queued={state?.queued ?? []} onCancel={(index) => send(unqueueCommand(chat, index))} />
+      <QueuedPrompts queued={state?.queued ?? []} onCancel={(index) => send({ area: "chat", verb: "unqueue", chat, index })} />
       <div className="composer-field">
         <textarea
           ref={field}
@@ -211,12 +204,16 @@ export function Composer({
           onKeyDown={keyDown}
           onBlur={suggestions.dismiss}
         />
-        <SendButton state={sendState(empty, working)} onSend={submit} onStop={() => send(interruptCommand(chat))} />
+        <SendButton state={sendState(empty, working)} onSend={submit} onStop={() => send({ area: "chat", verb: "interrupt", chat })} />
         {suggestions.suggested && <SuggestionMenu suggested={suggestions.suggested} onPick={pickSuggestion} onHover={suggestions.select} />}
       </div>
       <div className="composer-settings">
         <AttachButton disabled={!place.canDrive || place.root === null} onFiles={(files) => void attach(files)} />
-        <ModeControl mode={state?.permission_mode} wide={wide} onMode={(mode) => send(setPermissionModeCommand(chat, mode))} />
+        <ModeControl
+          mode={state?.permission_mode}
+          wide={wide}
+          onMode={(mode) => send({ area: "chat", verb: "set_permission_mode", chat, mode })}
+        />
         {offered && <RunOnControl choices={choices} chosen={runOn} wide={wide} onChoose={setRunOn} />}
         <div className="model-controls">
           {harness && <Icon name={harnessIcon(harness)} size="xs" tone={harnessTone(harness)} />}
@@ -233,7 +230,7 @@ export function Composer({
               onMark={mark}
             />
           )}
-          <EffortControl facts={facts} wide={wide} onEffort={(effort) => send(setEffortCommand(chat, effort))} />
+          <EffortControl facts={facts} wide={wide} onEffort={(effort) => send({ area: "chat", verb: "set_effort", chat, effort })} />
           <UsageRing percent={facts.contextPercent} window={facts.contextWindow} />
         </div>
       </div>

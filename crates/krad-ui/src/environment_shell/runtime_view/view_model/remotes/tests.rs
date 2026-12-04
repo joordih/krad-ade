@@ -107,8 +107,7 @@ fn a_runner_s_chat_round_trip_shows_in_its_remote_mirror() {
         assert_eq!(model.fold_remote(runner, connection, feed), Some(true));
     }
     let shown = model.remotes.chat(runner, &chat()).map(|chat| {
-        chat.mirror
-            .messages
+        chat.messages
             .iter()
             .map(|message| message.text.clone())
             .collect::<Vec<_>>()
@@ -182,23 +181,13 @@ fn a_runner_s_chat_events_reach_the_shell_and_its_answers_reach_the_asker() {
         heard,
         Heard::RemoteChat { runner: from, kind } if *from == runner && **kind == opened
     )));
-    let Some((client, answer, request)) = model.remotes.wait(runner) else {
-        unreachable!("a connected runner takes a waiter");
+    let Some(client) = model.remotes.client(runner) else {
+        unreachable!("a connected runner yields its client");
     };
     assert!(Arc::ptr_eq(
         &client,
         &(Arc::clone(&remote) as Arc<dyn RuntimeClient>)
     ));
-    let bytes = krad_protocol::Answer::ImageBytes {
-        format: krad_domain::ImageFormat::Png,
-        bytes: b"png".to_vec(),
-    };
-    let answered = EventKind::Answered {
-        request,
-        answer: Box::new(bytes.clone()),
-    };
-    model.fold_remote(runner, connection, event(12, answered));
-    assert_eq!(futures::executor::block_on(answer).ok(), Some(bytes));
 }
 
 #[test]

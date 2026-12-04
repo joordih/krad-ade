@@ -100,9 +100,10 @@ impl EnvironmentShell {
         {
             return;
         }
-        self.runtime
-            .client
-            .post(Command::Events(EventsCommand::RemoveWebhook { hook: id }));
+        self.send_checked(
+            Command::Events(EventsCommand::RemoveWebhook { hook: id }),
+            cx,
+        );
         cx.notify();
         let removed = self.queue_secret_change(move || delete_webhook_secret(id), cx);
         cx.spawn(async move |this, cx| {

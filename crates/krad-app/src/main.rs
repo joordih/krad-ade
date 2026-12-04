@@ -13,7 +13,7 @@ mod web_access;
 
 use gpui_kit::component::command::CommandState;
 use gpui_kit::component::TitleBar;
-use gpui_kit::{application, init, open_window, AppContext, WindowDecorations, WindowOptions};
+use gpui_kit::{application, init, open_window, App, AppContext, WindowDecorations, WindowOptions};
 use krad_client::InProcess;
 use krad_runtime::{Clock, RuntimeHandle};
 use krad_store::{config_dir, APP_NAME};
@@ -113,6 +113,7 @@ fn main() {
             apply_interface_font(&settings.interface_font, cx);
             let dark_frame = active_appearance(cx) == Appearance::Dark;
             cx.bind_keys(key_bindings());
+            bind_keymap(cx);
             install_app_menus(cx);
             let mut titlebar = title_bar_options();
             titlebar.title = Some(APP_TITLE.into());
@@ -164,4 +165,15 @@ fn main() {
         });
     drop(lock);
     drop(log_guard);
+}
+
+fn bind_keymap(cx: &mut App) {
+    match krad_store::read_keymap() {
+        Ok(keymap) => {
+            for problem in krad_ui::bind_user_keys(&keymap, cx) {
+                tracing::warn!(%problem, "a keymap.json binding was skipped");
+            }
+        }
+        Err(error) => tracing::warn!(%error, "keymap.json was not loaded"),
+    }
 }

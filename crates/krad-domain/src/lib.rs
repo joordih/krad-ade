@@ -1,8 +1,11 @@
 mod acp;
 mod agent;
 mod agent_feed;
+mod agent_integration;
 mod agent_status;
+mod agent_track;
 pub mod agents_api;
+mod app_command;
 mod arcade;
 mod archive;
 mod attention;
@@ -46,6 +49,7 @@ mod hue;
 mod ids;
 mod install_id;
 mod java_engine;
+mod keymap;
 mod kraddie;
 mod language;
 mod launch_intent;
@@ -64,8 +68,10 @@ mod persisted_layout;
 mod plan_usage;
 mod problem;
 mod process_run;
+mod program_status;
 mod project_search;
 mod project_task;
+mod prompt;
 mod recall;
 pub mod review;
 mod rewind;
@@ -78,6 +84,7 @@ mod sidebar_width;
 mod sign_in_prompt;
 mod skill;
 mod tally;
+mod target;
 mod terminal_grid;
 #[cfg(test)]
 mod test_support;
@@ -103,8 +110,16 @@ mod wsl;
 
 pub use acp::*;
 pub use agent::*;
-pub use agent_feed::{harness_names, AgentInfo, StateReason, TerminalState};
+pub use agent_feed::{harness_names, AgentInfo, AgentProgress, StateReason, TerminalState};
+pub use agent_integration::{
+    integration_skill, integration_skill_file, Force, IntegrationAction, IntegrationAgent,
+    IntegrationAgentFound, IntegrationBase, IntegrationItem, IntegrationItemKind,
+    IntegrationReport, IntegrationScope, IntegrationState, IntegrationTask, SkillOnDisk, SkillRoot,
+    UnknownIntegrationAgent, INTEGRATION_MARKER, INTEGRATION_SKILL, INTEGRATION_VERSION,
+};
 pub use agent_status::*;
+pub use agent_track::{AgentTrack, Decision, StateReport, StateSource};
+pub use app_command::{AppCommandInfo, CommandOrigin, PerformOutcome};
 pub use arcade::*;
 pub use archive::*;
 pub use attention::*;
@@ -147,6 +162,7 @@ pub use hue::*;
 pub use ids::*;
 pub use install_id::*;
 pub use java_engine::*;
+pub use keymap::{KeymapSection, UserKeymap};
 pub use krad_extension_id::{check_id, check_key, ExtensionId, IdError, MAX_ID_LEN};
 pub use kraddie::*;
 pub use language::*;
@@ -166,8 +182,16 @@ pub use persisted_layout::*;
 pub use plan_usage::*;
 pub use problem::*;
 pub use process_run::ProcessRun;
+pub use program_status::{
+    leading_record, AppId, BlockKind, ProgramRecord, ProgramRecords, ProgramReport, ProgramState,
+    Progress, RecordId, ReportedState, StatusText, PROGRAM_RECORDS_LIMIT,
+};
 pub use project_search::*;
 pub use project_task::*;
+pub use prompt::{
+    PromptEnding, PromptForm, PromptItem, PromptOutcome, PromptRefusal, PromptReply, PromptSpec,
+    PromptText, WhenNobody, DEFAULT_PROMPT_TIMEOUT, MAX_PROMPT_ITEMS, MAX_PROMPT_TIMEOUT,
+};
 pub use recall::*;
 pub use rewind::*;
 pub use server_runtime::*;
@@ -179,6 +203,10 @@ pub use sidebar_width::*;
 pub use sign_in_prompt::{PromptAsker, PromptKind};
 pub use skill::*;
 pub use tally::*;
+pub use target::{
+    complete_target, resolve_target, CompletionForm, EmptyTargetQuery, Resolution, TargetCandidate,
+    TargetCompletion, TargetId, TargetKind, TargetQuery,
+};
 pub use terminal_grid::GridSize;
 pub use text_edit::{
     byte_index, BufferVersion, EditQueue, EditRefusal, Order, TextEdit, VersionedText,

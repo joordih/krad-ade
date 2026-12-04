@@ -99,6 +99,9 @@ pub enum BusCommand {
     PublishDiscovery {
         file: ApiDiscoveryFile,
     },
+    ShowingAsk {
+        ask: AskId,
+    },
     ReplayHook {
         agent: AgentRef,
         report: HookReport,

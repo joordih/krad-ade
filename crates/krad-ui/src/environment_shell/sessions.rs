@@ -5,10 +5,9 @@ mod terminal_events;
 pub(super) use launch::Launch;
 
 use krad_domain::{
-    agent_event, AgentState, EnvironmentName, LaunchIntent, NodeField, ResumeId, TerminalId,
-    ToastKind,
+    AgentState, EnvironmentName, LaunchIntent, NodeField, ResumeId, TerminalId, ToastKind,
 };
-use krad_protocol::{Command, TerminalCommand};
+use krad_protocol::{AgentStateChanged, Command, TerminalCommand, TerminalProgramStatus};
 use krad_runtime::{HostShell, TerminalLaunch};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -42,15 +41,17 @@ impl EnvironmentShell {
         id: TerminalId,
         intent: LaunchIntent,
         cwd: Option<PathBuf>,
+        cx: &mut App,
     ) {
         self.save_view();
-        self.runtime
-            .client
-            .post(Command::Terminal(TerminalCommand::Open {
+        self.send_checked_app(
+            Command::Terminal(TerminalCommand::Open {
                 terminal: terminal_ref(env, id),
                 intent,
                 cwd,
-            }));
+            }),
+            cx,
+        );
     }
 
     pub(super) fn start_session(
@@ -63,7 +64,7 @@ impl EnvironmentShell {
         cx: &mut App,
     ) {
         match LaunchIntent::try_from(launch) {
-            Ok(intent) => self.launch_in_runtime(env, id, intent, cwd),
+            Ok(intent) => self.launch_in_runtime(env, id, intent, cwd, cx),
             Err(launch) => self.spawn_session(env, id, (launch, cwd, prefill), cx),
         }
     }
@@ -145,52 +146,45 @@ impl EnvironmentShell {
         self.set_node(env, id, NodeField::Resume(Some(resume)), cx);
     }
 
-    pub(super) fn set_agent_state(
-        &mut self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        state: AgentState,
-        cx: &mut App,
-    ) -> bool {
-        let Some(node) = self
-            .envs
-            .get(env)
-            .and_then(|live| live.data.nodes.iter().find(|node| node.id == id))
-        else {
-            return false;
+    pub(super) fn program_status_heard(&mut self, status: TerminalProgramStatus) {
+        let TerminalProgramStatus { terminal, records } = status;
+        let Some(live) = self.envs.get_mut(&terminal.environment) else {
+            return;
         };
-        if node.state == state {
-            return false;
+        if records.is_empty() {
+            live.program.remove(&terminal.terminal);
+        } else {
+            live.program.insert(terminal.terminal, records);
         }
-        let previous = node.state;
-        let event = agent_event(id, node.harness, previous, state);
-        let group = node.group;
-        let waiting = previous == AgentState::Working && state == AgentState::WaitingForInput;
-        self.set_node(env, id, NodeField::State(state), cx);
+    }
+
+    pub(super) fn agent_state_changed(&mut self, changed: &AgentStateChanged) {
+        let AgentStateChanged {
+            agent,
+            previous,
+            state,
+            ..
+        } = changed;
+        let (env, id) = (&agent.environment, agent.terminal);
         let Some(live) = self.envs.get_mut(env) else {
-            return false;
+            return;
         };
-        if state == AgentState::Working {
+        if *state == AgentState::Working {
             live.working_since.insert(id, Instant::now());
         } else {
             live.working_since.remove(&id);
         }
-        if waiting {
-            let raw = id.as_u64();
-            let name = env.as_str().to_owned();
-            self.push_toast(
-                ToastKind::Info,
-                format!("agent #{raw} waits for input ({name})"),
-            );
-            if *env != self.active {
-                self.unseen.insert(env.clone());
-            }
+        if *previous != AgentState::Working || *state != AgentState::WaitingForInput {
+            return;
         }
-        self.observe_attention(env, id, previous, state);
-        self.publish_agent(env, id, None);
-        if let Some(event) = event {
-            self.publish_event(env, group, event);
+        let raw = id.as_u64();
+        let name = env.as_str().to_owned();
+        self.push_toast(
+            ToastKind::Info,
+            format!("agent #{raw} waits for input ({name})"),
+        );
+        if *env != self.active {
+            self.unseen.insert(env.clone());
         }
-        true
     }
 }

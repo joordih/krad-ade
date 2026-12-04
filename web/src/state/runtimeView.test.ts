@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../protocol/ChatMessage";
 import type { Event } from "../protocol/Event";
-import { applyEvent, chatKey, EMPTY_VIEW, prependPage, type RuntimeView } from "./runtimeView";
+import type { Snapshot } from "../protocol/Snapshot";
+import { applyEvent, chatKey, EMPTY_VIEW, fromSnapshot, prependPage, type RuntimeView } from "./runtimeView";
 import { diagnosticsKey, folderKey } from "./files";
 
 const chat = { environment: "main", terminal: 4 };
@@ -112,5 +113,109 @@ describe("attention events", () => {
     expect(view.attention.waiting).toHaveLength(0);
     view = applyEvent(view, event({ type: "attention_history_cleared" }, 3));
     expect(view.attention.history).toHaveLength(0);
+  });
+});
+
+describe("snapshot-backing events", () => {
+  function baseSnapshot(): Snapshot {
+    return {
+      scope: "runtime",
+      seq: 1,
+      bus: { statuses: [], asks: [] },
+      attention: { waiting: [], history: [] },
+      health: { checks: [] },
+      usage: { shown: [] },
+      models: { listed: [] },
+      environments: [],
+      terminals: [],
+      hosts: { hosts: [], prompts: [], local: [], adapters: [] },
+      chats: [],
+      opencode: { servers: [] },
+      gateway: { state: "unset" },
+      settings: {} as Snapshot["settings"],
+      git: [],
+      kraddies: { kraddies: [], digests: [] },
+      runners: { shown: [], buses: [], logins: [] },
+      hosted: [],
+      problems: [],
+    };
+  }
+
+  it("folds gateway, runners, detected agents, models, and problems into the view snapshot", () => {
+    let view = fromSnapshot(baseSnapshot());
+
+    view = applyEvent(
+      view,
+      event({ type: "gateway_changed", state: { state: "ready", place: "keyring", models: [] } }, 2),
+    );
+    expect(view.snapshot?.gateway).toEqual({ state: "ready", place: "keyring", models: [] });
+
+    view = applyEvent(
+      view,
+      event({ type: "runner_changed", runner: 7, state: { state: "ready", linger: "enabled" } }, 3),
+    );
+    expect(view.snapshot?.runners.shown).toEqual([
+      { runner: 7, state: { state: "ready", linger: "enabled" } },
+    ]);
+
+    view = applyEvent(view, event({ type: "runner_removed", runner: 7, problem: null }, 4));
+    expect(view.snapshot?.runners.shown).toEqual([]);
+
+    view = applyEvent(
+      view,
+      event(
+        {
+          type: "host_agents_found",
+          environment: "main",
+          host: { kind: "ssh", destination: "box" },
+          agents: ["ClaudeCode"],
+        },
+        5,
+      ),
+    );
+    expect(view.snapshot?.hosts.hosts.find((entry) => entry.environment === "main")?.agents).toEqual(["ClaudeCode"]);
+
+    view = applyEvent(
+      view,
+      event({ type: "local_agents_found", place: { place: "native" }, agents: ["Codex"] }, 6),
+    );
+    expect(view.snapshot?.hosts.local[0]?.agents).toEqual(["Codex"]);
+
+    view = applyEvent(
+      view,
+      event(
+        {
+          type: "models_listed",
+          origin: "listing",
+          listed: {
+            host: { kind: "local" },
+            harness: "ClaudeCode",
+            models: [
+              {
+                value: "sonnet",
+                name: "Sonnet",
+                description: null,
+                efforts: [],
+                default_effort: null,
+                thinking_off: false,
+                source: null,
+                context: null,
+                recommended: true,
+                aliases: [],
+              },
+            ],
+          },
+        },
+        7,
+      ),
+    );
+    expect(view.snapshot?.models.listed[0]?.models[0]?.value).toBe("sonnet");
+
+    view = applyEvent(
+      view,
+      event({ type: "problem", scope: { on: "runtime" }, code: "unavailable", message: "state file unreadable" }, 8),
+    );
+    expect(view.snapshot?.problems).toHaveLength(1);
+    expect(view.snapshot?.problems?.[0]?.message).toBe("state file unreadable");
   });
 });

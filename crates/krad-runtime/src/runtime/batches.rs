@@ -1,16 +1,20 @@
-use krad_protocol::{Command, Event, EventKind, RuntimeCommand, Scope};
+use krad_protocol::{
+    Command, ErrorCode, Event, EventKind, Problem, ProblemScope, RuntimeCommand, Scope,
+};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::input::Input;
 use crate::settings::AppSettings;
+use crate::subscribers::Subscribers;
 use crate::terminals::Settling;
 
-use super::parts::Parts;
+use super::effects::EffectQueue;
 use super::{answer_to, Runtime};
 
 const TICK_INTERVAL: Duration = Duration::from_millis(100);
+const MAX_INPUT_PER_BATCH: usize = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Flow {
@@ -18,20 +22,39 @@ enum Flow {
     Stopping,
 }
 
-impl Runtime {
+pub(super) struct RuntimeLoop {
+    runtime: Runtime,
+    subscribers: Subscribers,
+}
+
+impl RuntimeLoop {
+    pub(super) fn new(runtime: Runtime) -> Self {
+        Self {
+            runtime,
+            subscribers: Subscribers::default(),
+        }
+    }
+
     pub(super) fn run(mut self, input: &Receiver<Input>) {
         let mut next_tick = Instant::now() + TICK_INTERVAL;
-        self.catch_up_kraddies();
+        self.runtime.catch_up_kraddies();
+        self.runtime.sweep_expired_archives();
         self.flush();
+        let mut more = false;
         loop {
-            let wait = next_tick.saturating_duration_since(Instant::now());
+            let wait = if more {
+                Duration::ZERO
+            } else {
+                next_tick.saturating_duration_since(Instant::now())
+            };
             let mut batch = match input.recv_timeout(wait) {
                 Ok(first) => vec![first],
                 Err(RecvTimeoutError::Timeout) => Vec::new(),
                 Err(RecvTimeoutError::Disconnected) => break,
             };
-            batch.extend(input.try_iter());
-            let unread = self.outbox.len();
+            batch.extend(input.try_iter().take(MAX_INPUT_PER_BATCH - 1));
+            more = batch.len() >= MAX_INPUT_PER_BATCH;
+            let unread = self.runtime.outbox.len();
             if Instant::now() >= next_tick {
                 next_tick = Instant::now() + TICK_INTERVAL;
                 batch.push(Input::Tick);
@@ -42,28 +65,85 @@ impl Runtime {
                     flow = Flow::Stopping;
                 }
             }
-            self.terminals.pumped(&mut self.outbox);
-            self.hear_chats();
-            self.keep_chat_resumes();
-            self.follow_workers();
-            self.follow_kraddie_runs();
-            self.follow_variants();
-            self.digest_ended_chats();
-            self.hear_kraddie_events(unread);
-            self.settle_waiters();
-            self.hear_ended_terminals(unread);
-            self.follow_connections(unread);
-            self.settle_cloud_runs();
+            if self.runtime.terminals.pumped(&mut self.runtime.outbox) {
+                more = true;
+            }
+            self.drain_effects(unread);
             self.flush();
             if flow == Flow::Stopping {
                 break;
             }
         }
-        self.terminals.stop();
-        self.stopped.store(true, Ordering::Release);
+        self.runtime.terminals.stop();
+        self.runtime.stopped.store(true, Ordering::Release);
         tracing::info!("runtime stopped");
     }
 
+    fn drain_effects(&mut self, unread: usize) {
+        self.runtime.hear_chats();
+        let mid = self.runtime.outbox.len();
+        let mut effects = EffectQueue::collect(&self.runtime.outbox[unread..mid]);
+        self.runtime
+            .decide_agent_states(effects.take_agents(), mid > unread);
+        self.runtime.keep_chat_resumes();
+        self.runtime.follow_workers();
+        self.runtime.follow_kraddie_runs();
+        self.runtime.follow_variants();
+        self.runtime.digest_ended_chats();
+        effects.extend_from(&self.runtime.outbox[mid..]);
+        self.runtime.hear_kraddie_events(effects.take_apps());
+        self.runtime.settle_waiters();
+        self.runtime
+            .hear_ended_terminals(&effects.take_ended_terminals());
+        self.runtime
+            .follow_connections(effects.take_connected_hosts());
+        self.runtime.settle_cloud_runs();
+    }
+
+    fn apply(&mut self, input: Input) -> Flow {
+        match input {
+            Input::Subscribe {
+                feed,
+                queued,
+                capacity,
+                since: Some(since),
+            } => {
+                self.subscribers
+                    .add_tracked(feed, queued, capacity, Some(since), self.runtime.seq);
+                self.runtime.subscriber_count = self.subscribers.count();
+                Flow::Running
+            }
+            Input::Subscribe {
+                feed,
+                queued,
+                capacity,
+                since: None,
+            } => {
+                let snapshot = self.runtime.snapshot(Scope::Runtime);
+                self.subscribers.join_tracked(
+                    feed,
+                    queued,
+                    capacity,
+                    snapshot,
+                    self.runtime.outbox.len(),
+                );
+                self.runtime.subscriber_count = self.subscribers.count();
+                Flow::Running
+            }
+            other => self.runtime.apply(other),
+        }
+    }
+
+    fn flush(&mut self) {
+        let events = self.runtime.prepare_flush();
+        let runtime = &self.runtime;
+        self.subscribers
+            .publish(&events, || runtime.snapshot(Scope::Runtime));
+        self.runtime.subscriber_count = self.subscribers.count();
+    }
+}
+
+impl Runtime {
     fn apply(&mut self, input: Input) -> Flow {
         match input {
             Input::Command {
@@ -71,19 +151,18 @@ impl Runtime {
                 reply,
                 ..
             } => self.settle(reply),
-            Input::Command { id, command, reply } => {
-                let answer = self.execute(id, command);
+            Input::Command {
+                id,
+                command,
+                reply,
+                answered,
+            } => {
+                let answer = self.execute(id, command, answered);
                 answer_to(reply, answer);
             }
-            Input::Subscribe {
-                feed,
-                since: Some(since),
-            } => self.subscribers.add(feed, Some(since), self.seq),
-            Input::Subscribe { feed, since: None } => {
-                let snapshot = self.snapshot(Scope::Runtime);
-                self.subscribers.join(feed, snapshot, self.outbox.len());
-            }
+            Input::Subscribe { .. } => unreachable!(),
             Input::Snapshot { scope, reply } => answer_to(reply, self.snapshot(scope)),
+            Input::Settings(reply) => answer_to(reply, self.settings.current.clone()),
             Input::Stop => return Flow::Stopping,
             Input::WebhookTested(tested) => self.outbox.push(EventKind::WebhookTested(tested)),
             Input::Tick => self.tick(),
@@ -100,6 +179,9 @@ impl Runtime {
             Input::WatchTerminal { terminal, reply } => {
                 answer_to(reply, self.terminals.watch(&terminal));
             }
+            Input::UnwatchTerminal { terminal, watch } => {
+                self.terminals.unwatch(&terminal, watch);
+            }
             Input::TerminalPalette(palette) => self.terminals.recolor(palette),
             Input::Runner(runner) => self.apply_runner_input(runner),
             Input::MachineChannel {
@@ -112,6 +194,11 @@ impl Runtime {
             }
             Input::JobDone(done) => self.job_done(done),
             Input::SettingsNotSaved(error) => AppSettings::not_saved(error, &mut self.outbox),
+            Input::LayoutNotSaved(error) => self.record_problem(Problem {
+                scope: ProblemScope::Runtime,
+                code: ErrorCode::Unavailable,
+                message: format!("Could not save state.json: {error}"),
+            }),
             Input::KraddieNotSaved(error) => self.outbox.push(EventKind::KraddieNotSaved { error }),
             Input::DigestHeard { chat, reply } => self.digest_heard(&chat, reply),
             Input::Bus(incoming) => self.answer_bus(incoming),
@@ -122,15 +209,17 @@ impl Runtime {
 
     pub(super) fn save_terminal_metas(&mut self, settling: Settling) {
         let environments = &self.environments;
-        let metas = self.terminals.metas(Instant::now(), settling, |terminal| {
-            environments.knows(&terminal.environment)
-        });
+        let metas = self
+            .terminals
+            .metas(self.clock.instant(), settling, |terminal| {
+                environments.knows(&terminal.environment)
+            });
         for (terminal, meta) in metas {
             self.environments.put_meta(terminal, meta, &mut self.outbox);
         }
     }
 
-    fn flush(&mut self) {
+    fn prepare_flush(&mut self) -> Vec<Event> {
         self.save_terminal_metas(Settling::No);
         self.publish_session_events();
         self.environments.flush();
@@ -151,28 +240,6 @@ impl Runtime {
         if let Some(own) = &self.runners.own {
             self.runners.activity.heard(own, &events);
         }
-        let parts = Parts {
-            bus: self.bus.as_ref(),
-            attention: &self.attention,
-            health: &self.health,
-            usage: &self.usage,
-            models: &self.models,
-            environments: &self.environments,
-            terminals: &self.terminals,
-            hosts: &self.hosts,
-            chats: &self.chats,
-            adapters: &self.adapters,
-            opencode: &self.opencode,
-            gateway: &self.gateway,
-            settings: &self.settings,
-            git: &self.git,
-            kraddies: &self.kraddies,
-            runners: &self.runners,
-            buffers: &self.editor,
-            languages: &self.languages,
-        };
-        let seq = self.seq;
-        self.subscribers
-            .publish(&events, || parts.snapshot(seq, Scope::Runtime));
+        events
     }
 }

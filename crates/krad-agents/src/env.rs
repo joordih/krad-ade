@@ -246,6 +246,10 @@ Commands:
   {cli} api info [--show-token]
       Where the agents API listens, found through this terminal or through
       the app's api.json from any other terminal.
+  {cli} integration setup|status|remove [--agent claude|codex|opencode]... [--project] [--dry-run] [--force]
+      Install, check or remove the krad skill that teaches Claude Code, Codex
+      and opencode this guide, for your account or, with --project, for the
+      current repository. It only touches a krad skill it installed itself.
   Add --json to any command for raw JSON output.
 
 Exit codes:

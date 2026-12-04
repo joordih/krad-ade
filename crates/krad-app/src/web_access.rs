@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::awake::{keep_awake_for_agents, KeptAwake};
-use crate::tailnet::tailnet_web_access;
+use crate::tailnet::{tailnet_web_access, CertRenewer};
 
 pub(crate) const WEB_ACCESS_VERB: &str = "web-access";
 const WEB_ACCESS_FOLDER: &str = "runtime";
@@ -46,6 +46,7 @@ struct Serving {
     served: ServedWebAccess,
     address: String,
     _awake: KeptAwake,
+    _renewer: Option<CertRenewer>,
 }
 
 pub(crate) struct AppWebAccess {
@@ -106,10 +107,18 @@ impl AppWebAccess {
                 return Err(error);
             }
         };
+        let renewer = access
+            .tls
+            .as_ref()
+            .zip(access.names.first())
+            .and_then(|(tls, name)| {
+                CertRenewer::start(self.root.clone(), tls.certificate.clone(), name.clone())
+            });
         *self.serving() = Some(Serving {
             address: address_of(access, served.address),
             served,
             _awake: awake,
+            _renewer: renewer,
         });
         Ok(())
     }

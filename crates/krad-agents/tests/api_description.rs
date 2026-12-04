@@ -1,13 +1,20 @@
 use krad_agents::{
-    check_answer, ApiDiscovery, Envelope, ErrorCode, Request, Response, StateReason, TerminalState,
-    API_VERSION, MAILBOX_REMOVED_IN,
+    api_catalog, check_answer, ApiDiscovery, ApiRevision, Envelope, ErrorCode, Request, Response,
+    StateReason, TerminalState, API_MIN_REVISION, API_REVISION, API_VERSION, MAILBOX_REMOVED_IN,
 };
 use krad_domain::AgentState;
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
+use std::path::PathBuf;
 
 const DESCRIPTION: &str = include_str!("../../../sdk/schema/krad-agents-api.json");
+const LOCK_FILE: &str = "../../sdk/schema/krad-agents-api.lock";
+const CATALOG_FILE: &str = "../../sdk/schema/krad-agents-api.catalog.json";
+const WRITE_VAR: &str = "KRAD_AGENTS_API_LOCK";
+const WRITE_VALUE: &str = "write";
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -109,4 +116,85 @@ fn the_deprecated_mailbox_is_described_with_the_answer_old_clients_still_get() -
         assert!(deprecated["responses"][name].is_string(), "{name}");
     }
     Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct DescriptionLock {
+    revision: ApiRevision,
+    sha256: String,
+}
+
+fn lock_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(LOCK_FILE)
+}
+
+fn sha256_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            write!(hex, "{byte:02x}").unwrap_or_default();
+            hex
+        })
+}
+
+fn catalog_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(CATALOG_FILE)
+}
+
+fn generated_catalog() -> serde_json::Result<String> {
+    Ok(format!(
+        "{}\n",
+        serde_json::to_string_pretty(&api_catalog(None))?
+    ))
+}
+
+#[test]
+fn the_published_catalog_is_the_generated_one() -> TestResult {
+    let generated = generated_catalog()?;
+    if std::env::var(WRITE_VAR).as_deref() == Ok(WRITE_VALUE) {
+        std::fs::write(catalog_path(), &generated)?;
+    }
+    assert!(
+        std::fs::read_to_string(catalog_path()).ok() == Some(generated),
+        "the catalog is stale: run `{WRITE_VAR}={WRITE_VALUE} cargo test -p krad-agents --test api_description`"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_description_names_the_revision_the_app_serves() -> TestResult {
+    let api = description()?;
+    assert_eq!(api["revision"], API_REVISION.0);
+    assert_eq!(api["min_revision"], API_MIN_REVISION.0);
+    Ok(())
+}
+
+#[test]
+fn a_changed_description_carries_a_new_revision() -> TestResult {
+    let current = DescriptionLock {
+        revision: API_REVISION,
+        sha256: sha256_hex(&format!("{DESCRIPTION}{}", generated_catalog()?)),
+    };
+    let locked: Option<DescriptionLock> = std::fs::read_to_string(lock_path())
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok());
+    if locked.as_ref() == Some(&current) {
+        return Ok(());
+    }
+    let same_revision = locked
+        .as_ref()
+        .is_some_and(|locked| locked.revision >= current.revision);
+    assert!(
+        !same_revision,
+        "the agents API description changed: raise API_REVISION, then run `{WRITE_VAR}={WRITE_VALUE} cargo test -p krad-agents --test api_description`"
+    );
+    if std::env::var(WRITE_VAR).as_deref() == Ok(WRITE_VALUE) {
+        let pretty = format!("{}\n", serde_json::to_string_pretty(&current)?);
+        std::fs::write(lock_path(), pretty)?;
+        return Ok(());
+    }
+    Err(format!(
+        "the revision lock is stale: run `{WRITE_VAR}={WRITE_VALUE} cargo test -p krad-agents --test api_description`"
+    )
+    .into())
 }

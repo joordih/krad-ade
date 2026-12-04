@@ -1,15 +1,15 @@
 use futures::channel::{mpsc, oneshot};
 use krad_chat::acp::OpenBuffers;
 use krad_chat::OpencodeServer;
-use krad_domain::{EnvironmentName, Host};
+use krad_domain::{EnvironmentName, Host, Settings};
 use krad_protocol::{
-    AgentRef, Command, Hello, Reply, RequestId, RuntimeCommand, RuntimeRun, Scope, Seq, Snapshot,
-    TerminalCommand, Welcome, WriteBy,
+    AgentRef, Answer, Command, Hello, Reply, RequestId, RuntimeCommand, RuntimeRun, Scope, Seq,
+    Snapshot, TerminalCommand, Welcome, WriteBy,
 };
 use krad_session::{AnsiPalette, SearchDirection};
 use krad_store::Secrets;
 use std::hash::{BuildHasher as _, RandomState};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -20,12 +20,15 @@ use crate::hosts::HostLinks;
 use crate::input::Input;
 use crate::launches::LaunchedViews;
 use crate::opencode::OpencodeDirectory;
-use crate::terminals::{Shared, TerminalAction, TerminalLaunch, TerminalView, TerminalWatch};
+use crate::runtime::AnswerSink;
+use crate::terminals::{
+    Shared, TerminalAction, TerminalLaunch, TerminalView, TerminalWatch, WatchId,
+};
 
 mod hosts;
 mod waits;
 
-pub use waits::{EventReceiver, Pending};
+pub use waits::{EventReceiver, Pending, WaitError};
 
 const SUBSCRIBER_BUFFER: usize = 256;
 const BUILD: &str = env!("CARGO_PKG_VERSION");
@@ -103,8 +106,29 @@ impl RuntimeHandle {
 
     pub fn send(&self, id: RequestId, command: Command) -> Pending<Reply> {
         let (reply, answer) = oneshot::channel();
-        self.deliver(Input::Command { id, command, reply });
+        self.deliver(Input::Command {
+            id,
+            command,
+            reply,
+            answered: AnswerSink::none(),
+        });
         Pending(answer)
+    }
+
+    pub fn send_asking(
+        &self,
+        id: RequestId,
+        command: Command,
+    ) -> (Pending<Reply>, Pending<Answer>) {
+        let (reply, reply_rx) = oneshot::channel();
+        let (answer_tx, answer_rx) = oneshot::channel();
+        self.deliver(Input::Command {
+            id,
+            command,
+            reply,
+            answered: AnswerSink::new(Some(answer_tx)),
+        });
+        (Pending(reply_rx), Pending(answer_rx))
     }
 
     pub fn post(&self, command: Command) {
@@ -113,7 +137,12 @@ impl RuntimeHandle {
 
     pub fn post_as(&self, id: RequestId, command: Command) {
         let (reply, _unheard) = oneshot::channel();
-        self.deliver(Input::Command { id, command, reply });
+        self.deliver(Input::Command {
+            id,
+            command,
+            reply,
+            answered: AnswerSink::none(),
+        });
     }
 
     #[must_use]
@@ -131,8 +160,14 @@ impl RuntimeHandle {
 
     fn subscribe_since(&self, since: Option<Seq>) -> EventReceiver {
         let (feed, receiver) = mpsc::channel(SUBSCRIBER_BUFFER);
-        self.deliver(Input::Subscribe { feed, since });
-        EventReceiver(receiver)
+        let queued = Arc::new(AtomicUsize::new(0));
+        self.deliver(Input::Subscribe {
+            feed,
+            queued: Arc::clone(&queued),
+            capacity: SUBSCRIBER_BUFFER,
+            since,
+        });
+        EventReceiver { receiver, queued }
     }
 
     pub fn snapshot(&self, scope: Scope) -> Pending<Snapshot> {
@@ -141,10 +176,24 @@ impl RuntimeHandle {
         Pending(answer)
     }
 
+    pub fn settings(&self) -> Pending<Settings> {
+        let (reply, answer) = oneshot::channel();
+        self.deliver(Input::Settings(reply));
+        Pending(answer)
+    }
+
     pub fn watch_terminal(&self, terminal: AgentRef) -> Pending<Option<TerminalWatch>> {
         let (reply, answer) = oneshot::channel();
         self.deliver(Input::WatchTerminal { terminal, reply });
         Pending(answer)
+    }
+
+    pub fn unwatch_terminal(&self, terminal: AgentRef, watch: WatchId) {
+        self.deliver(Input::UnwatchTerminal { terminal, watch });
+    }
+
+    pub fn tick(&self) {
+        self.deliver(Input::Tick);
     }
 
     pub fn settle(&self) -> Pending<Reply> {

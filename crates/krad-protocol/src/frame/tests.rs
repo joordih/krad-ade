@@ -1,8 +1,17 @@
 use super::*;
+use crate::bus::AgentRef;
 use crate::command::{ErrorCode, RuntimeCommand};
 use crate::event::{Event, EventKind, Scope, Snapshot};
 use crate::ids::Seq;
+use krad_domain::{EnvironmentName, TerminalId};
 use std::io::Cursor;
+
+fn terminal_ref(environment: &str, terminal: u64) -> AgentRef {
+    AgentRef {
+        environment: EnvironmentName::new(environment.to_owned()),
+        terminal: TerminalId(terminal),
+    }
+}
 
 type ExpectedError = fn(&FrameError) -> bool;
 
@@ -60,8 +69,7 @@ fn frames_round_trip_in_order_and_the_stream_ends_cleanly() -> Result<(), FrameE
             kraddies: Box::default(),
             runners: Box::default(),
             hosted: Vec::new(),
-            buffers: Vec::new(),
-            language_servers: Vec::new(),
+            problems: Vec::new(),
         })))),
         Frame::Message(Box::new(Message::Feed(Feed::Event(Event {
             seq: Seq(2),
@@ -70,11 +78,11 @@ fn frames_round_trip_in_order_and_the_stream_ends_cleanly() -> Result<(), FrameE
             },
         })))),
         Frame::Terminal(TerminalBytes {
-            terminal: TerminalId(42),
+            terminal: terminal_ref("main", 42),
             bytes: b"\x1b[31mred\x1b[0m\r\n\xff".to_vec(),
         }),
         Frame::Terminal(TerminalBytes {
-            terminal: TerminalId(0),
+            terminal: terminal_ref("staging", 0),
             bytes: Vec::new(),
         }),
     ];
@@ -92,10 +100,11 @@ fn a_message_frame_carries_json() -> Result<(), FrameError> {
         "0.3.3",
     ))))])?;
     assert_eq!(bytes[LENGTH_BYTES], FrameKind::Message as u8);
-    assert_eq!(
-        &bytes[LENGTH_BYTES + 1..],
-        br#"{"type":"hello","protocol":1,"build":"0.3.3"}"#
+    let expected = format!(
+        r#"{{"type":"hello","protocol":1,"revision":{},"build":"0.3.3"}}"#,
+        crate::ProtocolRevision::CURRENT.0
     );
+    assert_eq!(&bytes[LENGTH_BYTES + 1..], expected.as_bytes());
     Ok(())
 }
 
@@ -114,7 +123,7 @@ fn a_message_from_a_newer_peer_reads_as_unknown() -> Result<(), FrameError> {
 #[test]
 fn a_stream_cut_inside_the_length_or_the_body_is_truncated() -> Result<(), FrameError> {
     let whole = encoded(&[Frame::Terminal(TerminalBytes {
-        terminal: TerminalId(1),
+        terminal: terminal_ref("main", 1),
         bytes: b"abc".to_vec(),
     })])?;
     for cut in [2, LENGTH_BYTES, whole.len() - 1] {
@@ -159,13 +168,29 @@ fn a_runner_terminal_frame_round_trips_with_its_runner() -> Result<(), FrameErro
     let frame = Frame::RunnerTerminal {
         runner: CloudRunnerId(3),
         bytes: TerminalBytes {
-            terminal: TerminalId(9),
+            terminal: terminal_ref("runner", 9),
             bytes: b"ls\r\n".to_vec(),
         },
     };
     let mut written = Vec::new();
     write_frame(&mut written, &frame)?;
     assert_eq!(read_frame(&mut written.as_slice())?, Some(frame));
+    Ok(())
+}
+
+#[test]
+fn terminal_frames_keep_identical_ids_apart_by_environment() -> Result<(), FrameError> {
+    let alpha = Frame::Terminal(TerminalBytes {
+        terminal: terminal_ref("alpha", 1),
+        bytes: b"from-alpha".to_vec(),
+    });
+    let beta = Frame::Terminal(TerminalBytes {
+        terminal: terminal_ref("beta", 1),
+        bytes: b"from-beta".to_vec(),
+    });
+    let mut input = Cursor::new(encoded(&[alpha.clone(), beta.clone()])?);
+    assert_eq!(read_frame(&mut input)?, Some(alpha));
+    assert_eq!(read_frame(&mut input)?, Some(beta));
     Ok(())
 }
 

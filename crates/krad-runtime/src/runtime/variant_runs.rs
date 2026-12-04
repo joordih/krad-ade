@@ -7,7 +7,6 @@ use krad_domain::{
 use krad_protocol::{ErrorCode, Reply, VariantAct, VariantCommand};
 use krad_repo::add_worktree;
 use std::path::Path;
-use std::time::SystemTime;
 
 use super::working::agent;
 use super::{refused, Runtime, UNSUPPORTED_COMMAND};
@@ -80,7 +79,7 @@ impl Runtime {
             environment,
             |runs| {
                 started = runs
-                    .start(group, repo_root.clone(), order, SystemTime::now())
+                    .start(group, repo_root.clone(), order, self.clock.wall())
                     .map_err(|error| error.to_string());
                 started.is_ok()
             },
@@ -201,7 +200,7 @@ impl Runtime {
                 group,
             },
             terminal,
-            at: SystemTime::now(),
+            at: self.clock.wall(),
         };
         self.apply_variant_event(environment, (launch.run, launch.variant), event);
     }

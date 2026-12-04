@@ -24,13 +24,6 @@ pub(crate) struct FolderWatches {
     watched: HashMap<Folder, Watched>,
 }
 
-fn refused(code: ErrorCode, message: &str) -> Reply {
-    Reply::Refused {
-        code,
-        message: message.to_owned(),
-    }
-}
-
 impl FolderWatches {
     pub(crate) fn watch(&mut self, folder: Folder, now: Instant) -> Reply {
         if let Some(watched) = self.watched.get_mut(&folder) {
@@ -40,7 +33,7 @@ impl FolderWatches {
             return Reply::Accepted;
         }
         if self.watched.len() >= MAX_WATCHED {
-            return refused(ErrorCode::Busy, TOO_MANY);
+            return Reply::refused(ErrorCode::Busy, TOO_MANY);
         }
         self.watched.insert(
             folder,
@@ -56,7 +49,7 @@ impl FolderWatches {
 
     pub(crate) fn unwatch(&mut self, folder: &Folder) -> Reply {
         let Some(watched) = self.watched.get_mut(folder) else {
-            return refused(ErrorCode::NotFound, NOT_WATCHED);
+            return Reply::refused(ErrorCode::NotFound, NOT_WATCHED);
         };
         watched.watchers -= 1;
         if watched.watchers == 0 {

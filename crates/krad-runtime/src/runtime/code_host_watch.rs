@@ -1,6 +1,5 @@
 use krad_domain::{AutomationEvent, CodeHostTrigger, CodeHostWake};
 use krad_gitlab::GitlabConfig;
-use std::time::Instant;
 
 use super::Runtime;
 use crate::code_hosts::{observe, Observed, WatchTarget};
@@ -11,7 +10,7 @@ impl Runtime {
         let wanted = self.code_hosts.asked
             || self.events.wants_code_host()
             || self.kraddies.want_code_host();
-        if !self.code_hosts.due(Instant::now(), wanted) {
+        if !self.code_hosts.due(self.clock.instant(), wanted) {
             return;
         }
         let targets: Vec<WatchTarget> = self

@@ -1,18 +1,24 @@
-mod examples;
+use crate::catalog::examples;
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use crate::command::{Command, ErrorCode, Reply};
 use crate::event::{Feed, Scope};
-use crate::frame::{FrameKind, Message, LENGTH_BYTES, MAX_FRAME_BYTES, TERMINAL_ID_BYTES};
-use crate::ids::ProtocolVersion;
+use crate::frame::{
+    FrameKind, Message, ENV_LEN_BYTES, LENGTH_BYTES, MAX_FRAME_BYTES, RUNNER_ID_BYTES,
+    TERMINAL_ID_BYTES,
+};
+use crate::ids::{ProtocolRevision, ProtocolVersion};
+use sha2::{Digest, Sha256};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const SCHEMA_FILE: &str = "../../sdk/schema/krad-runtime-protocol.json";
+const LOCK_FILE: &str = "../../sdk/schema/krad-runtime-protocol.lock";
 const WRITE_VAR: &str = "KRAD_PROTOCOL_SCHEMA";
 const WRITE_VALUE: &str = "write";
 
@@ -29,7 +35,7 @@ const ERROR_CODES: [ErrorCode; 8] = [
 
 const SCOPES: [Scope; 1] = [Scope::Runtime];
 
-const AREAS: [&str; 30] = [
+const AREAS: [&str; 32] = [
     "runtime",
     "bus",
     "events",
@@ -58,8 +64,10 @@ const AREAS: [&str; 30] = [
     "cloud",
     "repo",
     "file",
-    "editor",
-    "language",
+    "target",
+    "prompt",
+    "client",
+    "integration",
 ];
 
 const fn listed_code(code: ErrorCode) -> bool {
@@ -106,8 +114,10 @@ const fn area(command: &Command) -> Option<&'static str> {
         Command::Cloud(_) => "cloud",
         Command::Repo(_) => "repo",
         Command::File(_) => "file",
-        Command::Editor(_) => "editor",
-        Command::Language(_) => "language",
+        Command::Target(_) => "target",
+        Command::Prompt(_) => "prompt",
+        Command::Client(_) => "client",
+        Command::Integration(_) => "integration",
         Command::Unknown => return None,
     })
 }
@@ -149,6 +159,8 @@ fn description() -> Result<Value, Box<dyn std::error::Error>> {
     Ok(json!({
         "title": "Krad ADE runtime protocol",
         "protocol_version": ProtocolVersion::CURRENT,
+        "revision": ProtocolRevision::CURRENT,
+        "min_revision": ProtocolRevision::MIN,
         "versioning": examples::VERSIONING,
         "transport": examples::TRANSPORT,
         "frames": {
@@ -158,9 +170,13 @@ fn description() -> Result<Value, Box<dyn std::error::Error>> {
             "kinds": {
                 "message": FrameKind::Message as u8,
                 "terminal": FrameKind::Terminal as u8,
+                "runner_terminal": FrameKind::RunnerTerminal as u8,
             },
             "message": "the kind byte, then one message as UTF-8 JSON",
-            "terminal": "the kind byte, the terminal id as a big-endian u64, then the raw bytes",
+            "terminal": "the kind byte, big-endian u16 environment length, UTF-8 environment name, big-endian u64 terminal id, then the raw bytes",
+            "runner_terminal": "the kind byte, big-endian u64 runner id, then the terminal payload",
+            "env_length_bytes": ENV_LEN_BYTES,
+            "runner_id_bytes": RUNNER_ID_BYTES,
             "terminal_id_bytes": TERMINAL_ID_BYTES,
         },
         "handshake": examples::HANDSHAKE,
@@ -169,7 +185,7 @@ fn description() -> Result<Value, Box<dyn std::error::Error>> {
         "paths": examples::PATHS,
         "error_codes": names(&ERROR_CODES)?,
         "scopes": names(&SCOPES)?,
-        "command_areas": AREAS,
+        "command_areas": AREAS.as_slice(),
         "messages": canonical_map::<Message>(examples::messages())?,
         "commands": canonical_map::<Command>(examples::commands())?,
         "events": canonical_map::<Feed>(examples::events())?,
@@ -215,10 +231,80 @@ fn the_published_description_is_the_generated_one() -> TestResult {
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+struct DescriptionLock {
+    revision: ProtocolRevision,
+    sha256: String,
+}
+
+fn lock_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(LOCK_FILE)
+}
+
+fn keys_sorted(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<(String, Value)> = map.into_iter().collect();
+            entries.sort_by(|(left, _), (right, _)| left.cmp(right));
+            Value::Object(
+                entries
+                    .into_iter()
+                    .map(|(key, value)| (key, keys_sorted(value)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(keys_sorted).collect()),
+        other => other,
+    }
+}
+
+fn sha256_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            write!(hex, "{byte:02x}").unwrap_or_default();
+            hex
+        })
+}
+
+#[test]
+fn a_changed_description_carries_a_new_revision() -> TestResult {
+    let current = DescriptionLock {
+        revision: ProtocolRevision::CURRENT,
+        sha256: sha256_hex(&format!(
+            "{}\n",
+            serde_json::to_string_pretty(&keys_sorted(description()?))?
+        )),
+    };
+    let locked: Option<DescriptionLock> = std::fs::read_to_string(lock_path())
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok());
+    if locked.as_ref() == Some(&current) {
+        return Ok(());
+    }
+    let same_revision = locked
+        .as_ref()
+        .is_some_and(|locked| locked.revision >= current.revision);
+    assert!(
+        !same_revision,
+        "the runtime protocol changed: raise ProtocolRevision::CURRENT, then run `{WRITE_VAR}={WRITE_VALUE} cargo test -p krad-protocol schema`"
+    );
+    if std::env::var(WRITE_VAR).as_deref() == Ok(WRITE_VALUE) {
+        let pretty = format!("{}\n", serde_json::to_string_pretty(&current)?);
+        std::fs::write(lock_path(), pretty)?;
+        return Ok(());
+    }
+    Err(format!(
+        "the revision lock is stale: run `{WRITE_VAR}={WRITE_VALUE} cargo test -p krad-protocol schema`"
+    )
+    .into())
+}
+
 #[test]
 fn every_example_reads_and_writes_back_as_itself() -> TestResult {
     let api = published()?;
     assert_eq!(api["protocol_version"], ProtocolVersion::CURRENT.0);
+    assert_eq!(api["revision"], ProtocolRevision::CURRENT.0);
     entries(&api["messages"]).try_for_each(exact::<Message>)?;
     entries(&api["commands"]).try_for_each(exact::<Command>)?;
     entries(&api["events"]).try_for_each(exact::<Feed>)?;

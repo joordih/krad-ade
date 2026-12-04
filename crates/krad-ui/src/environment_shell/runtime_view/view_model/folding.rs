@@ -56,10 +56,19 @@ impl ViewModel {
         }
         let git_moved = self.git.replace(take(&mut snapshot.git));
         self.kraddies.replace(&snapshot.kraddies);
-        Rc::make_mut(&mut self.chats).replace(&snapshot.chats);
+        Rc::make_mut(&mut self.chats).replace(snapshot.chats.iter().cloned());
         let prompts = take(&mut snapshot.hosts.prompts);
         let moves = self.hosts.replace(&snapshot.hosts.hosts, prompts);
+        self.hosts.replace_asked(take(&mut snapshot.hosts.asked));
         self.news.areas.extend(Area::ALL);
+        for problem in take(&mut snapshot.problems) {
+            if self
+                .shown_problems
+                .insert((problem.code, problem.message.clone()))
+            {
+                self.heard(Heard::Event(EventKind::Problem(problem)));
+            }
+        }
         self.heard(Heard::Snapshot {
             snapshot: Box::new(snapshot),
             moves,
@@ -89,9 +98,6 @@ impl ViewModel {
 
     pub(in crate::environment_shell) fn fold_event(&mut self, kind: EventKind) {
         let area = match kind {
-            EventKind::Answered { request, answer } => {
-                return self.waiters.answered(request, *answer);
-            }
             EventKind::AttentionLeft { target } => {
                 self.attention.left(&target);
                 Area::Attention
@@ -229,6 +235,15 @@ impl ViewModel {
             }
             EventKind::HostPromptSettled { prompt } => {
                 self.hosts.prompt_settled(prompt);
+                Area::Hosts
+            }
+            EventKind::PromptRaised(pending) => {
+                self.hosts.asked(*pending);
+                Area::Hosts
+            }
+            EventKind::PromptEnded(ended) => {
+                self.hosts.ask_ended(ended.prompt);
+                self.heard(Heard::Event(EventKind::PromptEnded(ended)));
                 Area::Hosts
             }
             kind => return self.fold_read_copies(kind),

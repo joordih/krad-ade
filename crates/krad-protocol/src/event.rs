@@ -1,17 +1,16 @@
 use krad_domain::{
-    AgentPreset, AgentState, AttentionTarget, BufferVersion, ChatImage, ChatMessage, CloudRunnerId,
+    AgentPreset, AgentState, AttentionTarget, ChatImage, ChatMessage, CloudRunnerId,
     EnvironmentChange, EnvironmentData, EnvironmentName, EventRecord, GitObjectId, Host, KraddieId,
     RewindPoint, Settings, UsageReport,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::answers::Answer;
 use crate::app_events::WebhookTest;
 use crate::attention::{AttentionNotice, AttentionSnapshot};
 use crate::bus::{AgentRef, AskId, AskSettlement, BusSnapshot, PendingAsk, StatusReport};
 use crate::chats::{ChatAsk, ChatAskId, ChatState, ChatSummary};
+use crate::clients::PerformRequested;
 use crate::cloud::{CloudDraftId, CloudNews, CloudOpened};
-use crate::editor::{BufferEdited, BufferId, BufferNotOpened, OpenedBuffer};
 use crate::environments::SpendingCrossed;
 use crate::files::FolderChanged;
 use crate::files::UploadShown;
@@ -25,16 +24,19 @@ use crate::hosts::{
 };
 use crate::ids::{RequestId, Seq};
 use crate::kraddies::{KraddieState, KraddiesSnapshot, OwnedDigests};
-use crate::language::{FileDiagnostics, ServerShown};
+use crate::language::FileDiagnostics;
 use crate::launches::TerminalLaunched;
 use crate::models::{AcpOffers, ListedModels, ModelsOrigin, ModelsSnapshot};
 use crate::opencode::{OpencodeShown, OpencodeSnapshot};
 use crate::problems::Problem;
+use crate::prompts::{PendingPrompt, PromptEnded};
 use crate::review::{CodeHostLogin, ReviewAnswered};
 use crate::runners::{
     RunnerBusShown, RunnerLogins, RunnerNotice, RunnerRemoved, RunnerShown, RunnersSnapshot,
 };
-use crate::terminals::{TerminalClassified, TerminalSummary};
+use crate::terminals::{
+    AgentStateChanged, TerminalClassified, TerminalProgramStatus, TerminalSummary,
+};
 use crate::usage::{UsageShown, UsageSnapshot};
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -116,6 +118,11 @@ pub enum EventKind {
     TerminalEnded(TerminalSummary),
     TerminalLaunched(TerminalLaunched),
     TerminalClassified(TerminalClassified),
+    AgentStateChanged(AgentStateChanged),
+    TerminalProgramStatus(TerminalProgramStatus),
+    PromptRaised(Box<PendingPrompt>),
+    PromptEnded(PromptEnded),
+    PerformRequested(PerformRequested),
     HostChanged {
         environment: EnvironmentName,
         state: HostState,
@@ -194,23 +201,8 @@ pub enum EventKind {
         image: ChatImage,
     },
     Problem(Problem),
-    BufferOpened(Box<OpenedBuffer>),
-    BufferEdited(Box<BufferEdited>),
-    BufferSaved {
-        buffer: BufferId,
-        version: BufferVersion,
-    },
-    BufferClosed {
-        buffer: BufferId,
-    },
-    BufferNotOpened(Box<BufferNotOpened>),
     FolderChanged(Box<FolderChanged>),
     Diagnostics(Box<FileDiagnostics>),
-    LanguageServer(Box<ServerShown>),
-    Answered {
-        request: RequestId,
-        answer: Box<Answer>,
-    },
     UploadProgress(UploadShown),
     GitRead(GitRead),
     GitFinished(GitFinished),
@@ -297,10 +289,8 @@ pub struct Snapshot {
     pub runners: Box<RunnersSnapshot>,
     #[serde(default)]
     pub hosted: Vec<HostedSummary>,
-    #[serde(default)]
-    pub buffers: Vec<OpenedBuffer>,
-    #[serde(default)]
-    pub language_servers: Vec<ServerShown>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<Problem>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -379,8 +369,7 @@ mod tests {
                 kraddies: Box::default(),
                 runners: Box::default(),
                 hosted: Vec::new(),
-                buffers: Vec::new(),
-                language_servers: Vec::new(),
+                problems: Vec::new(),
             }),
             Feed::Event(Event {
                 seq: Seq(3),

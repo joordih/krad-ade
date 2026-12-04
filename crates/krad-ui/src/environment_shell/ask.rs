@@ -9,8 +9,8 @@ mod worker;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::{AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
 use krad_domain::{
-    AcpPermissionKind, AcpPermissionOption, AgentState, AskAnswer, AskKind, AskOutcome, AskVerdict,
-    ChatEntry, PermissionMode, Question, TerminalId, ToolDecision,
+    AcpPermissionKind, AcpPermissionOption, AskAnswer, AskKind, AskOutcome, AskVerdict, ChatEntry,
+    PermissionMode, Question, TerminalId, ToolDecision,
 };
 
 use krad_protocol::ChatCommand;
@@ -269,15 +269,6 @@ impl EnvironmentShell {
         }
         if !answered_elsewhere {
             self.record_ask(owner, outcome(&kind, verdict(&kind, answer)));
-        }
-        let waits = self.ask_queue(owner).is_some_and(|queue| !queue.is_empty());
-        let state = if waits {
-            AgentState::WaitingForInput
-        } else {
-            AgentState::Working
-        };
-        if let Some(env) = self.shown_here() {
-            self.set_agent_state(&env, owner, state, cx);
         }
         cx.notify();
     }

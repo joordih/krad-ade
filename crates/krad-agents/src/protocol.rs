@@ -9,6 +9,8 @@ const REDACTED: &str = "[REDACTED]";
 pub fn current_api_info() -> ApiInfo {
     ApiInfo {
         api_version: API_VERSION,
+        revision: API_REVISION,
+        min_revision: API_MIN_REVISION,
         build: krad_host::HOST_CLI_BUILD.to_owned(),
         pid: Some(std::process::id()),
     }
@@ -52,6 +54,8 @@ impl fmt::Debug for BusToken {
 pub struct Envelope {
     #[serde(default)]
     pub api_version: ApiVersion,
+    #[serde(default, skip_serializing_if = "ApiRevision::is_unset")]
+    pub api_revision: ApiRevision,
     pub token: BusToken,
     pub from: Caller,
     pub request: Request,

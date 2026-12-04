@@ -1,7 +1,6 @@
 use krad_protocol::{ErrorCode, FileAsk, FileCommand, Reply, RequestId};
-use std::time::Instant;
 
-use super::{refused, Runtime};
+use super::{refused, AnswerSink, Runtime};
 use crate::environments::UNKNOWN_ENVIRONMENT;
 use crate::file_asks::{self, upload};
 use crate::folder_watch::Folder;
@@ -10,12 +9,17 @@ use crate::jobs::JobDone;
 const UNKNOWN_UPLOAD: &str = "no upload is running with this request";
 
 impl Runtime {
-    pub(super) fn execute_file(&mut self, id: RequestId, command: FileCommand) -> Reply {
+    pub(super) fn execute_file(
+        &mut self,
+        id: RequestId,
+        command: FileCommand,
+        sink: AnswerSink,
+    ) -> Reply {
         match command.ask {
             FileAsk::Watch { dir } => {
                 return self
                     .folders
-                    .watch((command.environment, dir), Instant::now());
+                    .watch((command.environment, dir), self.clock.instant());
             }
             FileAsk::Unwatch { dir } => return self.folders.unwatch(&(command.environment, dir)),
             _ => {}
@@ -38,12 +42,13 @@ impl Runtime {
         } = command.ask
         else {
             let ask = command.ask;
-            return self.answer_in_job(id, move || file_asks::answer(&link, ask));
+            return self.answer_in_job(sink, move || file_asks::answer(&link, ask));
         };
         let progress = self.uploads.start(id);
         let started = self.jobs.run(move || JobDone::Uploaded {
             request: id,
             answer: Box::new(upload(&link, (&dir, &sources), existing, &progress)),
+            sink,
         });
         match started {
             Ok(()) => Reply::Accepted,
@@ -57,10 +62,14 @@ impl Runtime {
 
 impl Runtime {
     pub(super) fn tick_folders(&mut self) {
-        for folder in self.folders.due(Instant::now()) {
+        for folder in self.folders.due(self.clock.instant()) {
             let Some(host) = self.environments.host_of(&folder.0) else {
-                self.folders
-                    .listed(folder, Ok(Vec::new()), Instant::now(), &mut self.outbox);
+                self.folders.listed(
+                    folder,
+                    Ok(Vec::new()),
+                    self.clock.instant(),
+                    &mut self.outbox,
+                );
                 continue;
             };
             let link = self.hosts.link(&host);
@@ -75,8 +84,12 @@ impl Runtime {
             });
             if let Err(error) = started {
                 tracing::debug!(%error, "a watched folder was not listed");
-                self.folders
-                    .listed(folder, Ok(Vec::new()), Instant::now(), &mut self.outbox);
+                self.folders.listed(
+                    folder,
+                    Ok(Vec::new()),
+                    self.clock.instant(),
+                    &mut self.outbox,
+                );
             }
         }
     }
@@ -86,6 +99,6 @@ impl Runtime {
         (folder, listed): (Folder, Result<Vec<krad_domain::DirEntry>, String>),
     ) {
         self.folders
-            .listed(folder, listed, Instant::now(), &mut self.outbox);
+            .listed(folder, listed, self.clock.instant(), &mut self.outbox);
     }
 }

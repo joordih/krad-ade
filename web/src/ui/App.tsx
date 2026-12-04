@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import type { AttentionTarget } from "../protocol/AttentionTarget";
 import { RuntimeClient } from "../runtime/client";
 import { registerWorker } from "../runtime/push";
-import { selectSessionCommand } from "../state/commands/sessions";
 import { nextJump, reachableSpots } from "../state/jump";
 import { environmentNames, placedSession, sessionNodes, shownNode, type SessionPlace } from "../state/sessions";
 import { AppStore, LOCAL, useApp, type RuntimeKey } from "../state/store";
 import { Pairing } from "./pairing/Pairing";
+import { PromptCard } from "./prompts/PromptCard";
 import { sendCommand, warn } from "./primitives/send";
 import { SessionArea } from "./session/SessionArea";
 import { pairingCodeFromHash } from "./shell/address";
@@ -17,6 +17,7 @@ import { Sidebar } from "./sidebar/Sidebar";
 const BUILD = `krad-web-${__KRAD_WEB_VERSION__}`;
 const CONNECTING = "Connecting…";
 const RECONNECTING = "Reconnecting…";
+const INCOMPATIBLE = "This web client and the runtime cannot work together. Update Krad ADE and reload this page.";
 
 export function App() {
   const store = useMemo(() => new AppStore(new RuntimeClient({ build: BUILD })), []);
@@ -44,7 +45,23 @@ export function App() {
     return found && shownNode(sessionNodes(found.environment, found.session), found.session, picked);
   }, [selected, picked, state]);
 
+  useEffect(() => {
+    if (!selected || shown?.state !== "Done") return;
+    sendCommand(store, selected.runtime, {
+      area: "terminal",
+      verb: "seen",
+      terminal: { environment: selected.environment, terminal: shown.id },
+    });
+  }, [selected, shown, store]);
+
   const status = state.status;
+  if (status.status === "incompatible") {
+    return (
+      <div className="empty">
+        {INCOMPATIBLE} {status.message}
+      </div>
+    );
+  }
   if (status.status === "refused" || pairingCodeFromHash(location.hash) !== undefined) {
     return <Pairing refused={status.status === "refused" ? status.message : undefined} />;
   }
@@ -57,7 +74,13 @@ export function App() {
 
   function open(next: SessionPlace | undefined, terminal?: number) {
     setPicked(terminal);
-    if (next) sendCommand(store, next.runtime, selectSessionCommand(next.environment, next.session));
+    if (next) {
+      sendCommand(store, next.runtime, {
+        area: "session",
+        environment: next.environment,
+        edit: { verb: "select", session: next.session },
+      });
+    }
     setSelected(next);
   }
 
@@ -105,6 +128,32 @@ export function App() {
         onBack={() => open(undefined)}
         wide={wide}
       />
+      <div className="prompt-overlay">
+        {Object.entries(state.views).map(([runtime, view]) => (
+          <PromptCard
+            key={runtime}
+            prompts={view.prompts}
+            send={(command) => sendCommand(store, runtime as RuntimeKey, command)}
+          />
+        ))}
+      </div>
+      {state.notices.length > 0 && (
+        <div className="notice-stack" aria-live="polite">
+          {state.notices.map((notice) => (
+            <div key={notice.id} className="notice" role="status">
+              <span className="notice-text">{notice.message}</span>
+              <button
+                type="button"
+                className="notice-dismiss"
+                aria-label="Dismiss"
+                onClick={() => store.dismissNotice(notice.id)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

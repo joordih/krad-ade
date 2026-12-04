@@ -25,6 +25,46 @@
   padding: var(--krad-space-1) var(--krad-space-2);
 }
 
+.notice-stack {
+  position: fixed;
+  right: var(--krad-space-4);
+  bottom: var(--krad-space-4);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: var(--krad-space-2);
+  max-width: min(360px, calc(100vw - var(--krad-space-4) * 2));
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--krad-space-2);
+  padding: var(--krad-space-2) var(--krad-space-3);
+  border-radius: var(--krad-radius-md);
+  background: var(--krad-bg-elevated, var(--krad-bg-surface));
+  color: var(--krad-text-primary);
+  border: var(--krad-web-hairline) solid var(--krad-border-danger, var(--krad-border-default));
+  box-shadow: var(--krad-shadow-card);
+  font-size: var(--krad-text-sm);
+}
+
+.notice-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.notice-dismiss {
+  background: none;
+  border: none;
+  color: var(--krad-text-muted);
+  cursor: pointer;
+  font-size: var(--krad-text-md);
+  line-height: 1;
+  padding: 0 var(--krad-space-1);
+}
+
 @media (max-width: 899px) {
   .shell {
     padding: 0;

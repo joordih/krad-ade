@@ -3,5 +3,6 @@ import type { EnvironmentHost } from "./EnvironmentHost";
 import type { HostPrompt } from "./HostPrompt";
 import type { KeptAdapter } from "./KeptAdapter";
 import type { LocalAgents } from "./LocalAgents";
+import type { PendingPrompt } from "./PendingPrompt";
 
-export type HostsSnapshot = { hosts: Array<EnvironmentHost>, prompts: Array<HostPrompt>, local: Array<LocalAgents>, adapters: Array<KeptAdapter>, };
+export type HostsSnapshot = { hosts: Array<EnvironmentHost>, prompts: Array<HostPrompt>, local: Array<LocalAgents>, adapters: Array<KeptAdapter>, asked?: Array<PendingPrompt>, };

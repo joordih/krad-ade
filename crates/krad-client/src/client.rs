@@ -2,8 +2,8 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use krad_protocol::{
-    AgentRef, Command, DelegatedRequest, ErrorCode, Feed, Hello, Reply, RequestId, Scope, Seq,
-    Snapshot, Welcome,
+    AgentRef, Answer as ProtocolAnswer, Command, DelegatedRequest, ErrorCode, Feed, Hello, Reply,
+    RequestId, Scope, Seq, Snapshot, TerminalCommand, Welcome,
 };
 
 pub type Answer<T> = BoxFuture<'static, Result<T, ClientError>>;
@@ -42,6 +42,8 @@ pub trait RuntimeClient: Send + Sync {
 
     fn send_as(&self, id: RequestId, command: Command) -> Answer<Reply>;
 
+    fn ask_as(&self, id: RequestId, command: Command) -> Answer<ProtocolAnswer>;
+
     fn subscribe(&self, since: Option<Seq>) -> Feeds;
 
     fn snapshot(&self, scope: Scope) -> Answer<Snapshot>;
@@ -50,12 +52,20 @@ pub trait RuntimeClient: Send + Sync {
         self.send_as(self.next_request(), command)
     }
 
+    fn ask(&self, command: Command) -> Answer<ProtocolAnswer> {
+        self.ask_as(self.next_request(), command)
+    }
+
     fn post(&self, command: Command) {
         self.post_as(self.next_request(), command);
     }
 
     fn post_as(&self, id: RequestId, command: Command) {
         drop(self.send_as(id, command));
+    }
+
+    fn unwatch_terminal(&self, terminal: AgentRef) -> Answer<Reply> {
+        self.send(Command::Terminal(TerminalCommand::Unwatch { terminal }))
     }
 
     fn watch_terminal(&self, _terminal: AgentRef) -> (Answer<Reply>, TerminalBytesFeed) {

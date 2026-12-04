@@ -1,18 +1,20 @@
-use krad_domain::EnvironmentName;
-use krad_domain::{AgentPreset, AttentionKind, AttentionTarget, Host, ModelOffer, Sight};
+use krad_domain::{
+    AgentPreset, AttentionKind, AttentionTarget, EnvironmentName, Host, ModelOffer, NodeEdit,
+    NodeField, Sight,
+};
 use krad_protocol::{
     AgentRef, Answer, AttentionCommand, ChatCommand, ErrorCode, EventKind, ModelsCommand, Reply,
-    RequestId, UsageCommand,
+    UsageCommand,
 };
 use std::path::PathBuf;
 
-use super::{refused, Runtime};
+use super::{refused, AnswerSink, Runtime};
 use crate::chats::{
     ChatCheckpoint, ChatEarlier, ChatEffect, ChatOpening, ChatStart, ChatWork, Chats, FilesIndexed,
     LaunchFacts,
 };
 use crate::chats::{MentionQuery, UNKNOWN_CHAT};
-use crate::environments::UNKNOWN_ENVIRONMENT;
+use crate::environments::{UsageRecord, UNKNOWN_ENVIRONMENT};
 use crate::input::Input;
 use crate::opencode::{OpencodeListed, OpencodeStarted};
 
@@ -66,7 +68,7 @@ impl Runtime {
         self.with_chat_work(|chats, work| chats.open(chat, start, work));
     }
 
-    pub(super) fn execute_chat(&mut self, id: RequestId, command: ChatCommand) -> Option<Reply> {
+    pub(super) fn execute_chat(&mut self, command: ChatCommand, sink: AnswerSink) -> Option<Reply> {
         match command {
             ChatCommand::Open { chat, start } => {
                 self.open_chat(&chat, ChatStart::from(*start));
@@ -81,29 +83,21 @@ impl Runtime {
                 chat,
                 before,
                 count,
-            } => Some(self.answer_chat_page(id, &chat, (before, count))),
+            } => Some(self.answer_chat_page(&chat, (before, count), sink)),
             ChatCommand::Mentions {
                 environment,
                 root,
                 query,
                 limit,
-            } => Some(self.ask_mentions(
-                &environment,
-                root,
-                MentionQuery {
-                    request: id,
-                    query,
-                    limit,
-                },
-            )),
+            } => Some(self.ask_mentions(&environment, root, MentionQuery { query, limit, sink })),
             ChatCommand::Transcript { environment, ask } => {
-                Some(self.ask_transcript(id, &environment, ask))
+                Some(self.ask_transcript(&environment, ask, sink))
             }
             ChatCommand::Subagents { environment, ask } => {
-                Some(self.ask_subagents(id, &environment, ask))
+                Some(self.ask_subagents(&environment, ask, sink))
             }
             ChatCommand::History { environment, ask } => {
-                Some(self.ask_history(id, &environment, ask))
+                Some(self.ask_history(&environment, ask, sink))
             }
             ChatCommand::ForgetMentions => {
                 self.chats.mentions.forget();
@@ -115,7 +109,7 @@ impl Runtime {
                 self.chats.forget_transcript(&chat);
                 Some(Reply::Accepted)
             }
-            ChatCommand::ReadImage { image } => Some(self.read_chat_image(id, image)),
+            ChatCommand::ReadImage { image } => Some(self.read_chat_image(image, sink)),
             command => self.with_chat_work(|chats, work| chats.execute(command, work)),
         }
     }
@@ -141,24 +135,19 @@ impl Runtime {
     }
 
     pub(super) fn files_indexed(&mut self, indexed: FilesIndexed) {
-        self.chats
-            .mentions
-            .indexed(indexed, std::time::Instant::now(), &mut self.outbox);
+        self.chats.mentions.indexed(indexed, self.clock.instant());
     }
 
     fn answer_chat_page(
         &mut self,
-        request: RequestId,
         chat: &AgentRef,
         (before, count): (usize, usize),
+        sink: AnswerSink,
     ) -> Reply {
         let Some(page) = self.chats.page(chat, before, count) else {
             return refused(ErrorCode::NotFound, UNKNOWN_CHAT);
         };
-        self.outbox.push(EventKind::Answered {
-            request,
-            answer: Box::new(Answer::ChatPage(page)),
-        });
+        sink.deliver(Answer::ChatPage(page));
         Reply::Accepted
     }
 
@@ -172,9 +161,7 @@ impl Runtime {
             return refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT);
         };
         let link = self.hosts.link(&host);
-        self.chats
-            .mentions
-            .ask((link, root), query, (&self.jobs, &mut self.outbox));
+        self.chats.mentions.ask((link, root), query, &self.jobs);
         Reply::Accepted
     }
 
@@ -228,6 +215,41 @@ impl Runtime {
             ChatEffect::McpTrust { folder, trust } => {
                 self.settings
                     .trust_mcp_project(&folder, trust, &mut self.outbox);
+                return;
+            }
+            ChatEffect::Spent { chat, report } => {
+                self.environments.record_usage(
+                    chat.environment,
+                    &UsageRecord {
+                        chat: chat.terminal,
+                        report,
+                        spending: self.settings.current.spending.clone(),
+                    },
+                    None,
+                    &mut self.outbox,
+                );
+                return;
+            }
+            ChatEffect::Checkpointed {
+                chat,
+                point,
+                checkpoint,
+            } => {
+                let Some(mut checkpoints) = self
+                    .environments
+                    .data(&chat.environment)
+                    .and_then(|data| data.nodes.iter().find(|node| node.id == chat.terminal))
+                    .map(|node| node.checkpoints.clone())
+                else {
+                    return;
+                };
+                checkpoints.record(point, checkpoint);
+                let edit = NodeEdit::Set {
+                    terminal: chat.terminal,
+                    field: NodeField::Checkpoints(checkpoints),
+                };
+                self.environments
+                    .edit(chat.environment, &edit.into(), None, &mut self.outbox);
                 return;
             }
             ChatEffect::Raise { chat, kind } => {

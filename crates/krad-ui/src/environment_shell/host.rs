@@ -2,6 +2,7 @@ mod badge;
 mod failure;
 mod folder_browser;
 mod look;
+mod prompt_sheet;
 mod reactions;
 mod sign_in;
 mod ssh_dialog;
@@ -27,6 +28,7 @@ pub(super) enum HostDialog {
     NewEnvironment(SshDialog),
     Folder(FolderBrowser),
     SignIn(sign_in::SignInDialog),
+    Prompt(prompt_sheet::PromptSheet),
     Machines(super::extensions::MachineDialog),
 }
 
@@ -123,11 +125,13 @@ impl EnvironmentShell {
     ) -> Option<AnyElement> {
         self.show_waiting_prompt(window, cx);
         self.show_runner_prompt(window, cx);
+        self.show_waiting_ask(window, cx);
         match &self.hosts.dialog {
             HostDialog::Closed => None,
             HostDialog::NewEnvironment(dialog) => Some(Self::ssh_dialog_sheet(dialog, cx)),
             HostDialog::Folder(browser) => Some(Self::folder_browser_sheet(browser, cx)),
             HostDialog::SignIn(dialog) => self.sign_in_sheet(dialog, SignInPlace::Shell, cx),
+            HostDialog::Prompt(sheet) => Some(Self::prompt_sheet(sheet, cx)),
             HostDialog::Machines(dialog) => Some(Self::machine_dialog_sheet(dialog, cx)),
         }
     }

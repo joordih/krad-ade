@@ -3,7 +3,6 @@ use krad_domain::{CloudPlacement, CodeTools, ExtensionTools};
 use krad_protocol::{EventKind, LaunchedAs, TerminalLaunched};
 use krad_session::{default_shell, PtyError};
 use std::io;
-use std::time::Instant;
 
 use super::super::Runtime;
 use crate::cloud_runs::{
@@ -142,7 +141,7 @@ impl Runtime {
         self.terminals
             .open(terminal.clone(), launch, shared, &mut self.outbox);
         if let Some(prompt) = after_start {
-            self.typist.prompt(terminal, prompt, Instant::now());
+            self.typist.prompt(terminal, prompt, self.clock.instant());
         }
     }
 

@@ -1,11 +1,11 @@
 use krad_domain::{EnvironmentData, EnvironmentName, Pairing, RuntimeState};
+use krad_protocol::Problem;
 use krad_runtime::{
-    BusSetup, EnvironmentsSetup, EventsSetup, HostTools, KraddiesSetup, OwnRunner, RuntimeSetup,
-    SettingsSetup,
+    layout_opening_state, BusSetup, EnvironmentsSetup, EventsSetup, HostTools, KraddiesSetup,
+    OwnRunner, RuntimeClock, RuntimeSetup, SettingsSetup,
 };
 use krad_store::{
-    open_layout_in, read_settings_in, settings_file_in, ChatImages, LayoutFile, LayoutOpening,
-    OpenedLayout, Secrets,
+    open_layout_in, read_settings_in, settings_file_in, ChatImages, LayoutFile, Secrets,
 };
 use std::path::{Path, PathBuf};
 
@@ -33,26 +33,21 @@ fn with_one_local_environment(mut state: RuntimeState) -> RuntimeState {
     state
 }
 
-fn opened_state(dir: &Path) -> (RuntimeState, Option<PathBuf>) {
-    let OpenedLayout { layout, opening } = open_layout_in(dir);
-    let file = match opening {
-        LayoutOpening::StateUnreadable { error } => {
-            tracing::error!(%error, "the runner's state is unreadable; it will not be written");
-            None
-        }
-        _ => Some(LayoutFile::State.path_in(dir)),
-    };
-    (with_one_local_environment(layout.state), file)
+fn opened_state(dir: &Path) -> (EnvironmentsSetup, Vec<Problem>) {
+    let state_file = Some(LayoutFile::State.path_in(dir));
+    let (_, mut setup, problems) = layout_opening_state(open_layout_in(dir), state_file);
+    setup.state = with_one_local_environment(setup.state);
+    (setup, problems)
 }
 
 impl RunnerProfile {
     #[must_use]
     pub fn setup(self) -> RuntimeSetup {
         let dir = self.root.join(RUNTIME_DIR);
-        let (state, file) = opened_state(&dir);
+        let (environments, startup_problems) = opened_state(&dir);
         let own_runner = self
             .daemon
-            .zip(state.environments.first())
+            .zip(environments.state.environments.first())
             .map(|(daemon, first)| OwnRunner {
                 cli: daemon.cli,
                 pairing: daemon.pairing,
@@ -66,7 +61,7 @@ impl RunnerProfile {
             events: Some(EventsSetup {
                 journal: Some(dir.join(EVENTS_DIR)),
             }),
-            environments: EnvironmentsSetup { state, file },
+            environments,
             settings: SettingsSetup {
                 settings: read_settings_in(&dir),
                 file: Some(settings_file_in(&dir)),
@@ -76,6 +71,8 @@ impl RunnerProfile {
             chat_images: Some(ChatImages::new(dir)),
             host_tools: HostTools::default(),
             own_runner,
+            startup_problems,
+            clock: RuntimeClock::default(),
         }
     }
 }

@@ -5,7 +5,7 @@ pub use watch::HEARTBEAT_INTERVAL;
 use crate::error::AgentsError;
 use crate::feed::AgentFeed;
 use crate::handle::Caller;
-use crate::protocol::{ApiError, BusToken, Envelope, ErrorCode, Request, Response, API_VERSION};
+use crate::protocol::{ApiError, BusToken, Envelope, ErrorCode, Request, Response, ServedApi};
 use futures::channel::{mpsc, oneshot};
 use futures::executor::block_on;
 use futures::SinkExt;
@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 const ACCEPT_THREAD_NAME: &str = "krad-agents-accept";
 const CONNECTION_THREAD_NAME: &str = "krad-agents-connection";
 const MAX_LINE_BYTES: usize = 64 * 1024;
+const NO_SUCH_REQUEST: &str = "The agents API has no request of that name";
 const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const REPLY_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const LINE_TOO_LONG: &str = "request line too long";
@@ -129,19 +130,26 @@ fn answer(
     endpoint: &Endpoint,
     requests: &impl RequestSink,
 ) -> Option<Response> {
-    if envelope.api_version != API_VERSION {
-        return Some(Response::Error(ApiError::unsupported_version(
-            envelope.api_version,
-        )));
+    if let Some(refused) = ServedApi::CURRENT.refusal(envelope.api_version, envelope.api_revision) {
+        return Some(Response::Error(refused));
     }
     match envelope.request {
         Request::Hello => Some(Response::Hello(crate::protocol::current_api_info())),
+        Request::Describe { name } => Some(describe(name.as_deref())),
         Request::SubscribeAgents(subscription) => {
             watch::stream_agents(stream, &endpoint.feed, subscription);
             None
         }
         _ => Some(dispatch(stream, envelope, requests)),
     }
+}
+
+fn describe(name: Option<&str>) -> Response {
+    let catalog = crate::protocol::api_catalog(name);
+    if name.is_some() && catalog.requests.is_empty() {
+        return Response::error(ErrorCode::NotFound, NO_SUCH_REQUEST);
+    }
+    Response::Catalog(Box::new(catalog))
 }
 
 fn read_envelope(stream: &TcpStream) -> Result<Envelope, ApiError> {

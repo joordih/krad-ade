@@ -45,11 +45,7 @@ pub struct ClosePlan {
 }
 
 fn tiles_of(session: &Session) -> impl Iterator<Item = TerminalId> + '_ {
-    session
-        .tabs
-        .tabs
-        .iter()
-        .flat_map(|tab| tab.tiles.iter().map(|tile| tile.id))
+    session.tiles()
 }
 
 impl EnvironmentData {

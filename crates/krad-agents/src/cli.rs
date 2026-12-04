@@ -1,10 +1,14 @@
 mod agents;
+mod api_calls;
 mod api_info;
+mod ask_user;
+mod completion;
 mod exit;
 mod memory;
 mod render;
 mod request;
 mod status;
+mod targets;
 mod variants;
 mod verb;
 mod watch;
@@ -24,7 +28,7 @@ use agents::api_action;
 use exit::Exit;
 use krad_domain::AgentPreset;
 use render::{deprecation_notices, render};
-use request::{build_request, parse_options, Options};
+use request::{build_request, parse_options, Listing, Options};
 use status::AgentStates;
 use std::ffi::OsStr;
 use std::path::Path;
@@ -33,6 +37,8 @@ use verb::{usage, ApiAction, Verb};
 pub const CLI_NAME: &str = "krad";
 const LEAD_TOPIC: &str = "lead";
 const FLAG_VERSION: &str = "--version";
+const UNKNOWN_ANSWER: &str =
+    "The app answered with something this krad CLI does not know; update the CLI";
 const OUTSIDE_TERMINAL: &str = "Run this inside a Krad ADE terminal, or start Krad ADE with \"Let other programs find the agents API\" on in Settings.";
 
 enum Output {
@@ -82,6 +88,15 @@ fn run_as(program: &str, args: &[String], api_file: Option<&ApiFile>) -> i32 {
     if let Some(code) = crate::toolchains::run(args) {
         return code;
     }
+    if let Some(code) = crate::integration::run(args) {
+        return code;
+    }
+    if let Some(code) = run_completion(args, api_file) {
+        return code;
+    }
+    if let Some(code) = run_ask_user(args, api_file) {
+        return code;
+    }
     let Some((verb, rest)) = args.split_first() else {
         emit(Output::Stdout(guide(program)));
         return Exit::Ok.code();
@@ -114,8 +129,15 @@ fn run_as(program: &str, args: &[String], api_file: Option<&ApiFile>) -> i32 {
         emit(Output::Stdout(orchestrator_guide(program)));
         return Exit::Ok.code();
     }
+    let rest = match targets::resolve_named_target(verb, rest, api_file) {
+        targets::Targeted::Args(args) => args,
+        targets::Targeted::Refused { exit, message } => {
+            emit(Output::Stderr(message));
+            return exit.code();
+        }
+    };
     let parsed =
-        parse_options(rest).and_then(|options| Ok((build_request(verb, &options)?, options)));
+        parse_options(&rest).and_then(|options| Ok((build_request(verb, &options)?, options)));
     match parsed {
         Ok((Some(request), options)) => execute(verb, &request, &options, api_file),
         Ok((None, _)) => {
@@ -129,13 +151,86 @@ fn run_as(program: &str, args: &[String], api_file: Option<&ApiFile>) -> i32 {
     }
 }
 
+fn run_ask_user(args: &[String], api_file: Option<&ApiFile>) -> Option<i32> {
+    let (verb, rest) = args.split_first()?;
+    if verb != ask_user::ASK_USER_VERB {
+        return None;
+    }
+    let Some((asked, json)) = ask_user::ask_user_request(rest) else {
+        emit(Output::Stderr(ask_user::USAGE.to_owned()));
+        return Some(Exit::Usage.code());
+    };
+    let Some(bus) = bus_env(api_file) else {
+        emit(Output::Stderr(OUTSIDE_TERMINAL.to_owned()));
+        return Some(Exit::Bus.code());
+    };
+    let Ok(from) = bus.terminal.parse::<Caller>() else {
+        emit(Output::Stderr(OUTSIDE_TERMINAL.to_owned()));
+        return Some(Exit::Bus.code());
+    };
+    let response = match call(&bus.endpoint, &bus.token, &from, Request::Prompt(asked)) {
+        Ok(response) => response,
+        Err(error) => {
+            emit(Output::Stderr(error.to_string()));
+            return Some(Exit::Bus.code());
+        }
+    };
+    let Response::Prompted(outcome) = &response else {
+        let (output, exit) = report(Verb::Api, &Request::Hello, &response, json);
+        emit(output);
+        return Some(exit.code());
+    };
+    let exit = match outcome {
+        krad_domain::PromptOutcome::Answered { .. } => Exit::Ok,
+        krad_domain::PromptOutcome::Ended { ending } => ask_user::exit_of(*ending),
+    };
+    let text = if json {
+        serde_json::to_string(&response).unwrap_or_default()
+    } else {
+        ask_user::render_outcome(outcome)
+    };
+    emit(if exit == Exit::Ok {
+        Output::Stdout(text)
+    } else {
+        Output::Stderr(text)
+    });
+    Some(exit.code())
+}
+
+fn run_completion(args: &[String], api_file: Option<&ApiFile>) -> Option<i32> {
+    let (verb, rest) = args.split_first()?;
+    match verb.as_str() {
+        completion::COMPLETE_VERB => {
+            let found = completion::completions(rest, api_file);
+            if !found.is_empty() {
+                emit(Output::Stdout(found.join("\n")));
+            }
+            Some(Exit::Ok.code())
+        }
+        completion::COMPLETION_VERB => {
+            Some(match completion::script(rest.first().map(String::as_str)) {
+                Ok(script) => {
+                    emit(Output::Stdout(script.trim_end().to_owned()));
+                    Exit::Ok.code()
+                }
+                Err(usage) => {
+                    emit(Output::Stderr(usage.to_owned()));
+                    Exit::Usage.code()
+                }
+            })
+        }
+        _ => None,
+    }
+}
+
 fn harness_args(rest: &[String]) -> Option<(AgentPreset, &[String])> {
     let (harness, args) = rest.split_first()?;
     Some((harness.parse().ok()?, args))
 }
 
 fn execute(verb: Verb, request: &Request, options: &Options, api_file: Option<&ApiFile>) -> i32 {
-    let json = options.json;
+    let calls = verb == Verb::Api && api_action(options) == Ok(ApiAction::Call);
+    let json = options.json || calls;
     let Some(bus) = bus_env(api_file) else {
         emit(Output::Stderr(OUTSIDE_TERMINAL.to_owned()));
         return Exit::Bus.code();
@@ -158,6 +253,16 @@ fn execute(verb: Verb, request: &Request, options: &Options, api_file: Option<&A
             for notice in deprecation_notices(&response) {
                 emit(Output::Stderr(notice.to_owned()));
             }
+            if let (Response::Catalog(catalog), Listing::Names, false) =
+                (&response, options.listing, json)
+            {
+                emit(Output::Stdout(api_calls::render_catalog(
+                    request,
+                    catalog,
+                    Listing::Names,
+                )));
+                return Exit::Ok.code();
+            }
             let (output, exit) = report(verb, request, &response, json);
             emit(output);
             exit.code()
@@ -171,8 +276,10 @@ fn execute(verb: Verb, request: &Request, options: &Options, api_file: Option<&A
 
 fn exit_of(response: &Response) -> Exit {
     match response {
+        Response::Error(error) if !error.candidates.is_empty() => Exit::Ambiguous,
         Response::Error(error) => error.code.into(),
         Response::TimedOut => Exit::TimedOut,
+        Response::Unknown => Exit::Failed,
         Response::ExtensionTool(answer) if answer.outcome == ExtensionToolOutcome::Failed => {
             Exit::Failed
         }
@@ -182,7 +289,9 @@ fn exit_of(response: &Response) -> Exit {
 
 fn report(verb: Verb, request: &Request, response: &Response, json: bool) -> (Output, Exit) {
     let exit = exit_of(response);
-    let output = if json {
+    let output = if matches!(response, Response::Unknown) {
+        Output::Stderr(UNKNOWN_ANSWER.to_owned())
+    } else if json {
         let line = match response {
             Response::Agents(agents) if verb == Verb::Status => {
                 serde_json::to_string(&AgentStates::sort(agents))

@@ -76,7 +76,7 @@ impl EnvironmentShell {
             .read(cx)
             .remotes
             .chat(runner, &place.chat(id))
-            .map(|chat| chat.mirror.clone());
+            .cloned();
         let Some(mirror) = mirror else {
             return;
         };
@@ -89,7 +89,7 @@ impl EnvironmentShell {
         };
         live.chats.insert(id, chat);
         let summary = mirrored_summary(place, id, mirror);
-        self.runtime_chats_replaced(place.runtime, vec![summary], cx);
+        self.runtime_chats_replaced(place.runtime, vec![summary]);
         self.fetch_shown_images(place, id, cx);
     }
 
@@ -113,7 +113,7 @@ impl EnvironmentShell {
             let summaries: Vec<ChatSummary> = opened
                 .into_iter()
                 .filter_map(|id| {
-                    let mirror = view.remotes.chat(runner, &place.chat(id))?.mirror.clone();
+                    let mirror = view.remotes.chat(runner, &place.chat(id))?.clone();
                     Some(mirrored_summary(&place, id, mirror))
                 })
                 .collect();
@@ -121,7 +121,7 @@ impl EnvironmentShell {
                 .iter()
                 .map(|summary| summary.tail.chat.terminal)
                 .collect();
-            self.runtime_chats_replaced(RuntimeId::Runner(runner), summaries, cx);
+            self.runtime_chats_replaced(RuntimeId::Runner(runner), summaries);
             for id in ids {
                 self.fetch_shown_images(&place, id, cx);
             }

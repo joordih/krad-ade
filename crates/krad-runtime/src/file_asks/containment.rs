@@ -5,17 +5,10 @@ use std::path::Path;
 const OUTSIDE_ROOT: &str = "The file is not inside the caller's group folder";
 const UNRESOLVED_ROOT: &str = "The caller's group folder could not be read";
 
-fn refused(code: ErrorCode, message: &str) -> Answer {
-    Answer::Failed {
-        code,
-        message: message.to_owned(),
-    }
-}
-
 #[tracing::instrument(skip_all)]
 pub(super) fn contained(link: &HostLink, root: &Path, path: &Path) -> Answer {
     let Ok(real_root) = link.canonicalize(root) else {
-        return refused(ErrorCode::NotFound, UNRESOLVED_ROOT);
+        return Answer::failed(ErrorCode::NotFound, UNRESOLVED_ROOT);
     };
     let mut existing = path;
     let mut rest = Vec::new();
@@ -24,7 +17,7 @@ pub(super) fn contained(link: &HostLink, root: &Path, path: &Path) -> Answer {
             break real;
         }
         let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
-            return refused(ErrorCode::Forbidden, OUTSIDE_ROOT);
+            return Answer::failed(ErrorCode::Forbidden, OUTSIDE_ROOT);
         };
         rest.push(name);
         existing = parent;
@@ -36,7 +29,7 @@ pub(super) fn contained(link: &HostLink, root: &Path, path: &Path) -> Answer {
     if real.starts_with(&real_root) {
         Answer::Done
     } else {
-        refused(ErrorCode::Forbidden, OUTSIDE_ROOT)
+        Answer::failed(ErrorCode::Forbidden, OUTSIDE_ROOT)
     }
 }
 

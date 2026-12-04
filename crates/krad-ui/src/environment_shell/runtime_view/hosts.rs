@@ -1,5 +1,7 @@
 use krad_domain::{EnvironmentName, PromptAsker};
-use krad_protocol::{EnvironmentHost, HostPrompt, HostState, PromptId, RemoteBusState};
+use krad_protocol::{
+    EnvironmentHost, HostPrompt, HostState, PendingPrompt, PromptId, RemoteBusState,
+};
 use std::collections::{HashMap, VecDeque};
 
 static NOT_SHOWN: HostState = HostState::NotShown;
@@ -15,6 +17,7 @@ struct Shown {
 pub(in crate::environment_shell) struct HostsMirror {
     hosts: HashMap<EnvironmentName, Shown>,
     prompts: VecDeque<HostPrompt>,
+    asked: VecDeque<PendingPrompt>,
 }
 
 pub(in crate::environment_shell) struct HostMove {
@@ -70,6 +73,28 @@ impl HostsMirror {
         {
             self.prompts.push_back(prompt);
         }
+    }
+
+    pub(in crate::environment_shell) fn asked(&mut self, pending: PendingPrompt) {
+        if self
+            .asked
+            .iter()
+            .all(|known| known.prompt != pending.prompt)
+        {
+            self.asked.push_back(pending);
+        }
+    }
+
+    pub(in crate::environment_shell) fn ask_ended(&mut self, prompt: PromptId) {
+        self.asked.retain(|known| known.prompt != prompt);
+    }
+
+    pub(in crate::environment_shell) fn next_asked(&mut self) -> Option<PendingPrompt> {
+        self.asked.pop_front()
+    }
+
+    pub(in crate::environment_shell) fn replace_asked(&mut self, asked: Vec<PendingPrompt>) {
+        self.asked = asked.into();
     }
 
     pub(in crate::environment_shell) fn prompt_settled(&mut self, prompt: PromptId) {

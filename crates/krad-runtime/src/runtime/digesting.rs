@@ -111,7 +111,7 @@ impl Runtime {
     pub(super) fn digest_ended_chats(&mut self) {
         for source in self.chats.take_ended() {
             self.kraddies.digests.quiet.remove(&source.chat);
-            self.consider_digest(source, ChatPhase::Ended, Instant::now());
+            self.consider_digest(source, ChatPhase::Ended, self.clock.instant());
         }
     }
 
@@ -176,7 +176,7 @@ impl Runtime {
             DigestWriter {
                 watched,
                 covered,
-                started: Instant::now(),
+                started: self.clock.instant(),
                 live: Some(live),
             },
         );

@@ -2,7 +2,7 @@ mod model;
 mod view;
 
 use gpui_kit::{App, Context};
-use krad_domain::{AgentPreset, AgentStatus, Host, UsageIndicator};
+use krad_domain::{AgentPreset, Host, UsageIndicator};
 use krad_protocol::{Command, HarnessSpot, UsageCommand, UsageShown};
 use std::collections::HashMap;
 
@@ -101,14 +101,5 @@ impl EnvironmentShell {
                 self.installed_on(host, *harness, cx) || usage.knows(&(host.clone(), *harness))
             })
             .collect()
-    }
-
-    pub(super) fn statusline_heard(&self, host: Host, status: &AgentStatus) {
-        self.runtime
-            .client
-            .post(Command::Usage(UsageCommand::Statusline {
-                host,
-                status: status.clone(),
-            }));
     }
 }

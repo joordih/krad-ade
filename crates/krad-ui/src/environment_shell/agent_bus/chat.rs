@@ -60,6 +60,12 @@ impl EnvironmentShell {
             | Request::Changes { .. }
             | Request::RunVariants(_)
             | Request::Variants { .. }
+            | Request::Describe { .. }
+            | Request::Resolve { .. }
+            | Request::Complete { .. }
+            | Request::Prompt(_)
+            | Request::AppCommands
+            | Request::Do { .. }
             | Request::PickVariant { .. } => super::answered_by_runtime(),
             request @ (Request::Hello
             | Request::Sessions

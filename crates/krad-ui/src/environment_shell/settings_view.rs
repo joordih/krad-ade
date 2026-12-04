@@ -15,6 +15,7 @@ mod general;
 mod github;
 mod gitlab;
 mod harnesses;
+mod integration;
 mod integrations;
 mod java_engine;
 mod languages;
@@ -85,6 +86,7 @@ pub(super) struct SettingsUi {
     backdrop: backdrop_image::BackdropUi,
     languages: languages::LanguagesUi,
     extensions: extensions::ExtensionsUi,
+    integration: integration::IntegrationUi,
     fonts: crate::font_catalog::FontCatalog,
     theme_editor: Option<theme_editor::ThemeEditor>,
     scroll: gpui_kit::ScrollHandle,
@@ -225,6 +227,7 @@ impl EnvironmentShell {
             backdrop,
             languages,
             extensions: extensions::ExtensionsUi::default(),
+            integration: integration::IntegrationUi::default(),
             fonts: crate::font_catalog::font_catalog(cx),
             theme_editor: None,
             scroll: gpui_kit::ScrollHandle::new(),

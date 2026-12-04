@@ -312,6 +312,7 @@ impl Hosts {
 
     pub(crate) fn tick(&mut self, now: Instant, work: &mut HostWork<'_>) {
         self.prompts.collect(work.outbox);
+        self.prompts.expire(std::time::Instant::now(), work.outbox);
         let due: Vec<(EnvironmentName, u32)> = self
             .envs
             .iter()
@@ -363,6 +364,15 @@ impl Hosts {
         self.links.use_timeouts(timeouts);
     }
 
+    pub(crate) fn cli_on(&self, link: &krad_host::HostLink) -> Option<std::path::PathBuf> {
+        match link {
+            krad_host::HostLink::Local => self.links.local_cli(),
+            krad_host::HostLink::Remote(remote) => remote
+                .layout()
+                .map(|layout| layout.bin_dir().join(krad_agents::CLI_PROGRAM)),
+        }
+    }
+
     pub(crate) fn prompts(&self) -> Option<krad_host::mux::PromptSender> {
         self.links.prompts()
     }
@@ -394,6 +404,7 @@ impl Hosts {
             prompts: self.prompts.snapshot(),
             local: self.local_snapshot(),
             adapters: Vec::new(),
+            asked: Vec::new(),
         }
     }
 }

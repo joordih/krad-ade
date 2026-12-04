@@ -5,8 +5,8 @@ mod notifications;
 
 use gpui_kit::{AnyWindowHandle, App};
 use krad_domain::{
-    AgentState, AttentionKind, AttentionTarget, Circumstances, EnvironmentName, EnvironmentView,
-    InboxFilter, SessionAttention, Sight, TerminalId, Visibility, WindowFocus,
+    AttentionTarget, Circumstances, EnvironmentName, EnvironmentView, InboxFilter,
+    SessionAttention, Sight, TerminalId, Visibility, WindowFocus,
 };
 use krad_protocol::{AttentionCommand, AttentionNotice, Command};
 use std::collections::HashMap;
@@ -53,48 +53,6 @@ impl Default for AttentionUi {
 }
 
 impl EnvironmentShell {
-    pub(super) fn observe_attention(
-        &mut self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        previous: AgentState,
-        next: AgentState,
-    ) {
-        let waiting_for = self
-            .front_ask(env, id)
-            .map_or(AttentionKind::Ask, |front| front.kind);
-        let target = AttentionTarget::new(env.clone(), id);
-        self.tell_attention(AttentionCommand::Observe {
-            title: self.agent_title(&target).unwrap_or_default(),
-            target,
-            previous,
-            next,
-            waiting_for,
-            sight: self.sight_of(env, id),
-        });
-    }
-
-    pub(super) fn raise_attention(
-        &mut self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        kind: AttentionKind,
-    ) {
-        let target = AttentionTarget::new(env.clone(), id);
-        self.tell_attention(AttentionCommand::Raise {
-            title: self.agent_title(&target).unwrap_or_default(),
-            target,
-            kind,
-            sight: self.sight_of(env, id),
-        });
-    }
-
-    pub(super) fn raise_front_ask(&mut self, env: &EnvironmentName, id: TerminalId) {
-        if let Some(front) = self.front_ask(env, id) {
-            self.raise_attention(env, id, front.kind);
-        }
-    }
-
     fn tell_attention(&self, command: AttentionCommand) {
         self.runtime.client.post(Command::Attention(command));
     }
@@ -106,6 +64,10 @@ impl EnvironmentShell {
             title,
             ..
         } = notice;
+        if self.sight_of(&target.environment, target.terminal) == Sight::Watched {
+            self.tell_attention(AttentionCommand::Seen { target });
+            return;
+        }
         let session = self.session_attention_of(&target);
         let circumstances = Circumstances {
             window: self.attention.window,
@@ -148,6 +110,12 @@ impl EnvironmentShell {
             .map_or_else(SessionAttention::default, |live| {
                 live.data.attention_of(target.terminal)
             })
+    }
+
+    pub(super) fn window_in_front(&self) -> Option<AnyWindowHandle> {
+        self.attention
+            .window_handle
+            .filter(|_| self.attention.window == WindowFocus::Foreground)
     }
 
     pub(super) fn attention_seen(&mut self, env: &EnvironmentName, id: TerminalId, cx: &App) {

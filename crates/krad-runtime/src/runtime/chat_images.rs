@@ -1,11 +1,10 @@
 use krad_domain::ChatImage;
 use krad_protocol::{
-    AgentRef, Answer, ErrorCode, EventKind, PastedImage, Problem, ProblemScope, Reply, RequestId,
-    Unreadable,
+    AgentRef, Answer, ErrorCode, EventKind, PastedImage, Problem, ProblemScope, Reply, Unreadable,
 };
 use krad_store::ImageUnread;
 
-use super::{refused, Runtime};
+use super::{refused, AnswerSink, Runtime};
 use crate::jobs::JobDone;
 
 const NO_IMAGE_FOLDER: &str = "this runtime keeps no pasted images";
@@ -49,20 +48,18 @@ impl Runtime {
         )
     }
 
-    pub(super) fn read_chat_image(&self, request: RequestId, image: ChatImage) -> Reply {
+    pub(super) fn read_chat_image(&self, image: ChatImage, sink: AnswerSink) -> Reply {
         let Some(images) = self.chat_images.clone() else {
             return refused(ErrorCode::Unavailable, NO_IMAGE_FOLDER);
         };
-        self.answer_in_job(request, move || {
-            match images.read(&image, IMAGE_BYTES_LIMIT) {
-                Ok(bytes) => Answer::ImageBytes {
-                    format: image.format,
-                    bytes,
-                },
-                Err(unread) => Answer::Unreadable {
-                    unreadable: unreadable(&unread),
-                },
-            }
+        self.answer_in_job(sink, move || match images.read(&image, IMAGE_BYTES_LIMIT) {
+            Ok(bytes) => Answer::ImageBytes {
+                format: image.format,
+                bytes,
+            },
+            Err(unread) => Answer::Unreadable {
+                unreadable: unreadable(&unread),
+            },
         })
     }
 

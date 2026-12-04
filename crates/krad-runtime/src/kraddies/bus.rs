@@ -1,7 +1,7 @@
-use krad_agents::{AutomationInfo, ErrorCode, KraddieInfo, Response};
+use krad_agents::{ApiError, AutomationInfo, ErrorCode, KraddieInfo, Response};
 use krad_domain::{
     automation_since, local_stamp, schedule_label, trigger_label, AcpSettings, AutomationKey,
-    AutomationQuery, LocalOffset, RunRefusal,
+    AutomationQuery, LocalOffset, RunRefusal, TargetCandidate, TargetId, TargetKind,
 };
 use krad_protocol::{AutomationState, KraddieState};
 use std::fmt;
@@ -152,7 +152,7 @@ impl Kraddies {
 
     pub(crate) fn find_automation(&self, asked: &str) -> Result<AutomationKey, Response> {
         let query = AutomationQuery::from(asked);
-        let found: Vec<AutomationKey> = self
+        let found: Vec<(AutomationKey, TargetCandidate)> = self
             .states()
             .iter()
             .filter(|kraddie| {
@@ -165,16 +165,32 @@ impl Kraddies {
                     .automations
                     .iter()
                     .filter(|state| state.automation.name.matches(query.name))
-                    .map(|state| AutomationKey::new(kraddie.id(), state.automation.id))
+                    .map(|state| {
+                        let name = state.automation.name.to_string();
+                        let candidate = TargetCandidate {
+                            kind: TargetKind::Automation,
+                            id: TargetId::Name(format!("{}/{name}", kraddie.id())),
+                            label: name,
+                            environment: None,
+                            position: None,
+                        };
+                        (
+                            AutomationKey::new(kraddie.id(), state.automation.id),
+                            candidate,
+                        )
+                    })
             })
             .collect();
         match found.as_slice() {
-            [key] => Ok(key.clone()),
+            [(key, _)] => Ok(key.clone()),
             [] => Err(Response::error(
                 ErrorCode::NotFound,
                 format!("No automation named {asked}"),
             )),
-            _ => Err(Response::error(ErrorCode::BadRequest, AMBIGUOUS)),
+            _ => Err(Response::Error(ApiError {
+                candidates: found.into_iter().map(|(_, candidate)| candidate).collect(),
+                ..ApiError::new(ErrorCode::BadRequest, AMBIGUOUS)
+            })),
         }
     }
 

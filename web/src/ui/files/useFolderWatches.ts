@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { unwatchFolderCommand, watchFolderCommand } from "../../state/commands/files";
 import type { AppStore, RuntimeKey } from "../../state/store";
 import { sendCommand, warn } from "../primitives/send";
 import { openFolders } from "./treeRows";
@@ -21,7 +20,8 @@ export function useFolderWatches({
 }): () => void {
   const watched = useRef<Set<string>>(new Set());
   const stale = useRef<Set<string>>(new Set());
-  const unwatch = (dir: string) => sendCommand(store, runtime, unwatchFolderCommand(environment, dir));
+  const unwatch = (dir: string) =>
+    sendCommand(store, runtime, { area: "file", environment, ask: { verb: "unwatch", dir } });
   const loadAll = () => {
     if (!root) return;
     for (const dir of openFolders(root, expanded)) void store.loadFolder(runtime, environment, dir).catch(warn);
@@ -43,7 +43,7 @@ export function useFolderWatches({
     for (const dir of wanted) {
       if (watched.current.has(dir)) continue;
       watched.current.add(dir);
-      sendCommand(store, runtime, watchFolderCommand(environment, dir));
+      sendCommand(store, runtime, { area: "file", environment, ask: { verb: "watch", dir } });
     }
     for (const dir of [...watched.current]) {
       if (wanted.has(dir)) continue;

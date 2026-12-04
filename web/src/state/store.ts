@@ -5,35 +5,60 @@ import type { Command } from "../protocol/Command";
 import type { Reply } from "../protocol/Reply";
 import { RuntimeClient, type ConnectionStatus } from "../runtime/client";
 import { reloadTheme } from "../runtime/http";
-import { pageCommand } from "./commands/chat";
-import { listFolderCommand } from "./commands/files";
 import { applyFeed, EMPTY_VIEW, prependPage, withFolderListing, type RuntimeView } from "./runtimeView";
 import { LOCAL, runnerKey, type RuntimeKey } from "./runtimes";
 
 export { LOCAL, runnerKey, type RuntimeKey } from "./runtimes";
 
 const EARLIER_PAGE = 40;
+const MAX_NOTICES = 5;
 const NOT_REACHED = "that runtime is not reached";
+
+export type Notice = {
+  id: number;
+  message: string;
+  code?: string;
+};
 
 export type AppState = {
   status: ConnectionStatus;
   views: Record<RuntimeKey, RuntimeView>;
+  notices: readonly Notice[];
 };
 
 type Listener = () => void;
 
 export class AppStore {
-  private state: AppState = { status: { status: "connecting" }, views: { [LOCAL]: EMPTY_VIEW } };
+  private state: AppState = { status: { status: "connecting" }, views: { [LOCAL]: EMPTY_VIEW }, notices: [] };
+  private nextNoticeId = 1;
   private readonly listeners = new Set<Listener>();
   private readonly runners = new Map<RuntimeKey, RuntimeClient>();
 
   constructor(readonly local: RuntimeClient) {
     local.onStatus((status) => this.set({ ...this.state, status }));
+    local.onRefusal(({ code, message }) => this.notify(message, code));
     local.onFeed((feed) => {
       if (feed.feed === "event" && feed.kind.type === "settings_changed") reloadTheme();
+      if (feed.feed === "event" && feed.kind.type === "problem") {
+        this.notify(feed.kind.message, feed.kind.code);
+      }
       this.setView(LOCAL, applyFeed(this.view(LOCAL), feed));
       this.reachRunners();
     });
+  }
+
+  notify(message: string, code?: string): void {
+    if (!message) return;
+    const notice: Notice = code ? { id: this.nextNoticeId++, message, code } : { id: this.nextNoticeId++, message };
+    const filtered = this.state.notices.filter((existing) => existing.message !== message || existing.code !== code);
+    this.set({ ...this.state, notices: [...filtered, notice].slice(-MAX_NOTICES) });
+  }
+
+  dismissNotice(id: number): void {
+    const notices = this.state.notices.filter((notice) => notice.id !== id);
+    if (notices.length !== this.state.notices.length) {
+      this.set({ ...this.state, notices });
+    }
   }
 
   start(): void {
@@ -72,13 +97,19 @@ export class AppStore {
 
   async loadEarlier(key: RuntimeKey, chat: AgentRef, before: number): Promise<void> {
     if (before <= 0) return;
-    const answer = await this.ask(key, pageCommand(chat, before, Math.min(EARLIER_PAGE, before)));
+    const answer = await this.ask(key, {
+      area: "chat",
+      verb: "page",
+      chat,
+      before,
+      count: Math.min(EARLIER_PAGE, before),
+    });
     if (answer.kind !== "chat_page") return;
     this.setView(key, prependPage(this.view(key), chat, answer.from, answer.messages));
   }
 
   async loadFolder(key: RuntimeKey, environment: string, dir: string): Promise<void> {
-    const answer = await this.ask(key, listFolderCommand(environment, dir));
+    const answer = await this.ask(key, { area: "file", environment, ask: { verb: "list", dir } });
     if (answer.kind !== "entries") return;
     this.setView(key, withFolderListing(this.view(key), environment, dir, answer.entries));
   }
@@ -94,13 +125,29 @@ export class AppStore {
 
   private reachRunners(): void {
     const shown = this.view(LOCAL).snapshot?.runners.shown ?? [];
+    const active = new Set<RuntimeKey>();
     for (const { runner, state } of shown) {
       const key = runnerKey(runner);
-      if (state.state !== "ready" || this.runners.has(key)) continue;
+      if (state.state !== "ready") continue;
+      active.add(key);
+      if (this.runners.has(key)) continue;
       const client = this.local.relay(runner);
       this.runners.set(key, client);
-      client.onFeed((feed) => this.setView(key, applyFeed(this.view(key), feed)));
+      client.onRefusal(({ code, message }) => this.notify(message, code));
+      client.onFeed((feed) => {
+        if (feed.feed === "event" && feed.kind.type === "problem") {
+          this.notify(feed.kind.message, feed.kind.code);
+        }
+        this.setView(key, applyFeed(this.view(key), feed));
+      });
       client.connect();
+    }
+    for (const [key, client] of this.runners.entries()) {
+      if (active.has(key)) continue;
+      client.close();
+      this.runners.delete(key);
+      const { [key]: _removed, ...rest } = this.state.views;
+      this.set({ ...this.state, views: rest });
     }
   }
 }

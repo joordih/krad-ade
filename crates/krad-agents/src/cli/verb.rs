@@ -31,10 +31,12 @@ pub(super) enum Verb {
     Tools,
     Tool,
     Mcp,
+    Commands,
+    Do,
 }
 
 impl Verb {
-    const ALL: [Self; 27] = [
+    const ALL: [Self; 29] = [
         Self::List,
         Self::Agents,
         Self::Status,
@@ -62,9 +64,11 @@ impl Verb {
         Self::Tools,
         Self::Tool,
         Self::Mcp,
+        Self::Commands,
+        Self::Do,
     ];
 
-    const USAGE_ORDER: [Self; 23] = [
+    pub(super) const USAGE_ORDER: [Self; 25] = [
         Self::List,
         Self::Agents,
         Self::Status,
@@ -86,11 +90,13 @@ impl Verb {
         Self::Code,
         Self::Tools,
         Self::Tool,
+        Self::Commands,
+        Self::Do,
         Self::Api,
         Self::Help,
     ];
 
-    const fn name(self) -> &'static str {
+    pub(super) const fn name(self) -> &'static str {
         match self {
             Self::List => "list",
             Self::Agents => "agents",
@@ -119,6 +125,8 @@ impl Verb {
             Self::Tools => "tools",
             Self::Tool => "tool",
             Self::Mcp => "mcp",
+            Self::Commands => "commands",
+            Self::Do => "do",
         }
     }
 }
@@ -180,6 +188,9 @@ impl FromStr for AgentsAction {
 pub(super) enum ApiAction {
     Version,
     Info,
+    List,
+    Describe,
+    Call,
 }
 
 impl FromStr for ApiAction {
@@ -188,6 +199,9 @@ impl FromStr for ApiAction {
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         match text {
             INFO => Ok(Self::Info),
+            LIST => Ok(Self::List),
+            DESCRIBE => Ok(Self::Describe),
+            CALL => Ok(Self::Call),
             _ => Err(CliError::ApiNeedsAction),
         }
     }
@@ -257,6 +271,8 @@ impl FromStr for AutomationAction {
 pub(super) const CREATE: &str = "create";
 const WATCH: &str = "watch";
 const INFO: &str = "info";
+const DESCRIBE: &str = "describe";
+const CALL: &str = "call";
 const ENABLE: &str = "enable";
 const DISABLE: &str = "disable";
 pub(super) const LIST: &str = "list";

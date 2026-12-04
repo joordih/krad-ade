@@ -54,28 +54,6 @@ impl ChatMirror {
 
     pub fn apply(&mut self, event: &EventKind) -> Option<MirrorChange> {
         match event {
-            EventKind::ChatMessageAdded { index, message, .. }
-            | EventKind::ChatMessageChanged { index, message, .. } => {
-                self.put(*index, message)?;
-                Some(MirrorChange::Message(*index))
-            }
-            EventKind::ChatMessageAppended { index, text, .. } => {
-                let local = index.checked_sub(self.from)?;
-                ChatLogChange::Appended {
-                    index: local,
-                    text: text.clone(),
-                }
-                .apply(&mut self.messages);
-                Some(MirrorChange::Message(*index))
-            }
-            EventKind::ChatMessagesPrepended { count, .. } => {
-                self.from += count;
-                Some(MirrorChange::Prepended(*count))
-            }
-            EventKind::ChatMessagesCut { len, .. } => {
-                self.cut(*len);
-                Some(MirrorChange::Cut(*len))
-            }
             EventKind::ChatOpened { state, .. } | EventKind::ChatState { state, .. } => {
                 self.state.clone_from(state);
                 Some(MirrorChange::State)
@@ -90,23 +68,70 @@ impl ChatMirror {
                 self.asks.retain(|held| held.ask != *ask);
                 (self.asks.len() != before).then_some(MirrorChange::Asks)
             }
-            _ => None,
+            log => self.window().apply(log),
         }
     }
 
     pub fn prepend(&mut self, page: ChatPage) {
+        self.window().prepend(page);
+    }
+
+    const fn window(&mut self) -> LogWindow<'_> {
+        LogWindow {
+            from: &mut self.from,
+            messages: &mut self.messages,
+        }
+    }
+}
+
+pub struct LogWindow<'a> {
+    pub from: &'a mut usize,
+    pub messages: &'a mut Vec<ChatMessage>,
+}
+
+impl LogWindow<'_> {
+    pub fn apply(&mut self, event: &EventKind) -> Option<MirrorChange> {
+        match event {
+            EventKind::ChatMessageAdded { index, message, .. }
+            | EventKind::ChatMessageChanged { index, message, .. } => {
+                self.put(*index, message)?;
+                Some(MirrorChange::Message(*index))
+            }
+            EventKind::ChatMessageAppended { index, text, .. } => {
+                let local = index.checked_sub(*self.from)?;
+                ChatLogChange::Appended {
+                    index: local,
+                    text: text.clone(),
+                }
+                .apply(self.messages);
+                Some(MirrorChange::Message(*index))
+            }
+            EventKind::ChatMessagesPrepended { count, .. } => {
+                *self.from += count;
+                Some(MirrorChange::Prepended(*count))
+            }
+            EventKind::ChatMessagesCut { len, .. } => {
+                self.cut(*len);
+                Some(MirrorChange::Cut(*len))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn prepend(&mut self, page: ChatPage) -> bool {
         let end = page.from + page.messages.len();
-        if end != self.from {
-            return;
+        if end != *self.from {
+            return false;
         }
         let mut messages = page.messages;
-        messages.append(&mut self.messages);
-        self.messages = messages;
-        self.from = page.from;
+        messages.append(self.messages);
+        *self.messages = messages;
+        *self.from = page.from;
+        true
     }
 
     fn put(&mut self, index: usize, message: &ChatMessage) -> Option<()> {
-        let local = index.checked_sub(self.from)?;
+        let local = index.checked_sub(*self.from)?;
         if let Some(held) = self.messages.get_mut(local) {
             held.clone_from(message);
             return Some(());
@@ -115,11 +140,11 @@ impl ChatMirror {
     }
 
     fn cut(&mut self, len: usize) {
-        if let Some(local) = len.checked_sub(self.from) {
+        if let Some(local) = len.checked_sub(*self.from) {
             self.messages.truncate(local);
             return;
         }
         self.messages.clear();
-        self.from = len;
+        *self.from = len;
     }
 }

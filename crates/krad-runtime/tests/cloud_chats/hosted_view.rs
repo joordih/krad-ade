@@ -199,27 +199,14 @@ fn a_pasted_image_is_read_back_as_bytes(client: &Runner, id: &AgentRef) -> TestR
             }
         }
     };
-    let request = client.next_request();
     let read = Command::Chat(ChatCommand::ReadImage { image });
-    assert_eq!(block_on(client.send_as(request, read))?, Reply::Accepted);
-    loop {
-        if let Feed::Event(event) = next_feed(&heard, deadline)? {
-            if let EventKind::Answered {
-                request: answered,
-                answer,
-            } = event.kind
-            {
-                if answered == request {
-                    let bytes = Answer::ImageBytes {
-                        format: ImageFormat::Png,
-                        bytes: PASTED.to_vec(),
-                    };
-                    assert_eq!(*answer, bytes);
-                    return Ok(());
-                }
-            }
-        }
-    }
+    let answer = block_on(client.ask(read))?;
+    let bytes = Answer::ImageBytes {
+        format: ImageFormat::Png,
+        bytes: PASTED.to_vec(),
+    };
+    assert_eq!(answer, bytes);
+    Ok(())
 }
 
 pub fn the_runner_shows_its_hosted_sessions_terminals_and_failures(

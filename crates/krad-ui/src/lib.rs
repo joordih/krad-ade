@@ -1,5 +1,6 @@
 mod actions;
 mod app_badge;
+mod app_commands;
 mod app_menu;
 #[cfg(target_os = "macos")]
 mod appkit;
@@ -30,6 +31,7 @@ mod web_access;
 mod window_frame;
 
 pub use actions::*;
+pub use app_commands::{bind_user_keys, KeymapProblem, UserKeys};
 pub use app_menu::install_app_menus;
 pub use assets::AppAssets;
 pub use environment_shell::EnvironmentShell;

@@ -1,9 +1,5 @@
 use krad_domain::agents_api::{ErrorCode, Response};
-use krad_domain::{
-    AgentInfo, AgentState, AttentionKind, EnvironmentName, NodeKind, StateReason, TerminalId,
-    TerminalNode, TerminalState,
-};
-use krad_protocol::{AgentRef, BusCommand, Command};
+use krad_domain::{AgentInfo, EnvironmentName, NodeKind, TerminalNode, TerminalState};
 
 use super::super::live_env::LiveEnv;
 use super::super::live_terminal::LiveTerminal;
@@ -48,69 +44,7 @@ impl EnvironmentShell {
             },
             harness: session.and_then(|session| session.harness).or(node.harness),
             is_self: false,
-        }
-    }
-
-    fn every_agent_info(&self) -> Vec<AgentInfo> {
-        self.envs
-            .iter()
-            .flat_map(|(env, live)| {
-                live.data
-                    .nodes
-                    .iter()
-                    .filter(|node| lists_as_agent(node))
-                    .map(move |node| self.agent_info(env, live, node))
-            })
-            .collect()
-    }
-
-    pub(in crate::environment_shell) fn publish_agent(
-        &self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        hint: Option<StateReason>,
-    ) {
-        let seen = self.envs.get(env).and_then(|live| {
-            let node = live.data.nodes.iter().find(|node| node.id == id)?;
-            lists_as_agent(node).then(|| self.agent_info(env, live, node))
-        });
-        let hint = hint.or_else(|| self.waiting_reason(env, id, seen.as_ref()));
-        self.runtime
-            .client
-            .post(Command::Bus(BusCommand::ObserveAgent {
-                agent: AgentRef {
-                    environment: env.clone(),
-                    terminal: id,
-                },
-                seen,
-                hint,
-            }));
-    }
-
-    pub(in crate::environment_shell) fn reconcile_agent_feed(&self) {
-        let environments: Vec<EnvironmentName> = self.envs.keys().cloned().collect();
-        self.runtime
-            .client
-            .post(Command::Bus(BusCommand::ReconcileAgents {
-                environments,
-                agents: self.every_agent_info(),
-            }));
-    }
-
-    fn waiting_reason(
-        &self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        seen: Option<&AgentInfo>,
-    ) -> Option<StateReason> {
-        let waiting = TerminalState::Running(AgentState::WaitingForInput);
-        if seen.is_none_or(|agent| agent.state != waiting) {
-            return None;
-        }
-        match self.front_ask(env, id)?.kind {
-            AttentionKind::Permission => Some(StateReason::PermissionPending),
-            AttentionKind::Ask => Some(StateReason::AskPending),
-            AttentionKind::Error | AttentionKind::Finished => None,
+            program: krad_domain::AgentProgress::default(),
         }
     }
 }
@@ -118,6 +52,7 @@ impl EnvironmentShell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use krad_domain::{AgentState, TerminalId};
 
     fn node(kind: NodeKind) -> TerminalNode {
         TerminalNode {

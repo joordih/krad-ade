@@ -8,7 +8,7 @@ use krad_domain::{
 };
 use krad_protocol::{
     AgentRef, Answer, ChatCommand, Command, ErrorCode, EventKind, Feed, PastedImage, Problem,
-    Reply, RequestId, SessionCommand, Unreadable,
+    Reply, SessionCommand, Unreadable,
 };
 use krad_runtime::{EnvironmentsSetup, EventReceiver, Runtime, RuntimeHandle, RuntimeSetup};
 use krad_store::ChatImages;
@@ -88,27 +88,12 @@ fn a_pasted_image_is_kept_by_the_runtime_and_forgotten_with_its_chat() -> TestRe
     Ok(())
 }
 
-fn answered(feed: &mut EventReceiver, request: RequestId) -> Result<Answer, Box<dyn Error>> {
-    loop {
-        if let Feed::Event(event) = block_on(feed.next()).ok_or(FEED_ENDED)? {
-            if let EventKind::Answered {
-                request: heard,
-                answer,
-            } = event.kind
-            {
-                if heard == request {
-                    return Ok(*answer);
-                }
-            }
-        }
-    }
-}
-
-fn read_image(runtime: &RuntimeHandle, image: ChatImage) -> Result<RequestId, Box<dyn Error>> {
+fn read_image(runtime: &RuntimeHandle, image: ChatImage) -> Result<Answer, Box<dyn Error>> {
     let id = runtime.next_request();
     let read = Command::Chat(ChatCommand::ReadImage { image });
-    assert_eq!(block_on(runtime.send(id, read))?, Reply::Accepted);
-    Ok(id)
+    let (reply, answer) = runtime.send_asking(id, read);
+    assert_eq!(block_on(reply)?, Reply::Accepted);
+    Ok(block_on(answer)?)
 }
 
 #[test]
@@ -129,9 +114,8 @@ fn a_remote_client_reads_a_kept_image_as_bytes_but_nothing_outside_the_image_fol
         Reply::Accepted
     );
     let image = attached(&mut feed)?;
-    let id = read_image(&runtime, image)?;
     assert_eq!(
-        answered(&mut feed, id)?,
+        read_image(&runtime, image)?,
         Answer::ImageBytes {
             format: ImageFormat::Png,
             bytes: PNG.to_vec()
@@ -143,9 +127,8 @@ fn a_remote_client_reads_a_kept_image_as_bytes_but_nothing_outside_the_image_fol
         path: secret,
         format: ImageFormat::Png,
     };
-    let id = read_image(&runtime, outside)?;
     assert_eq!(
-        answered(&mut feed, id)?,
+        read_image(&runtime, outside)?,
         Answer::Unreadable {
             unreadable: Unreadable::Outside
         }

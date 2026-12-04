@@ -6,7 +6,7 @@ use krad_runtime::RuntimeHandle;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
@@ -17,6 +17,7 @@ use crate::pairings::{authorize, pair, unpair};
 
 const CONNECTION_THREAD: &str = "krad-runner-connection";
 const REQUEST_SPACE_BITS: u32 = 32;
+const MAX_UNPAIRED_CONNECTIONS: usize = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct ConnectionKey(u64);
@@ -48,7 +49,16 @@ pub struct RuntimeServer {
     pub(crate) root: PathBuf,
     pub(crate) codes: PairingCodes,
     connections: AtomicU64,
+    unpaired: Arc<AtomicUsize>,
     live: Mutex<HashMap<InstallId, HashMap<ConnectionKey, Closer>>>,
+}
+
+pub(crate) struct UnpairedSlot(Arc<AtomicUsize>);
+
+impl Drop for UnpairedSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl RuntimeServer {
@@ -59,8 +69,18 @@ impl RuntimeServer {
             root: root.to_owned(),
             codes: PairingCodes::default(),
             connections: AtomicU64::new(1),
+            unpaired: Arc::new(AtomicUsize::new(0)),
             live: Mutex::new(HashMap::new()),
         })
+    }
+
+    pub(crate) fn try_admit_unpaired(&self) -> Option<UnpairedSlot> {
+        self.unpaired
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                (count < MAX_UNPAIRED_CONNECTIONS).then_some(count + 1)
+            })
+            .ok()
+            .map(|_| UnpairedSlot(Arc::clone(&self.unpaired)))
     }
 
     #[must_use]

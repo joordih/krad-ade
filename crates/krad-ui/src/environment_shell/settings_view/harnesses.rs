@@ -40,12 +40,15 @@ impl EnvironmentShell {
                 }))
                 .into_any_element(),
         );
-        pane_column([settings_section(
-            SECTION_TITLE,
-            Some(&place_hint(&place)),
-            [panel_card(rows, pal)],
-            pal,
-        )])
+        pane_column([
+            settings_section(
+                SECTION_TITLE,
+                Some(&place_hint(&place)),
+                [panel_card(rows, pal)],
+                pal,
+            ),
+            self.integration_section(cx),
+        ])
     }
 }
 

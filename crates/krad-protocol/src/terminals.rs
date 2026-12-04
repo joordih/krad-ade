@@ -1,4 +1,6 @@
-use krad_domain::{AgentState, EnvironmentName, GridSize, LaunchIntent, ProcessRun};
+use krad_domain::{
+    AgentState, EnvironmentName, GridSize, LaunchIntent, ProcessRun, ProgramRecord, StateReason,
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -37,6 +39,12 @@ pub enum TerminalCommand {
         typing: Typing,
     },
     Watch {
+        terminal: AgentRef,
+    },
+    Unwatch {
+        terminal: AgentRef,
+    },
+    Seen {
         terminal: AgentRef,
     },
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -92,6 +100,25 @@ pub enum TerminalScroll {
 pub struct TerminalSummary {
     pub terminal: AgentRef,
     pub run: ProcessRun,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub program: Vec<ProgramRecord>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct AgentStateChanged {
+    pub agent: AgentRef,
+    pub previous: AgentState,
+    pub state: AgentState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<StateReason>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct TerminalProgramStatus {
+    pub terminal: AgentRef,
+    pub records: Vec<ProgramRecord>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -167,6 +194,12 @@ mod tests {
             TerminalCommand::Close {
                 terminal: terminal(),
             },
+            TerminalCommand::Watch {
+                terminal: terminal(),
+            },
+            TerminalCommand::Unwatch {
+                terminal: terminal(),
+            },
             TerminalCommand::Type {
                 terminal: terminal(),
                 typing: Typing::Prompt {
@@ -191,6 +224,7 @@ mod tests {
             EventKind::TerminalEnded(TerminalSummary {
                 terminal: terminal(),
                 run: ProcessRun::Exited { code: Some(2) },
+                program: Vec::new(),
             }),
             EventKind::TerminalClassified(TerminalClassified {
                 terminal: terminal(),

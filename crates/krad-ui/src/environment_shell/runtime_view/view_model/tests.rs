@@ -1,15 +1,17 @@
 use futures::executor::block_on;
 use futures::StreamExt as _;
+use gpui_kit::{AppContext as _, TestAppContext};
 use krad_client::RuntimeClient;
 use krad_domain::{
-    AttentionKind, AttentionTarget, CloudRunnerId, EnvironmentData, EnvironmentName, Linger,
-    PromptAsker, PromptKind, RunnerState, RuntimeId, SessionSpec, TerminalId, Timestamp,
+    AgentState, AttentionKind, AttentionTarget, BudgetStatus, CloudRunnerId, EnvironmentData,
+    EnvironmentName, Linger, PromptAsker, PromptKind, RunnerState, RuntimeId, SessionSpec,
+    TerminalId, Timestamp, UsdCost,
 };
 use krad_protocol::{
-    AgentRef, AskId, AskSettlement, AttentionSnapshot, AttentionWaiting, BusSnapshot, Event,
-    EventKind, Feed, GatewayState, HealthSnapshot, HostPrompt, ModelsSnapshot, OpencodeSnapshot,
-    PromptId, RemoteBusState, RunnerBusShown, RunnerShown, RunnersSnapshot, Scope, Seq, Snapshot,
-    UsageSnapshot,
+    AgentRef, AgentStateChanged, AskId, AskSettlement, AttentionNotice, AttentionSnapshot,
+    AttentionWaiting, BusSnapshot, Event, EventKind, Feed, GatewayState, HealthSnapshot,
+    HostPrompt, ModelsSnapshot, OpencodeSnapshot, PromptId, RemoteBusState, RunnerBusShown,
+    RunnerShown, RunnersSnapshot, Scope, Seq, Snapshot, SpendingCrossed, UsageSnapshot,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -73,8 +75,7 @@ pub(super) fn snapshot() -> Snapshot {
             ..RunnersSnapshot::default()
         }),
         hosted: Vec::new(),
-        buffers: Vec::new(),
-        language_servers: Vec::new(),
+        problems: Vec::new(),
     }
 }
 
@@ -448,4 +449,73 @@ fn a_runner_s_prompt_is_kept_for_the_settings_dialog_until_it_is_settled() {
     assert!(!model.hosts.runner_prompt_waits());
     model.fold_event(EventKind::HostPrompted(prompt.clone()));
     assert_eq!(model.hosts.next_runner_prompt(), Some(prompt));
+}
+
+const SPENT_NANOS: u64 = 9_000_000_000;
+const BUDGET_NANOS: u64 = 10_000_000_000;
+const ASKING: &str = "Permission wanted";
+
+fn runtime_facts() -> Vec<Feed> {
+    let agent = AgentRef {
+        environment: name(MAIN),
+        terminal: TerminalId(3),
+    };
+    vec![
+        Feed::Snapshot(snapshot()),
+        event(
+            11,
+            EventKind::AgentStateChanged(AgentStateChanged {
+                agent,
+                previous: AgentState::Working,
+                state: AgentState::WaitingForInput,
+                reason: None,
+            }),
+        ),
+        event(
+            12,
+            EventKind::AttentionRaised(AttentionNotice {
+                target: target(3),
+                kind: AttentionKind::Permission,
+                title: ASKING.to_owned(),
+                at: Timestamp::now(),
+            }),
+        ),
+        event(
+            13,
+            EventKind::SpendingCrossed(SpendingCrossed {
+                environment: name(MAIN),
+                group: None,
+                status: BudgetStatus::Approaching,
+                spent: UsdCost::from_nanos(SPENT_NANOS),
+                budget: UsdCost::from_nanos(BUDGET_NANOS),
+            }),
+        ),
+    ]
+}
+
+#[gpui_kit::test]
+fn the_runtime_s_facts_reach_the_window_without_a_command_back(cx: &mut TestAppContext) {
+    let client = RecordedClient::new(runtime_facts());
+    let followed: Arc<dyn RuntimeClient> = client.clone();
+    let model = cx.new(|_| ViewModel::default());
+    model.update(cx, |_, cx| ViewModel::follow(followed, cx));
+    cx.run_until_parked();
+    let (queued, news) = model.update(cx, |model, _| {
+        (
+            model.attention.queue.contains(&target(3)),
+            model.take_news(),
+        )
+    });
+    assert!(queued, "the raised attention is in the read copy");
+    let heard = events(news);
+    assert!(heard
+        .iter()
+        .any(|kind| matches!(kind, EventKind::AgentStateChanged(_))));
+    assert!(heard
+        .iter()
+        .any(|kind| matches!(kind, EventKind::AttentionRaised(_))));
+    assert!(heard
+        .iter()
+        .any(|kind| matches!(kind, EventKind::SpendingCrossed(_))));
+    assert_eq!(client.sent(), [], "the window posts nothing back");
 }

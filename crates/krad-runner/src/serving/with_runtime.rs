@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 
-use crate::daemon::RunnerDaemon;
+use crate::daemon::{DaemonLock, RunnerDaemon};
 use crate::hosted::{bind_runtime_socket, OwnDaemon, RunnerProfile, RuntimeServer};
 use crate::pairings::pair;
 
@@ -50,6 +50,7 @@ pub(crate) fn serve(root: &Path, transports: Vec<Transport>) -> io::Result<i32> 
 ///
 /// Fails when the runner's sockets cannot be bound or its runtime cannot start.
 pub fn serve_runner(root: &Path, secrets: Secrets, transports: Vec<Transport>) -> io::Result<i32> {
+    let _lock = DaemonLock::acquire(root)?;
     let daemon = RunnerDaemon::new(root);
     let processes = daemon.bind()?;
     let runtime = bind_runtime_socket(root)?;

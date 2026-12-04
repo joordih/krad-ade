@@ -1,8 +1,8 @@
 use gpui_kit::{App, Context};
 use krad_domain::{
     new_session_id, AgentPreset, AgentState, CloudPlacement, EnvironmentName, GroupId, LiveSession,
-    NodeEdit, NodeKind, NodePlace, PermissionMode, Prompt, SessionEdit, SessionSpec, StateReason,
-    TerminalId, TerminalNode, TextScale, WorkerSpawn, DEFAULT_CHAT_HARNESS,
+    NodeEdit, NodeKind, NodePlace, PermissionMode, Prompt, SessionEdit, SessionSpec, TerminalId,
+    TerminalNode, TextScale, WorkerSpawn, DEFAULT_CHAT_HARNESS,
 };
 use krad_session::wsl_shell;
 use std::path::PathBuf;
@@ -431,7 +431,6 @@ impl EnvironmentShell {
             self.end_terminal(env, id);
         }
         self.forget_attention(env, id, cx);
-        self.publish_agent(env, id, Some(StateReason::UserClosed));
         cx.notify();
         chat.is_some_and(|chat| chat.chat.structured().is_some())
     }

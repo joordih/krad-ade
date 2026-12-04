@@ -1,5 +1,7 @@
 use futures::{FutureExt as _, StreamExt as _};
-use krad_protocol::{Command, Hello, Reply, RequestId, Scope, Seq, Snapshot, Welcome};
+use krad_protocol::{
+    Answer as ProtocolAnswer, Command, Hello, Reply, RequestId, Scope, Seq, Snapshot, Welcome,
+};
 use krad_runtime::{RuntimeHandle, RuntimeStopped};
 
 use crate::client::{Answer, ClientError, Feeds, RuntimeClient};
@@ -45,6 +47,17 @@ impl RuntimeClient for InProcess {
             .send(id, command)
             .map(|reply| reply.map_err(ClientError::from))
             .boxed()
+    }
+
+    fn ask_as(&self, id: RequestId, command: Command) -> Answer<ProtocolAnswer> {
+        let (reply, answer) = self.handle.send_asking(id, command);
+        async move {
+            match reply.await? {
+                Reply::Accepted => Ok(answer.await?),
+                refused @ Reply::Refused { .. } => Err(ClientError::from(refused)),
+            }
+        }
+        .boxed()
     }
 
     fn subscribe(&self, since: Option<Seq>) -> Feeds {

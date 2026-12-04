@@ -10,7 +10,7 @@ use std::thread;
 use crate::config::{read_web_access, WebAccess, WebAccessError};
 use crate::guard::Guard;
 use crate::push::{watch, Push};
-use crate::routes::Routes;
+use crate::routes::{Routes, ThemeCache, HEAD_TIMEOUT};
 use crate::socket::WebStream;
 use crate::stopping::Stopping;
 use crate::tls::{Certificates, Wire};
@@ -63,12 +63,12 @@ impl ServedWebAccess {
 
 struct Acceptor {
     routes: Arc<Routes>,
-    certificates: Option<Certificates>,
+    certificates: Option<Arc<Certificates>>,
     open: Arc<AtomicUsize>,
     stopping: Stopping,
 }
 
-struct Admitted(Arc<AtomicUsize>);
+pub(crate) struct Admitted(Arc<AtomicUsize>);
 
 impl Drop for Admitted {
     fn drop(&mut self) {
@@ -76,14 +76,15 @@ impl Drop for Admitted {
     }
 }
 
-impl Acceptor {
-    fn wire(&self, socket: TcpStream) -> io::Result<Wire> {
-        match &self.certificates {
-            Some(certificates) => certificates.wrap(socket),
-            None => Ok(Wire::Plain(socket)),
-        }
+fn wrap_wire(certificates: Option<&Certificates>, socket: TcpStream) -> io::Result<Wire> {
+    socket.set_read_timeout(Some(HEAD_TIMEOUT))?;
+    match certificates {
+        Some(certificates) => certificates.wrap(socket),
+        None => Ok(Wire::Plain(socket)),
     }
+}
 
+impl Acceptor {
     fn take(&self, socket: TcpStream) {
         if self.open.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
             self.open.fetch_sub(1, Ordering::AcqRel);
@@ -92,19 +93,19 @@ impl Acceptor {
             return;
         }
         let admitted = Admitted(Arc::clone(&self.open));
-        let wire = match self.wire(socket) {
-            Ok(wire) => wire,
-            Err(error) => {
-                tracing::debug!(%error, "a web connection could not start");
-                return;
-            }
-        };
+        let certificates = self.certificates.clone();
         let routes = Arc::clone(&self.routes);
         let spawned = thread::Builder::new()
             .name(CONNECTION_THREAD.to_owned())
             .spawn(move || {
-                let _admitted = admitted;
-                routes.serve(wire);
+                let wire = match wrap_wire(certificates.as_deref(), socket) {
+                    Ok(wire) => wire,
+                    Err(error) => {
+                        tracing::debug!(%error, "a web connection could not start");
+                        return;
+                    }
+                };
+                routes.serve(wire, admitted);
             });
         if let Err(error) = spawned {
             tracing::warn!(%error, "could not serve a web connection");
@@ -148,12 +149,18 @@ pub fn bind_web_access(
     server: &Arc<RuntimeServer>,
 ) -> Result<WebListener, WebAccessError> {
     access.check()?;
-    let certificates = access.tls.clone().map(Certificates::load).transpose()?;
+    let certificates = access
+        .tls
+        .clone()
+        .map(Certificates::load)
+        .transpose()?
+        .map(Arc::new);
     let socket = TcpListener::bind(access.bind)?;
     let address = socket.local_addr()?;
     let (sender, streams) = mpsc::sync_channel(PENDING_STREAMS);
     let stopping = Stopping::default();
     let push = start_push(server, &stopping);
+    let theme = ThemeCache::start(server, &stopping);
     let acceptor = Acceptor {
         routes: Arc::new(Routes {
             server: Arc::clone(server),
@@ -161,6 +168,7 @@ pub fn bind_web_access(
             secure: access.secure(),
             streams: sender,
             push,
+            theme,
             stopping: stopping.clone(),
         }),
         certificates,

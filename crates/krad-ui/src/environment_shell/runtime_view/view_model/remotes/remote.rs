@@ -1,8 +1,8 @@
 use krad_client::{Cursor, RuntimeClient};
 use krad_domain::{AgentPreset, EnvironmentName, ModelOffer};
 use krad_protocol::{
-    hosted_summaries, AgentRef, AskId, ChatFacts, ChatMirror, Event, EventKind, HostedSummary,
-    Problem, ProblemScope, Seq, Snapshot,
+    hosted_summaries, AgentRef, AskId, ChatFacts, Event, EventKind, HostedSummary, Problem,
+    ProblemScope, Seq, Snapshot,
 };
 use krad_runtime::LineStop;
 use std::collections::{BTreeSet, HashMap};
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use super::super::super::super::harness_models::ModelsMirror;
-use super::super::super::{EnvironmentsMirror, Waiters};
+use super::super::super::{ChatMirrors, EnvironmentsMirror};
 use super::backoff::Backoff;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,20 +19,10 @@ pub(in crate::environment_shell) enum RunnerReach {
     Connected { build: String },
 }
 
-pub(in crate::environment_shell) struct RemoteChat {
-    pub(in crate::environment_shell) mirror: ChatMirror,
+#[derive(Clone, Copy, Default)]
+struct ChatHeard {
     seq: Option<Seq>,
-    heard_at: Option<SystemTime>,
-}
-
-impl RemoteChat {
-    fn new(mirror: ChatMirror) -> Self {
-        Self {
-            mirror,
-            seq: None,
-            heard_at: None,
-        }
-    }
+    at: Option<SystemTime>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,7 +41,8 @@ pub(in crate::environment_shell) struct RemoteRuntime {
     pub(in crate::environment_shell) reach: RunnerReach,
     pub(in crate::environment_shell) environments: EnvironmentsMirror,
     pub(in crate::environment_shell) asks: BTreeSet<AskId>,
-    pub(in crate::environment_shell) chats: HashMap<AgentRef, RemoteChat>,
+    pub(in crate::environment_shell) chats: ChatMirrors,
+    chats_heard: HashMap<AgentRef, ChatHeard>,
     pub(in crate::environment_shell) hosted: Vec<HostedSummary>,
     pub(in crate::environment_shell) models: ModelsMirror,
     pub(super) client: Option<Arc<dyn RuntimeClient>>,
@@ -59,7 +50,6 @@ pub(in crate::environment_shell) struct RemoteRuntime {
     pub(super) cursor: Cursor,
     pub(super) backoff: Backoff,
     pub(super) connection: u64,
-    pub(super) waiters: Waiters,
 }
 
 impl Drop for RemoteRuntime {
@@ -74,7 +64,8 @@ impl RemoteRuntime {
             reach: RunnerReach::Connecting,
             environments: EnvironmentsMirror::default(),
             asks: BTreeSet::new(),
-            chats: HashMap::new(),
+            chats: ChatMirrors::default(),
+            chats_heard: HashMap::new(),
             hosted: Vec::new(),
             models: ModelsMirror::default(),
             client: None,
@@ -82,7 +73,6 @@ impl RemoteRuntime {
             cursor: Cursor::default(),
             backoff: Backoff::default(),
             connection,
-            waiters: Waiters::default(),
         }
     }
 
@@ -100,7 +90,6 @@ impl RemoteRuntime {
 
     pub(super) fn let_go(&mut self) {
         self.client = None;
-        self.waiters.forget_all();
         if let Some(stop) = self.stop.take() {
             stop.stop();
         }
@@ -115,52 +104,35 @@ impl RemoteRuntime {
             .iter()
             .map(|pending| pending.ask)
             .collect();
-        self.chats = snapshot
-            .chats
-            .into_iter()
-            .map(|summary| (summary.tail.chat.clone(), RemoteChat::new(summary.into())))
+        self.chats_heard = snapshot
+            .hosted
+            .iter()
+            .flat_map(|summary| {
+                summary.chats.iter().map(|chat| {
+                    let id = AgentRef {
+                        environment: summary.environment.clone(),
+                        terminal: chat.target.terminal,
+                    };
+                    let heard = ChatHeard {
+                        seq: chat.seq,
+                        at: chat.last_activity,
+                    };
+                    (id, heard)
+                })
+            })
             .collect();
-        for summary in &snapshot.hosted {
-            for chat in &summary.chats {
-                let id = AgentRef {
-                    environment: summary.environment.clone(),
-                    terminal: chat.target.terminal,
-                };
-                if let Some(known) = self.chats.get_mut(&id) {
-                    known.seq = chat.seq;
-                    known.heard_at = chat.last_activity;
-                }
-            }
-        }
+        self.chats.replace(snapshot.chats);
     }
 
     pub(super) fn fold(&mut self, event: Event) -> Folded {
         let Event { seq, kind } = event;
+        if self.environments.heard(&kind) {
+            return Folded {
+                changed: true,
+                failure: None,
+            };
+        }
         let changed = match kind {
-            EventKind::EnvironmentOpened { environment } => {
-                self.environments.opened(*environment);
-                true
-            }
-            EventKind::EnvironmentClosed { environment } => {
-                self.environments.closed(&environment);
-                true
-            }
-            EventKind::EnvironmentsOrdered { order } => {
-                self.environments.ordered(&order);
-                true
-            }
-            EventKind::EnvironmentChanged {
-                environment,
-                changes,
-                ..
-            } => {
-                self.environments.changed(&environment, changes);
-                true
-            }
-            EventKind::Answered { request, answer } => {
-                self.waiters.answered(request, *answer);
-                false
-            }
             EventKind::ModelsListed { listed, .. } => {
                 self.models.apply(listed);
                 true
@@ -186,29 +158,27 @@ impl RemoteRuntime {
     }
 
     fn fold_chat(&mut self, seq: Seq, kind: &EventKind) -> bool {
-        let Some(chat) = kind.chat().cloned() else {
+        if !self.chats.heard(kind) {
             return false;
-        };
-        match kind {
-            EventKind::ChatClosed { .. } => return self.chats.remove(&chat).is_some(),
-            EventKind::ChatOpened { state, .. } => {
-                self.chats
-                    .entry(chat.clone())
-                    .or_insert_with(|| RemoteChat::new(ChatMirror::new((**state).clone())));
-            }
-            _ => {}
         }
-        let Some(known) = self.chats.get_mut(&chat) else {
-            return false;
+        let Some(chat) = kind.chat() else {
+            return true;
         };
-        known.mirror.apply(kind);
-        known.seq = Some(seq);
-        known.heard_at = Some(SystemTime::now());
+        if matches!(kind, EventKind::ChatClosed { .. }) {
+            self.chats_heard.remove(chat);
+            return true;
+        }
+        let heard = ChatHeard {
+            seq: Some(seq),
+            at: Some(SystemTime::now()),
+        };
+        self.chats_heard.insert(chat.clone(), heard);
         true
     }
 
     pub(super) fn refresh_hosted(&mut self) {
         let chats = &self.chats;
+        let chats_heard = &self.chats_heard;
         self.hosted = self
             .environments
             .all()
@@ -219,12 +189,13 @@ impl RemoteRuntime {
                         environment: data.name.clone(),
                         terminal,
                     };
-                    let known = chats.get(&id)?;
+                    let mirror = chats.get(&id)?;
+                    let heard = chats_heard.get(&id).copied().unwrap_or_default();
                     Some(ChatFacts {
-                        state: &known.mirror.state,
-                        asks: known.mirror.asks.len(),
-                        last_activity: known.heard_at,
-                        seq: known.seq,
+                        state: &mirror.state,
+                        asks: mirror.asks.len(),
+                        last_activity: heard.at,
+                        seq: heard.seq,
                     })
                 })
             })

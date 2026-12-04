@@ -3,8 +3,8 @@ use futures::StreamExt as _;
 use krad_client::{ClientError, Cursor, Feeds, InProcess, RuntimeClient};
 use krad_domain::{AttentionKind, AttentionTarget, EnvironmentName, Sight, TerminalId};
 use krad_protocol::{
-    AttentionCommand, Command, ErrorCode, Event, EventKind, Feed, Hello, ProtocolVersion, Reply,
-    Scope,
+    AttentionCommand, Command, ErrorCode, Event, EventKind, Feed, Hello, ProtocolRevision,
+    ProtocolVersion, Reply, Scope,
 };
 use krad_runtime::{Runtime, RuntimeSetup};
 use std::error::Error;
@@ -81,6 +81,7 @@ fn an_in_process_client_of_another_major_version_is_refused() -> TestResult {
     let client = InProcess::new(Runtime::start(RuntimeSetup::default())?);
     let other = Hello {
         protocol: ProtocolVersion(ProtocolVersion::CURRENT.0 + 1),
+        revision: ProtocolRevision::CURRENT,
         build: BUILD.to_owned(),
         pairing: None,
     };

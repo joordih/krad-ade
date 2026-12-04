@@ -5,23 +5,25 @@ use crate::app_events::EventsCommand;
 use crate::attention::AttentionCommand;
 use crate::bus::BusCommand;
 use crate::chats::ChatCommand;
+use crate::clients::ClientCommand;
 use crate::cloud::CloudCommand;
-use crate::editor::EditorCommand;
 use crate::environments::EnvironmentCommand;
 use crate::files::FileCommand;
 use crate::gateway::GatewayCommand;
 use crate::git::{ChangesCommand, GitCommand};
 use crate::harness_health::HealthCommand;
 use crate::hosts::HostCommand;
+use crate::integration::IntegrationCommand;
 use crate::kraddies::KraddieCommand;
-use crate::language::LanguageCommand;
 use crate::models::ModelsCommand;
 use crate::opencode::OpencodeCommand;
+use crate::prompts::PromptCommand;
 use crate::repo::RepoCommand;
 use crate::review::{CodeHostCommand, ReviewCommand};
 use crate::runners::RunnerCommand;
 use crate::sessions::{GroupCommand, NodeCommand, SessionCommand};
 use crate::settings::SettingsCommand;
+use crate::targets::TargetCommand;
 use crate::terminals::TerminalCommand;
 use crate::usage::UsageCommand;
 use crate::variants::VariantCommand;
@@ -58,8 +60,10 @@ pub enum Command {
     Cloud(CloudCommand),
     Repo(RepoCommand),
     File(FileCommand),
-    Editor(EditorCommand),
-    Language(LanguageCommand),
+    Target(TargetCommand),
+    Prompt(PromptCommand),
+    Client(ClientCommand),
+    Integration(IntegrationCommand),
     #[cfg_attr(feature = "ts", ts(skip))]
     #[serde(other)]
     Unknown,
@@ -71,6 +75,7 @@ pub enum Command {
 pub enum RuntimeCommand {
     Ping,
     Settle,
+    Describe,
     #[cfg_attr(feature = "ts", ts(skip))]
     #[serde(other)]
     Unknown,
@@ -82,6 +87,16 @@ pub enum RuntimeCommand {
 pub enum Reply {
     Accepted,
     Refused { code: ErrorCode, message: String },
+}
+
+impl Reply {
+    #[must_use]
+    pub fn refused(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self::Refused {
+            code,
+            message: message.into(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]

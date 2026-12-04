@@ -13,7 +13,7 @@ impl Runtime {
         if !self.terminals.knows(&terminal) {
             return refused(ErrorCode::NotFound, UNKNOWN_TERMINAL);
         }
-        let now = Instant::now();
+        let now = self.clock.instant();
         match typing {
             Typing::Prompt { text } => self.typist.prompt(terminal, text, now),
             Typing::Submit { text } => self.submit(terminal, &text, now),

@@ -29,18 +29,6 @@ export function nodeTitle(label: string, id: TerminalId): string {
   return `${label}${TITLE_SEPARATOR}${id}`;
 }
 
-export function newSessionCommand(
-  environment: EnvironmentName,
-  session: number,
-  group: GroupId | null,
-): SessionEditCommand {
-  return { area: "session", environment, edit: { verb: "open", session, group, name: "", shown: true } };
-}
-
-export function selectSessionCommand(environment: EnvironmentName, session: number): SessionEditCommand {
-  return { area: "session", environment, edit: { verb: "select", session } };
-}
-
 export function renameSessionCommand(
   environment: EnvironmentName,
   session: number,
@@ -50,10 +38,6 @@ export function renameSessionCommand(
   return trimmed
     ? { area: "session", environment, edit: { verb: "rename", session, name: trimmed } }
     : undefined;
-}
-
-export function toggleAttentionCommand(environment: EnvironmentName, session: number): SessionEditCommand {
-  return { area: "session", environment, edit: { verb: "toggle_attention", session } };
 }
 
 export function renameNodeCommand(
@@ -67,24 +51,11 @@ export function renameNodeCommand(
     : undefined;
 }
 
-export function setNodeHarnessCommand(environment: EnvironmentName, terminal: TerminalId, harness: AgentPreset): NodeEditCommand {
-  return { area: "node", environment, edit: { verb: "set", terminal, field: { field: "harness", value: harness } } };
-}
-
-export function pinFileCommand(environment: EnvironmentName, terminal: TerminalId): NodeEditCommand {
-  return { area: "node", environment, edit: { verb: "pin_file", terminal } };
-}
-
-function closeTerminalCommand(environment: EnvironmentName, terminal: TerminalId): Command {
-  return { area: "terminal", verb: "close", terminal: { environment, terminal } };
-}
-
-function closeNodeCommand(environment: EnvironmentName, terminal: TerminalId): NodeEditCommand {
-  return { area: "node", environment, edit: { verb: "close", terminal } };
-}
-
 export function closeNodeCommands(environment: EnvironmentName, terminal: TerminalId): Command[] {
-  return [closeTerminalCommand(environment, terminal), closeNodeCommand(environment, terminal)];
+  return [
+    { area: "terminal", verb: "close", terminal: { environment, terminal } },
+    { area: "node", environment, edit: { verb: "close", terminal } },
+  ];
 }
 
 export function closeSessionCommands(

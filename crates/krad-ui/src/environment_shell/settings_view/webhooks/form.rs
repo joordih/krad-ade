@@ -211,10 +211,7 @@ impl EnvironmentShell {
                 shell.edit_settings(cx, |settings| {
                     settings.webhooks.save(hook.clone());
                 });
-                shell
-                    .runtime
-                    .client
-                    .post(Command::Events(EventsCommand::SaveWebhook { hook }));
+                shell.send_checked(Command::Events(EventsCommand::SaveWebhook { hook }), cx);
                 shell.toast(ToastKind::Success, SAVED_TOAST, cx);
             })
             .unwrap_or_default();

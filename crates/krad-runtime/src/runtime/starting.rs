@@ -8,9 +8,9 @@ use std::thread;
 use crate::adapters::AcpAdapters;
 use crate::app_events::AppEvents;
 use crate::attention::Attention;
-use crate::buffers::Buffers;
 use crate::bus::{open, Bus, BusAccess};
 use crate::chats::{Chats, EditorBuffers};
+use crate::clock::RuntimeClock;
 use crate::cloud::CloudSessions;
 use crate::cloud_runs::CloudRuns;
 use crate::code_hosts::CodeHostWatch;
@@ -25,19 +25,17 @@ use crate::hosts::Hosts;
 use crate::input::Input;
 use crate::jobs::Jobs;
 use crate::kraddies::{Kraddies, KraddiesSetup};
-use crate::languages::Languages;
 use crate::launches::{LaunchedViews, Launches};
 use crate::models::Models;
 use crate::opencode::{OpencodeDirectory, OpencodeServers};
 use crate::reviews::Reviews;
 use crate::runners::Runners;
 use crate::settings::AppSettings;
-use crate::subscribers::Subscribers;
 use crate::terminals::Terminals;
 use crate::typing::Typist;
 use crate::usage::Usage;
 use crate::workers::Workers;
-use krad_protocol::Seq;
+use krad_protocol::{Problem, Seq};
 use krad_store::{ChatImages, Secrets};
 
 use super::session_events::SessionsSeen;
@@ -57,6 +55,8 @@ struct Owned {
     kraddies: KraddiesSetup,
     secrets: Secrets,
     chat_images: Option<ChatImages>,
+    problems: Vec<Problem>,
+    clock: RuntimeClock,
 }
 
 impl Runtime {
@@ -75,7 +75,7 @@ impl Runtime {
         });
         let events = AppEvents::start(setup.events, &setup.secrets, &inbox);
         let usage = Usage::new(Arc::new(UsageBudget::default()));
-        let environments = Environments::start(setup.environments);
+        let environments = Environments::start(setup.environments, &inbox);
         let settings = AppSettings::start(setup.settings, &inbox);
         let host_context = setup.host_tools.context(settings.current.host_timeouts);
         let (hosts, links) = Hosts::new(access.clone(), host_context);
@@ -92,6 +92,8 @@ impl Runtime {
             kraddies: setup.kraddies,
             secrets: setup.secrets,
             chat_images: setup.chat_images,
+            problems: setup.startup_problems,
+            clock: setup.clock,
         };
         let secrets = owned.secrets.clone();
         let shared_access = access.clone();
@@ -102,7 +104,7 @@ impl Runtime {
             .spawn(move || {
                 let mut runtime = Self::idle(shared_access, owned, &runtime_inbox, stopped);
                 runtime.adopt_own_runner(own_runner);
-                runtime.run(&input);
+                super::batches::RuntimeLoop::new(runtime).run(&input);
             })?;
         tracing::info!("runtime started");
         Ok(RuntimeHandle::new(
@@ -122,7 +124,7 @@ impl Runtime {
         Self {
             seq: Seq::default(),
             outbox: Vec::new(),
-            subscribers: Subscribers::default(),
+            subscriber_count: 0,
             bus: access.map(|access| Bus::new(access, inbox.clone())),
             events: owned.events,
             attention: Attention::default(),
@@ -147,15 +149,19 @@ impl Runtime {
             launches: Launches::new(owned.views, inbox.clone()),
             workers: Workers::default(),
             sessions_seen,
+            agent_states: super::agent_states::AgentStates::default(),
+            prompted: crate::prompted::Prompted::default(),
+            performing: super::performing::Performing::default(),
             git: Git::default(),
             kraddies: Kraddies::start(owned.kraddies, inbox.clone()),
             typist: Typist::default(),
             secrets: owned.secrets,
             chat_images: owned.chat_images,
             uploads: Uploads::default(),
-            editor: Buffers::default(),
             folders: FolderWatches::default(),
-            languages: Languages::default(),
+            last_archive_sweep: None,
+            problems: owned.problems,
+            clock: owned.clock,
             stopped,
         }
     }

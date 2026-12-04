@@ -1,12 +1,14 @@
-use krad_domain::{DeviceName, InstallId, Pairing, PairingCode};
+use futures::StreamExt as _;
+use krad_domain::{DeviceName, InstallId, Pairing, PairingCode, Settings};
 use krad_domain::{EnvironmentName, PairingPermission};
-use krad_protocol::{Answer, Command, EventKind, Feed, FileAsk, FileCommand, Reply, Scope};
-use krad_runner::{RedeemRefusal, RuntimeServer};
+use krad_protocol::{Answer, Command, Event, EventKind, Feed, FileAsk, FileCommand, Reply};
+use krad_runner::{RedeemRefusal, RuntimeServer, WaitError};
 use serde::{Deserialize, Serialize};
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::mpsc::SyncSender;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
 use std::time::Duration;
 use tungstenite::handshake::derive_accept_key;
 use tungstenite::protocol::Role;
@@ -16,6 +18,7 @@ use crate::assets::asset;
 use crate::cookie::{clear_pairing, pairing_of, set_pairing};
 use crate::guard::Guard;
 use crate::http::{read_request, HttpError, Request, Response, STRICT_TRANSPORT, UPLOAD_PATH};
+use crate::listener::Admitted;
 use crate::push::{Push, Subscription};
 use crate::socket::{self, WebStream};
 use crate::stopping::Stopping;
@@ -26,7 +29,9 @@ pub(crate) const PAIRING_PATH: &str = "/pairing";
 pub(crate) const THEME_PATH: &str = "/theme.css";
 pub(crate) const PUSH_PATH: &str = "/push";
 const CSS: &str = "text/css; charset=utf-8";
-const HEAD_TIMEOUT: Duration = Duration::from_secs(15);
+const THEME_THREAD: &str = "krad-web-theme";
+pub(crate) const HEAD_TIMEOUT: Duration = Duration::from_secs(15);
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 const JSON: &str = "application/json";
 
 const OK: (u16, &str) = (200, "OK");
@@ -39,6 +44,7 @@ const TOO_LARGE: (u16, &str) = (413, "Content Too Large");
 const TOO_MANY: (u16, &str) = (429, "Too Many Requests");
 const FAILED: (u16, &str) = (500, "Internal Server Error");
 const UNAVAILABLE: (u16, &str) = (503, "Service Unavailable");
+const GATEWAY_TIMEOUT: (u16, &str) = (504, "Gateway Timeout");
 const SWITCHING: &str = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ";
 
 #[derive(Deserialize)]
@@ -63,12 +69,71 @@ struct Refusal<'a> {
     error: &'a str,
 }
 
+pub(crate) struct ThemeCache {
+    cached: Mutex<Option<Vec<u8>>>,
+}
+
+impl ThemeCache {
+    pub(crate) fn start(server: &Arc<RuntimeServer>, stopping: &Stopping) -> Arc<Self> {
+        let cache = Arc::new(Self {
+            cached: Mutex::new(None),
+        });
+        let handle = server.handle.clone();
+        let watcher = Arc::clone(&cache);
+        let stopping = stopping.clone();
+        let _ = thread::Builder::new()
+            .name(THEME_THREAD.to_owned())
+            .spawn(move || {
+                let library = krad_palette::theme_library(krad_store::read_user_themes());
+                let mut feed = handle.subscribe();
+                while let Some(item) = futures::executor::block_on(feed.next()) {
+                    if stopping.stopped() {
+                        break;
+                    }
+                    let settings = match item {
+                        Feed::Snapshot(snapshot) => Some(snapshot.settings),
+                        Feed::Event(Event {
+                            kind: EventKind::SettingsChanged { settings },
+                            ..
+                        }) => Some(settings),
+                        Feed::Event(_) => None,
+                    };
+                    if let Some(settings) = settings {
+                        let css = krad_palette::settings_css(&settings, &library).into_bytes();
+                        *watcher
+                            .cached
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner) = Some(css);
+                    }
+                }
+            });
+        cache
+    }
+
+    fn css(&self, server: &RuntimeServer) -> Option<Vec<u8>> {
+        if let Some(cached) = self
+            .cached
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+        {
+            return Some(cached);
+        }
+        let settings: Settings = futures::executor::block_on(server.handle.settings()).ok()?;
+        let library = krad_palette::theme_library(krad_store::read_user_themes());
+        let css = krad_palette::settings_css(&settings, &library).into_bytes();
+        *self.cached.lock().unwrap_or_else(PoisonError::into_inner) = Some(css.clone());
+        Some(css)
+    }
+}
+
 pub(crate) struct Routes {
     pub(crate) server: Arc<RuntimeServer>,
     pub(crate) guard: Guard,
     pub(crate) secure: bool,
     pub(crate) streams: SyncSender<WebStream>,
     pub(crate) push: Option<Arc<Push>>,
+    pub(crate) theme: Arc<ThemeCache>,
     pub(crate) stopping: Stopping,
 }
 
@@ -83,7 +148,7 @@ fn status((status, reason): (u16, &'static str)) -> Response<'static> {
 }
 
 impl Routes {
-    pub(crate) fn serve(&self, mut wire: Wire) {
+    pub(crate) fn serve(&self, mut wire: Wire, admitted: Admitted) {
         if let Err(error) = wire.set_read_timeout(HEAD_TIMEOUT) {
             tracing::debug!(%error, "a web connection could not be timed");
             return;
@@ -104,7 +169,7 @@ impl Routes {
             };
             let closes = request.closes();
             match self.route(&mut wire, &request) {
-                Next::Upgrade(pairing) => return self.hand_over(wire, pending, pairing),
+                Next::Upgrade(pairing) => return self.hand_over(wire, pending, pairing, admitted),
                 Next::Close => return,
                 Next::Keep if closes => return,
                 Next::Keep => {}
@@ -112,10 +177,16 @@ impl Routes {
         }
     }
 
-    fn hand_over(&self, wire: Wire, pending: Vec<u8>, pairing: Option<Pairing>) {
+    fn hand_over(
+        &self,
+        wire: Wire,
+        pending: Vec<u8>,
+        pairing: Option<Pairing>,
+        admitted: Admitted,
+    ) {
         let socket =
             WebSocket::from_partially_read(wire, pending, Role::Server, Some(socket::config()));
-        match socket::start(socket, pairing, self.stopping.clone()) {
+        match socket::start(socket, pairing, self.stopping.clone(), admitted) {
             Ok(stream) => {
                 if self.streams.send(stream).is_err() {
                     tracing::debug!("the runtime stopped taking web connections");
@@ -208,13 +279,10 @@ impl Routes {
     }
 
     fn theme(&self, wire: &mut Wire) -> Next {
-        let Ok(snapshot) = futures::executor::block_on(self.server.handle.snapshot(Scope::Runtime))
-        else {
+        let Some(css) = self.theme.css(&self.server) else {
             return self.answer(wire, &status(UNAVAILABLE));
         };
-        let library = krad_palette::theme_library(krad_store::read_user_themes());
-        let css = krad_palette::settings_css(&snapshot.settings, &library);
-        self.answer(wire, &status(OK).with_body(CSS, css.as_bytes()))
+        self.answer(wire, &status(OK).with_body(CSS, &css))
     }
 
     fn upload(&self, wire: &mut Wire, request: &Request) -> Next {
@@ -239,7 +307,6 @@ impl Routes {
             );
         };
         let handle = &self.server.handle;
-        let mut feed = handle.subscribe();
         let id = handle.next_request();
         let put = Command::File(FileCommand {
             environment: EnvironmentName::new(environment),
@@ -249,34 +316,13 @@ impl Routes {
                 bytes: request.body.clone(),
             },
         });
-        match futures::executor::block_on(handle.send(id, put)) {
+        let (reply, answer) = handle.send_asking(id, put);
+        match futures::executor::block_on(reply) {
             Ok(Reply::Accepted) => {}
             Ok(Reply::Refused { message, .. }) => return self.refuse(wire, BAD_REQUEST, &message),
             Err(_) => return self.answer(wire, &status(UNAVAILABLE)),
         }
-        let answer = loop {
-            match futures::executor::block_on(futures::StreamExt::next(&mut feed)) {
-                Some(Feed::Event(event)) => {
-                    if let EventKind::Answered { request, answer } = event.kind {
-                        if request == id {
-                            break Some(*answer);
-                        }
-                    }
-                }
-                Some(Feed::Snapshot(_)) => {}
-                None => break None,
-            }
-        };
-        match answer {
-            Some(Answer::Placed { path }) => {
-                let body =
-                    serde_json::to_vec(&serde_json::json!({ "path": path })).unwrap_or_default();
-                self.answer(wire, &status(OK).with_body(JSON, &body))
-            }
-            Some(Answer::Failed { message, .. }) => self.refuse(wire, BAD_REQUEST, &message),
-            Some(_) => self.refuse(wire, FAILED, "the runtime answered something else"),
-            None => self.answer(wire, &status(UNAVAILABLE)),
-        }
+        write_upload_answer(wire, self.secure, answer.wait_timeout(UPLOAD_TIMEOUT))
     }
 
     fn push(&self, wire: &mut Wire, request: &Request) -> Next {
@@ -348,5 +394,66 @@ impl Routes {
                 Next::Close
             }
         }
+    }
+}
+
+fn write_response(wire: &mut impl std::io::Write, secure: bool, response: &Response<'_>) -> Next {
+    match response.write(wire, secure) {
+        Ok(()) => Next::Keep,
+        Err(error) => {
+            tracing::debug!(%error, "a web response could not be written");
+            Next::Close
+        }
+    }
+}
+
+fn write_upload_answer(
+    wire: &mut impl std::io::Write,
+    secure: bool,
+    answer: Result<Answer, WaitError>,
+) -> Next {
+    match answer {
+        Ok(Answer::Placed { path }) => {
+            let body = serde_json::to_vec(&serde_json::json!({ "path": path })).unwrap_or_default();
+            write_response(wire, secure, &status(OK).with_body(JSON, &body))
+        }
+        Ok(Answer::Failed { message, .. }) => {
+            let body = serde_json::to_vec(&Refusal { error: &message }).unwrap_or_default();
+            write_response(wire, secure, &status(BAD_REQUEST).with_body(JSON, &body))
+        }
+        Ok(_) => {
+            let body = serde_json::to_vec(&Refusal {
+                error: "the runtime answered something else",
+            })
+            .unwrap_or_default();
+            write_response(wire, secure, &status(FAILED).with_body(JSON, &body))
+        }
+        Err(WaitError::TimedOut) => write_response(wire, secure, &status(GATEWAY_TIMEOUT)),
+        Err(WaitError::Stopped) => write_response(wire, secure, &status(UNAVAILABLE)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use krad_protocol::ErrorCode;
+
+    #[test]
+    fn upload_timeout_and_stopped_map_to_gateway_timeout_and_unavailable() {
+        let mut timed_out = Vec::new();
+        write_upload_answer(&mut timed_out, false, Err(WaitError::TimedOut));
+        assert!(String::from_utf8_lossy(&timed_out).starts_with("HTTP/1.1 504"));
+
+        let mut stopped = Vec::new();
+        write_upload_answer(&mut stopped, false, Err(WaitError::Stopped));
+        assert!(String::from_utf8_lossy(&stopped).starts_with("HTTP/1.1 503"));
+
+        let mut refused = Vec::new();
+        write_upload_answer(
+            &mut refused,
+            false,
+            Ok(Answer::failed(ErrorCode::Forbidden, "no")),
+        );
+        assert!(String::from_utf8_lossy(&refused).starts_with("HTTP/1.1 400"));
     }
 }

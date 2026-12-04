@@ -5,8 +5,9 @@ pub use krad_pty::{
 };
 pub use krad_term::{
     block, AnsiPalette, Block, CellPixels, CellPoint, CellRect, CursorShape, ImageDepth,
-    ImagePixels, KeyModifiers, MouseAction, SearchDirection, SpanStyle, TermCursor, TermImage,
-    TermRow, TermScreen, TermSpan, VtEngine, WheelInput, ANSI_COLORS, CELL_STEPS, XTERM_PALETTE,
+    ImagePixels, KeyModifiers, MouseAction, ProgramSignal, ReportKind, ReportState,
+    SearchDirection, SpanStyle, StatusReport, TermCursor, TermImage, TermRow, TermScreen, TermSpan,
+    VtEngine, WheelInput, ANSI_COLORS, CELL_STEPS, XTERM_PALETTE,
 };
 
 use krad_domain::{EnvironmentName, ProcessRun, TerminalId};

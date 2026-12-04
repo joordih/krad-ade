@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
-use super::connection::refused;
 use super::outbox::Outbox;
 
 const DELEGATION_THREAD: &str = "krad-runner-delegations";
@@ -38,11 +37,11 @@ impl Delegations {
 
     pub(crate) fn respond(&self, delegation: DelegationId, response: Response) -> Reply {
         let Some(reply) = self.taken().replies.remove(&delegation) else {
-            return refused(ErrorCode::NotFound, NO_DELEGATION);
+            return Reply::refused(ErrorCode::NotFound, NO_DELEGATION);
         };
         match reply.send(response) {
             Ok(()) => Reply::Accepted,
-            Err(_) => refused(ErrorCode::Unavailable, STOPPED),
+            Err(_) => Reply::refused(ErrorCode::Unavailable, STOPPED),
         }
     }
 }

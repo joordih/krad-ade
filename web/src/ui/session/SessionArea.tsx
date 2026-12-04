@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import type { FileOpening } from "../../protocol/FileOpening";
-import { pinFileCommand } from "../../state/commands/sessions";
 import { runtimeFileNode } from "../../state/fileTabs";
 import { placedSession, sessionNodes, shownNode, type SessionPlace } from "../../state/sessions";
 import type { AppState, AppStore } from "../../state/store";
@@ -52,7 +51,13 @@ export function SessionArea({
     if (node && runtime && environment) {
       fileTabs.hide();
       onPick(node.id);
-      if (opening === "pinned" && !node.file?.pinned) sendCommand(store, runtime, pinFileCommand(environment.name, node.id));
+      if (opening === "pinned" && !node.file?.pinned) {
+        sendCommand(store, runtime, {
+          area: "node",
+          environment: environment.name,
+          edit: { verb: "pin_file", terminal: node.id },
+        });
+      }
     } else {
       fileTabs.open(path, opening);
     }

@@ -244,7 +244,7 @@ impl EnvironmentShell {
             chat.show_queued(prompt.clone());
         }
         match (structured, place.local().cloned()) {
-            (true, _) => self.send_prompt(&place, id, prompt, cx),
+            (true, _) => self.send_prompt(&place, id, prompt),
             (false, Some(local)) => self.submit_text_into(&local, id, &prompt.text),
             (false, None) => {}
         }

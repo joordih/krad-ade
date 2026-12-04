@@ -5,16 +5,19 @@ mod code_host;
 #[path = "support/repo.rs"]
 mod repo;
 
+#[path = "support/feed.rs"]
+mod feed;
+
 use code_host::{FakeCodeHost, Route};
+use feed::TestFeed;
 use futures::executor::block_on;
-use futures::StreamExt as _;
 use krad_domain::review::{CiStatus, MergeRequestIid, MergeRequestQuery, ProjectPath};
 use krad_domain::{
     AppEvent, CodeHost, EnvironmentData, EnvironmentName, GitlabSettings, GitlabTokens,
     ReviewVerdict, RuntimeState, SessionSpec, Settings,
 };
 use krad_protocol::{
-    Command, ErrorCode, EventKind, Feed, Fetched, Reply, RequestRef, ReviewAct, ReviewAnswer,
+    Command, ErrorCode, EventKind, Fetched, Reply, RequestRef, ReviewAct, ReviewAnswer,
     ReviewAnswered, ReviewCommand, ReviewConnection, ReviewWrite,
 };
 use krad_runtime::{EnvironmentsSetup, Runtime, RuntimeHandle, RuntimeSetup, SettingsSetup};
@@ -22,15 +25,13 @@ use krad_store::Secrets;
 use repo::{committed_repo, git};
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const ENVIRONMENT: &str = "main";
 const CONFIG_HOME_VAR: &str = "XDG_CONFIG_HOME";
 const WAIT: Duration = Duration::from_secs(20);
-const POLL: Duration = Duration::from_millis(50);
 const TIMED_OUT: &str = "the awaited event never came";
 const PROJECT: &str = "team/app";
 const IID: MergeRequestIid = MergeRequestIid(3);
@@ -91,7 +92,7 @@ fn start(
     root: &Path,
     gitlab_host: &str,
     secrets: Secrets,
-) -> Result<(RuntimeHandle, Receiver<Feed>), Box<dyn Error>> {
+) -> Result<(RuntimeHandle, TestFeed), Box<dyn Error>> {
     let mut data = EnvironmentData::empty(EnvironmentName::new(ENVIRONMENT.to_owned()));
     let group = data.add_group(root.to_path_buf(), None);
     data.enter_sessions();
@@ -119,36 +120,21 @@ fn start(
         secrets,
         ..RuntimeSetup::default()
     })?;
-    let mut feed = runtime.subscribe();
-    let (heard, received) = channel();
-    std::thread::spawn(move || {
-        while let Some(next) = block_on(feed.next()) {
-            if heard.send(next).is_err() {
-                break;
-            }
-        }
-    });
-    Ok((runtime, received))
+    let (feed, _) = TestFeed::follow(&runtime)?;
+    Ok((runtime, feed))
 }
 
 fn until(
-    feed: &Receiver<Feed>,
+    feed: &TestFeed,
     mut wanted: impl FnMut(&EventKind) -> bool,
 ) -> Result<EventKind, Box<dyn Error>> {
-    let deadline = Instant::now() + WAIT;
-    while Instant::now() < deadline {
-        match feed.recv_timeout(POLL) {
-            Ok(Feed::Event(event)) if wanted(&event.kind) => return Ok(event.kind),
-            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err("the feed ended".into()),
-        }
-    }
-    Err(TIMED_OUT.into())
+    feed.until(WAIT, None, |kind| wanted(&kind).then_some(kind))?
+        .ok_or_else(|| TIMED_OUT.into())
 }
 
 fn ask(
     runtime: &RuntimeHandle,
-    feed: &Receiver<Feed>,
+    feed: &TestFeed,
     root: &Path,
     act: ReviewAct,
 ) -> Result<ReviewAnswer, Box<dyn Error>> {
@@ -172,7 +158,7 @@ fn ask(
 
 fn approve_and_hear_it(
     runtime: &RuntimeHandle,
-    feed: &Receiver<Feed>,
+    feed: &TestFeed,
     root: &Path,
     project: ProjectPath,
 ) -> TestResult {

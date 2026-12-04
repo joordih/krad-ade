@@ -95,8 +95,7 @@ fn a_subscriber_starts_from_a_snapshot_and_receives_events_with_rising_seqs() ->
             kraddies: Box::default(),
             runners: Box::default(),
             hosted: Vec::new(),
-            buffers: Vec::new(),
-            language_servers: Vec::new(),
+            problems: Vec::new(),
         }
     );
     Ok(())
@@ -154,5 +153,22 @@ fn the_runtime_stops_when_every_handle_is_dropped() -> TestResult {
     drop(copy);
     assert_eq!(next(&mut events)?, pong(1, 1));
     assert!(block_on(events.next()).is_none());
+    Ok(())
+}
+
+#[test]
+fn the_runtime_describes_its_commands_with_their_permissions() -> TestResult {
+    let runtime = Runtime::start(RuntimeSetup::default())?;
+    let describe = Command::Runtime(RuntimeCommand::Describe);
+    let (reply, answer) = runtime.send_asking(RequestId(9), describe);
+    assert_eq!(block_on(reply)?, Reply::Accepted);
+    let krad_protocol::Answer::Catalog(catalog) = block_on(answer)? else {
+        return Err("the answer is not the catalog".into());
+    };
+    assert_eq!(catalog.revision, krad_protocol::ProtocolRevision::CURRENT);
+    assert!(catalog
+        .commands
+        .iter()
+        .any(|entry| entry.name == "runtime_describe"));
     Ok(())
 }

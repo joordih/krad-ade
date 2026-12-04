@@ -1,6 +1,7 @@
 use futures::channel::{mpsc, oneshot};
 use futures::{Stream, StreamExt as _};
 use krad_agents::{Caller, Request, Response};
+use krad_protocol::DelegationId;
 use std::collections::{HashMap, VecDeque};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,9 +14,6 @@ use crate::handle::RuntimeStopped;
 use crate::input::Input;
 
 pub(crate) const DELEGATION_BUFFER: usize = 64;
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub(crate) struct DelegationId(u64);
 
 #[derive(Debug)]
 pub struct Delegated {

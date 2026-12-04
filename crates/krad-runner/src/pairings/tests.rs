@@ -56,3 +56,45 @@ fn a_pairing_keeps_only_the_token_s_hash_in_a_private_file() -> TestResult {
     assert!(!unpair(&root.0, &install)?);
     Ok(())
 }
+
+#[test]
+fn concurrent_authorize_never_resurrects_a_revoked_pairing() -> TestResult {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::thread;
+
+    let root = root("lock-race");
+    let install: InstallId = "fedcba9876543210".parse()?;
+    for iteration in 0..40 {
+        let token = pair(&root.0, &install, laptop()?, PairingPermissions::all())?;
+        let pairing = Pairing {
+            install: install.clone(),
+            token,
+        };
+        let done = Arc::new(AtomicBool::new(false));
+        let workers: Vec<_> = (0..4)
+            .map(|_| {
+                let dir = root.0.clone();
+                let pairing = pairing.clone();
+                let done = Arc::clone(&done);
+                thread::spawn(move || {
+                    while !done.load(Ordering::Acquire) {
+                        let _ = authorize(&dir, &pairing);
+                    }
+                })
+            })
+            .collect();
+        thread::yield_now();
+        assert!(unpair(&root.0, &install)?, "iteration {iteration}");
+        done.store(true, Ordering::Release);
+        for worker in workers {
+            worker.join().map_err(|_| "worker panicked")?;
+        }
+        assert_eq!(
+            authorize(&root.0, &pairing),
+            None,
+            "revoked pairing resurrected on iteration {iteration}"
+        );
+    }
+    Ok(())
+}

@@ -4,7 +4,6 @@ use krad_protocol::{EventKind, WorktreeSwept};
 use krad_repo::{Askpass, RepoError};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use super::working::reply_with;
 use super::Runtime;
@@ -19,7 +18,7 @@ impl Runtime {
     pub(super) fn tick_git(&mut self) {
         let environments = &self.environments;
         self.git.keep_environments(|name| environments.knows(name));
-        let now = Instant::now();
+        let now = self.clock.instant();
         let watched: Vec<(EnvironmentName, Host, Vec<PathBuf>)> = self
             .environments
             .iter()

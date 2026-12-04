@@ -3,13 +3,11 @@ import {
   chatNode,
   closeNodeCommands,
   closeSessionCommands,
-  newSessionCommand,
   nextSessionId,
   nodeTitle,
   openChatCommand,
   openNodeCommand,
   openTerminalCommand,
-  pinFileCommand,
   renameNodeCommand,
   renameSessionCommand,
   terminalNode,
@@ -28,15 +26,6 @@ describe("session edits", () => {
     expect(nodeTitle("New chat", 7)).toBe("New chat · 7");
   });
 
-  it("opens a session with the default name in its group", () => {
-    expect(newSessionCommand("main", 5, 2)).toEqual({
-      area: "session",
-      environment: "main",
-      edit: { verb: "open", session: 5, group: 2, name: "", shown: true },
-    });
-    expect(newSessionCommand("main", 1, null).edit).toMatchObject({ group: null, shown: true });
-  });
-
   it("renames only to a non-empty name", () => {
     expect(renameSessionCommand("main", 3, "  Refunds ")).toEqual({
       area: "session",
@@ -45,7 +34,6 @@ describe("session edits", () => {
     });
     expect(renameSessionCommand("main", 3, "   ")).toBeUndefined();
     expect(renameNodeCommand("main", 7, "")).toBeUndefined();
-    expect(pinFileCommand("main", 7)).toEqual({ area: "node", environment: "main", edit: { verb: "pin_file", terminal: 7 } });
     expect(renameNodeCommand("main", 7, " Build ")).toEqual({
       area: "node",
       environment: "main",

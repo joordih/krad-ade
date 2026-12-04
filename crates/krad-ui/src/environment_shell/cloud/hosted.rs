@@ -100,7 +100,7 @@ impl EnvironmentShell {
                 return;
             };
             remote.chats.get(&key.chat).and_then(|chat| {
-                let harness = chat.mirror.state.harness;
+                let harness = chat.state.harness;
                 let known = !remote.offers(&key.chat.environment, harness).is_empty();
                 model_listing(known, &key.chat.environment, harness)
             })

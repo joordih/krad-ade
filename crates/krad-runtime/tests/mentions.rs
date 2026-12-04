@@ -1,9 +1,7 @@
 use futures::executor::block_on;
 use futures::StreamExt as _;
 use krad_domain::{new_session_id, EnvironmentData, EnvironmentName};
-use krad_protocol::{
-    Answer, ChatCommand, Command, EnvironmentCommand, ErrorCode, EventKind, Feed, Reply,
-};
+use krad_protocol::{Answer, ChatCommand, Command, EnvironmentCommand, ErrorCode, Reply};
 use krad_runtime::{EventReceiver, Runtime, RuntimeHandle, RuntimeSetup};
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -34,28 +32,16 @@ fn mentions(root: &Path, query: &str) -> Command {
 
 fn answer_of(
     runtime: &RuntimeHandle,
-    feed: &mut EventReceiver,
+    _feed: &mut EventReceiver,
     command: Command,
 ) -> Result<Answer, Box<dyn Error>> {
     let request = runtime.next_request();
-    let reply = block_on(runtime.send(request, command))?;
+    let (reply, answer) = runtime.send_asking(request, command);
+    let reply = block_on(reply)?;
     if reply != Reply::Accepted {
         return Err(format!("{reply:?}").into());
     }
-    while let Some(feed) = block_on(feed.next()) {
-        if let Feed::Event(event) = feed {
-            if let EventKind::Answered {
-                request: heard,
-                answer,
-            } = event.kind
-            {
-                if heard == request {
-                    return Ok(*answer);
-                }
-            }
-        }
-    }
-    Err("the runtime stopped".into())
+    Ok(block_on(answer)?)
 }
 
 fn found(answer: Answer) -> Result<Vec<PathBuf>, Box<dyn Error>> {

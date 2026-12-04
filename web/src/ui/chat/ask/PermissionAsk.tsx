@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { answerAskCommand } from "../../../state/commands/chat";
 import { NoteField } from "./NoteField";
 import type { AskProps } from "./types";
 
@@ -19,11 +18,11 @@ export function PermissionAsk({
       <span className="title">{permission.title ?? `Allow ${permission.tool}?`}</span>
       <pre>{permission.summary}</pre>
       <div className="choices">
-        <button className="button primary" onClick={() => send(answerAskCommand(chat, ask, "allow"))}>
+        <button className="button primary" onClick={() => send({ area: "chat", verb: "answer_ask", chat, ask, answer: "allow" })}>
           Allow once
         </button>
         {canAllowAlways && (
-          <button className="button" onClick={() => send(answerAskCommand(chat, ask, "allow_always"))}>
+          <button className="button" onClick={() => send({ area: "chat", verb: "answer_ask", chat, ask, answer: "allow_always" })}>
             Always allow
           </button>
         )}
@@ -38,7 +37,7 @@ export function PermissionAsk({
           onCancel={() => setDenying(false)}
           onSend={(message) => {
             setDenying(false);
-            send(answerAskCommand(chat, ask, { deny: { message } }));
+            send({ area: "chat", verb: "answer_ask", chat, ask, answer: { deny: { message } } });
           }}
         />
       )}

@@ -2,9 +2,9 @@ use futures::channel::{mpsc, oneshot};
 use futures::executor::block_on;
 use futures::StreamExt;
 use krad_agents::{
-    call, serve, AgentInfo, ApiError, ApiVersion, BusToken, Caller, ChangeSet, ChangedFile,
-    Envelope, ErrorCode, FilePosition, LeadHandle, Request, Response, SessionInfo, TerminalHandle,
-    TerminalState, WorktreeInfo, API_VERSION,
+    call, serve, AgentInfo, ApiError, ApiRevision, ApiVersion, BusToken, Caller, ChangeSet,
+    ChangedFile, Envelope, ErrorCode, FilePosition, LeadHandle, Request, Response, SessionInfo,
+    TerminalHandle, TerminalState, WorktreeInfo, API_MIN_REVISION, API_REVISION, API_VERSION,
 };
 use krad_domain::ChangeKind;
 use krad_domain::{AgentPreset, AgentState, ToolDecision};
@@ -32,6 +32,7 @@ fn agents() -> Vec<AgentInfo> {
         state: TerminalState::Running(AgentState::Working),
         harness: Some(AgentPreset::Codex),
         is_self: false,
+        program: krad_domain::AgentProgress::default(),
     }]
 }
 
@@ -143,6 +144,7 @@ fn a_caller_that_leaves_cancels_its_waiting_request() -> Result<(), krad_agents:
     let endpoint = serve(sender)?;
     let envelope = Envelope {
         api_version: API_VERSION,
+        api_revision: ApiRevision::default(),
         token: endpoint.token.clone(),
         from: caller(),
         request: Request::Ask {
@@ -294,6 +296,7 @@ fn a_caller_of_another_api_version_is_refused_with_its_code(
     fake_app(receiver);
     let mut envelope = Envelope {
         api_version: ApiVersion(API_VERSION.0 + 1),
+        api_revision: ApiRevision::default(),
         token: endpoint.token.clone(),
         from: caller(),
         request: Request::List,
@@ -310,6 +313,18 @@ fn a_caller_of_another_api_version_is_refused_with_its_code(
         raw_call(&endpoint, &unversioned)?,
         Response::Agents(agents())
     );
+    envelope.api_revision = API_REVISION;
+    assert!(serde_json::to_string(&envelope)?.contains(r#""api_revision":"#));
+    assert_eq!(
+        raw_call(&endpoint, &serde_json::to_string(&envelope)?)?,
+        Response::Agents(agents())
+    );
+    envelope.request = Request::Hello;
+    let Response::Hello(info) = raw_call(&endpoint, &serde_json::to_string(&envelope)?)? else {
+        unreachable!("Hello answers the API it serves");
+    };
+    assert_eq!(info.revision, API_REVISION);
+    assert_eq!(info.min_revision, API_MIN_REVISION);
     let malformed = raw_call(&endpoint, "{not json")?;
     assert!(matches!(
         malformed,
@@ -372,5 +387,39 @@ fn workspace_requests_reach_the_app_and_come_back() -> Result<(), krad_agents::A
         ask(Request::Changes { session: Some(7) })?,
         Response::Changes(Box::new(changes("session 7".to_owned())))
     );
+    Ok(())
+}
+
+#[test]
+fn the_bus_describes_its_requests_without_the_app() -> Result<(), Box<dyn std::error::Error>> {
+    let (sender, _receiver) = mpsc::channel(CHANNEL_CAPACITY);
+    let endpoint = serve(sender)?;
+    let address = endpoint.address.to_string();
+    let every = call(
+        &address,
+        &endpoint.token,
+        &Caller::Client,
+        Request::Describe { name: None },
+    )?;
+    let Response::Catalog(catalog) = every else {
+        unreachable!("the bus answers Describe itself");
+    };
+    assert_eq!(catalog.revision, API_REVISION);
+    assert!(catalog.requests.iter().any(|entry| entry.name == "Spawn"));
+    let missing = call(
+        &address,
+        &endpoint.token,
+        &Caller::Client,
+        Request::Describe {
+            name: Some("Teleport".to_owned()),
+        },
+    )?;
+    assert!(matches!(
+        missing,
+        Response::Error(ApiError {
+            code: ErrorCode::NotFound,
+            ..
+        })
+    ));
     Ok(())
 }

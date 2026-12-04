@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-use crate::{AgentPreset, AgentState, UnknownAgentState};
+use crate::{AgentPreset, AgentState, BlockKind, Progress, UnknownAgentState};
 
 pub mod harness_names;
 
@@ -21,6 +21,17 @@ pub struct AgentInfo {
     #[serde(with = "harness_names::display_name")]
     pub harness: Option<AgentPreset>,
     pub is_self: bool,
+    #[serde(flatten)]
+    pub program: AgentProgress,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct AgentProgress {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_kind: Option<BlockKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<Progress>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,10 +85,14 @@ pub enum StateReason {
     ProcessExited,
     UserClosed,
     EnvironmentClosed,
+    AuthPending,
+    ProgramFailed,
+    #[serde(other)]
+    Unknown,
 }
 
 impl StateReason {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::TurnStarted,
         Self::TurnFinished,
         Self::AskPending,
@@ -86,6 +101,8 @@ impl StateReason {
         Self::ProcessExited,
         Self::UserClosed,
         Self::EnvironmentClosed,
+        Self::AuthPending,
+        Self::ProgramFailed,
     ];
 
     #[must_use]
@@ -99,6 +116,9 @@ impl StateReason {
             Self::ProcessExited => "process_exited",
             Self::UserClosed => "user_closed",
             Self::EnvironmentClosed => "environment_closed",
+            Self::AuthPending => "auth_pending",
+            Self::ProgramFailed => "program_failed",
+            Self::Unknown => "unknown",
         }
     }
 

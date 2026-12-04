@@ -200,6 +200,16 @@ impl CloudSettings {
         self.runners.iter().find(|runner| runner.id == id)
     }
 
+    pub fn keep_runtime_fields_from(&mut self, current: &Self) {
+        self.last_id = self.last_id.max(current.last_id);
+        self.stopping = current
+            .stopping
+            .iter()
+            .filter(|stop| self.find(stop.runner).is_some())
+            .cloned()
+            .collect();
+    }
+
     pub fn set_offline_webhooks(&mut self, id: CloudRunnerId, wanted: OfflineWebhooks) -> bool {
         let Some(runner) = self.runners.iter_mut().find(|runner| runner.id == id) else {
             return false;

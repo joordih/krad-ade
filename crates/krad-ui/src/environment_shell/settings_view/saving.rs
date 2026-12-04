@@ -22,9 +22,7 @@ impl EnvironmentShell {
         if let Some(sent) = sent {
             self.runtime.settings = Rc::clone(&sent);
             let settings = Box::new(Settings::clone(&sent));
-            self.runtime
-                .client
-                .post(Command::Settings(SettingsCommand::Save { settings }));
+            self.send_checked(Command::Settings(SettingsCommand::Save { settings }), cx);
             self.redetect_after_acp_change(cx);
         }
         cx.notify();

@@ -5,9 +5,10 @@ use super::verb::Verb;
 use crate::extension_tools::render_catalog;
 use crate::protocol::{
     bus_name, AgentInfo, AutomationInfo, ChangeSet, Closed, ClosedTarget, KraddieInfo,
-    KraddieMemoryInfo, Message, RecallView, Request, Response, SessionInfo, WorktreeOutcome,
+    KraddieMemoryInfo, Message, RecallView, Request, ResolvedQuery, Response, SessionInfo,
+    WorktreeOutcome,
 };
-use krad_domain::ChangeKind;
+use krad_domain::{ChangeKind, Resolution, TargetCandidate};
 
 const NO_AGENTS: &str = "No agents";
 const NO_SESSIONS: &str = "No sessions";
@@ -27,6 +28,13 @@ const TIMED_OUT: &str = "Timed out";
 const SELF_MARKER: &str = "  (you)";
 const CURRENT_MARKER: &str = "  (current)";
 const AGENT_MARKER: &str = "  agent: ";
+const RESOLVED_ARROW: &str = " -> ";
+const COMMAND_GAP: &str = "  ";
+const RAN: &str = "Ran";
+const COLUMN_GAP: &str = "  ";
+const CANDIDATE_INDENT: &str = "    ";
+const NOT_FOUND: &str = "not found";
+const AMBIGUOUS: &str = "ambiguous:";
 
 pub(super) fn render(verb: Verb, request: &Request, response: &Response) -> String {
     match response {
@@ -51,7 +59,9 @@ pub(super) fn render(verb: Verb, request: &Request, response: &Response) -> Stri
         Response::Settled { target, state } => format!("Terminal {target} is {state}"),
         Response::TimedOut => TIMED_OUT.to_owned(),
         Response::Screen(screen) => screen.clone(),
-        Response::Noted | Response::Decided(_) | Response::Answered(_) => String::new(),
+        Response::Noted | Response::Decided(_) | Response::Answered(_) | Response::Unknown => {
+            String::new()
+        }
         Response::Spawned { terminal } => {
             format!("Started worker {terminal} in a session of its own")
         }
@@ -110,6 +120,51 @@ pub(super) fn render(verb: Verb, request: &Request, response: &Response) -> Stri
             super::watch::watch_line(response, false).unwrap_or_default()
         }
         Response::Error(error) => error.message.clone(),
+        Response::AppCommands(commands) => lines(
+            commands
+                .iter()
+                .map(|command| format!("{}{COMMAND_GAP}{}", command.id, command.title)),
+        ),
+        Response::Performed { command } => format!("{RAN} {command}"),
+        Response::Prompted(outcome) => super::ask_user::render_outcome(outcome),
+        Response::Resolved(resolved) => lines(resolved.iter().map(render_resolved)),
+        Response::Completions(completions) => lines(
+            completions
+                .iter()
+                .map(|completion| completion.value.clone()),
+        ),
+        Response::Catalog(catalog) => {
+            super::api_calls::render_catalog(request, catalog, super::request::Listing::Full)
+        }
+    }
+}
+
+fn render_candidate(candidate: &TargetCandidate) -> String {
+    format!("{}{COLUMN_GAP}{}", candidate.id, candidate.label)
+}
+
+fn render_resolved(resolved: &ResolvedQuery) -> String {
+    match &resolved.resolution {
+        Resolution::Resolved { target } => {
+            format!(
+                "{}{RESOLVED_ARROW}{}",
+                resolved.query,
+                render_candidate(target)
+            )
+        }
+        Resolution::NotFound | Resolution::Unknown => {
+            format!("{}{RESOLVED_ARROW}{NOT_FOUND}", resolved.query)
+        }
+        Resolution::Ambiguous { candidates } => {
+            std::iter::once(format!("{}{RESOLVED_ARROW}{AMBIGUOUS}", resolved.query))
+                .chain(
+                    candidates.iter().map(|candidate| {
+                        format!("{CANDIDATE_INDENT}{}", render_candidate(candidate))
+                    }),
+                )
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
     }
 }
 

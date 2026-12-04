@@ -8,37 +8,13 @@ use super::{Heard, ViewModel};
 impl ViewModel {
     pub(super) fn fold_read_copies(&mut self, kind: EventKind) {
         match kind {
-            EventKind::EnvironmentOpened { environment } => {
-                Rc::make_mut(&mut self.environments).opened((*environment).clone());
-                let moved = self.shown.opened(&environment);
-                self.nodes_moved(&environment.name, moved);
-                self.heard(Heard::Event(EventKind::EnvironmentOpened { environment }));
-            }
-            EventKind::EnvironmentChanged {
-                environment,
-                changes,
-                answers,
-            } => {
-                Rc::make_mut(&mut self.environments).changed(&environment, changes.clone());
-                if let Some(runtime) = self.environments.get(&environment) {
-                    let moved = self.shown.heard(&environment, &changes, answers, runtime);
-                    self.nodes_moved(&environment, moved);
-                }
-                self.heard(Heard::Event(EventKind::EnvironmentChanged {
-                    environment,
-                    changes,
-                    answers,
-                }));
-            }
-            EventKind::EnvironmentClosed { environment } => {
-                Rc::make_mut(&mut self.environments).closed(&environment);
-                self.shown.closed(&environment);
-                self.heard(Heard::Event(EventKind::EnvironmentClosed { environment }));
-            }
-            EventKind::EnvironmentsOrdered { order } => {
-                Rc::make_mut(&mut self.environments).ordered(&order);
-                self.shown.ordered(&order);
-                self.heard(Heard::Event(EventKind::EnvironmentsOrdered { order }));
+            kind @ (EventKind::EnvironmentOpened { .. }
+            | EventKind::EnvironmentChanged { .. }
+            | EventKind::EnvironmentClosed { .. }
+            | EventKind::EnvironmentsOrdered { .. }) => {
+                Rc::make_mut(&mut self.environments).heard(&kind);
+                self.fold_shown(&kind);
+                self.heard(Heard::Event(kind));
             }
             EventKind::KraddieChanged { kraddie } => {
                 self.kraddies.changed(&kraddie);
@@ -63,6 +39,28 @@ impl ViewModel {
                 }
                 self.heard(Heard::Event(kind));
             }
+        }
+    }
+
+    fn fold_shown(&mut self, kind: &EventKind) {
+        match kind {
+            EventKind::EnvironmentOpened { environment } => {
+                let moved = self.shown.opened(environment);
+                self.nodes_moved(&environment.name, moved);
+            }
+            EventKind::EnvironmentChanged {
+                environment,
+                changes,
+                answers,
+            } => {
+                if let Some(runtime) = self.environments.get(environment) {
+                    let moved = self.shown.heard(environment, changes, *answers, runtime);
+                    self.nodes_moved(environment, moved);
+                }
+            }
+            EventKind::EnvironmentClosed { environment } => self.shown.closed(environment),
+            EventKind::EnvironmentsOrdered { order } => self.shown.ordered(order),
+            _ => {}
         }
     }
 

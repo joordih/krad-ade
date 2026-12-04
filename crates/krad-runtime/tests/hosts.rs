@@ -1,30 +1,30 @@
 #![cfg(unix)]
 
+#[path = "support/feed.rs"]
+mod feed;
+
+use feed::TestFeed;
 use futures::executor::block_on;
-use futures::StreamExt as _;
 use krad_domain::{
     AgentPreset, CloudRunnerId, EnvironmentData, EnvironmentName, Host, ProcessRun, PromptAsker,
     RunnerCli, RuntimeState, SshDestination, TerminalId,
 };
 use krad_host::mux::SignInPrompt;
 use krad_protocol::{
-    AgentPlace, AgentRef, Command, EnvironmentCommand, ErrorCode, EventKind, Feed, HostCommand,
+    AgentPlace, AgentRef, Command, EnvironmentCommand, ErrorCode, EventKind, HostCommand,
     HostState, PromptAnswer, Reply, RunnerCommand, Scope, TerminalSummary,
 };
 use krad_runtime::{EnvironmentsSetup, Runtime, RuntimeHandle, RuntimeSetup, TerminalView};
 use std::error::Error;
 use std::path::Path;
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::mpsc::channel;
 use std::sync::Once;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const WAIT: Duration = Duration::from_secs(20);
-const POLL: Duration = Duration::from_millis(50);
 const TIMED_OUT: &str = "the awaited event never came";
-const FEED_ENDED: &str = "the feed ended";
-const NOT_A_SNAPSHOT: &str = "the feed did not start from a snapshot";
 const FAKE_SSH_DIR: &str = "tests/fixtures/fake-ssh";
 const PATH_VAR: &str = "PATH";
 const REFUSES: &str = "refuses.invalid";
@@ -77,38 +77,19 @@ fn runtime_with(environments: Vec<EnvironmentData>) -> Result<RuntimeHandle, Box
     })?)
 }
 
-fn follow(runtime: &RuntimeHandle) -> Result<Receiver<Feed>, Box<dyn Error>> {
-    let mut feed = runtime.subscribe();
-    let (heard, received) = channel();
-    std::thread::spawn(move || {
-        while let Some(next) = block_on(feed.next()) {
-            if heard.send(next).is_err() {
-                break;
-            }
-        }
-    });
-    match received.recv_timeout(WAIT)? {
-        Feed::Snapshot(_) => Ok(received),
-        Feed::Event(_) => Err(NOT_A_SNAPSHOT.into()),
-    }
+fn follow(runtime: &RuntimeHandle) -> Result<TestFeed, Box<dyn Error>> {
+    Ok(TestFeed::follow(runtime)?.0)
 }
 
 fn until(
-    feed: &Receiver<Feed>,
+    feed: &TestFeed,
     mut wanted: impl FnMut(&EventKind) -> bool,
 ) -> Result<EventKind, Box<dyn Error>> {
-    let deadline = Instant::now() + WAIT;
-    while Instant::now() < deadline {
-        match feed.recv_timeout(POLL) {
-            Ok(Feed::Event(event)) if wanted(&event.kind) => return Ok(event.kind),
-            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err(FEED_ENDED.into()),
-        }
-    }
-    Err(TIMED_OUT.into())
+    feed.until(WAIT, None, |kind| wanted(&kind).then_some(kind))?
+        .ok_or_else(|| TIMED_OUT.into())
 }
 
-fn host_state(feed: &Receiver<Feed>, environment: &str) -> Result<HostState, Box<dyn Error>> {
+fn host_state(feed: &TestFeed, environment: &str) -> Result<HostState, Box<dyn Error>> {
     match until(
         feed,
         |kind| matches!(kind, EventKind::HostChanged { environment: changed, .. } if changed.as_str() == environment),
@@ -245,7 +226,7 @@ fn a_sign_in_terminal_nobody_waits_for_fails_at_once() -> TestResult {
     };
     let view = open_sign_in(&runtime, &stray)?;
     let ended = until(&feed, |kind| matches!(kind, EventKind::TerminalEnded(_)))?;
-    let EventKind::TerminalEnded(TerminalSummary { terminal, run }) = ended else {
+    let EventKind::TerminalEnded(TerminalSummary { terminal, run, .. }) = ended else {
         return Err(TIMED_OUT.into());
     };
     assert_eq!(terminal, stray);

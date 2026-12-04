@@ -97,6 +97,10 @@ impl McpSettings {
     pub fn forget_project(&mut self, folder: &Path) {
         self.projects.remove(folder);
     }
+
+    pub fn keep_projects_from(&mut self, current: &Self) {
+        self.projects.clone_from(&current.projects);
+    }
 }
 
 #[cfg(test)]

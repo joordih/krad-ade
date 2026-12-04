@@ -175,7 +175,6 @@ impl EnvironmentShell {
             return;
         }
         self.edit_settings(cx, |settings| settings.archive_retention = retention);
-        self.sweep_archive(cx);
         cx.notify();
     }
 

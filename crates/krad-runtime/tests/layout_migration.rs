@@ -1,10 +1,10 @@
 use futures::executor::block_on;
 use krad_domain::{
-    EnvironmentData, EnvironmentEdit, EnvironmentView, Layout, PersistedLayout, SessionEdit,
-    WorkMode,
+    ArchiveRetention, EnvironmentData, EnvironmentEdit, EnvironmentView, Layout, PersistedLayout,
+    SessionEdit, Settings, WorkMode,
 };
 use krad_protocol::{Command, Reply, Scope};
-use krad_runtime::{EnvironmentsSetup, Runtime, RuntimeSetup};
+use krad_runtime::{EnvironmentsSetup, Runtime, RuntimeSetup, SettingsSetup};
 use krad_store::{open_layout_in, LayoutFile, LayoutOpening};
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -131,17 +131,28 @@ fn the_runtime_starts_from_a_migrated_layout_and_keeps_the_view_to_the_ui() -> T
     let folder = folder_with("runtime-start", fixture, &fixture_bytes(fixture.file)?)?;
     let opened = open_layout_in(&folder.0).layout;
     assert_eq!(opened.view.work_mode, WorkMode::Editor);
+    let settings = SettingsSetup {
+        settings: Settings {
+            archive_retention: ArchiveRetention::Always,
+            ..Settings::default()
+        },
+        file: None,
+    };
     let runtime = Runtime::start(RuntimeSetup {
         environments: EnvironmentsSetup {
             state: opened.state.clone(),
             file: Some(LayoutFile::State.path_in(&folder.0)),
         },
+        settings,
         ..RuntimeSetup::default()
     })?;
     let environments = block_on(runtime.snapshot(Scope::Runtime))?.environments;
     let mut restarted = opened.state.environments.clone();
     for environment in &mut restarted {
         environment.restart();
+        for meta in environment.meta.values_mut() {
+            meta.scrollback.clear();
+        }
     }
     assert_eq!(environments, restarted);
     assert!(environments
@@ -151,6 +162,7 @@ fn the_runtime_starts_from_a_migrated_layout_and_keeps_the_view_to_the_ui() -> T
             && !environment.side_panel.open));
     let written = std::fs::read_to_string(LayoutFile::State.path_in(&folder.0))?;
     assert!(written.contains("-oProxyCommand=evil"), "{written}");
+    assert!(written.contains("$ git status"), "{written}");
     Ok(())
 }
 
@@ -169,11 +181,19 @@ fn a_state_written_before_typed_edits_keeps_every_environment_through_them() -> 
     )?;
     let state = open_layout_in(&edited_folder.0).layout.state;
     assert_eq!(state, opened.state);
+    let settings = SettingsSetup {
+        settings: Settings {
+            archive_retention: ArchiveRetention::Always,
+            ..Settings::default()
+        },
+        file: None,
+    };
     let runtime = Runtime::start(RuntimeSetup {
         environments: EnvironmentsSetup {
             state: state.clone(),
             file: Some(LayoutFile::State.path_in(&edited_folder.0)),
         },
+        settings,
         ..RuntimeSetup::default()
     })?;
     let mut expected = state.environments.clone();

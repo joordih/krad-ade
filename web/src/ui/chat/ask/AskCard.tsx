@@ -1,5 +1,4 @@
 import type { ChatAsk } from "../../../protocol/ChatAsk";
-import { answerAskCommand } from "../../../state/commands/chat";
 import { PermissionAsk } from "./PermissionAsk";
 import { PlanAsk } from "./PlanAsk";
 import { QuestionsAsk } from "./QuestionsAsk";
@@ -16,7 +15,13 @@ export function AskCard({ ask, send, wide }: { ask: ChatAsk; send: Send; wide: b
       <span className="title">{kind.acp_permission.tool.name}</span>
       <div className="choices">
         {kind.acp_permission.options.map((option) => (
-          <button key={option.id} className="button" onClick={() => send(answerAskCommand(chat, ask.ask, { chosen: option.id }))}>
+          <button
+            key={option.id}
+            className="button"
+            onClick={() =>
+              send({ area: "chat", verb: "answer_ask", chat, ask: ask.ask, answer: { chosen: option.id } })
+            }
+          >
             {option.name}
           </button>
         ))}

@@ -1,8 +1,7 @@
-use futures::channel::oneshot;
 use gpui_kit::{AppContext as _, Context};
 use krad_client::{ClientError, Cursor, Runner, RuntimeClient};
 use krad_domain::{CloudRunnerId, EnvironmentName, RunnerState, RuntimeId, Session};
-use krad_protocol::{AgentRef, Answer, EventKind, Feed, HostedSummary, RequestId};
+use krad_protocol::{AgentRef, ChatMirror, EventKind, Feed, HostedSummary};
 use krad_runtime::{LineStop, RunnerLineError, RuntimeHandle};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -14,9 +13,7 @@ use super::{Area, Heard, RuntimeNews, ViewModel};
 mod backoff;
 mod remote;
 
-pub(in crate::environment_shell) use remote::{
-    Folded, HostedFailure, RemoteChat, RemoteRuntime, RunnerReach,
-};
+pub(in crate::environment_shell) use remote::{Folded, HostedFailure, RemoteRuntime, RunnerReach};
 
 pub(in crate::environment_shell) enum Reached {
     Connected {
@@ -101,7 +98,7 @@ impl Remotes {
         &self,
         runner: CloudRunnerId,
         chat: &AgentRef,
-    ) -> Option<&RemoteChat> {
+    ) -> Option<&ChatMirror> {
         self.runtimes.get(&runner)?.chats.get(chat)
     }
 
@@ -116,15 +113,11 @@ impl Remotes {
         }
     }
 
-    pub(in crate::environment_shell) fn wait(
-        &mut self,
+    pub(in crate::environment_shell) fn client(
+        &self,
         runner: CloudRunnerId,
-    ) -> Option<(Arc<dyn RuntimeClient>, oneshot::Receiver<Answer>, RequestId)> {
-        let remote = self.runtimes.get_mut(&runner)?;
-        let client = remote.client.clone()?;
-        let request = client.next_request();
-        let answer = remote.waiters.wait(request);
-        Some((client, answer, request))
+    ) -> Option<Arc<dyn RuntimeClient>> {
+        self.runtimes.get(&runner)?.client.clone()
     }
 
     pub(in crate::environment_shell) fn await_hosted(

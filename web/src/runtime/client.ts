@@ -13,6 +13,7 @@ import type { Welcome } from "../protocol/Welcome";
 import { decodeFrame, encodeMessage, type TerminalBytes } from "./frames";
 
 export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_REVISION = 8;
 export const RUNTIME_PATH = "/runtime";
 const FIRST_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
@@ -21,6 +22,9 @@ const CLIENT_CLOSED = "the client closed";
 const CONNECTION_CLOSED = "the runtime connection closed";
 const PLAIN_REPLY = "the runtime answered with a plain reply";
 const UNKNOWN_CODE = "unknown";
+const UNSUPPORTED_CODE = "unsupported";
+const OTHER_VERSION = "This runtime speaks another major version of the protocol.";
+const NEWER_CLIENT_NEEDED = "This runtime needs a newer web client.";
 
 export interface SocketLike {
   binaryType: string;
@@ -37,7 +41,14 @@ export type ConnectionStatus =
   | { status: "open"; welcome: Welcome }
   | { status: "waiting"; retryInMs: number }
   | { status: "refused"; code: string; message: string }
+  | { status: "incompatible"; message: string }
   | { status: "closed" };
+
+export function incompatibility(welcome: Welcome): string | undefined {
+  if (welcome.protocol !== PROTOCOL_VERSION) return OTHER_VERSION;
+  if ((welcome.min_revision ?? 0) > PROTOCOL_REVISION) return NEWER_CLIENT_NEEDED;
+  return undefined;
+}
 
 export interface ClientOptions {
   url?: string;
@@ -83,10 +94,11 @@ export class RuntimeClient {
   private backoff = FIRST_BACKOFF_MS;
   private stopped = false;
   private readonly waiting = new Map<number, Waiting>();
-  private readonly answers = new Map<number, Listener<Answer>>();
-  private readonly terminals = new Map<number, Listener<Uint8Array>>();
+  private readonly answers = new Map<number, Settle<Answer>>();
+  private readonly terminals = new Map<string, Listener<Uint8Array>>();
   private readonly feeds = new Set<Listener<Feed>>();
   private readonly statuses = new Set<Listener<ConnectionStatus>>();
+  private readonly refusals = new Set<Listener<{ code: string; message: string }>>();
   private readonly delegates = new Set<Listener<DelegatedRequest>>();
   private takesDelegations = false;
   private readonly children = new Map<number, RuntimeClient>();
@@ -145,6 +157,11 @@ export class RuntimeClient {
     return () => this.statuses.delete(listener);
   }
 
+  onRefusal(listener: Listener<{ code: string; message: string }>): () => void {
+    this.refusals.add(listener);
+    return () => this.refusals.delete(listener);
+  }
+
   onDelegated(listener: Listener<DelegatedRequest>): () => void {
     this.delegates.add(listener);
     if (!this.takesDelegations) {
@@ -164,7 +181,7 @@ export class RuntimeClient {
 
   async ask(command: Command): Promise<Answer> {
     const id = this.request();
-    const answered = new Promise<Answer>((resolve) => this.answers.set(id, resolve));
+    const answered = new Promise<Answer>((resolve, reject) => this.answers.set(id, { resolve, reject }));
     const reply = await this.exchange<Reply>(
       id,
       () => ({ type: "command", id, command }),
@@ -193,12 +210,15 @@ export class RuntimeClient {
   }
 
   watchTerminal(terminal: AgentRef, listener: Listener<Uint8Array>): Promise<Reply> {
-    this.terminals.set(terminal.terminal, listener);
+    this.terminals.set(terminalKey(terminal), listener);
     return this.send({ area: "terminal", verb: "watch", terminal });
   }
 
   unwatchTerminal(terminal: AgentRef): void {
-    this.terminals.delete(terminal.terminal);
+    this.terminals.delete(terminalKey(terminal));
+    if (this.connected() && this.welcome) {
+      void this.send({ area: "terminal", verb: "unwatch", terminal }).catch(() => {});
+    }
   }
 
   private request(): number {
@@ -255,18 +275,27 @@ export class RuntimeClient {
   private open(): void {
     this.tell({ status: "connecting" });
     if (this.options.parent) {
-      this.sendRaw({ type: "hello", protocol: PROTOCOL_VERSION, build: this.options.build });
+      this.sendRaw(this.hello());
       return;
     }
     const socket = this.makeSocket(this.url);
     socket.binaryType = "arraybuffer";
     this.socket = socket;
     socket.onopen = () => {
-      this.sendRaw({ type: "hello", protocol: PROTOCOL_VERSION, build: this.options.build });
+      this.sendRaw(this.hello());
     };
     socket.onmessage = (event) => this.heard(event.data);
     socket.onclose = () => this.lost();
     socket.onerror = () => socket.close();
+  }
+
+  private hello(): Message {
+    return { type: "hello", protocol: PROTOCOL_VERSION, revision: PROTOCOL_REVISION, build: this.options.build };
+  }
+
+  private incompatible(message: string): void {
+    if (!this.options.parent) this.stopped = true;
+    this.tell({ status: "incompatible", message });
   }
 
   private lost(): void {
@@ -286,6 +315,7 @@ export class RuntimeClient {
   private fail(error: Error): void {
     for (const waiting of this.waiting.values()) waiting.reject(error);
     this.waiting.clear();
+    for (const answer of this.answers.values()) answer.reject(error);
     this.answers.clear();
   }
 
@@ -301,10 +331,12 @@ export class RuntimeClient {
   }
 
   private heardTerminal(bytes: TerminalBytes): void {
-    this.terminals.get(bytes.terminal)?.(bytes.bytes);
+    this.terminals.get(terminalKey(bytes.terminal))?.(bytes.bytes);
   }
 
   private welcomed(welcome: Welcome): void {
+    const mismatch = incompatibility(welcome);
+    if (mismatch) return this.incompatible(mismatch);
     this.welcome = welcome;
     this.backoff = FIRST_BACKOFF_MS;
     this.nextRequest = welcome.first_request ?? this.nextRequest;
@@ -324,8 +356,13 @@ export class RuntimeClient {
         return this.welcomed(message);
       case "refused":
         if (!this.welcome) {
+          if (message.code === UNSUPPORTED_CODE) return this.incompatible(message.message);
           if (!this.options.parent) this.stopped = true;
           this.tell({ status: "refused", code: message.code, message: message.message });
+        } else {
+          for (const listener of this.refusals) {
+            listener({ code: message.code, message: message.message });
+          }
         }
         return;
       case "via_runner":
@@ -341,6 +378,14 @@ export class RuntimeClient {
           waiting.reject(
             reply.outcome === "refused" ? new RuntimeError(reply.code, reply.message) : new RuntimeError(UNKNOWN_CODE, PLAIN_REPLY),
           );
+        return;
+      }
+      case "answered": {
+        const waiter = this.answers.get(message.id);
+        if (waiter) {
+          this.answers.delete(message.id);
+          waiter.resolve(message.answer);
+        }
         return;
       }
       case "snapshot": {
@@ -363,13 +408,10 @@ export class RuntimeClient {
 
   private fed(feed: Feed): void {
     this.lastSeq = feed.seq;
-    if (feed.feed === "event" && feed.kind.type === "answered") {
-      const listener = this.answers.get(feed.kind.request);
-      if (listener) {
-        this.answers.delete(feed.kind.request);
-        listener(feed.kind.answer);
-      }
-    }
     for (const listener of this.feeds) listener(feed);
   }
+}
+
+function terminalKey(ref: AgentRef): string {
+  return `${ref.environment}\0${ref.terminal}`;
 }

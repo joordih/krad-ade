@@ -22,6 +22,8 @@ pub enum AgentChangeKind {
     Opened,
     StateChanged,
     Closed,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -32,6 +34,8 @@ pub enum CoarseState {
     Working,
     WaitingForInput,
     Closed,
+    #[serde(other)]
+    Unknown,
 }
 
 impl From<TerminalState> for CoarseState {
@@ -63,6 +67,8 @@ pub struct AgentEvent {
     pub coarse_state: CoarseState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<StateReason>,
+    #[serde(flatten)]
+    pub program: crate::AgentProgress,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

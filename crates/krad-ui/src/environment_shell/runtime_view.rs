@@ -1,7 +1,7 @@
 use gpui_kit::{App, AppContext as _, Context, Entity};
 use krad_client::{InProcess, RuntimeClient};
 use krad_domain::{AgentStatus, EnvironmentData, EnvironmentName, RuntimeId, Settings, TerminalId};
-use krad_protocol::AgentRef;
+use krad_protocol::{AgentRef, RequestId};
 use krad_runtime::RuntimeHandle;
 use krad_session::AnsiPalette;
 use std::rc::Rc;
@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 mod agents;
 mod asking;
+mod chat_mirrors;
 mod environment_copy;
 mod environments;
 mod following;
@@ -18,13 +19,12 @@ mod heard;
 mod hosts;
 mod kraddie_minds;
 mod kraddies;
-mod local_chats;
 mod settings;
 mod shown_environments;
 mod view_model;
 
 pub(super) use agents::AgentsMirror;
-use asking::Waiters;
+pub(super) use chat_mirrors::ChatMirrors;
 pub(super) use environment_copy::{EnvironmentCopy, NodesMoved};
 pub(super) use environments::EnvironmentsMirror;
 pub(super) use gateway::GatewayMirror;
@@ -32,7 +32,6 @@ pub(super) use git::{GitGroups, GitKey, GitMirror, GitMove};
 pub(super) use hosts::{HostMove, HostsMirror};
 pub(super) use kraddie_minds::KraddieMinds;
 pub(super) use kraddies::{AutomationEntry, KraddieBook, KraddieEntry, KraddiesMirror};
-pub(super) use local_chats::LocalChats;
 use shown_environments::ShownEnvironments;
 use view_model::RuntimeNews;
 pub(super) use view_model::{HostedFailure, RunnerReach, ViewModel};
@@ -54,7 +53,7 @@ pub(super) struct RuntimeLink {
     pub(super) settings: Rc<Settings>,
     pub(super) git: Rc<GitGroups>,
     pub(super) kraddies: Rc<KraddieBook>,
-    pub(super) chats: Rc<LocalChats>,
+    pub(super) chats: Rc<ChatMirrors>,
     palette: Option<AnsiPalette>,
 }
 
@@ -86,7 +85,7 @@ impl RuntimeLink {
         self.chats = Rc::clone(&model.chats);
     }
 
-    pub(super) fn edit_chats(&mut self, cx: &mut App, edit: impl FnOnce(&mut LocalChats)) {
+    pub(super) fn edit_chats(&mut self, cx: &mut App, edit: impl FnOnce(&mut ChatMirrors)) {
         drop(std::mem::take(&mut self.chats));
         self.chats = self.view.update(cx, |model, _| {
             edit(Rc::make_mut(&mut model.chats));
@@ -107,6 +106,21 @@ impl RuntimeLink {
     ) -> Option<R> {
         self.view
             .update(cx, |model, _| model.shown.edit(env, held, edit))
+    }
+
+    pub(super) fn rollback_shown(
+        &mut self,
+        env: &EnvironmentName,
+        request: RequestId,
+        held: &mut Rc<EnvironmentCopy>,
+        cx: &mut App,
+    ) -> NodesMoved {
+        self.view.update(cx, |model, _| {
+            let Some(runtime) = model.environments.get(env) else {
+                return NodesMoved::default();
+            };
+            model.shown.rollback(env, request, held, runtime)
+        })
     }
 
     pub(super) fn open_shown(&mut self, data: EnvironmentData, cx: &mut App) {

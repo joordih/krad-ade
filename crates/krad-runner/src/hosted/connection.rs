@@ -1,20 +1,20 @@
 use futures::FutureExt as _;
 use krad_domain::{InstallId, PairingPermission, PairingPermissions};
 use krad_protocol::{
-    read_frame, BusCommand, Command, ErrorCode, Frame, Hello, Message, Reply, RequestId, Scope,
-    Seq, TerminalCommand, Welcome,
+    read_frame, write_frame, BusCommand, Command, ErrorCode, Frame, Hello, Message, Reply,
+    RequestId, Scope, Seq, TerminalCommand, Welcome,
 };
-use std::io::{BufReader, Read};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::delegating::{take_delegations, Delegations};
 use super::listener::Stream;
 use super::outbox::{Answers, Outbox};
 use super::pairing_requests::answer_pairing;
-use super::permits::needed_for_command;
 use super::relaying::Relays;
-use super::server::{ConnectionKey, RuntimeServer};
-use super::watching::watch_terminal;
+use super::server::{ConnectionKey, RuntimeServer, UnpairedSlot};
+use super::watching::{unwatch_terminal, watch_terminal, Watches};
 use crate::pairings::authorize;
 
 const STARTS_WITH_HELLO: &str = "a runtime connection starts with hello";
@@ -26,6 +26,9 @@ const NO_DELEGATIONS: &str = "this connection does not take the delegated reques
 const ALREADY_DELEGATE: &str = "this connection already takes the delegated requests";
 const FOREIGN_REQUEST: &str = "that request id is outside this connection's range";
 const STOPPED: &str = "the runtime has stopped";
+const TOO_MANY_UNPAIRED: &str = "too many unpaired connections are open";
+const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+const UNPAIRED_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) enum Peer {
     Paired {
@@ -51,13 +54,6 @@ impl Peer {
     }
 }
 
-pub(crate) fn refused(code: ErrorCode, message: &str) -> Reply {
-    Reply::Refused {
-        code,
-        message: message.to_owned(),
-    }
-}
-
 fn refused_message(code: ErrorCode, message: &str) -> Message {
     Message::Refused {
         code,
@@ -75,22 +71,48 @@ struct Connection {
     following: bool,
     delegations: Option<Delegations>,
     relays: Relays,
+    watches: Arc<Watches>,
 }
 
 pub(crate) fn serve_connection(server: &Arc<RuntimeServer>, stream: impl Stream) {
-    let (Ok(reading), Ok(kept)) = (stream.try_clone(), stream.try_clone()) else {
+    serve_connection_with_timeouts(server, stream, (HELLO_TIMEOUT, UNPAIRED_IDLE_TIMEOUT));
+}
+
+pub(crate) fn serve_connection_with_timeouts(
+    server: &Arc<RuntimeServer>,
+    stream: impl Stream,
+    (hello_timeout, unpaired_idle_timeout): (Duration, Duration),
+) {
+    let (Ok(reading), Ok(kept), Ok(writing)) =
+        (stream.try_clone(), stream.try_clone(), stream.try_clone())
+    else {
         tracing::debug!("a runtime connection could not be shared between threads");
         return;
     };
+    if let Err(error) = stream.set_read_timeout(Some(hello_timeout)) {
+        tracing::debug!(%error, "a runtime connection could not set its hello timeout");
+        return;
+    }
+    let mut input = BufReader::new(reading);
+    let mut initial = BufWriter::new(writing);
+    let key = server.next_key();
+    let Some((peer, welcome, _unpaired_slot)) = greet(server, key, &mut input, &mut initial) else {
+        return;
+    };
+    drop(initial);
+    let next_timeout = match &peer {
+        Peer::Paired { .. } => None,
+        Peer::Unpaired => Some(unpaired_idle_timeout),
+    };
+    if let Err(error) = stream.set_read_timeout(next_timeout) {
+        tracing::debug!(%error, "a runtime connection could not update its read timeout");
+        return;
+    }
     let Some(outbox) = Outbox::start(stream) else {
         return;
     };
-    let mut input = BufReader::new(reading);
-    let key = server.next_key();
-    let Some((peer, welcome)) = greet(server, key, &mut input, &outbox) else {
-        return;
-    };
     let Some(answers) = Answers::start(outbox.clone()) else {
+        outbox.close();
         return;
     };
     if let Peer::Paired { install, .. } = &peer {
@@ -106,40 +128,64 @@ pub(crate) fn serve_connection(server: &Arc<RuntimeServer>, stream: impl Stream)
         following: false,
         delegations: None,
         relays: Relays::default(),
+        watches: Arc::default(),
     };
     connection.serve(&mut input);
+    connection.watches.close_all(&connection.server.handle);
+    connection.outbox.close();
     if let Peer::Paired { install, .. } = &connection.peer {
         server.leave(install, key);
     }
+}
+
+fn write_initial(output: &mut impl Write, message: Message) -> bool {
+    write_frame(output, &Frame::Message(Box::new(message))).is_ok() && output.flush().is_ok()
 }
 
 fn greet(
     server: &RuntimeServer,
     key: ConnectionKey,
     input: &mut impl Read,
-    outbox: &Outbox,
-) -> Option<(Peer, Welcome)> {
+    output: &mut impl Write,
+) -> Option<(Peer, Welcome, Option<UnpairedSlot>)> {
     let Ok(Some(Frame::Message(message))) = read_frame(input) else {
-        outbox.send(refused_message(ErrorCode::Invalid, STARTS_WITH_HELLO));
+        let _ = write_initial(
+            output,
+            refused_message(ErrorCode::Invalid, STARTS_WITH_HELLO),
+        );
         return None;
     };
     let Message::Hello(hello) = *message else {
-        outbox.send(refused_message(ErrorCode::Invalid, STARTS_WITH_HELLO));
+        let _ = write_initial(
+            output,
+            refused_message(ErrorCode::Invalid, STARTS_WITH_HELLO),
+        );
         return None;
     };
     let Some(peer) = peer_of(server, &hello) else {
-        outbox.send(refused_message(ErrorCode::Forbidden, NOT_PAIRED));
+        let _ = write_initial(output, refused_message(ErrorCode::Forbidden, NOT_PAIRED));
         return None;
+    };
+    let slot = if matches!(peer, Peer::Unpaired) {
+        let Some(slot) = server.try_admit_unpaired() else {
+            let _ = write_initial(output, refused_message(ErrorCode::Busy, TOO_MANY_UNPAIRED));
+            return None;
+        };
+        Some(slot)
+    } else {
+        None
     };
     match server.handle.hello(&hello) {
         Ok(mut welcome) => {
             welcome.permissions = Some(peer.permissions());
             welcome.first_request = Some(key.first_request());
-            outbox.send(Message::Welcome(welcome.clone()));
-            Some((peer, welcome))
+            if !write_initial(output, Message::Welcome(welcome.clone())) {
+                return None;
+            }
+            Some((peer, welcome, slot))
         }
         Err(Reply::Refused { code, message }) => {
-            outbox.send(Message::Refused { code, message });
+            let _ = write_initial(output, Message::Refused { code, message });
             None
         }
         Err(Reply::Accepted) => None,
@@ -196,6 +242,7 @@ impl Connection {
             Message::Welcome(_)
             | Message::Delegated(_)
             | Message::Reply { .. }
+            | Message::Answered { .. }
             | Message::Feed(_)
             | Message::Snapshot { .. }
             | Message::Paired { .. }
@@ -250,11 +297,11 @@ impl Connection {
 
     fn command(&self, id: RequestId, command: Command) {
         if !self.key.owns(id) {
-            self.reply(id, refused(ErrorCode::Invalid, FOREIGN_REQUEST));
+            self.reply(id, Reply::refused(ErrorCode::Invalid, FOREIGN_REQUEST));
             return;
         }
-        if !self.peer.allows(needed_for_command(&command)) {
-            self.reply(id, refused(ErrorCode::Forbidden, NOT_ALLOWED));
+        if !command.allowed(|permission| self.peer.allows(permission)) {
+            self.reply(id, Reply::refused(ErrorCode::Forbidden, NOT_ALLOWED));
             return;
         }
         if let Command::Bus(BusCommand::Respond {
@@ -263,45 +310,126 @@ impl Connection {
         }) = command
         {
             let reply = self.delegations.as_ref().map_or_else(
-                || refused(ErrorCode::NotFound, NO_DELEGATIONS),
+                || Reply::refused(ErrorCode::NotFound, NO_DELEGATIONS),
                 |delegations| delegations.respond(delegation, response),
             );
             return self.reply(id, reply);
         }
-        if let Command::Terminal(TerminalCommand::Watch { terminal }) = command {
-            let sinks = (&self.outbox, &self.answers);
-            return watch_terminal(&self.server.handle, sinks, id, terminal);
+        match command {
+            Command::Terminal(TerminalCommand::Watch { terminal }) => {
+                let sinks = (&self.outbox, &self.answers, &self.watches);
+                return watch_terminal(&self.server.handle, sinks, id, terminal);
+            }
+            Command::Terminal(TerminalCommand::Unwatch { terminal }) => {
+                let reply = unwatch_terminal(&self.server.handle, &self.watches, terminal);
+                return self.reply(id, reply);
+            }
+            _ => {}
         }
-        let pending = self.server.handle.send(id, command);
+        let (pending_reply, pending_answer) = self.server.handle.send_asking(id, command);
+        let outbox = self.outbox.clone();
         self.answers.wait_for(
-            pending
-                .map(move |reply| Message::Reply {
+            async move {
+                let reply = pending_reply
+                    .await
+                    .unwrap_or_else(|_| Reply::refused(ErrorCode::Unavailable, STOPPED));
+                let accepted = reply == Reply::Accepted;
+                if !outbox.send(Message::Reply { id, reply }) || !accepted {
+                    return None;
+                }
+                pending_answer.await.ok().map(|answer| Message::Answered {
                     id,
-                    reply: reply.unwrap_or_else(|_| refused(ErrorCode::Unavailable, STOPPED)),
+                    answer: Box::new(answer),
                 })
-                .boxed(),
+            }
+            .boxed(),
         );
     }
 
     fn snapshot(&self, id: RequestId, scope: Scope) {
         if !self.peer.allows(PairingPermission::Read) {
-            self.reply(id, refused(ErrorCode::Forbidden, NOT_ALLOWED));
+            self.reply(id, Reply::refused(ErrorCode::Forbidden, NOT_ALLOWED));
             return;
         }
         let pending = self.server.handle.snapshot(scope);
         self.answers.wait_for(
             pending
                 .map(move |snapshot| match snapshot {
-                    Ok(snapshot) => Message::Snapshot {
+                    Ok(snapshot) => Some(Message::Snapshot {
                         id,
                         snapshot: Box::new(snapshot),
-                    },
-                    Err(_) => Message::Reply {
+                    }),
+                    Err(_) => Some(Message::Reply {
                         id,
-                        reply: refused(ErrorCode::Unavailable, STOPPED),
-                    },
+                        reply: Reply::refused(ErrorCode::Unavailable, STOPPED),
+                    }),
                 })
                 .boxed(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use krad_runtime::{Runtime, RuntimeSetup};
+    use std::os::unix::net::UnixStream;
+    use std::thread;
+
+    #[test]
+    fn slow_hello_times_out_and_excess_unpaired_peers_are_refused(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = Runtime::start(RuntimeSetup::default())?;
+        let root = std::env::temp_dir().join(format!("krad-conn-hard-{}", std::process::id()));
+        let server = RuntimeServer::new(runtime, &root);
+
+        let (server_end, mut client_end) = UnixStream::pair()?;
+        let serving = Arc::clone(&server);
+        let thread_handle = thread::spawn(move || {
+            serve_connection_with_timeouts(
+                &serving,
+                server_end,
+                (Duration::from_millis(40), Duration::from_millis(40)),
+            );
+        });
+        let Some(Frame::Message(message)) = read_frame(&mut client_end)? else {
+            return Err("expected hello timeout refusal".into());
+        };
+        assert!(matches!(
+            *message,
+            Message::Refused {
+                code: ErrorCode::Invalid,
+                ..
+            }
+        ));
+        thread_handle.join().map_err(|_| "server thread panicked")?;
+
+        let mut held = Vec::new();
+        while let Some(slot) = server.try_admit_unpaired() {
+            held.push(slot);
+        }
+        let (server_end, mut client_end) = UnixStream::pair()?;
+        let serving = Arc::clone(&server);
+        let busy_thread = thread::spawn(move || serve_connection(&serving, server_end));
+        let mut client_write = BufWriter::new(client_end.try_clone()?);
+        write_frame(
+            &mut client_write,
+            &Frame::Message(Box::new(Message::Hello(Hello::new("test")))),
+        )?;
+        client_write.flush()?;
+        let Some(Frame::Message(busy_msg)) = read_frame(&mut client_end)? else {
+            return Err("expected busy refusal".into());
+        };
+        assert!(matches!(
+            *busy_msg,
+            Message::Refused {
+                code: ErrorCode::Busy,
+                ..
+            }
+        ));
+        busy_thread.join().map_err(|_| "server thread panicked")?;
+        drop(held);
+        drop(std::fs::remove_dir_all(&root));
+        Ok(())
     }
 }

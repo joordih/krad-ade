@@ -14,8 +14,12 @@ through web access (ADR-0056, `../../crates/krad-web-listener`).
 
 ## Session
 
-1. Send `hello` (`protocol: 1`, `build`). The answer is `welcome` (with `run`, `permissions` and
-   `first_request`) or `refused` (not paired, other major version).
+1. Send `hello` (`protocol: 1`, `revision: PROTOCOL_REVISION`, `build`). The answer is `welcome`
+   (with `revision`, `min_revision`, `run`, `permissions` and `first_request`) or `refused` (not
+   paired, or `unsupported`: another major version or a client revision below `min_revision`). A
+   `welcome` of another major version, or whose `min_revision` is above `PROTOCOL_REVISION`, and an
+   `unsupported` refusal stop the client as `incompatible`, never on the pairing screen. A missing
+   `revision` reads as 0; check it before using a newer command or field.
 2. Number requests from `welcome.first_request`, incrementing; the runtime refuses ids outside the
    connection's range.
 3. Send `subscribe`. The first `feed` is a full snapshot (`feed: "snapshot"`), then events

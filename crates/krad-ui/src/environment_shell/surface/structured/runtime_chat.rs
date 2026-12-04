@@ -2,7 +2,7 @@ mod heard;
 mod shown;
 
 use gpui_kit::App;
-use krad_domain::{AgentState, Prompt, RewindScope, TerminalId};
+use krad_domain::{Prompt, RewindScope, TerminalId};
 use krad_protocol::{AgentRef, ChatCommand, Command};
 
 use super::super::super::EnvironmentShell;
@@ -35,17 +35,13 @@ impl EnvironmentShell {
     }
 
     pub(in crate::environment_shell) fn send_prompt(
-        &mut self,
+        &self,
         place: &ChatPlace,
         id: TerminalId,
         prompt: Prompt,
-        cx: &mut App,
     ) {
         let chat = place.chat(id);
         self.post_chat(place, ChatCommand::Send { chat, prompt });
-        if let Some(env) = place.local().cloned() {
-            self.set_agent_state(&env, id, AgentState::Working, cx);
-        }
     }
 
     pub(in crate::environment_shell) fn command_runtime_chat(

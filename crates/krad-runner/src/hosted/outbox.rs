@@ -121,6 +121,10 @@ impl Outbox {
         self.frames.send(frame).is_ok()
     }
 
+    pub(crate) fn close(&self) {
+        self.pending.close(self.pending.backlog());
+    }
+
     pub(crate) fn follow(&self, feed: impl FeedStream<Item = Feed> + Send + Unpin + 'static) {
         let outbox = self.clone();
         spawn(FEED_THREAD, move || {
@@ -161,23 +165,25 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> Option<()> {
         .map(drop)
 }
 
-pub(crate) struct Answers(mpsc::UnboundedSender<BoxFuture<'static, Message>>);
+pub(crate) struct Answers(mpsc::UnboundedSender<BoxFuture<'static, Option<Message>>>);
 
 impl Answers {
     pub(crate) fn start(outbox: Outbox) -> Option<Self> {
-        let (sender, receiver) = mpsc::unbounded::<BoxFuture<'static, Message>>();
+        let (sender, receiver) = mpsc::unbounded::<BoxFuture<'static, Option<Message>>>();
         spawn(ANSWERS_THREAD, move || {
             futures::executor::block_on(receiver.for_each_concurrent(None, |answer| {
                 let outbox = outbox.clone();
                 async move {
-                    outbox.send(answer.await);
+                    if let Some(message) = answer.await {
+                        outbox.send(message);
+                    }
                 }
             }));
         })?;
         Some(Self(sender))
     }
 
-    pub(crate) fn wait_for(&self, answer: BoxFuture<'static, Message>) {
+    pub(crate) fn wait_for(&self, answer: BoxFuture<'static, Option<Message>>) {
         if self.0.unbounded_send(answer).is_err() {
             tracing::debug!("a runtime answer came after its connection closed");
         }

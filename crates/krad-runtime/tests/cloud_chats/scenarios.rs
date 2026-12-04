@@ -277,7 +277,9 @@ pub fn a_returning_runner_replays_what_its_chat_asked_while_the_app_was_away() -
     let reconnect = Command::Runner(RunnerCommand::Reconnect { runner: RUNNER });
     assert_eq!(send(&runtime, reconnect)?, Reply::Accepted);
     let raised = until(&cloud.started.feed, |kind| match kind {
-        EventKind::AttentionRaised(notice) => Some(notice),
+        EventKind::AttentionRaised(notice) if notice.kind == AttentionKind::Permission => {
+            Some(notice)
+        }
         _ => None,
     })?;
     assert_eq!(

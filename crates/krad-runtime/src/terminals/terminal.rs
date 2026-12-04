@@ -3,7 +3,9 @@ use krad_domain::{
     SCROLLBACK_PERSIST_LINES,
 };
 use krad_protocol::{TerminalScroll, WriteBy};
-use krad_session::{AnsiPalette, GridSize, LiveSession, PtyInput, SharedKiller, WheelInput};
+use krad_session::{
+    AnsiPalette, GridSize, LiveSession, ProgramSignal, PtyInput, SharedKiller, WheelInput,
+};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -90,6 +92,10 @@ impl Terminal {
 
     pub(crate) fn bracketed_paste(&self) -> bool {
         self.session.engine.bracketed_paste()
+    }
+
+    pub(crate) fn program_signals(&self) -> Vec<ProgramSignal> {
+        self.session.engine.take_program_signals()
     }
 
     pub(crate) fn recent_lines(&mut self, lines: usize) -> Vec<String> {

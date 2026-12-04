@@ -6,8 +6,7 @@ use krad_domain::{
     AgentPreset, ChatEntry, EnvironmentData, EnvironmentName, ResumeId, RuntimeState, TerminalId,
 };
 use krad_protocol::{
-    Answer, ChatCommand, Command, ErrorCode, EventKind, Feed, HistoryAsk, HistoryCursor,
-    HistoryPart, Reply,
+    Answer, ChatCommand, Command, ErrorCode, HistoryAsk, HistoryCursor, HistoryPart, Reply,
 };
 use krad_runtime::{EnvironmentsSetup, EventReceiver, Runtime, RuntimeHandle, RuntimeSetup};
 use std::error::Error;
@@ -72,34 +71,22 @@ fn history(harness: AgentPreset, cursor: HistoryCursor) -> Result<Command, Box<d
 
 fn read(
     runtime: &RuntimeHandle,
-    feed: &mut EventReceiver,
+    _feed: &mut EventReceiver,
     cursor: HistoryCursor,
 ) -> Result<(Vec<ChatEntry>, HistoryCursor), Box<dyn Error>> {
     let request = runtime.next_request();
-    let reply = block_on(runtime.send(request, history(AgentPreset::ClaudeCode, cursor)?))?;
+    let (reply, answer) = runtime.send_asking(request, history(AgentPreset::ClaudeCode, cursor)?);
+    let reply = block_on(reply)?;
     if reply != Reply::Accepted {
         return Err(format!("{reply:?}").into());
     }
-    while let Some(Feed::Event(event)) = block_on(feed.next()) {
-        let EventKind::Answered {
-            request: heard,
-            answer,
-        } = event.kind
-        else {
-            continue;
-        };
-        if heard != request {
-            continue;
-        }
-        return match *answer {
-            Answer::History(part) => match *part {
-                HistoryPart::Appended { entries, cursor } => Ok((entries, cursor)),
-                HistoryPart::Whole { .. } => Err("a whole read for Claude Code".into()),
-            },
-            other => Err(format!("{other:?}").into()),
-        };
+    match block_on(answer)? {
+        Answer::History(part) => match *part {
+            HistoryPart::Appended { entries, cursor } => Ok((entries, cursor)),
+            HistoryPart::Whole { .. } => Err("a whole read for Claude Code".into()),
+        },
+        other => Err(format!("{other:?}").into()),
     }
-    Err("the runtime stopped".into())
 }
 
 fn user_texts(entries: &[ChatEntry]) -> Vec<&str> {

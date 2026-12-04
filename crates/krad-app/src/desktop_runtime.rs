@@ -1,11 +1,11 @@
 use krad_agents::CliPlace;
+use krad_protocol::Problem;
 use krad_runtime::{
-    BusSetup, Clock, EnvironmentsSetup, EventsSetup, HostTools, KraddiesSetup, Runtime,
-    RuntimeHandle, RuntimeSetup, SettingsSetup,
+    layout_opening_state, BusSetup, Clock, EnvironmentsSetup, EventsSetup, HostTools,
+    KraddiesSetup, Runtime, RuntimeClock, RuntimeHandle, RuntimeSetup, SettingsSetup,
 };
 use krad_store::{
-    config_dir, open_layout, read_settings, read_user_themes, ChatImages, LayoutOpening,
-    OpenedLayout, Secrets,
+    config_dir, open_layout, read_settings, read_user_themes, ChatImages, LayoutFile, Secrets,
 };
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
@@ -40,35 +40,9 @@ pub(crate) fn lock_runtime(config: &Path) -> io::Result<RuntimeLock> {
     }
 }
 
-fn opened_layout() -> (krad_domain::Layout, EnvironmentsSetup) {
-    let OpenedLayout { layout, opening } = open_layout();
-    let state = layout.state.clone();
-    let setup = match &opening {
-        LayoutOpening::StateUnreadable { .. } => EnvironmentsSetup { state, file: None },
-        _ => EnvironmentsSetup::in_config_folder(state),
-    };
-    match opening {
-        LayoutOpening::Empty | LayoutOpening::Read => {}
-        LayoutOpening::Migrated { from, .. } => {
-            tracing::info!(
-                from,
-                "split the layout into state and view files, kept the old one"
-            );
-        }
-        LayoutOpening::MigratedUnsaved { from, error } => {
-            tracing::warn!(from, %error, "could not save the split layout; the old file stays");
-        }
-        LayoutOpening::SingleFileFromNewerApp { version } => {
-            tracing::warn!(version, "the layout is from a newer app; left untouched");
-        }
-        LayoutOpening::StateSetAside { .. } => {
-            tracing::warn!("the state file could not be read; kept it aside and started empty");
-        }
-        LayoutOpening::StateUnreadable { error } => {
-            tracing::error!(%error, "could not read the state file; it will not be written");
-        }
-    }
-    (layout, setup)
+fn opened_layout() -> (krad_domain::Layout, EnvironmentsSetup, Vec<Problem>) {
+    let state_file = config_dir().map(|dir| LayoutFile::State.path_in(&dir));
+    layout_opening_state(open_layout(), state_file)
 }
 
 pub(crate) struct Started {
@@ -86,7 +60,7 @@ pub(crate) fn start_desktop_runtime(clock: Clock) -> io::Result<Started> {
     for (name, value) in krad_ui::login_shell_env() {
         std::env::set_var(name, value);
     }
-    let (layout, environments) = opened_layout();
+    let (layout, environments, startup_problems) = opened_layout();
     let settings = read_settings();
     let user_themes = read_user_themes();
     let host_tools = HostTools::discover();
@@ -104,6 +78,8 @@ pub(crate) fn start_desktop_runtime(clock: Clock) -> io::Result<Started> {
         chat_images: ChatImages::in_config_folder(),
         host_tools: host_tools.clone(),
         own_runner: None,
+        startup_problems,
+        clock: RuntimeClock::default(),
     })?;
     Ok(Started {
         layout,

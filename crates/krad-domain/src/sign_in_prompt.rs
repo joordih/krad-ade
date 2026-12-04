@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cloud::CloudRunnerId;
 use crate::host::SshDestination;
+use crate::ids::{EnvironmentName, TerminalId};
 
 const CONFIRM_MARKER: &str = "(yes/no";
 
@@ -35,9 +36,31 @@ pub enum PromptAsker {
     Runner {
         runner: CloudRunnerId,
     },
+    Runtime,
+    Extension {
+        extension: String,
+    },
+    Agent {
+        environment: EnvironmentName,
+        terminal: TerminalId,
+    },
+    Automation {
+        kraddie: String,
+        automation: String,
+    },
     #[cfg_attr(feature = "ts", ts(skip))]
     #[serde(other)]
     Unknown,
+}
+
+impl PromptAsker {
+    #[must_use]
+    pub const fn is_the_app(&self) -> bool {
+        matches!(
+            self,
+            Self::Host { .. } | Self::Git | Self::Runner { .. } | Self::Runtime
+        )
+    }
 }
 
 #[cfg(test)]
@@ -62,7 +85,7 @@ mod tests {
         assert_eq!(json, r#"{"asker":"runner","runner":4}"#);
         assert_eq!(serde_json::from_str::<PromptAsker>(&json)?, runner);
         assert_eq!(
-            serde_json::from_str::<PromptAsker>(r#"{"asker":"extension","id":"x"}"#)?,
+            serde_json::from_str::<PromptAsker>(r#"{"asker":"robot","id":"x"}"#)?,
             PromptAsker::Unknown
         );
         Ok(())

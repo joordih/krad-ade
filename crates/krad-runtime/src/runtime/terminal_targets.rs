@@ -2,7 +2,6 @@ use futures::channel::oneshot;
 use krad_agents::{Caller, ErrorCode, Incoming, LeadHandle, Request, Response, TerminalState};
 use krad_domain::{AgentState, EnvironmentName, SessionId, TerminalId};
 use krad_protocol::AgentRef;
-use std::time::Instant;
 
 use super::Runtime;
 
@@ -144,7 +143,7 @@ impl Runtime {
             return Some(incoming);
         };
         let response = if running {
-            self.submit(target.clone(), body, Instant::now());
+            self.submit(target.clone(), body, self.clock.instant());
             Response::Submitted {
                 terminal: target.terminal.as_u64(),
             }

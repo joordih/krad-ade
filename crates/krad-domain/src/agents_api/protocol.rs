@@ -1,5 +1,6 @@
 mod api;
 mod automations;
+mod catalog;
 mod close;
 mod kraddies;
 mod memory;
@@ -10,8 +11,15 @@ mod workspace;
 pub use crate::harness_names::{bus_name, preset_by_bus_name, preset_by_display_name};
 pub use crate::{AgentInfo, StateReason, TerminalState};
 pub use crate::{AgentStatus, Timestamp, WhenWorking};
-pub use api::{ApiError, ApiInfo, ApiVersion, ErrorCode, API_VERSION};
+pub use api::{
+    ApiError, ApiInfo, ApiRevision, ApiVersion, ErrorCode, ServedApi, API_MIN_REVISION,
+    API_REVISION, API_VERSION,
+};
 pub use automations::{AutomationInfo, AutomationRunInfo};
+pub use catalog::{
+    api_catalog, ApiCatalog, Callers, RequestEntry, Stability, DESCRIBE_SINCE, PROMPT_SINCE,
+    TARGETS_SINCE,
+};
 pub use close::{
     CloseOrder, CloseTarget, Closed, ClosedTarget, WorktreeFate, WorktreeLeft, WorktreeOutcome,
 };
@@ -33,13 +41,17 @@ use super::extension_tools::{ExtensionToolAnswer, ToolCatalog};
 use super::handle::Caller;
 use crate::harness_names as harness_name;
 use crate::{
-    AgentPreset, PermissionMode, Switch, ToolDecision, ToolUseId, VariantRun, WinnerOutcome,
-    ASK_WAIT,
+    AgentPreset, AppCommandInfo, CommandOrigin, PermissionMode, PromptAsker, PromptForm,
+    PromptOutcome, PromptSpec, Resolution, Switch, TargetCompletion, TargetKind, ToolDecision,
+    ToolUseId, VariantRun, WhenNobody, WinnerOutcome, ASK_WAIT, DEFAULT_PROMPT_TIMEOUT,
+    MAX_PROMPT_TIMEOUT,
 };
+use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::time::Duration;
 
 pub const MAX_WAIT: Duration = Duration::from_mins(30);
@@ -112,6 +124,25 @@ pub enum Request {
         arguments: Value,
     },
     Hello,
+    Describe {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+    Resolve {
+        kinds: Vec<TargetKind>,
+        queries: Vec<String>,
+    },
+    Complete {
+        kinds: Vec<TargetKind>,
+        prefix: String,
+    },
+    Prompt(PromptRequest),
+    AppCommands,
+    Do {
+        command: String,
+        #[serde(default)]
+        origin: CommandOrigin,
+    },
     Sessions,
     CreateSession {
         name: Option<String>,
@@ -198,6 +229,9 @@ impl Request {
                 timeout_secs: secs, ..
             } => Duration::from_secs(*secs).min(MAX_WAIT) + BLOCKING_MARGIN,
             Self::Ask { .. } => ASK_WAIT + BLOCKING_MARGIN,
+            Self::Prompt(asked) => {
+                Duration::from_secs(asked.timeout_secs).min(MAX_PROMPT_TIMEOUT) + BLOCKING_MARGIN
+            }
             Self::List
             | Self::ListAll
             | Self::Send { .. }
@@ -207,6 +241,11 @@ impl Request {
             | Self::Status(_)
             | Self::Tools
             | Self::Hello
+            | Self::Describe { .. }
+            | Self::AppCommands
+            | Self::Do { .. }
+            | Self::Resolve { .. }
+            | Self::Complete { .. }
             | Self::Sessions
             | Self::CreateSession { .. }
             | Self::CloseSession { .. }
@@ -271,7 +310,6 @@ pub fn lead_refusal(from: &Caller, request: &Request) -> Option<Response> {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "ts", ts(rename = "AgentsPromptAnswer"))]
 #[serde(transparent)]
 pub struct PromptAnswer(String);
 
@@ -284,6 +322,11 @@ impl PromptAnswer {
     #[must_use]
     pub fn expose(&self) -> &str {
         &self.0
+    }
+
+    #[must_use]
+    pub fn into_text(self) -> String {
+        self.0
     }
 }
 
@@ -309,25 +352,48 @@ pub struct Message {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Response {
     Agents(Vec<AgentInfo>),
-    Sent { id: u64 },
+    Sent {
+        id: u64,
+    },
     Messages(Vec<Message>),
-    Settled { target: u64, state: TerminalState },
+    Settled {
+        target: u64,
+        state: TerminalState,
+    },
     TimedOut,
     Screen(String),
     Noted,
-    Spawned { terminal: u64 },
-    Submitted { terminal: u64 },
+    Spawned {
+        terminal: u64,
+    },
+    Submitted {
+        terminal: u64,
+    },
     Decided(ToolDecision),
     Code(CodeAnswer),
     Tools(ToolCatalog),
     ExtensionTool(ExtensionToolAnswer),
     Answered(Option<PromptAnswer>),
     Hello(ApiInfo),
+    Catalog(Box<ApiCatalog>),
+    Resolved(Vec<ResolvedQuery>),
+    Prompted(PromptOutcome),
+    AppCommands(Vec<AppCommandInfo>),
+    Performed {
+        command: String,
+    },
+    Completions(Vec<TargetCompletion>),
     Sessions(Vec<SessionInfo>),
-    SessionCreated { session: u64 },
-    SessionClosed { session: u64 },
+    SessionCreated {
+        session: u64,
+    },
+    SessionClosed {
+        session: u64,
+    },
     WorktreeCreated(Box<WorktreeInfo>),
-    Opened { path: PathBuf },
+    Opened {
+        path: PathBuf,
+    },
     Changes(Box<ChangeSet>),
     Closed(Vec<Closed>),
     Kraddies(Vec<KraddieInfo>),
@@ -341,13 +407,104 @@ pub enum Response {
     KraddieShared(KraddieSharingInfo),
     MemoryHits(Vec<MemoryHitInfo>),
     MemoryEntry(Box<MemoryEntryInfo>),
-    VariantsStarted { run: u64 },
+    VariantsStarted {
+        run: u64,
+    },
     Variants(Vec<VariantRun>),
-    VariantPicked { run: u64, variant: u32 },
+    VariantPicked {
+        run: u64,
+        variant: u32,
+    },
     AgentSnapshot(Box<AgentSnapshot>),
     AgentEvent(Box<AgentEvent>),
     Heartbeat(Heartbeat),
     Error(ApiError),
+    #[serde(skip)]
+    Unknown,
+}
+
+struct ResponseKinds(usize);
+
+impl<'de> Deserialize<'de> for ResponseKinds {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(KindCounter)
+    }
+}
+
+struct KindCounter;
+
+impl<'de> Visitor<'de> for KindCounter {
+    type Value = ResponseKinds;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a response kind or an object with one response kind")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, kind: &str) -> Result<Self::Value, E> {
+        Ok(ResponseKinds(usize::from(!kind.is_empty())))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Self::Value, A::Error> {
+        let mut kinds = 0;
+        while fields.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {
+            kinds += 1;
+        }
+        Ok(ResponseKinds(kinds))
+    }
+}
+
+impl FromStr for Response {
+    type Err = serde_json::Error;
+
+    fn from_str(line: &str) -> Result<Self, Self::Err> {
+        serde_json::from_str(line).or_else(|error| {
+            serde_json::from_str::<ResponseKinds>(line)
+                .ok()
+                .filter(|kinds| kinds.0 == 1)
+                .map(|_| Self::Unknown)
+                .ok_or(error)
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PromptRequest {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(flatten)]
+    pub form: PromptForm,
+    #[serde(default = "default_prompt_secs")]
+    pub timeout_secs: u64,
+    #[serde(default)]
+    pub when_nobody: WhenNobody,
+}
+
+const fn default_prompt_secs() -> u64 {
+    DEFAULT_PROMPT_TIMEOUT.as_secs()
+}
+
+impl PromptRequest {
+    #[must_use]
+    pub fn asked_by(self, asker: PromptAsker) -> PromptSpec {
+        PromptSpec {
+            title: self.title,
+            detail: self.detail,
+            form: self.form,
+            timeout_secs: self.timeout_secs,
+            when_nobody: self.when_nobody,
+            asker,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ResolvedQuery {
+    pub query: String,
+    #[serde(flatten)]
+    pub resolution: Resolution,
 }
 
 impl Response {

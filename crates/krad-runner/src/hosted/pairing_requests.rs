@@ -1,6 +1,6 @@
 use krad_protocol::{ErrorCode, Message, PairingAnswer, PairingCommand, Reply, RequestId};
 
-use super::connection::{refused, Peer};
+use super::connection::Peer;
 use super::permits::needed_for_pairing;
 use super::server::{RedeemRefusal, RuntimeServer};
 use crate::pairings::paired_devices;
@@ -27,7 +27,7 @@ impl PairingOutcome {
 }
 
 fn no(code: ErrorCode, message: &str) -> PairingOutcome {
-    PairingOutcome::Refused(refused(code, message))
+    PairingOutcome::Refused(Reply::refused(code, message))
 }
 
 fn redeem_refused(refusal: &RedeemRefusal) -> PairingOutcome {

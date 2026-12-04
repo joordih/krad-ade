@@ -53,7 +53,7 @@ function stateWith(session: KraddieState, kraddieId: string): { state: AppState;
     snapshot: { kraddies: { kraddies: [session] } } as unknown as RuntimeView["snapshot"],
     environments: [environment],
   };
-  return { state: { status: { status: "closed" }, views: { local: view } }, session: stored };
+  return { state: { status: { status: "closed" }, views: { local: view }, notices: [] }, session: stored };
 }
 
 describe("kraddie sessions", () => {

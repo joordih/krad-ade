@@ -41,6 +41,15 @@ pub struct Session {
     pub cloud: Option<CloudPlacement>,
 }
 
+impl Session {
+    pub fn tiles(&self) -> impl Iterator<Item = TerminalId> + '_ {
+        self.tabs
+            .tabs
+            .iter()
+            .flat_map(|tab| tab.tiles.iter().map(|tile| tile.id))
+    }
+}
+
 impl EnvironmentData {
     pub fn enter_sessions(&mut self) {
         self.ensure_sessions();

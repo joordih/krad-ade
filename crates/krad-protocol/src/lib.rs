@@ -3,10 +3,11 @@ mod answers;
 mod app_events;
 mod attention;
 mod bus;
+mod catalog;
 mod chats;
+mod clients;
 mod cloud;
 mod command;
-mod editor;
 mod environments;
 mod event;
 mod files;
@@ -19,13 +20,16 @@ mod hooks;
 mod hosted;
 mod hosts;
 mod ids;
+mod integration;
 mod kraddies;
 mod language;
 mod launches;
 mod models;
 mod opencode;
 mod pairings;
+mod permission;
 mod problems;
+mod prompts;
 mod repo;
 mod review;
 mod runners;
@@ -34,6 +38,7 @@ mod schema;
 mod sessions;
 mod settings;
 mod spots;
+mod targets;
 mod terminals;
 mod usage;
 mod variants;
@@ -46,18 +51,19 @@ pub use bus::{
     AgentRef, AskId, AskRequest, AskSettlement, BusCommand, BusSnapshot, DelegatedRequest,
     PendingAsk, StatusReport,
 };
+pub use catalog::{runtime_catalog, CommandEntry, RuntimeCatalog, DESCRIBE_SINCE};
 pub use chats::{
     AcpShown, AcpSignInAsk, ChatAsk, ChatAskId, ChatCommand, ChatContext, ChatLaunch, ChatMirror,
     ChatOpen, ChatPage, ChatState, ChatSummary, HistoryAsk, HistoryCursor, HistoryPart,
-    KnownRecord, McpOffered, McpSkippedShown, McpTrustAsk, MirrorChange, PastedImage,
+    KnownRecord, LogWindow, McpOffered, McpSkippedShown, McpTrustAsk, MirrorChange, PastedImage,
     SubagentUpdate, SubagentsAsk, SubagentsFrom, SubagentsRead, TranscriptAsk, TranscriptRead,
 };
+pub use clients::{ClientCommand, PerformId, PerformRequested};
 pub use cloud::{
     CarriedConversation, CloudChatStart, CloudCommand, CloudDraftId, CloudNews, CloudOpened,
     CloudReach, FirstChat, HostedSession, HostedWorkspace, PatchAnswer, SentPrompt,
 };
 pub use command::{Command, ErrorCode, Reply, RuntimeCommand};
-pub use editor::{BufferEdited, BufferId, BufferNotOpened, EditorCommand, OpenedBuffer};
 pub use environments::{EnvironmentCommand, SpendingCrossed};
 pub use event::{Event, EventKind, Feed, Scope, Snapshot};
 pub use files::{
@@ -81,13 +87,10 @@ pub use hosts::{
     AgentPlace, EnvironmentHost, HostCommand, HostPrompt, HostState, HostsSnapshot, KeptAdapter,
     LocalAgents, LoginEnv, PromptAnswer, PromptId, RemoteBusInfo, RemoteBusState,
 };
-pub use ids::{DelegationId, ProtocolVersion, RequestId, Seq};
+pub use ids::{DelegationId, ProtocolRevision, ProtocolVersion, RequestId, Seq};
+pub use integration::IntegrationCommand;
 pub use kraddies::{AutomationState, KraddieCommand, KraddieState, KraddiesSnapshot, OwnedDigests};
-pub use language::{
-    CodeDiagnostic, CodeLocation, Completion, DiagnosticSeverity, FileDiagnostics, FileEdits,
-    LanguageAnswer, LanguageAsk, LanguageCommand, RangeEdit, ServerShown, ServerState, Signature,
-    TextPosition, TextRange,
-};
+pub use language::{CodeDiagnostic, DiagnosticSeverity, FileDiagnostics, TextPosition, TextRange};
 pub use launches::{LaunchedAs, TerminalLaunched};
 pub use models::{
     AcpListing, AcpOffers, ListedModels, ModelsCommand, ModelsOrigin, ModelsSnapshot,
@@ -95,6 +98,7 @@ pub use models::{
 pub use opencode::{OpencodeCommand, OpencodeShown, OpencodeSnapshot, OpencodeStatus};
 pub use pairings::{PairingAnswer, PairingCommand};
 pub use problems::{Problem, ProblemScope};
+pub use prompts::{PendingPrompt, PromptCommand, PromptEnded, PromptSettled};
 pub use repo::{DiffOf, RepoAsk, RepoCommand, WorktreeProbe, WorktreeRemoval};
 pub use review::{
     CodeHostCommand, CodeHostLogin, Fetched, FixOutcome, ListedRequests, LoginNews, LoginState,
@@ -108,8 +112,10 @@ pub use runners::{
 pub use sessions::{GroupCommand, NodeCommand, SessionCommand};
 pub use settings::SettingsCommand;
 pub use spots::HarnessSpot;
+pub use targets::TargetCommand;
 pub use terminals::{
-    TerminalClassified, TerminalCommand, TerminalScroll, TerminalSummary, Typing, WriteBy,
+    AgentStateChanged, TerminalClassified, TerminalCommand, TerminalProgramStatus, TerminalScroll,
+    TerminalSummary, Typing, WriteBy,
 };
 pub use usage::{UsageCommand, UsageNews, UsageNote, UsageShown, UsageSnapshot};
 pub use variants::{VariantAct, VariantCommand};

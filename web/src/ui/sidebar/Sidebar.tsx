@@ -1,4 +1,4 @@
-import { newChatCommands, newSessionCommand, nextSessionId } from "../../state/commands/sessions";
+import { newChatCommands, nextSessionId } from "../../state/commands/sessions";
 import { environmentNamed } from "../../state/environments";
 import { defaultChatHarness } from "../../state/harnesses";
 import { newResumeId } from "../../state/ids";
@@ -42,7 +42,11 @@ export function Sidebar({
     if (!local) return;
     const session = nextSessionId(local.sessions);
     const id = local.next_id;
-    sendCommand(store, LOCAL, newSessionCommand(environment, session, group));
+    sendCommand(store, LOCAL, {
+      area: "session",
+      environment,
+      edit: { verb: "open", session, group, name: "", shown: true },
+    });
     sendCommands(store, LOCAL, newChatCommands(environment, id, group, defaultChatHarness(state.views[LOCAL]?.snapshot?.settings), newResumeId));
     onSelect({ runtime: LOCAL, environment, session }, id);
   }

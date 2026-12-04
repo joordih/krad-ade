@@ -57,6 +57,21 @@ impl ShownEnvironments {
         Some(edited)
     }
 
+    pub(in crate::environment_shell) fn rollback(
+        &mut self,
+        name: &EnvironmentName,
+        request: RequestId,
+        held: &mut Rc<EnvironmentCopy>,
+        runtime: &EnvironmentData,
+    ) -> NodesMoved {
+        let Some(at) = self.position(name) else {
+            return NodesMoved::default();
+        };
+        let moved = Rc::make_mut(&mut self.0[at]).rollback(request, runtime);
+        *held = Rc::clone(&self.0[at]);
+        moved
+    }
+
     pub(in crate::environment_shell) fn opened(&mut self, runtime: &EnvironmentData) -> NodesMoved {
         if let Some(copy) = self.copy_mut(&runtime.name) {
             return copy.adopt(runtime);

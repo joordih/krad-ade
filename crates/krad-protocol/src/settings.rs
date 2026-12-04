@@ -1,5 +1,6 @@
-use krad_domain::Settings;
+use krad_domain::{McpProjectTrust, Settings};
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -7,6 +8,13 @@ use serde::{Deserialize, Serialize};
 pub enum SettingsCommand {
     Save {
         settings: Box<Settings>,
+    },
+    SetMcpProjectTrust {
+        folder: PathBuf,
+        trust: McpProjectTrust,
+    },
+    ForgetMcpProjectTrust {
+        folder: PathBuf,
     },
     #[cfg_attr(feature = "ts", ts(skip))]
     #[serde(other)]

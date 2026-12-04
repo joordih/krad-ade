@@ -1,4 +1,5 @@
 mod catalog;
+mod folders;
 mod library;
 mod offered;
 
@@ -7,6 +8,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 pub use catalog::{shared_skill_message, Catalog, SlashCommand};
+pub use folders::{AGENTS_DIR, CLAUDE_DIR, SKILLS_DIR, SKILL_FILE};
 pub use library::{
     enabled_count, LibraryFilter, LibrarySkill, SkillHarness, SkillPlace, SkillScope,
 };

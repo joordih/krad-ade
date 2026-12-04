@@ -21,8 +21,8 @@ mod workers;
 
 use krad_chat::LiveSession;
 use krad_domain::{
-    AcpAuthMethodId, AgentPreset, AttentionKind, ChatMessage, CloudPlacement, CloudRunnerId, Host,
-    McpProjectTrust, ModelOffer, Prompt, UsageReport,
+    AcpAuthMethodId, AgentPreset, AttentionKind, ChatMessage, CloudPlacement, CloudRunnerId,
+    GitObjectId, Host, McpProjectTrust, ModelOffer, Prompt, RewindPoint, UsageReport,
 };
 use krad_host::HostLink;
 use krad_protocol::{AgentRef, ChatCommand, ErrorCode, EventKind, Reply, UsageNews};
@@ -111,6 +111,15 @@ pub(crate) enum ChatEffect {
     McpTrust {
         folder: PathBuf,
         trust: McpProjectTrust,
+    },
+    Spent {
+        chat: AgentRef,
+        report: UsageReport,
+    },
+    Checkpointed {
+        chat: AgentRef,
+        point: RewindPoint,
+        checkpoint: GitObjectId,
     },
 }
 
@@ -408,12 +417,9 @@ impl Chats {
         chat.tell_state(work.outbox);
     }
 
-    fn spent(chat: &Chat, report: UsageReport) -> EventKind {
+    fn spent(chat: &Chat, report: UsageReport) -> UsageReport {
         let model = chat.model.as_deref().and_then(krad_domain::ModelId::parse);
-        EventKind::ChatSpent {
-            chat: chat.id.clone(),
-            report: report.or_model(model),
-        }
+        report.or_model(model)
     }
 }
 

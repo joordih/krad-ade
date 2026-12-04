@@ -6,7 +6,6 @@ use krad_protocol::{
 };
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
 
 use super::{refused, Runtime};
 use crate::gateway::Gateway;
@@ -124,8 +123,9 @@ impl Runtime {
     }
 
     pub(super) fn tick_hosts(&mut self) {
+        let now = self.clock.instant();
         let (hosts, mut work) = self.host_work();
-        hosts.tick(Instant::now(), &mut work);
+        hosts.tick(now, &mut work);
     }
 
     pub(super) fn launch_helper(&mut self, terminal: AgentRef) -> Arc<Shared> {
@@ -174,15 +174,15 @@ impl Runtime {
                     .bus_prepared(&environment, &host, prepared, &mut self.outbox);
                 self.flush_chats();
             }
-            JobDone::Answered { request, answer } => {
-                self.outbox.push(EventKind::Answered { request, answer });
-            }
-            JobDone::Buffer(done) => self.buffer_job_done(done),
-            JobDone::Language(done) => self.language_job_done(done),
+            JobDone::Answered { answer, sink } => sink.deliver(*answer),
             JobDone::FolderListed { folder, listed } => self.folder_listed((folder, listed)),
-            JobDone::Uploaded { request, answer } => {
+            JobDone::Uploaded {
+                request,
+                answer,
+                sink,
+            } => {
                 self.uploads.finished(request, &mut self.outbox);
-                self.outbox.push(EventKind::Answered { request, answer });
+                sink.deliver(*answer);
             }
             JobDone::ChatOpened(opening) => self.chat_opened(opening),
             JobDone::ChatEarlier(earlier) => self.chat_earlier_read(earlier),
@@ -232,20 +232,11 @@ impl Runtime {
         }
     }
 
-    pub(super) fn hear_ended_terminals(&mut self, unread: usize) {
-        let ended: Vec<TerminalSummary> = self
-            .outbox
-            .iter()
-            .skip(unread)
-            .filter_map(|event| match event {
-                EventKind::TerminalEnded(summary) => Some(summary.clone()),
-                _ => None,
-            })
-            .collect();
+    pub(super) fn hear_ended_terminals(&mut self, ended: &[TerminalSummary]) {
         if ended.is_empty() {
             return;
         }
         let (hosts, mut work) = self.host_work();
-        hosts.terminals_ended(&ended, &mut work);
+        hosts.terminals_ended(ended, &mut work);
     }
 }

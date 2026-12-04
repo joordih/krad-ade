@@ -1,7 +1,5 @@
-use gpui_kit::App;
 use krad_domain::ToastKind;
-use krad_protocol::{Conversation, HookHeard, HookOrigin};
-use std::collections::BTreeSet;
+use krad_protocol::{Conversation, HookHeard};
 
 use super::ask::HeldAskReport;
 use super::EnvironmentShell;
@@ -10,7 +8,7 @@ const FRESH_CONVERSATION: &str = "Fresh conversation";
 const FRESH_TOAST: &str = "could not resume its conversation and started a fresh one";
 
 impl EnvironmentShell {
-    pub(super) fn hook_heard(&mut self, heard: HookHeard, cx: &mut App) {
+    pub(super) fn hook_heard(&mut self, heard: HookHeard) {
         let HookHeard {
             agent,
             harness,
@@ -20,7 +18,7 @@ impl EnvironmentShell {
             state,
             activity,
             conversation,
-            origin,
+            ..
         } = heard;
         let (env, id) = (agent.environment, agent.terminal);
         self.mark_terminal_hooked(&env, id);
@@ -49,15 +47,5 @@ impl EnvironmentShell {
             mode,
         };
         self.settle_held_asks(&env, id, &held);
-        let Some(state) = state else {
-            return;
-        };
-        let delivered = match origin {
-            HookOrigin::Replayed { delivered } => delivered,
-            HookOrigin::Live => BTreeSet::new(),
-        };
-        self.with_webhooks_delivered(delivered, |shell| {
-            shell.set_agent_state(&env, id, state, cx);
-        });
     }
 }

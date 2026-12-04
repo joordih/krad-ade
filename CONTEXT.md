@@ -322,6 +322,10 @@ _Avoid_: todo list, plan, tasks
 A tool call a chat waits on the user for: a permission to run a tool, questions to answer by picking options or writing one's own, or the approval of a plan. While it waits it takes the place of the composer.
 _Avoid_: prompt, approval, confirmation, dialog
 
+**Prompt**:
+A question a runtime puts to the user through any connected client, as text to type or options to pick, for itself, a host's or git's sign-in, an extension, an agent or an automation run. The first answer wins; it ends answered, cancelled, timed out, with no client, unsupported, busy or failed. Not to be confused with an Ask, a chat's tool call, nor with the prompt a user sends an agent.
+_Avoid_: dialog, popup, question, input box
+
 **Permission mode**:
 How freely a chat may run tools without an Ask: manual, accept edits, plan or auto. It starts as Claude Code's own setting and keeps the last one the user picks for that chat.
 _Avoid_: approval mode, safety level
@@ -329,6 +333,10 @@ _Avoid_: approval mode, safety level
 **Hook**:
 Report an agent CLI sends to the app at a point of its work (a prompt submitted, a tool run, a permission asked, a turn finished); it sets the agent state.
 _Avoid_: callback, event, webhook
+
+**Agent integration**:
+The `krad` skill the user asks the CLI to install for Claude Code, Codex or opencode, for their account or one repository, so those agents learn the agents bus from `krad help`; it is checked, updated and removed by the same CLI and never installed on its own. Hooks are not part of it: they go with each launch.
+_Avoid_: plugin, setup, hook install
 
 **Worker**:
 Agent a lead starts through the bus to do part of the work, briefed to report back when done. It opens as a session of its own in the group, as a chat, without taking the user's place on screen; the lead owns it and its chat shows it as a Worker card. It closes when it fails to start, once it has finished and the lead has read its work, when the lead closes it (its chat is kept and reopens from the card, its worktree stays on disk unless the lead asks to remove a clean one), and when its lead is removed.
@@ -442,6 +450,10 @@ _Avoid_: hook, callback, integration, sink
 Observable situation of an agent: idle, working, waiting-for-input or done (finished its turn and not yet seen).
 _Avoid_: status, presence, activity
 
+**Program status**:
+What a program running in a terminal declares about itself through OSC 7501: idle, working, done, blocked (on a permission, a question or a sign-in) or failed, with an optional progress and one-line message, as one record or several nested ones. In an agent terminal it decides the agent state before hooks and the output heuristics; in any other terminal it only marks the tab.
+_Avoid_: agent state, activity, progress report
+
 **Attention queue**:
 The agents waiting for the user, across environments: permissions first, then asks, errors and finished turns the user has not seen, oldest first within each. It feeds the app icon's count, the system notifications shown while the window is in the background and the shortcut that jumps to the next waiting agent.
 _Avoid_: unread, alerts
@@ -505,6 +517,10 @@ _Avoid_: active focus, selection, cursor
 **Command palette**:
 Filterable list to run app commands from the keyboard.
 _Avoid_: command-K, launcher, global search
+
+**App command**:
+One thing the user can run by name, with typed arguments, from the command palette, a shortcut, the menu, the `krad` CLI or the agents API; each run knows where it came from. Some act on the runtime, others on the window that last had focus.
+_Avoid_: action, command (alone), shortcut
 
 **Project search**:
 Search across the files of the group's folder from the side panel, as text or a regular expression, matching case or whole words, narrowed by files to include and exclude; its replace shows each change before it and applies to one file or to all of them.

@@ -4,7 +4,7 @@
 mod repo;
 
 use futures::executor::block_on;
-use futures::StreamExt as _;
+use futures::{FutureExt as _, StreamExt as _};
 use krad_domain::{
     EntryKind, EnvironmentData, EnvironmentName, ProjectQuery, RuntimeState, UndoOutcome,
     UploadExisting,
@@ -13,7 +13,9 @@ use krad_protocol::{
     Answer, Command, ErrorCode, EventKind, Feed, FileAsk, FileCommand, OverLimit, Reply, RequestId,
     Unreadable, MAX_WRITE_BYTES,
 };
-use krad_runtime::{EnvironmentsSetup, EventReceiver, Runtime, RuntimeHandle, RuntimeSetup};
+use krad_runtime::{
+    EnvironmentsSetup, EventReceiver, Pending, Runtime, RuntimeHandle, RuntimeSetup,
+};
 use repo::{committed_repo, FIRST_TEXT, TRACKED};
 use std::error::Error;
 use std::fs;
@@ -57,39 +59,43 @@ fn send(runtime: &RuntimeHandle, ask: FileAsk) -> Result<(RequestId, Reply), Box
     Ok((request, block_on(runtime.send(request, command))?))
 }
 
-fn answered(
-    feed: &mut EventReceiver,
-    request: RequestId,
-    progress: &mut Vec<(u64, u64)>,
-) -> Result<Answer, Box<dyn Error>> {
-    while let Some(feed) = block_on(feed.next()) {
-        let Feed::Event(event) = feed else {
-            continue;
-        };
-        match event.kind {
-            EventKind::UploadProgress(shown) if shown.upload == request => {
-                progress.push((shown.sent, shown.total));
+fn ask_with_progress(
+    runtime: &RuntimeHandle,
+    ask: FileAsk,
+) -> Result<(RequestId, Reply, Pending<Answer>), Box<dyn Error>> {
+    let request = runtime.next_request();
+    let command = Command::File(FileCommand {
+        environment: main_name(),
+        ask,
+    });
+    let (reply, answer) = runtime.send_asking(request, command);
+    Ok((request, block_on(reply)?, answer))
+}
+
+fn collect_upload_progress(feed: &mut EventReceiver, request: RequestId) -> Vec<(u64, u64)> {
+    let mut progress = Vec::new();
+    while let Some(Some(item)) = feed.next().now_or_never() {
+        if let Feed::Event(event) = item {
+            if let EventKind::UploadProgress(shown) = event.kind {
+                if shown.upload == request {
+                    progress.push((shown.sent, shown.total));
+                }
             }
-            EventKind::Answered {
-                request: heard,
-                answer,
-            } if heard == request => return Ok(*answer),
-            _ => {}
         }
     }
-    Err("the runtime stopped".into())
+    progress
 }
 
 fn ask(
     runtime: &RuntimeHandle,
-    feed: &mut EventReceiver,
+    _feed: &mut EventReceiver,
     ask: FileAsk,
 ) -> Result<Answer, Box<dyn Error>> {
-    let (request, reply) = send(runtime, ask)?;
+    let (_, reply, answer) = ask_with_progress(runtime, ask)?;
     if reply != Reply::Accepted {
         return Err(format!("{reply:?}").into());
     }
-    answered(feed, request, &mut Vec::new())
+    Ok(block_on(answer)?)
 }
 
 #[test]
@@ -257,7 +263,7 @@ fn an_upload_reports_its_progress_and_keeps_what_already_exists_when_asked() -> 
             names: vec!["source".to_owned()]
         }
     );
-    let (request, reply) = send(
+    let (request, reply, answer) = ask_with_progress(
         &runtime,
         FileAsk::Upload {
             dir: target.clone(),
@@ -266,8 +272,9 @@ fn an_upload_reports_its_progress_and_keeps_what_already_exists_when_asked() -> 
         },
     )?;
     assert_eq!(reply, Reply::Accepted);
-    let mut progress = Vec::new();
-    assert_eq!(answered(&mut feed, request, &mut progress)?, Answer::Done);
+    assert_eq!(block_on(answer)?, Answer::Done);
+    block_on(runtime.settle())?;
+    let progress = collect_upload_progress(&mut feed, request);
     assert_eq!(progress.last(), Some(&(4096 + 6, 4096 + 6)));
     assert_eq!(
         fs::read_to_string(target.join("source/inner/data.bin"))?,

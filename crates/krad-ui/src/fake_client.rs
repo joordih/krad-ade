@@ -1,8 +1,8 @@
 use futures::{stream, FutureExt as _, StreamExt as _};
 use krad_client::{Answer, ClientError, Feeds, RuntimeClient};
 use krad_protocol::{
-    Command, Feed, Hello, ProtocolVersion, Reply, RequestId, RuntimeRun, Scope, Seq, Snapshot,
-    Welcome,
+    Answer as ProtocolAnswer, Command, ErrorCode, Feed, Hello, ProtocolRevision, ProtocolVersion,
+    Reply, RequestId, RuntimeRun, Scope, Seq, Snapshot, Welcome,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -62,6 +62,8 @@ impl RuntimeClient for RecordedClient {
         }
         let welcome = Welcome {
             protocol: ProtocolVersion::CURRENT,
+            revision: ProtocolRevision::CURRENT,
+            min_revision: ProtocolRevision::MIN,
             build: BUILD.to_owned(),
             run: RUN,
             permissions: None,
@@ -80,6 +82,18 @@ impl RuntimeClient for RecordedClient {
             .unwrap_or_else(PoisonError::into_inner)
             .push((id, command));
         futures::future::ready(Ok(Reply::Accepted)).boxed()
+    }
+
+    fn ask_as(&self, id: RequestId, command: Command) -> Answer<ProtocolAnswer> {
+        self.sent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((id, command));
+        futures::future::ready(Err(ClientError::Failed {
+            code: ErrorCode::Unsupported,
+            message: String::new(),
+        }))
+        .boxed()
     }
 
     fn subscribe(&self, since: Option<Seq>) -> Feeds {

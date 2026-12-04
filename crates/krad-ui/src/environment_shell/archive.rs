@@ -8,11 +8,10 @@ use krad_domain::{
     ArchivedSessionId, EnvironmentEdit, EnvironmentName, GroupId, NodeEdit, SessionEdit, SessionId,
     TerminalId, ToastKind,
 };
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use super::EnvironmentShell;
 
-const SWEEP_EVERY: Duration = Duration::from_hours(1);
 const SEARCH_PLACEHOLDER: &str = "Search archived sessions and chats…";
 const NO_GROUP_TEXT: &str = "Select a group to open its Archive";
 
@@ -83,36 +82,6 @@ impl EnvironmentShell {
 
     pub(super) fn forget_environment_archive(&mut self, env: &EnvironmentName, cx: &mut App) {
         self.edit_environment(env, SessionEdit::ForgetArchive, cx);
-    }
-
-    pub(super) fn sweep_archive(&mut self, cx: &mut Context<Self>) {
-        let retention = self.runtime.settings.archive_retention;
-        let now = SystemTime::now();
-        let stale: Vec<EnvironmentName> = self
-            .envs
-            .iter()
-            .filter(|(_, live)| live.data.archive.has_expired(retention, now))
-            .map(|(env, _)| env.clone())
-            .collect();
-        if stale.is_empty() {
-            return;
-        }
-        for env in stale {
-            self.edit_environment(&env, SessionEdit::ExpireArchive { retention, now }, cx);
-        }
-        cx.notify();
-        self.save_view();
-    }
-
-    pub(super) fn start_archive_sweeps(&mut self, cx: &mut Context<Self>) {
-        self.sweep_archive(cx);
-        cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(SWEEP_EVERY).await;
-            if this.update(cx, Self::sweep_archive).is_err() {
-                break;
-            }
-        })
-        .detach();
     }
 
     pub(super) fn open_archive(

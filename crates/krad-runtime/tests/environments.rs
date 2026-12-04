@@ -1,18 +1,24 @@
 use futures::executor::block_on;
 use futures::StreamExt as _;
 use krad_domain::{
-    AgentState, BudgetStatus, EnvironmentChange, EnvironmentData, EnvironmentEdit, EnvironmentName,
-    GroupEdit, GroupId, NodeEdit, NodeField, ReportedUsage, RuntimeState, SessionSpec,
-    SpendSettings, TerminalId, TokenUsage, UsageReport, UsdCost,
+    AgentState, ArchiveRetention, ArchivedChat, ArchivedSession, ArchivedSessionId, BudgetStatus,
+    ChatBookmarks, ChatCheckpoints, ChatChoice, EnvironmentChange, EnvironmentData,
+    EnvironmentEdit, EnvironmentName, GroupEdit, GroupId, NodeEdit, NodeField, ReportedUsage,
+    ResumeId, RuntimeState, SessionLook, SessionSpec, Settings, SpendSettings, TerminalId,
+    TokenUsage, UsageReport, UsdCost,
 };
 use krad_protocol::{
     Command, EnvironmentCommand, ErrorCode, EventKind, Feed, Reply, RuntimeCommand, Scope,
-    SpendingCrossed,
+    SettingsCommand, SpendingCrossed,
 };
-use krad_runtime::{EnvironmentsSetup, EventReceiver, Runtime, RuntimeHandle, RuntimeSetup};
+use krad_runtime::{
+    EnvironmentsSetup, EventReceiver, ManualClock, Runtime, RuntimeClock, RuntimeHandle,
+    RuntimeSetup, SettingsSetup,
+};
 use krad_store::{open_layout_in, LayoutFile};
 use std::error::Error;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -343,6 +349,112 @@ fn recorded_usage_reaches_the_chat_and_a_crossed_budget_is_told_once() -> TestRe
         snapshot[0].chat_spend(CHAT).cost,
         UsdCost::from_nanos((BUDGET_CENTS * 2 + 1) * NANOS_PER_CENT)
     );
+    Ok(())
+}
+
+fn old_archived(id: u64, days_old: u64) -> Result<ArchivedSession, Box<dyn Error>> {
+    Ok(ArchivedSession {
+        id: ArchivedSessionId(id),
+        name: format!("old-{id}"),
+        group: GroupId(1),
+        look: SessionLook::default(),
+        closed: SystemTime::now() - Duration::from_hours(24 * days_old),
+        chats: vec![ArchivedChat {
+            terminal: TerminalId(id + 10),
+            title: "chat".to_owned(),
+            harness: krad_domain::AgentPreset::ClaudeCode,
+            resume: "resume".parse::<ResumeId>().map_err(|_| "bad resume id")?,
+            choice: ChatChoice::default(),
+            bookmarks: ChatBookmarks::default(),
+            checkpoints: ChatCheckpoints::default(),
+        }],
+        shells: Vec::new(),
+        files: Vec::new(),
+        lead: None,
+        workers: Vec::new(),
+        cloud: None,
+    })
+}
+
+#[test]
+fn expired_archive_is_swept_at_startup_and_when_retention_changes() -> TestResult {
+    let folder = Folder::new("archive-sweep");
+    let mut env = payments()?;
+    env.archive.sessions.push(old_archived(1, 40)?);
+    env.archive.sessions.push(old_archived(2, 10)?);
+    let runtime = Runtime::start(RuntimeSetup {
+        environments: EnvironmentsSetup {
+            state: RuntimeState {
+                environments: vec![env],
+                ..RuntimeState::default()
+            },
+            file: Some(LayoutFile::State.path_in(&folder.0)),
+        },
+        settings: SettingsSetup {
+            settings: Settings {
+                archive_retention: ArchiveRetention::ThirtyDays,
+                ..Settings::default()
+            },
+            file: None,
+        },
+        ..RuntimeSetup::default()
+    })?;
+    let snapshot = block_on(runtime.snapshot(Scope::Runtime))?;
+    assert_eq!(snapshot.environments[0].archive.sessions.len(), 1);
+    assert_eq!(
+        snapshot.environments[0].archive.sessions[0].id,
+        ArchivedSessionId(2)
+    );
+    let updated = Settings {
+        archive_retention: ArchiveRetention::SevenDays,
+        ..Settings::default()
+    };
+    assert_eq!(
+        send_command(
+            &runtime,
+            Command::Settings(SettingsCommand::Save {
+                settings: Box::new(updated),
+            })
+        )?,
+        Reply::Accepted
+    );
+    let after = block_on(runtime.snapshot(Scope::Runtime))?;
+    assert_eq!(after.environments[0].archive.sessions, []);
+    Ok(())
+}
+
+const PAST_RETENTION: Duration = Duration::from_hours(24 * 21);
+
+#[test]
+fn an_archive_expires_on_a_tick_once_the_clock_passes_its_retention() -> TestResult {
+    let mut env = payments()?;
+    env.archive.sessions.push(old_archived(1, 10)?);
+    let clock = ManualClock::starting_at(SystemTime::now());
+    let runtime = Runtime::start(RuntimeSetup {
+        environments: EnvironmentsSetup {
+            state: RuntimeState {
+                environments: vec![env],
+                ..RuntimeState::default()
+            },
+            file: None,
+        },
+        settings: SettingsSetup {
+            settings: Settings {
+                archive_retention: ArchiveRetention::ThirtyDays,
+                ..Settings::default()
+            },
+            file: None,
+        },
+        clock: RuntimeClock::from(clock.clone()),
+        ..RuntimeSetup::default()
+    })?;
+    runtime.tick();
+    let kept = block_on(runtime.snapshot(Scope::Runtime))?;
+    assert_eq!(kept.environments[0].archive.sessions.len(), 1);
+    clock.advance(PAST_RETENTION);
+    runtime.tick();
+    let swept = block_on(runtime.snapshot(Scope::Runtime))?;
+    assert_eq!(swept.environments[0].archive.sessions, []);
     Ok(())
 }
 

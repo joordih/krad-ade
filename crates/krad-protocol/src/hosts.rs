@@ -1,15 +1,13 @@
+pub use krad_domain::agents_api::PromptAnswer;
 use krad_domain::{
     AcpAgentId, AgentPreset, EnvironmentName, HostPlatform, ManagedAdapter, PromptAsker,
     PromptKind, TerminalId,
 };
 use serde::{Deserialize, Serialize};
-use std::fmt;
 use std::path::PathBuf;
 
 use crate::bus::AgentRef;
 use crate::spots::HarnessSpot;
-
-const REDACTED: &str = "[REDACTED]";
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -147,29 +145,6 @@ pub struct HostPrompt {
     pub text: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(transparent)]
-pub struct PromptAnswer(String);
-
-impl PromptAnswer {
-    #[must_use]
-    pub const fn new(text: String) -> Self {
-        Self(text)
-    }
-
-    #[must_use]
-    pub fn into_text(self) -> String {
-        self.0
-    }
-}
-
-impl fmt::Debug for PromptAnswer {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(REDACTED)
-    }
-}
-
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct EnvironmentHost {
@@ -192,6 +167,8 @@ pub struct HostsSnapshot {
     pub local: Vec<LocalAgents>,
     #[serde(default)]
     pub adapters: Vec<KeptAdapter>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<crate::prompts::PendingPrompt>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

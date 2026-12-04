@@ -8,8 +8,10 @@ use gpui_kit::component::diff::DiffState;
 use gpui_kit::{Context, Entity, SharedString, Window};
 use krad_domain::{EnvironmentName, FilePatch, HunkFingerprint, SessionChanges, SessionId};
 use krad_protocol::{
-    ChangesAct, ChangesCommand, ChangesRead, Command, RequestId, SessionChangesRead,
+    ChangesAct, ChangesCommand, ChangesRead, Command, Reply, RequestId, SessionChangesRead,
 };
+
+use super::problems::toast_kind;
 use std::collections::HashSet;
 
 use rows::{display_patch, ReviewedFile};
@@ -126,7 +128,23 @@ impl EnvironmentShell {
             review.load = ReviewLoad::Reading;
             review.awaiting = Some(request);
         }
-        drop(self.runtime.client.send_as(request, command));
+        let pending = self.runtime.client.send_as(request, command);
+        cx.spawn(async move |this, cx| {
+            let Ok(Reply::Refused { code, message }) = pending.await else {
+                return;
+            };
+            this.update(cx, |shell, cx| {
+                if let Some(review) = shell.session_changes.review.as_mut() {
+                    if review.awaiting == Some(request) {
+                        review.awaiting = None;
+                        review.load = ReviewLoad::Failed(message.clone());
+                    }
+                }
+                shell.toast(toast_kind(code), &message, cx);
+            })
+            .unwrap_or_default();
+        })
+        .detach();
         cx.notify();
     }
 

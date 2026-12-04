@@ -63,12 +63,6 @@ impl PendingPrompt {
     }
 }
 
-impl Drop for PendingPrompt {
-    fn drop(&mut self) {
-        self.answer(None);
-    }
-}
-
 fn answer_of(kind: PromptKind, typed: String) -> PromptAnswer {
     match kind {
         PromptKind::Secret => PromptAnswer::new(typed),
@@ -108,9 +102,13 @@ const fn dismiss_of(place: SignInPlace) -> Dismiss {
 const fn placeholder_of(asker: &PromptAsker) -> &'static str {
     match asker {
         PromptAsker::Git => GIT_SECRET_PLACEHOLDER,
-        PromptAsker::Host { .. } | PromptAsker::Runner { .. } | PromptAsker::Unknown => {
-            SECRET_PLACEHOLDER
-        }
+        PromptAsker::Host { .. }
+        | PromptAsker::Runner { .. }
+        | PromptAsker::Runtime
+        | PromptAsker::Extension { .. }
+        | PromptAsker::Agent { .. }
+        | PromptAsker::Automation { .. }
+        | PromptAsker::Unknown => SECRET_PLACEHOLDER,
     }
 }
 
@@ -120,7 +118,11 @@ impl EnvironmentShell {
             PromptAsker::Host { destination } => format!("{TITLE} {destination}"),
             PromptAsker::Runner { runner } => format!("{TITLE} {}", self.runner_name(*runner)),
             PromptAsker::Git => GIT_TITLE.to_owned(),
-            PromptAsker::Unknown => UNKNOWN_TITLE.to_owned(),
+            PromptAsker::Runtime
+            | PromptAsker::Extension { .. }
+            | PromptAsker::Agent { .. }
+            | PromptAsker::Automation { .. }
+            | PromptAsker::Unknown => UNKNOWN_TITLE.to_owned(),
         }
     }
 
@@ -292,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn submitting_answers_the_prompt_once_and_closing_unanswered_cancels_it() {
+    fn submitting_answers_the_prompt_once_and_closing_unanswered_answers_nothing() {
         let client = RecordedClient::new(Vec::new());
         let mut pending = PendingPrompt::new(runner_prompt(PromptKind::Secret), client.clone());
         pending.answer(Some(PASSWORD.to_owned()));
@@ -303,13 +305,7 @@ mod tests {
             client.clone(),
         ));
         let sent: Vec<_> = client.sent().iter().filter_map(answered).collect();
-        assert_eq!(
-            sent,
-            [
-                (PromptId(4), Some(PASSWORD.to_owned())),
-                (PromptId(4), None)
-            ]
-        );
+        assert_eq!(sent, [(PromptId(4), Some(PASSWORD.to_owned()))]);
     }
 
     #[test]

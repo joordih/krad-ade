@@ -8,12 +8,22 @@ function upsert<T>(items: T[], index: number, item: T, same: (known: T) => boole
   return [...kept.slice(0, at), item, ...kept.slice(at)];
 }
 
+function assertNever(value: never): never {
+  throw new Error(`unhandled environment change: ${JSON.stringify(value)}`);
+}
+
 export function applyChange(environment: EnvironmentData, change: EnvironmentChange): EnvironmentData {
   switch (change.change) {
     case "node":
       return { ...environment, nodes: upsert(environment.nodes, change.index, change.node, (node) => node.id === change.node.id) };
     case "node_removed":
       return { ...environment, nodes: environment.nodes.filter((node) => node.id !== change.id) };
+    case "meta":
+      return { ...environment, meta: { ...environment.meta, [change.terminal]: change.meta } };
+    case "meta_removed": {
+      const { [change.terminal]: _removed, ...rest } = environment.meta;
+      return { ...environment, meta: rest };
+    }
     case "group":
       return { ...environment, groups: upsert(environment.groups, change.index, change.group, (group) => group.id === change.group.id) };
     case "group_removed":
@@ -33,8 +43,14 @@ export function applyChange(environment: EnvironmentData, change: EnvironmentCha
       return { ...environment, title: change.title };
     case "host":
       return { ...environment, host: change.host };
+    case "retired_spend":
+      return { ...environment, retired_spend: change.spend };
+    case "variant_runs":
+      return { ...environment, variant_runs: change.runs };
+    case "archive":
+      return { ...environment, archive: change.archive };
     default:
-      return environment;
+      return assertNever(change);
   }
 }
 

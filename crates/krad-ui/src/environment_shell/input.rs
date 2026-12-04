@@ -105,7 +105,7 @@ impl EnvironmentShell {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
+        let pane = div()
             .relative()
             .flex()
             .flex_1()
@@ -143,7 +143,8 @@ impl EnvironmentShell {
             .on_action(cx.listener(Self::on_toggle_kraddies))
             .on_action(cx.listener(Self::on_toggle_automations))
             .on_action(cx.listener(Self::on_send_tab))
-            .on_action(cx.listener(Self::on_send_back_tab))
+            .on_action(cx.listener(Self::on_send_back_tab));
+        Self::with_app_command_actions(pane, cx)
             .on_key_down(
                 cx.listener(|this: &mut Self, event: &KeyDownEvent, window, cx| {
                     let stroke = &event.keystroke;

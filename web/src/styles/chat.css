@@ -285,3 +285,21 @@
     font-size: var(--krad-web-phone-text);
   }
 }
+.prompt-overlay {
+  position: fixed;
+  inset: auto var(--krad-space-4) calc(var(--krad-space-4) + env(safe-area-inset-bottom)) var(--krad-space-4);
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.prompt-card {
+  pointer-events: auto;
+  width: min(100%, calc(var(--krad-space-4) * 30));
+}
+.prompt-card input {
+  font-size: var(--krad-web-phone-text);
+}
+.prompt-card .muted {
+  color: var(--krad-text-subtle);
+}

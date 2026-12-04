@@ -29,11 +29,12 @@ impl EnvironmentShell {
         let Some((env, id)) = self.open_helper_terminal(SETUP_LABEL.to_owned(), cx) else {
             return;
         };
-        self.runtime
-            .client
-            .post(Command::Runner(RunnerCommand::OpenClaudeSetup {
+        self.send_checked(
+            Command::Runner(RunnerCommand::OpenClaudeSetup {
                 terminal: terminal_ref(&env, id),
-            }));
+            }),
+            cx,
+        );
         self.show_utilities(UtilityTab::Terminals, cx);
         self.save_view();
         cx.notify();

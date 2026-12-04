@@ -53,7 +53,7 @@ impl EnvironmentShell {
         let attempt = self.gateway.attempt;
         let Some(url) = self.runtime.settings.gateway.url.clone() else {
             self.gateway.saving = false;
-            self.post_gateway_check(None, None);
+            self.post_gateway_check(None, None, cx);
             return;
         };
         self.gateway.saving = key.is_some();
@@ -64,9 +64,9 @@ impl EnvironmentShell {
         let timer = cx.background_executor().timer(delay);
         cx.spawn(async move |this, cx| {
             timer.await;
-            this.update(cx, |shell, _| {
+            this.update(cx, |shell, cx| {
                 if shell.gateway.attempt == attempt {
-                    shell.post_gateway_check(Some(url), key);
+                    shell.post_gateway_check(Some(url), key, cx);
                 }
             })
             .unwrap_or_default();
@@ -74,10 +74,13 @@ impl EnvironmentShell {
         .detach();
     }
 
-    fn post_gateway_check(&self, url: Option<GatewayUrl>, key: Option<GatewayKey>) {
-        self.runtime
-            .client
-            .post(Command::Gateway(GatewayCommand::Check { url, key }));
+    fn post_gateway_check(
+        &self,
+        url: Option<GatewayUrl>,
+        key: Option<GatewayKey>,
+        cx: &mut Context<Self>,
+    ) {
+        self.send_checked(Command::Gateway(GatewayCommand::Check { url, key }), cx);
     }
 
     pub(super) fn gateway_heard(&mut self, kind: EventKind, cx: &mut Context<Self>) {

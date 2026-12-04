@@ -1,5 +1,6 @@
 use gpui_kit::{div, px, rgb, App, Context, ParentElement, Styled, Window};
 use krad_domain::{AgentState, EnvironmentView, NodeField, SessionEdit, TerminalId, TextScale};
+use krad_protocol::{AgentRef, Command, TerminalCommand};
 
 use super::EnvironmentShell;
 use crate::actions::{TextLarger, TextReset, TextSmaller};
@@ -55,7 +56,14 @@ impl EnvironmentShell {
                 .any(|node| node.id == id && node.state == AgentState::Done)
         });
         if done {
-            self.set_node(&env, id, NodeField::State(AgentState::Idle), cx);
+            self.runtime
+                .client
+                .post(Command::Terminal(TerminalCommand::Seen {
+                    terminal: AgentRef {
+                        environment: env.clone(),
+                        terminal: id,
+                    },
+                }));
         }
         if let Some(live) = self.envs.get_mut(&env) {
             live.focused = Some(id);

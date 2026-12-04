@@ -3,33 +3,33 @@
 #[path = "support/repo.rs"]
 mod repo;
 
+#[path = "support/feed.rs"]
+mod feed;
+
 #[path = "git/bus.rs"]
 mod bus;
 
+use feed::TestFeed;
 use futures::executor::block_on;
-use futures::StreamExt as _;
 use krad_domain::{
     AppEvent, ChangeKind, CommitMode, EnvironmentData, EnvironmentName, GroupGit, GroupId,
     RuntimeState, SessionId, SessionSpec,
 };
 use krad_protocol::{
-    ChangesAct, ChangesCommand, ChangesRead, Command, ErrorCode, EventKind, Feed, GitAct,
-    GitCommand, GitOutcome, Reply, RequestId, Scope,
+    ChangesAct, ChangesCommand, ChangesRead, Command, ErrorCode, EventKind, GitAct, GitCommand,
+    GitOutcome, Reply, RequestId, Scope,
 };
 use krad_runtime::{EnvironmentsSetup, Runtime, RuntimeHandle, RuntimeSetup};
 use repo::{committed_repo, Repo, FIRST_TEXT, TRACKED};
 use std::error::Error;
 use std::path::Path;
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const ENVIRONMENT: &str = "main";
 const WAIT: Duration = Duration::from_secs(20);
-const POLL: Duration = Duration::from_millis(50);
 const TIMED_OUT: &str = "the awaited event never came";
-const FEED_ENDED: &str = "the feed ended";
 const NO_GROUP: &str = "the environment has no group";
 const UNTRACKED: &str = "scratch.txt";
 const CHANGED_TEXT: &str = "first\nsecond\n";
@@ -38,7 +38,7 @@ fn main_name() -> EnvironmentName {
     EnvironmentName::new(ENVIRONMENT.to_owned())
 }
 
-fn start(root: &Path) -> Result<(RuntimeHandle, GroupId, Receiver<Feed>), Box<dyn Error>> {
+fn start(root: &Path) -> Result<(RuntimeHandle, GroupId, TestFeed), Box<dyn Error>> {
     let mut data = EnvironmentData::empty(main_name());
     let group = data.add_group(root.to_path_buf(), None);
     data.enter_sessions();
@@ -53,35 +53,20 @@ fn start(root: &Path) -> Result<(RuntimeHandle, GroupId, Receiver<Feed>), Box<dy
         },
         ..RuntimeSetup::default()
     })?;
-    let mut feed = runtime.subscribe();
-    let (heard, received) = channel();
-    std::thread::spawn(move || {
-        while let Some(next) = block_on(feed.next()) {
-            if heard.send(next).is_err() {
-                break;
-            }
-        }
-    });
-    Ok((runtime, group, received))
+    let (feed, _) = TestFeed::follow(&runtime)?;
+    Ok((runtime, group, feed))
 }
 
 fn until(
-    feed: &Receiver<Feed>,
+    feed: &TestFeed,
     mut wanted: impl FnMut(&EventKind) -> bool,
 ) -> Result<EventKind, Box<dyn Error>> {
-    let deadline = Instant::now() + WAIT;
-    while Instant::now() < deadline {
-        match feed.recv_timeout(POLL) {
-            Ok(Feed::Event(event)) if wanted(&event.kind) => return Ok(event.kind),
-            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err(FEED_ENDED.into()),
-        }
-    }
-    Err(TIMED_OUT.into())
+    feed.until(WAIT, None, |kind| wanted(&kind).then_some(kind))?
+        .ok_or_else(|| TIMED_OUT.into())
 }
 
 fn read_at(
-    feed: &Receiver<Feed>,
+    feed: &TestFeed,
     root: &Path,
     mut wanted: impl FnMut(&GroupGit) -> bool,
 ) -> Result<GroupGit, Box<dyn Error>> {
@@ -108,7 +93,7 @@ fn act(
     Ok((request, block_on(runtime.send(request, command))?))
 }
 
-fn finished(feed: &Receiver<Feed>, request: RequestId) -> Result<GitOutcome, Box<dyn Error>> {
+fn finished(feed: &TestFeed, request: RequestId) -> Result<GitOutcome, Box<dyn Error>> {
     match until(
         feed,
         |kind| matches!(kind, EventKind::GitFinished(done) if done.request == request),
@@ -120,7 +105,7 @@ fn finished(feed: &Receiver<Feed>, request: RequestId) -> Result<GitOutcome, Box
 
 fn acted(
     runtime: &RuntimeHandle,
-    feed: &Receiver<Feed>,
+    feed: &TestFeed,
     group: GroupId,
     git: GitAct,
 ) -> Result<GitOutcome, Box<dyn Error>> {
@@ -266,17 +251,13 @@ fn the_runtime_keeps_a_sessions_baseline_reads_its_changes_and_reverts_them() ->
         .map(|session| session.id)
         .ok_or("the environment kept no session")?;
     changes(&runtime, session, ChangesAct::Capture)?;
-    let deadline = Instant::now() + WAIT;
-    while environment(&runtime)?
-        .session(session)
-        .and_then(|found| found.changes.as_ref())
-        .is_none()
-    {
-        if Instant::now() > deadline {
-            return Err(TIMED_OUT.into());
-        }
-        std::thread::sleep(POLL);
-    }
+    until(&feed, |kind| {
+        matches!(kind, EventKind::EnvironmentChanged { .. })
+            && environment(&runtime).is_ok_and(|data| {
+                data.session(session)
+                    .is_some_and(|found| found.changes.is_some())
+            })
+    })?;
     std::fs::write(repo.0.join(TRACKED), CHANGED_TEXT)?;
     read_at(&feed, &repo.0, |git| !git.status.changes.is_empty())?;
     let (request, _) = changes(&runtime, session, ChangesAct::Read)?;
