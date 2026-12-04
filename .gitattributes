@@ -1,2 +1,3 @@
 crates/*/fixtures/** text eol=lf
 crates/*/tests/fixtures/** text eol=lf
+sdk/schema/** text eol=lf
