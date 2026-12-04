@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ConnectionStatus } from "../../runtime/client";
 import { connectionCopy } from "../pairing/pairingState";
 import { Icon } from "../primitives/Icon";
@@ -5,6 +6,7 @@ import { BackdropMenu } from "./BackdropMenu";
 import { SHELL_SECTIONS, type ShellSectionView, type ShellView } from "./shellViews";
 
 const ATTENTION_TITLE = "Jump to what needs attention";
+const INBOX_TITLE = "Agents waiting for you";
 const HIDE_SIDEBAR = "Hide sidebar";
 const SHOW_SIDEBAR = "Show sidebar";
 const TOGGLE_PANEL_TITLE = "Files and terminals";
@@ -14,6 +16,9 @@ export function TopBar({
   status,
   attentionCount,
   onJump,
+  inboxOpen,
+  onInbox,
+  attentionInbox,
   collapsed,
   onCollapse,
   view,
@@ -22,12 +27,16 @@ export function TopBar({
   backdropImage,
   onBackdropChoose,
   onBackdropClear,
+  panelOpen,
   onPanel,
 }: {
   context: string;
   status: ConnectionStatus;
   attentionCount: number;
   onJump: () => void;
+  inboxOpen: boolean;
+  onInbox: () => void;
+  attentionInbox?: ReactNode;
   collapsed: boolean;
   onCollapse: () => void;
   view: ShellView;
@@ -36,6 +45,7 @@ export function TopBar({
   backdropImage?: string;
   onBackdropChoose: (file: File) => void;
   onBackdropClear: () => void;
+  panelOpen: boolean;
   onPanel: () => void;
 }) {
   const connection = connectionCopy(status);
@@ -57,6 +67,16 @@ export function TopBar({
         <span className="status-pill-label">{connection.label}</span>
       </span>
       <div className="top-actions">
+        <button
+          className="top-button top-inbox"
+          type="button"
+          title={INBOX_TITLE}
+          aria-label={INBOX_TITLE}
+          aria-pressed={inboxOpen}
+          onClick={onInbox}
+        >
+          <Icon name="notification-01" size="sm" tone={attentionCount > 0 ? "attention" : undefined} />
+        </button>
         {attentionCount > 0 && (
           <button
             className="top-button top-attention"
@@ -75,6 +95,7 @@ export function TopBar({
             type="button"
             title={TOGGLE_PANEL_TITLE}
             aria-label={TOGGLE_PANEL_TITLE}
+            aria-pressed={panelOpen}
             onClick={onPanel}
           >
             <Icon name="sidebar-right" size="sm" />
@@ -110,6 +131,7 @@ export function TopBar({
             <Icon name="sidebar-left" size="sm" />
           </button>
         )}
+        {attentionInbox}
       </div>
     </header>
   );

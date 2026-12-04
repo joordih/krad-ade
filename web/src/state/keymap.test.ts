@@ -80,7 +80,45 @@ describe("shortcut matching", () => {
     expect(shortcutFor(key("KeyC", { ctrlKey: true, altKey: true }), false)).toBe("cloud");
     expect(shortcutFor(key("KeyV", { ctrlKey: true, altKey: true }), true)).toBe("variants");
     expect(shortcutFor(key("KeyA", { ctrlKey: true, altKey: true }), true)).toBe("archive");
-    expect(shortcutFor(key("KeyN", { metaKey: true, altKey: true }), true)).toBeUndefined();
+  });
+
+  it("toggles the attention inbox without using the archive chord", () => {
+    expect(shortcutFor(key("KeyA", { metaKey: true, altKey: true }), true)).toBe("attention-inbox");
+    expect(shortcutFor(key("KeyA", { ctrlKey: true, shiftKey: true }), false)).toBe("attention-inbox");
+    expect(shortcutFor(key("KeyA", { ctrlKey: true, altKey: true }), false)).toBe("archive");
+    expect(shortcutFor(key("KeyA", { ctrlKey: true, shiftKey: true }), true)).toBeUndefined();
+  });
+
+  it("opens search and activity in the side panel", () => {
+    expect(shortcutFor(key("KeyF", { metaKey: true, shiftKey: true }), true)).toBe("find-in-files");
+    expect(shortcutFor(key("KeyF", { ctrlKey: true, altKey: true }), false)).toBe("find-in-files");
+    expect(shortcutFor(key("KeyE", { metaKey: true, shiftKey: true }), true)).toBe("toggle-activity");
+    expect(shortcutFor(key("KeyE", { ctrlKey: true, shiftKey: true }), false)).toBe("toggle-activity");
+    expect(shortcutFor(key("KeyF", { metaKey: true }), true)).toBeUndefined();
+    expect(shortcutFor(key("KeyE", { metaKey: true }), true)).toBeUndefined();
+  });
+
+  it("splits a pane and opens a chat with browser-safe chords", () => {
+    expect(shortcutFor(key("KeyD", { metaKey: true }), true)).toBe("split-pane");
+    expect(shortcutFor(key("KeyD", { ctrlKey: true, shiftKey: true }), false)).toBe("split-pane");
+    expect(shortcutFor(key("KeyN", { metaKey: true, altKey: true }), true)).toBe("new-chat");
+    expect(shortcutFor(key("KeyT", { ctrlKey: true, shiftKey: true }), false)).toBe("new-chat");
+    expect(shortcutFor(key("KeyN", { ctrlKey: true, altKey: true }), false)).toBe("notes");
+    expect(shortcutFor(key("KeyT", { ctrlKey: true }), false)).toBe("new-session");
+  });
+
+  it("scales text and walks navigation history", () => {
+    expect(shortcutFor(key("Equal", { metaKey: true, altKey: true }), true)).toBe("text-larger");
+    expect(shortcutFor(key("Minus", { metaKey: true, altKey: true }), true)).toBe("text-smaller");
+    expect(shortcutFor(key("Digit0", { metaKey: true, altKey: true }), true)).toBe("text-reset");
+    expect(shortcutFor(key("Equal", { ctrlKey: true, altKey: true }), false)).toBe("text-larger");
+    expect(shortcutFor(key("Minus", { ctrlKey: true, altKey: true }), false)).toBe("text-smaller");
+    expect(shortcutFor(key("Digit0", { ctrlKey: true, altKey: true }), false)).toBe("text-reset");
+    expect(shortcutFor(key("Minus", { ctrlKey: true }), true)).toBe("navigate-back");
+    expect(shortcutFor(key("Minus", { ctrlKey: true, shiftKey: true }), true)).toBe("navigate-forward");
+    expect(shortcutFor(key("ArrowLeft", { altKey: true }), false)).toBe("navigate-back");
+    expect(shortcutFor(key("ArrowRight", { altKey: true }), false)).toBe("navigate-forward");
+    expect(shortcutFor(key("ArrowLeft", { altKey: true }), true)).toBeUndefined();
   });
 
   it("dismisses with escape", () => {
@@ -108,9 +146,15 @@ describe("text entry focus", () => {
     expect(shortcutFor(key("KeyB", { metaKey: true, altKey: true }), true, true)).toBeUndefined();
     expect(shortcutFor(key("KeyJ", { metaKey: true, shiftKey: true }), true, true)).toBeUndefined();
     expect(shortcutFor(key("KeyN", { ctrlKey: true, altKey: true }), true, true)).toBeUndefined();
+    expect(shortcutFor(key("KeyT", { ctrlKey: true, shiftKey: true }), false, true)).toBeUndefined();
+    expect(shortcutFor(key("KeyD", { metaKey: true }), true, true)).toBeUndefined();
+    expect(shortcutFor(key("ArrowLeft", { altKey: true }), false, true)).toBeUndefined();
     expect(shortcutFor(key("KeyK", { metaKey: true }), true, true)).toBe("palette");
     expect(shortcutFor(key("KeyO", { metaKey: true, shiftKey: true }), true, true)).toBe("quick-open");
     expect(shortcutFor(key("Escape"), true, true)).toBe("dismiss");
+    expect(shortcutFor(key("Equal", { metaKey: true, altKey: true }), true, true)).toBe("text-larger");
+    expect(shortcutFor(key("Minus", { metaKey: true, altKey: true }), true, true)).toBe("text-smaller");
+    expect(shortcutFor(key("Digit0", { metaKey: true, altKey: true }), true, true)).toBe("text-reset");
   });
 
   it("detects inputs, textareas and editable content", () => {
@@ -140,6 +184,16 @@ describe("shortcut hints", () => {
     ["cloud", "⌃⌥C", "Ctrl+Alt+C"],
     ["variants", "⌃⌥V", "Ctrl+Alt+V"],
     ["archive", "⌃⌥A", "Ctrl+Alt+A"],
+    ["attention-inbox", "⌥⌘A", "Ctrl+Shift+A"],
+    ["find-in-files", "⇧⌘F", "Ctrl+Alt+F"],
+    ["toggle-activity", "⇧⌘E", "Ctrl+Shift+E"],
+    ["split-pane", "⌘D", "Ctrl+Shift+D"],
+    ["new-chat", "⌥⌘N", "Ctrl+Shift+T"],
+    ["text-larger", "⌥⌘=", "Ctrl+Alt+="],
+    ["text-smaller", "⌥⌘-", "Ctrl+Alt+-"],
+    ["text-reset", "⌥⌘0", "Ctrl+Alt+0"],
+    ["navigate-back", "⌃-", "Alt+←"],
+    ["navigate-forward", "⌃⇧-", "Alt+→"],
   ];
 
   it("follows the desktop keymap", () => {

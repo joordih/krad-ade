@@ -12,6 +12,7 @@ import {
 } from "../../state/commands/sessions";
 import { defaultChatHarness, harnessLabel } from "../../state/harnesses";
 import { newResumeId } from "../../state/ids";
+import { NEW_CHAT_EVENT, SPLIT_PANE_EVENT } from "../../state/keymap";
 import { fileIdOf, fileTabKey, nodeIdOf, nodeTabKey, type Pane, type TabKey } from "../../state/panes";
 import { jumpFor, type ProblemJump } from "../../state/problems";
 import { placedSession, sessionNodes, type SessionPlace } from "../../state/sessions";
@@ -36,6 +37,8 @@ import { NewTabMenu } from "./NewTabMenu";
 import { PaneTree } from "./PaneSplit";
 import { TabStrip, type StripTab } from "./TabStrip";
 import { usePanes } from "./usePanes";
+
+const NOOP = () => undefined;
 
 export function SessionView({
   store,
@@ -72,6 +75,19 @@ export function SessionView({
   const keys: TabKey[] = [...nodes.map((node) => nodeTabKey(node.id)), ...fileTabs.tabs.map((tab) => fileTabKey(fileTabId(tab)))];
   const panes = usePanes(found ? selected : undefined, keys);
   const shownPick = useRef<number | undefined>(undefined);
+  const newChatShortcut = useRef<() => void>(NOOP);
+  const splitPaneShortcut = useRef<() => void>(NOOP);
+
+  useEffect(() => {
+    const onNewChat = () => newChatShortcut.current();
+    const onSplitPane = () => splitPaneShortcut.current();
+    addEventListener(NEW_CHAT_EVENT, onNewChat);
+    addEventListener(SPLIT_PANE_EVENT, onSplitPane);
+    return () => {
+      removeEventListener(NEW_CHAT_EVENT, onNewChat);
+      removeEventListener(SPLIT_PANE_EVENT, onSplitPane);
+    };
+  }, []);
 
   useEffect(() => {
     if (picked === undefined) {
@@ -90,6 +106,8 @@ export function SessionView({
   }, [fileTabs.shown, panes.show]);
 
   if (!selected || !found) {
+    newChatShortcut.current = NOOP;
+    splitPaneShortcut.current = NOOP;
     return <div className="empty">{selected ? "Opening this session…" : "Pick a session."}</div>;
   }
   const { environment, session } = found;
@@ -378,6 +396,9 @@ export function SessionView({
       </>
     );
   }
+
+  newChatShortcut.current = newChat;
+  splitPaneShortcut.current = () => split("horizontal");
 
   return (
     <>

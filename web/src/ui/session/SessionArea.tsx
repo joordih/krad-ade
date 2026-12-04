@@ -7,7 +7,7 @@ import type { ProblemJump } from "../../state/problems";
 import { placedSession, sessionNodes, shownNode, type SessionPlace } from "../../state/sessions";
 import type { AppState, AppStore } from "../../state/store";
 import { FilesPanel } from "../files/FilesPanel";
-import { useFilesPanel } from "../files/useFilesPanel";
+import type { FilesPanel as FilesPanelState } from "../files/useFilesPanel";
 import { useFileTabs } from "../files/useFileTabs";
 import { sendCommand } from "../primitives/send";
 import { SessionView } from "./SessionView";
@@ -28,6 +28,7 @@ export function SessionArea({
   onBack,
   wide,
   quickOpen,
+  files,
 }: {
   store: AppStore;
   state: AppState;
@@ -37,8 +38,8 @@ export function SessionArea({
   onBack: () => void;
   wide: boolean;
   quickOpen?: QuickOpenRequest;
+  files: FilesPanelState;
 }) {
-  const files = useFilesPanel(wide);
   const fileTabs = useFileTabs(selected);
   const found = placedSession(state, selected);
   const connected = state.status.status === "open";

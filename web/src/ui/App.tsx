@@ -12,9 +12,26 @@ import { saveSettingsCommand } from "../state/commands/settings";
 import { cloudSessionPlace } from "../state/cloud";
 import { CHECKED_HARNESSES, healthCheckFor, healthPlaceOf } from "../state/health";
 import { listedEnvironment, nextJump, reachableSpots } from "../state/jump";
-import { isMacPlatform, TOGGLE_PANEL_EVENT } from "../state/keymap";
+import { isMacPlatform, NEW_CHAT_EVENT, SPLIT_PANE_EVENT, TOGGLE_PANEL_EVENT } from "../state/keymap";
+import {
+  currentNavigation,
+  EMPTY_NAVIGATION,
+  pushNavigation,
+  stepNavigation,
+  type Navigation,
+  type NavigationDirection,
+} from "../state/navigation";
 import type { PaletteCommand } from "../state/palette";
 import { readSidebarCollapsed, writeSidebarCollapsed } from "../state/shellPrefs";
+import { openSidePanel } from "../state/sidePanel";
+import {
+  applyTextZoom,
+  largerTextZoom,
+  readTextZoom,
+  resetTextZoom,
+  smallerTextZoom,
+  writeTextZoom,
+} from "../state/textZoom";
 import {
   environmentNames,
   placedSession,
@@ -29,6 +46,7 @@ import { usageSettingsOf } from "../state/usage";
 import { CloudPatchSheet } from "./cloud/CloudPatchSheet";
 import { createHelperTerminal } from "./cloud/helperTerminal";
 import { DialogHost } from "./dialogs/DialogHost";
+import { useFilesPanel } from "./files/useFilesPanel";
 import { HarnessOnboardingSheet } from "./health/HarnessOnboardingSheet";
 import { useHarnessOnboarding } from "./health/useHarnessOnboarding";
 import { CommandPalette, type PaletteMode } from "./palette/CommandPalette";
@@ -45,6 +63,7 @@ import { useGlobalShortcuts } from "./shell/useGlobalShortcuts";
 import { useSelected } from "./shell/useSelected";
 import { useWide } from "./shell/useWide";
 import { ViewRouter } from "./shell/ViewRouter";
+import { AttentionInbox } from "./sidebar/AttentionInbox";
 import { startSession } from "./sidebar/newSession";
 import { Sidebar } from "./sidebar/Sidebar";
 import { ToastStack } from "./toasts/ToastStack";
@@ -58,12 +77,14 @@ export function App() {
   const store = useMemo(() => new AppStore(new RuntimeClient({ build: BUILD })), []);
   const state = useApp(store);
   const wide = useWide();
+  const files = useFilesPanel(wide);
   const [environment, setEnvironment] = useState<string>();
   const [selected, setSelected] = useSelected();
   const [picked, setPicked] = useState<number>();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteMode, setPaletteMode] = useState<PaletteMode>("all");
   const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
+  const [inboxOpen, setInboxOpen] = useState(false);
   const [view, setView] = useState<ShellView>("sessions");
   const [archiveGroup, setArchiveGroup] = useState<number>();
   const settingsGuard = useSettingsGuard();
@@ -71,8 +92,20 @@ export function App() {
   const [indexing, setIndexing] = useState(false);
   const [fileProblem, setFileProblem] = useState<string>();
   const [fileRequest, setFileRequest] = useState<QuickOpenRequest>();
+  const [textZoom, setTextZoom] = useState(readTextZoom);
+  const [navigation, setNavigation] = useState<Navigation>(EMPTY_NAVIGATION);
   const quickRequest = useRef(0);
   const backdrop = useBackdropImage();
+
+  useEffect(() => {
+    applyTextZoom(document.documentElement, textZoom);
+    writeTextZoom(localStorage, textZoom);
+  }, [textZoom]);
+
+  useEffect(() => {
+    if (!selected) return;
+    setNavigation((current) => pushNavigation(current, selected));
+  }, [selected]);
 
   useEffect(() => {
     registerWorker((url) => {
@@ -164,6 +197,12 @@ export function App() {
     onView: toggleView,
     onTab: pickTab,
     onSidebar: toggleSidebar,
+    onInbox: () => setInboxOpen((open) => !open),
+    onTextLarger: largerText,
+    onTextSmaller: smallerText,
+    onTextReset: resetText,
+    onNavigateBack: () => navigate("back"),
+    onNavigateForward: () => navigate("forward"),
   });
 
   if (status.status === "refused" || linked !== undefined || !paired) {
@@ -253,6 +292,28 @@ export function App() {
     startSession(store, state, current, group, open);
   }
 
+  function largerText() {
+    setTextZoom((value) => largerTextZoom(value));
+  }
+
+  function smallerText() {
+    setTextZoom((value) => smallerTextZoom(value));
+  }
+
+  function resetText() {
+    setTextZoom(resetTextZoom());
+  }
+
+  function navigate(direction: NavigationDirection) {
+    const next = stepNavigation(navigation, direction);
+    if (next === navigation) return;
+    const place = currentNavigation(next);
+    setNavigation(next);
+    if (!place) return;
+    setEnvironment(place.environment);
+    void open(place);
+  }
+
   async function pickTab(slot: number) {
     if (!found) return;
     const node = sessionNodes(found.environment, found.session)[slot - 1];
@@ -331,12 +392,32 @@ export function App() {
     else if (command === "variants") await goTo("variants");
     else if (command === "kraddies") await goTo("kraddies");
     else if (command === "settings") await goTo("settings");
+    else if (command === "attention-inbox") setInboxOpen((open) => !open);
+    else if (command === "find-in-files") openSidePanel("search");
+    else if (command === "toggle-activity") openSidePanel("changes");
+    else if (command === "split-pane") dispatchEvent(new Event(SPLIT_PANE_EVENT));
+    else if (command === "new-chat") dispatchEvent(new Event(NEW_CHAT_EVENT));
+    else if (command === "text-larger") largerText();
+    else if (command === "text-smaller") smallerText();
+    else if (command === "text-reset") resetText();
+    else if (command === "navigate-back") navigate("back");
+    else if (command === "navigate-forward") navigate("forward");
   }
 
   const context = view === "sessions" ? (found?.session.name ?? current ?? SESSIONS_LABEL) : shellLabel(view);
   const overlaid =
     view !== "sessions" &&
     (view === "health" || view === "cloud" || view === "kraddies" || view === "settings" || current !== undefined);
+  const attentionInbox = inboxOpen ? (
+    <AttentionInbox
+      store={store}
+      state={state}
+      wide={wide}
+      onClose={() => setInboxOpen(false)}
+      onJump={jump}
+      onOpen={openTarget}
+    />
+  ) : undefined;
 
   return (
     <div className="window">
@@ -346,6 +427,9 @@ export function App() {
         status={status}
         attentionCount={spots.length}
         onJump={jump}
+        inboxOpen={inboxOpen}
+        onInbox={() => setInboxOpen((open) => !open)}
+        attentionInbox={attentionInbox}
         collapsed={collapsed}
         onCollapse={toggleSidebar}
         view={view}
@@ -354,6 +438,7 @@ export function App() {
         backdropImage={backdrop.image}
         onBackdropChoose={backdrop.choose}
         onBackdropClear={backdrop.clear}
+        panelOpen={files.shown}
         onPanel={() => dispatchEvent(new Event(TOGGLE_PANEL_EVENT))}
       />
       <div className={`shell ${shellClass(view, selected !== undefined)}${collapsed ? " sidebar-collapsed" : ""}`}>
@@ -369,9 +454,10 @@ export function App() {
             selected={selected}
             onSelect={open}
             onJump={jump}
-            onOpenTarget={openTarget}
             onArchive={openArchive}
             attentionCount={spots.length}
+            inboxOpen={inboxOpen}
+            onInbox={() => setInboxOpen((open) => !open)}
             wide={wide}
           />
         )}
@@ -407,6 +493,7 @@ export function App() {
             onBack={() => open(undefined)}
             wide={wide}
             quickOpen={fileRequest}
+            files={files}
           />
         )}
       </div>

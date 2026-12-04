@@ -29,7 +29,17 @@ export type PaletteCommand =
   | "cloud"
   | "variants"
   | "kraddies"
-  | "settings";
+  | "settings"
+  | "attention-inbox"
+  | "find-in-files"
+  | "toggle-activity"
+  | "split-pane"
+  | "new-chat"
+  | "text-larger"
+  | "text-smaller"
+  | "text-reset"
+  | "navigate-back"
+  | "navigate-forward";
 
 export type PaletteAction =
   | { kind: "command"; command: PaletteCommand }
@@ -198,6 +208,16 @@ const COMMANDS: ReadonlyArray<{ command: PaletteCommand; title: string; icon: st
   { command: "variants", title: "Compare variants", icon: "workflow-square-10", keywords: ["variants", "compare", "agents", "worktree", "winner"] },
   { command: "kraddies", title: "Kraddies and automations", icon: "kraddie", keywords: ["kraddies", "automations", "routines", "memory", "keepsakes", "schedules"] },
   { command: "settings", title: "Settings", icon: "settings-02", keywords: ["settings", "preferences", "appearance", "theme", "admin"] },
+  { command: "attention-inbox", title: "Toggle attention inbox", icon: "notification-01", keywords: ["attention", "inbox", "waiting", "notifications"] },
+  { command: "find-in-files", title: "Find in files", icon: "search-01", keywords: ["search", "find", "files", "grep"] },
+  { command: "toggle-activity", title: "Toggle activity", icon: "git-branch", keywords: ["activity", "changes", "explorer", "panel"] },
+  { command: "split-pane", title: "Split pane", icon: "layout-2-column", keywords: ["split", "pane", "columns", "layout"] },
+  { command: "new-chat", title: "New chat", icon: "bubble-chat", keywords: ["chat", "agent", "new", "tab"] },
+  { command: "text-larger", title: "Larger text", icon: "arrow-expand-01", keywords: ["text", "zoom", "larger", "bigger"] },
+  { command: "text-smaller", title: "Smaller text", icon: "minus-sign", keywords: ["text", "zoom", "smaller", "tiny"] },
+  { command: "text-reset", title: "Actual text size", icon: "refresh", keywords: ["text", "zoom", "reset", "actual"] },
+  { command: "navigate-back", title: "Go back", icon: "arrow-left-01", keywords: ["back", "previous", "history", "session"] },
+  { command: "navigate-forward", title: "Go forward", icon: "arrow-right-01", keywords: ["forward", "next", "history", "session"] },
 ];
 
 export function commandEntries(hints: Partial<Record<PaletteCommand, string>> = {}): PaletteEntry[] {

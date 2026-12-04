@@ -1,15 +1,13 @@
-import type { AttentionTarget } from "../../protocol/AttentionTarget";
 import type { SidebarDensity } from "../../protocol/SidebarDensity";
 import { forgetPairing } from "../../runtime/http";
 import { confirmDialog } from "../../state/dialogs";
 import { delegations, useDelegations } from "../../state/delegations";
-import { LOCAL, type AppState, type AppStore, type RuntimeKey } from "../../state/store";
+import { LOCAL, type AppStore } from "../../state/store";
 import { DELEGATION_TOGGLE_LABEL } from "../../state/workers";
 import { Icon } from "../primitives/Icon";
 import { MenuItem, MenuSeparator, MenuSurface, MenuTrigger, useMenu } from "../primitives/Menu";
 import { Select } from "../primitives/Select";
 import { warn } from "../primitives/send";
-import { AttentionInbox } from "./AttentionInbox";
 import { NotificationsButton } from "./NotificationsButton";
 
 const FORGET_QUESTION = "Forget this browser?";
@@ -42,32 +40,31 @@ async function forget(): Promise<void> {
 
 export function SidebarHead({
   store,
-  state,
   environment,
   environments,
   onEnvironment,
   attentionCount,
   onJump,
-  onOpenTarget,
+  inboxOpen,
+  onInbox,
   density,
   onToggleDensity,
   wide,
 }: {
   store: AppStore;
-  state: AppState;
   environment: string;
   environments: readonly string[];
   onEnvironment: (name: string) => void;
   attentionCount: number;
   onJump: () => void;
-  onOpenTarget: (runtime: RuntimeKey, target: AttentionTarget) => void;
+  inboxOpen: boolean;
+  onInbox: () => void;
   density: SidebarDensity;
   onToggleDensity: () => void;
   wide: boolean;
 }) {
   const browser = useMenu();
   const options = useMenu();
-  const inbox = useMenu();
   const delegation = useDelegations();
   const canAnswer = store.client(LOCAL)?.permissions?.includes("answer") ?? false;
   const pending = delegation.pending.length;
@@ -85,11 +82,11 @@ export function SidebarHead({
       </label>
       <div className="sidebar-tools">
         <button
-          className={inbox.open ? "round attention-toggle open" : "round attention-toggle"}
+          className={inboxOpen ? "round attention-toggle open" : "round attention-toggle"}
           title={ATTENTION_TITLE}
           aria-label={ATTENTION_TITLE}
-          aria-expanded={inbox.open}
-          onClick={inbox.show}
+          aria-expanded={inboxOpen}
+          onClick={onInbox}
         >
           <Icon name="notification-01" size="sm" tone={attentionCount > 0 ? "attention" : undefined} />
           {attentionCount > 0 && <span className="attention-badge">{attentionCount}</span>}
@@ -99,10 +96,7 @@ export function SidebarHead({
             className="round jump"
             title={JUMP_TITLE}
             aria-label={JUMP_TITLE}
-            onClick={() => {
-              inbox.close();
-              onJump();
-            }}
+            onClick={onJump}
           >
             <Icon name="target-02" size="sm" />
           </button>
@@ -159,16 +153,6 @@ export function SidebarHead({
           )}
         </div>
       </div>
-      {inbox.open && (
-        <AttentionInbox
-          store={store}
-          state={state}
-          wide={wide}
-          onClose={inbox.close}
-          onJump={onJump}
-          onOpen={onOpenTarget}
-        />
-      )}
     </div>
   );
 }

@@ -1,6 +1,14 @@
 import { useEffect, useRef } from "react";
 import { dialogs } from "../../state/dialogs";
-import { isTextEntry, shortcutFor, tabSlotFor, TOGGLE_PANEL_EVENT } from "../../state/keymap";
+import {
+  isTextEntry,
+  NEW_CHAT_EVENT,
+  shortcutFor,
+  SPLIT_PANE_EVENT,
+  tabSlotFor,
+  TOGGLE_PANEL_EVENT,
+} from "../../state/keymap";
+import { openSidePanel } from "../../state/sidePanel";
 import type { ShellSectionView } from "./shellViews";
 
 export type GlobalShortcuts = {
@@ -16,6 +24,12 @@ export type GlobalShortcuts = {
   onSettings: () => void;
   onView: (view: ShellSectionView) => void;
   onTab: (slot: number) => void;
+  onInbox: () => void;
+  onTextLarger: () => void;
+  onTextSmaller: () => void;
+  onTextReset: () => void;
+  onNavigateBack: () => void;
+  onNavigateForward: () => void;
 };
 
 export function useGlobalShortcuts(shortcuts: GlobalShortcuts): void {
@@ -79,6 +93,46 @@ export function useGlobalShortcuts(shortcuts: GlobalShortcuts): void {
         case "toggle-sidebar":
           event.preventDefault();
           current.onSidebar();
+          return;
+        case "attention-inbox":
+          event.preventDefault();
+          current.onInbox();
+          return;
+        case "find-in-files":
+          event.preventDefault();
+          openSidePanel("search");
+          return;
+        case "toggle-activity":
+          event.preventDefault();
+          openSidePanel("changes");
+          return;
+        case "split-pane":
+          event.preventDefault();
+          dispatchEvent(new Event(SPLIT_PANE_EVENT));
+          return;
+        case "new-chat":
+          event.preventDefault();
+          dispatchEvent(new Event(NEW_CHAT_EVENT));
+          return;
+        case "text-larger":
+          event.preventDefault();
+          current.onTextLarger();
+          return;
+        case "text-smaller":
+          event.preventDefault();
+          current.onTextSmaller();
+          return;
+        case "text-reset":
+          event.preventDefault();
+          current.onTextReset();
+          return;
+        case "navigate-back":
+          event.preventDefault();
+          current.onNavigateBack();
+          return;
+        case "navigate-forward":
+          event.preventDefault();
+          current.onNavigateForward();
           return;
       }
     };

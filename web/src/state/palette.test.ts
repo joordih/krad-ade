@@ -122,6 +122,16 @@ describe("palette grouping", () => {
       "command/variants",
       "command/kraddies",
       "command/settings",
+      "command/attention-inbox",
+      "command/find-in-files",
+      "command/toggle-activity",
+      "command/split-pane",
+      "command/new-chat",
+      "command/text-larger",
+      "command/text-smaller",
+      "command/text-reset",
+      "command/navigate-back",
+      "command/navigate-forward",
       "s1",
       "t1",
     ]);
@@ -169,6 +179,16 @@ describe("palette entries", () => {
       "Compare variants",
       "Kraddies and automations",
       "Settings",
+      "Toggle attention inbox",
+      "Find in files",
+      "Toggle activity",
+      "Split pane",
+      "New chat",
+      "Larger text",
+      "Smaller text",
+      "Actual text size",
+      "Go back",
+      "Go forward",
     ]);
     expect(entries.map((item) => item.hint)).toEqual([
       "⌘T",
@@ -183,9 +203,47 @@ describe("palette entries", () => {
       undefined,
       undefined,
       undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
     ]);
     expect(entries[0]?.action).toEqual({ kind: "command", command: "new-session" });
     expect(entries[4]?.action).toEqual({ kind: "command", command: "archive" });
+  });
+
+  it("exposes the remaining desktop bindings in the command palette", () => {
+    const entries = commandEntries({
+      "attention-inbox": "⌥⌘A",
+      "find-in-files": "⇧⌘F",
+      "toggle-activity": "⇧⌘E",
+      "split-pane": "⌘D",
+      "new-chat": "⌥⌘N",
+      "text-larger": "⌥⌘=",
+      "text-smaller": "⌥⌘-",
+      "text-reset": "⌥⌘0",
+      "navigate-back": "⌃-",
+      "navigate-forward": "⌃⇧-",
+    });
+    const commands = new Map(entries.map((item) => [item.action.kind === "command" ? item.action.command : "", item]));
+    expect(commands.get("attention-inbox")?.hint).toBe("⌥⌘A");
+    expect(commands.get("find-in-files")?.hint).toBe("⇧⌘F");
+    expect(commands.get("toggle-activity")?.hint).toBe("⇧⌘E");
+    expect(commands.get("split-pane")?.hint).toBe("⌘D");
+    expect(commands.get("new-chat")?.hint).toBe("⌥⌘N");
+    expect(commands.get("text-larger")?.hint).toBe("⌥⌘=");
+    expect(commands.get("text-smaller")?.hint).toBe("⌥⌘-");
+    expect(commands.get("text-reset")?.hint).toBe("⌥⌘0");
+    expect(commands.get("navigate-back")?.hint).toBe("⌃-");
+    expect(commands.get("navigate-forward")?.hint).toBe("⌃⇧-");
+    expect(commands.get("new-chat")?.title).toBe("New chat");
+    expect(commands.get("find-in-files")?.keywords).toContain("grep");
   });
 
   it("lists sessions across environments and marks cloud sessions", () => {
@@ -279,6 +337,16 @@ describe("palette entries", () => {
       ["command/variants", "commands"],
       ["command/kraddies", "commands"],
       ["command/settings", "commands"],
+      ["command/attention-inbox", "commands"],
+      ["command/find-in-files", "commands"],
+      ["command/toggle-activity", "commands"],
+      ["command/split-pane", "commands"],
+      ["command/new-chat", "commands"],
+      ["command/text-larger", "commands"],
+      ["command/text-smaller", "commands"],
+      ["command/text-reset", "commands"],
+      ["command/navigate-back", "commands"],
+      ["command/navigate-forward", "commands"],
       ["t1", "tabs"],
     ]);
     expect(parseRecent("{oops")).toEqual([]);
@@ -290,6 +358,16 @@ describe("palette entries", () => {
     const state = stateOf([environment("main", [alpha], [session(1, "Palette work", 1, [alpha])], [group(1, "krad-ade")])]);
     const selected = { runtime: "local", environment: "main", session: 1 };
     expect(paletteEntries(state, selected).map((item) => item.section)).toEqual([
+      "commands",
+      "commands",
+      "commands",
+      "commands",
+      "commands",
+      "commands",
+      "commands",
+      "commands",
+      "commands",
+      "commands",
       "commands",
       "commands",
       "commands",

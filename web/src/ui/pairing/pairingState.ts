@@ -2,6 +2,8 @@ import type { ConnectionStatus } from "../../runtime/client";
 
 export type ConnectionTone = "ready" | "pending" | "off" | "broken";
 
+export type ConnectionRole = "alert" | "status";
+
 export type ConnectionCopy = {
   label: string;
   tone: ConnectionTone;
@@ -26,6 +28,10 @@ export const PAIRING_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export const UNKNOWN_CODE_DETAIL =
   "That code is unknown, used or expired. Make a new code in Settings, Cloud runners, Web access.";
 export const THROTTLED_DETAIL = "Too many codes were tried. Wait a minute, then try again.";
+export const REVOKED_DETAIL =
+  "This browser was forgotten on the computer. Make a new code in Settings, Cloud runners, Web access.";
+export const ACCESS_DENIED_DETAIL =
+  "This browser's pairing does not allow that. Make a new code with read, answer and drive access.";
 export const PAIRING_ACCESS_TITLE = "What this browser can do";
 export const PAIRING_ACCESS_DETAIL =
   "This browser can read sessions, answer agents and drive terminals. It cannot administer this computer.";
@@ -40,11 +46,14 @@ const RETRY_MIN_SECONDS = 1;
 const MILLIS_PER_SECOND = 1000;
 const UNKNOWN_WORDS = ["unknown", "expired", "used"];
 const THROTTLED_WORDS = ["too many"];
+const REVOKED_WORDS = ["not paired", "revoked", "forgotten"];
+const DENIED_WORDS = ["does not allow", "not allowed", "forbidden"];
 
 const CODE_STRIP = new RegExp(`[^${PAIRING_CODE_ALPHABET}]`, "g");
 
-export function retryDetail(retryInMs: number): string {
-  const seconds = Math.max(RETRY_MIN_SECONDS, Math.ceil(retryInMs / MILLIS_PER_SECOND));
+export function retryDetail(retryInMs: number, elapsedMs = 0): string {
+  const left = Math.max(0, retryInMs - elapsedMs);
+  const seconds = Math.max(RETRY_MIN_SECONDS, Math.ceil(left / MILLIS_PER_SECOND));
   return `Retrying in ${seconds} s`;
 }
 
@@ -52,10 +61,16 @@ export function problemDetail(message: string): string {
   const lowered = message.toLowerCase();
   if (UNKNOWN_WORDS.some((word) => lowered.includes(word))) return UNKNOWN_CODE_DETAIL;
   if (THROTTLED_WORDS.some((words) => lowered.includes(words))) return THROTTLED_DETAIL;
+  if (REVOKED_WORDS.some((word) => lowered.includes(word))) return REVOKED_DETAIL;
+  if (DENIED_WORDS.some((words) => lowered.includes(words))) return ACCESS_DENIED_DETAIL;
   return message;
 }
 
-export function connectionCopy(status: ConnectionStatus | undefined): ConnectionCopy {
+export function connectionRole(copy: ConnectionCopy): ConnectionRole {
+  return copy.tone === "broken" ? "alert" : "status";
+}
+
+export function connectionCopy(status: ConnectionStatus | undefined, retryElapsedMs = 0): ConnectionCopy {
   if (!status) return { label: CONNECTING_LABEL, tone: "pending" };
   switch (status.status) {
     case "open":
@@ -63,7 +78,7 @@ export function connectionCopy(status: ConnectionStatus | undefined): Connection
     case "connecting":
       return { label: CONNECTING_LABEL, tone: "pending" };
     case "waiting":
-      return { label: RECONNECTING_LABEL, tone: "pending", detail: retryDetail(status.retryInMs) };
+      return { label: RECONNECTING_LABEL, tone: "pending", detail: retryDetail(status.retryInMs, retryElapsedMs) };
     case "refused":
       return { label: FAILED_LABEL, tone: "broken", detail: problemDetail(status.message) };
     case "closed":
@@ -72,9 +87,13 @@ export function connectionCopy(status: ConnectionStatus | undefined): Connection
   return { label: CONNECTING_LABEL, tone: "pending" };
 }
 
-export function pairingStatus(status: ConnectionStatus, problem: string | undefined): ConnectionCopy {
+export function pairingStatus(
+  status: ConnectionStatus,
+  problem: string | undefined,
+  retryElapsedMs = 0,
+): ConnectionCopy {
   if (problem) return { label: FAILED_LABEL, tone: "broken", detail: problemDetail(problem) };
-  return connectionCopy(status);
+  return connectionCopy(status, retryElapsedMs);
 }
 
 export function pairingNote(status: ConnectionStatus): string {
@@ -87,8 +106,16 @@ export function pairingNote(status: ConnectionStatus): string {
       return "The computer is not reachable right now. This page keeps trying.";
     case "closed":
       return "The computer is not reachable. It may be asleep or web access may be off.";
-    case "refused":
+    case "refused": {
+      const detail = problemDetail(status.message);
+      if (detail === REVOKED_DETAIL)
+        return "The computer forgot this browser. Make a new code in Settings, Cloud runners, Web access.";
+      if (detail === ACCESS_DENIED_DETAIL)
+        return "This browser's pairing is limited. Make a new code with read, answer and drive access.";
+      if (detail === THROTTLED_DETAIL)
+        return "The computer is refusing codes for a minute. Wait, then try again.";
       return "The computer refused this browser. Make a new code in Settings, Cloud runners, Web access.";
+    }
   }
 }
 

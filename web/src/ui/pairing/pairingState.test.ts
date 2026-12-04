@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectionStatus } from "../../runtime/client";
 import {
+  ACCESS_DENIED_DETAIL,
   CLEAR_ACTION,
   CODE_HINT,
   CODE_LABEL,
@@ -14,14 +15,16 @@ import {
   PAIRING_HINT,
   PAIRING_PERMISSIONS,
   PAIRING_TITLE,
-  pairingNote,
+  REVOKED_DETAIL,
   RETRY_ACTION,
   THROTTLED_DETAIL,
   UNKNOWN_CODE_DETAIL,
   canForget,
   codeComplete,
   connectionCopy,
+  connectionRole,
   normalizeCode,
+  pairingNote,
   pairingStatus,
   problemDetail,
   retryDetail,
@@ -55,6 +58,24 @@ describe("connectionCopy", () => {
     expect(retryDetail(1001)).toBe("Retrying in 2 s");
     expect(retryDetail(30000)).toBe("Retrying in 30 s");
   });
+
+  it("counts the retry down as time passes and stops at one second", () => {
+    expect(retryDetail(4000, 0)).toBe("Retrying in 4 s");
+    expect(retryDetail(4000, 2500)).toBe("Retrying in 2 s");
+    expect(retryDetail(4000, 9000)).toBe("Retrying in 1 s");
+    expect(connectionCopy({ status: "waiting", retryInMs: 4000 }, 1500)).toEqual({
+      label: "Reconnecting…",
+      tone: "pending",
+      detail: "Retrying in 3 s",
+    });
+  });
+
+  it("announces a broken connection as an alert and every other state as a status", () => {
+    expect(connectionRole({ label: "Could not connect", tone: "broken" })).toBe("alert");
+    expect(connectionRole({ label: "Connected", tone: "ready" })).toBe("status");
+    expect(connectionRole({ label: "Reconnecting…", tone: "pending" })).toBe("status");
+    expect(connectionRole({ label: "Disconnected", tone: "off" })).toBe("status");
+  });
 });
 
 describe("pairing problems", () => {
@@ -66,6 +87,26 @@ describe("pairing problems", () => {
 
   it("explains code throttling", () => {
     expect(problemDetail("too many pairing codes were tried, wait a minute")).toBe(THROTTLED_DETAIL);
+  });
+
+  it("guides a browser the computer has forgotten to a fresh pairing", () => {
+    expect(problemDetail("this installation is not paired with the cloud runner")).toBe(REVOKED_DETAIL);
+    expect(problemDetail("this browser was revoked")).toBe(REVOKED_DETAIL);
+    expect(
+      pairingNote({
+        status: "refused",
+        code: "forbidden",
+        message: "this installation is not paired with the cloud runner",
+      }),
+    ).toBe("The computer forgot this browser. Make a new code in Settings, Cloud runners, Web access.");
+  });
+
+  it("explains a pairing that is not allowed to do what it asked", () => {
+    expect(problemDetail("this pairing does not allow that")).toBe(ACCESS_DENIED_DETAIL);
+    expect(problemDetail("forbidden")).toBe(ACCESS_DENIED_DETAIL);
+    expect(
+      pairingNote({ status: "refused", code: "forbidden", message: "this pairing does not allow that" }),
+    ).toBe("This browser's pairing is limited. Make a new code with read, answer and drive access.");
   });
 
   it("lets a pairing problem replace the live connection state", () => {

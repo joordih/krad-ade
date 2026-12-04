@@ -1,8 +1,7 @@
-import type { AttentionTarget } from "../../protocol/AttentionTarget";
 import { setSidebarDensityCommand } from "../../state/commands/settings";
 import { kraddieGroups, kraddieSessionHidden } from "../../state/kraddies";
 import { environmentNames, groupsOf, type SessionPlace } from "../../state/sessions";
-import { LOCAL, type AppState, type AppStore, type RuntimeKey } from "../../state/store";
+import { LOCAL, type AppState, type AppStore } from "../../state/store";
 import { Icon } from "../primitives/Icon";
 import { sendCommand } from "../primitives/send";
 import { CloudGroupButton } from "./CloudGroupButton";
@@ -21,9 +20,10 @@ export function Sidebar({
   selected,
   onSelect,
   onJump,
-  onOpenTarget,
   onArchive,
   attentionCount,
+  inboxOpen,
+  onInbox,
   wide,
 }: {
   store: AppStore;
@@ -33,9 +33,10 @@ export function Sidebar({
   selected: SessionPlace | undefined;
   onSelect: (selected: SessionPlace | undefined, terminal?: number) => void;
   onJump: () => void;
-  onOpenTarget: (runtime: RuntimeKey, target: AttentionTarget) => void;
   onArchive: (group: number) => void;
   attentionCount: number;
+  inboxOpen: boolean;
+  onInbox: () => void;
   wide: boolean;
 }) {
   const groups = groupsOf(state, environment);
@@ -56,13 +57,13 @@ export function Sidebar({
     <nav className={`sidebar ${density}`}>
       <SidebarHead
         store={store}
-        state={state}
         environment={environment}
         environments={environmentNames(state)}
         onEnvironment={onEnvironment}
         attentionCount={attentionCount}
         onJump={onJump}
-        onOpenTarget={onOpenTarget}
+        inboxOpen={inboxOpen}
+        onInbox={onInbox}
         density={density}
         onToggleDensity={toggleDensity}
         wide={wide}

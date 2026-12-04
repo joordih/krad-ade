@@ -8,6 +8,7 @@ import { listedFolders, listingOf } from "../../state/files";
 import { fileCounts, problemsByFile } from "../../state/problems";
 import { panelStyle, readWidth, resizedWidth, writeWidth } from "../../state/panelWidth";
 import { changeMarks, groupGit, hasGitRead, totalLines } from "../../state/git";
+import { SIDE_PANEL_EVENT, sidePanelRequest } from "../../state/sidePanel";
 import type { AppState, AppStore, RuntimeKey } from "../../state/store";
 import { Icon } from "../primitives/Icon";
 import { warn } from "../primitives/send";
@@ -182,6 +183,15 @@ export function FilesPanel({
     writeSideSection(localStorage, next);
     setSection(next);
   }
+
+  useEffect(() => {
+    const opened = (event: Event) => {
+      const next = sidePanelRequest(event);
+      if (next) pickSection(next);
+    };
+    addEventListener(SIDE_PANEL_EVENT, opened);
+    return () => removeEventListener(SIDE_PANEL_EVENT, opened);
+  }, []);
 
   function body() {
     if (!root) {

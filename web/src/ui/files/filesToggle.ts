@@ -1,4 +1,5 @@
 import { isMacPlatform, shortcutFor, shortcutHint } from "../../state/keymap";
+import { isSidePanelSection, type SidePanelSection } from "../../state/sidePanel";
 
 export type ShortcutKey = Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
@@ -25,15 +26,14 @@ export function writeFilesOpen(storage: Pick<Storage, "setItem" | "removeItem">,
 }
 
 
-export type SideSection = "explorer" | "changes" | "search" | "problems";
+export type SideSection = SidePanelSection;
 
 const SECTION_KEY = "krad-web-side-section";
 const DEFAULT_SECTION: SideSection = "explorer";
-const KNOWN_SECTIONS: readonly SideSection[] = ["explorer", "changes", "search", "problems"];
 
 export function readSideSection(storage: Pick<Storage, "getItem">): SideSection {
   const stored = storage.getItem(SECTION_KEY);
-  return KNOWN_SECTIONS.find((section) => section === stored) ?? DEFAULT_SECTION;
+  return isSidePanelSection(stored) ? stored : DEFAULT_SECTION;
 }
 
 export function writeSideSection(storage: Pick<Storage, "setItem">, section: SideSection): void {

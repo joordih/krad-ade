@@ -12,7 +12,17 @@ export type ShortcutAction =
   | "review"
   | "cloud"
   | "variants"
-  | "archive";
+  | "archive"
+  | "attention-inbox"
+  | "find-in-files"
+  | "toggle-activity"
+  | "split-pane"
+  | "new-chat"
+  | "text-larger"
+  | "text-smaller"
+  | "text-reset"
+  | "navigate-back"
+  | "navigate-forward";
 
 export type ShortcutEvent = Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & { key?: string };
 
@@ -36,6 +46,8 @@ const MAC_PLATFORM = /mac|iphone|ipad/i;
 const TAB_SLOT_CODES = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"];
 
 export const TOGGLE_PANEL_EVENT = "krad-web:toggle-panel";
+export const NEW_CHAT_EVENT = "krad-web:new-chat";
+export const SPLIT_PANE_EVENT = "krad-web:split-pane";
 
 const VIEW_CHORDS: readonly Chord[] = [
   { code: "KeyN", ctrl: true, alt: true },
@@ -145,9 +157,86 @@ const BINDINGS: readonly Binding[] = [
     macHint: "⌃⌥A",
     otherHint: "Ctrl+Alt+A",
   },
+  {
+    action: "attention-inbox",
+    mac: [{ code: "KeyA", meta: true, alt: true }],
+    other: [{ code: "KeyA", ctrl: true, shift: true }],
+    macHint: "⌥⌘A",
+    otherHint: "Ctrl+Shift+A",
+  },
+  {
+    action: "find-in-files",
+    mac: [{ code: "KeyF", meta: true, shift: true }],
+    other: [{ code: "KeyF", ctrl: true, alt: true }],
+    macHint: "⇧⌘F",
+    otherHint: "Ctrl+Alt+F",
+  },
+  {
+    action: "toggle-activity",
+    mac: [{ code: "KeyE", meta: true, shift: true }],
+    other: [{ code: "KeyE", ctrl: true, shift: true }],
+    macHint: "⇧⌘E",
+    otherHint: "Ctrl+Shift+E",
+  },
+  {
+    action: "split-pane",
+    mac: [{ code: "KeyD", meta: true }],
+    other: [{ code: "KeyD", ctrl: true, shift: true }],
+    macHint: "⌘D",
+    otherHint: "Ctrl+Shift+D",
+  },
+  {
+    action: "new-chat",
+    mac: [{ code: "KeyN", meta: true, alt: true }],
+    other: [{ code: "KeyT", ctrl: true, shift: true }],
+    macHint: "⌥⌘N",
+    otherHint: "Ctrl+Shift+T",
+  },
+  {
+    action: "text-larger",
+    mac: [{ code: "Equal", meta: true, alt: true }],
+    other: [{ code: "Equal", ctrl: true, alt: true }],
+    macHint: "⌥⌘=",
+    otherHint: "Ctrl+Alt+=",
+  },
+  {
+    action: "text-smaller",
+    mac: [{ code: "Minus", meta: true, alt: true }],
+    other: [{ code: "Minus", ctrl: true, alt: true }],
+    macHint: "⌥⌘-",
+    otherHint: "Ctrl+Alt+-",
+  },
+  {
+    action: "text-reset",
+    mac: [{ code: "Digit0", meta: true, alt: true }],
+    other: [{ code: "Digit0", ctrl: true, alt: true }],
+    macHint: "⌥⌘0",
+    otherHint: "Ctrl+Alt+0",
+  },
+  {
+    action: "navigate-back",
+    mac: [{ code: "Minus", ctrl: true }],
+    other: [{ code: "ArrowLeft", alt: true }],
+    macHint: "⌃-",
+    otherHint: "Alt+←",
+  },
+  {
+    action: "navigate-forward",
+    mac: [{ code: "Minus", ctrl: true, shift: true }],
+    other: [{ code: "ArrowRight", alt: true }],
+    macHint: "⌃⇧-",
+    otherHint: "Alt+→",
+  },
 ];
 
-const TEXT_ENTRY_ACTIONS: ReadonlySet<ShortcutAction> = new Set(["palette", "quick-open", "dismiss"]);
+const TEXT_ENTRY_ACTIONS: ReadonlySet<ShortcutAction> = new Set([
+  "palette",
+  "quick-open",
+  "dismiss",
+  "text-larger",
+  "text-smaller",
+  "text-reset",
+]);
 
 export function isMacPlatform(platform: string): boolean {
   return MAC_PLATFORM.test(platform);

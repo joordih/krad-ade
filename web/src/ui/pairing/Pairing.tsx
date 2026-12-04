@@ -21,6 +21,7 @@ import {
   RETRY_ACTION,
   canForget,
   codeComplete,
+  connectionRole,
   normalizeCode,
   pairingNote,
   pairingStatus,
@@ -31,6 +32,7 @@ const FALLBACK_DEVICE = "Browser";
 const PHONE_AGENT = /iPhone|Android/;
 const CODE_FIELD = "pairing-code";
 const CODE_HINT_ID = "pairing-code-hint";
+const RETRY_TICK_MS = 1000;
 
 function deviceName(): string {
   const agent = navigator.userAgent;
@@ -47,9 +49,19 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [forgetting, setForgetting] = useState(false);
+  const [retryElapsed, setRetryElapsed] = useState(0);
   const autoPaired = useRef(false);
   const field = useRef<HTMLInputElement>(null);
-  const connection = pairingStatus(status, problem);
+  const connection = pairingStatus(status, problem, retryElapsed);
+  const retryInMs = status.status === "waiting" ? status.retryInMs : undefined;
+
+  useEffect(() => {
+    setRetryElapsed(0);
+    if (retryInMs === undefined) return;
+    const started = Date.now();
+    const timer = setInterval(() => setRetryElapsed(Date.now() - started), RETRY_TICK_MS);
+    return () => clearInterval(timer);
+  }, [retryInMs]);
 
   async function pair(entered: string) {
     const normalized = normalizeCode(entered);
@@ -114,12 +126,14 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
             <span>{connection.label}</span>
           </span>
           {connection.detail && (
-            <p className={`pairing-detail ${connection.tone}`} role={connection.tone === "broken" ? "alert" : "status"}>
+            <p className={`pairing-detail ${connection.tone}`} role={connectionRole(connection)}>
               {connection.detail}
             </p>
           )}
         </div>
-        <p className="pairing-note">{pairingNote(status)}</p>
+        <p className="pairing-note" role="status" aria-live="polite">
+          {pairingNote(status)}
+        </p>
         <label className="pairing-field" htmlFor={CODE_FIELD}>
           <span className="pairing-label">{CODE_LABEL}</span>
           <input
