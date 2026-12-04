@@ -69,6 +69,12 @@ enum Upkeep {
     ByUser,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AcpMark {
+    Gemini,
+    Antigravity,
+}
+
 struct BuiltInAcpAgent {
     id: &'static str,
     name: &'static str,
@@ -78,6 +84,9 @@ struct BuiltInAcpAgent {
     package: AcpPackage,
     upkeep: Upkeep,
     stands_for: Option<AgentPreset>,
+    adapts: Option<AgentPreset>,
+    history_with: Option<AgentPreset>,
+    mark: Option<AcpMark>,
 }
 
 impl BuiltInAcpAgent {
@@ -106,9 +115,10 @@ const GEMINI_CLI: NpmPackage = NpmPackage {
     bin: "gemini",
 };
 const OPENCODE_INSTALL: &str = "curl -fsSL https://opencode.ai/install | bash";
+const ANTIGRAVITY_INSTALL: &str = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
 const CLAUDE_CODE_ACP_ID: &str = "claude-code-acp";
 
-const BUILT_IN_ACP_AGENTS: [BuiltInAcpAgent; 4] = [
+const BUILT_IN_ACP_AGENTS: [BuiltInAcpAgent; 5] = [
     BuiltInAcpAgent {
         id: CLAUDE_CODE_ACP_ID,
         name: "Claude Code",
@@ -118,6 +128,9 @@ const BUILT_IN_ACP_AGENTS: [BuiltInAcpAgent; 4] = [
         package: AcpPackage::Npm(CLAUDE_AGENT_ACP),
         upkeep: Upkeep::ByApp,
         stands_for: Some(AgentPreset::ClaudeCode),
+        adapts: Some(AgentPreset::ClaudeCode),
+        history_with: None,
+        mark: None,
     },
     BuiltInAcpAgent {
         id: "codex-acp",
@@ -128,6 +141,9 @@ const BUILT_IN_ACP_AGENTS: [BuiltInAcpAgent; 4] = [
         package: AcpPackage::Npm(CODEX_ACP),
         upkeep: Upkeep::ByUser,
         stands_for: None,
+        adapts: Some(AgentPreset::Codex),
+        history_with: None,
+        mark: None,
     },
     BuiltInAcpAgent {
         id: "opencode",
@@ -138,6 +154,9 @@ const BUILT_IN_ACP_AGENTS: [BuiltInAcpAgent; 4] = [
         package: AcpPackage::Script(OPENCODE_INSTALL),
         upkeep: Upkeep::ByUser,
         stands_for: None,
+        adapts: Some(AgentPreset::Opencode),
+        history_with: None,
+        mark: None,
     },
     BuiltInAcpAgent {
         id: "gemini-cli",
@@ -148,6 +167,22 @@ const BUILT_IN_ACP_AGENTS: [BuiltInAcpAgent; 4] = [
         package: AcpPackage::Npm(GEMINI_CLI),
         upkeep: Upkeep::ByUser,
         stands_for: None,
+        adapts: None,
+        history_with: None,
+        mark: Some(AcpMark::Gemini),
+    },
+    BuiltInAcpAgent {
+        id: "antigravity",
+        name: "Antigravity",
+        program: "agy",
+        args: &["acp"],
+        terminal: "agy",
+        package: AcpPackage::Script(ANTIGRAVITY_INSTALL),
+        upkeep: Upkeep::ByUser,
+        stands_for: None,
+        adapts: Some(AgentPreset::Antigravity),
+        history_with: Some(AgentPreset::Antigravity),
+        mark: Some(AcpMark::Antigravity),
     },
 ];
 
@@ -184,6 +219,14 @@ pub fn app_kept_acp_package(id: AcpAgentId) -> Option<NpmPackage> {
 }
 
 #[must_use]
+pub fn acp_mark(id: AcpAgentId) -> Option<AcpMark> {
+    BUILT_IN_ACP_AGENTS
+        .iter()
+        .find(|built_in| built_in.id == id.as_str())
+        .and_then(|built_in| built_in.mark)
+}
+
+#[must_use]
 pub fn is_claude_code_acp(id: AcpAgentId) -> bool {
     id.as_str() == CLAUDE_CODE_ACP_ID
 }
@@ -194,6 +237,31 @@ pub fn acp_stand_in_for(id: AcpAgentId) -> Option<AgentPreset> {
         .iter()
         .find(|built_in| built_in.id == id.as_str())
         .and_then(|built_in| built_in.stands_for)
+}
+
+#[must_use]
+pub fn acp_adapted_harness(id: AcpAgentId) -> Option<AgentPreset> {
+    BUILT_IN_ACP_AGENTS
+        .iter()
+        .find(|built_in| built_in.id == id.as_str())
+        .and_then(|built_in| built_in.adapts)
+}
+
+#[must_use]
+pub fn acp_history_kept_with(id: AcpAgentId) -> Option<AgentPreset> {
+    BUILT_IN_ACP_AGENTS
+        .iter()
+        .find(|built_in| built_in.id == id.as_str())
+        .and_then(|built_in| built_in.history_with)
+}
+
+#[must_use]
+pub fn acp_keeping_history_of(native: AgentPreset) -> Option<AgentPreset> {
+    BUILT_IN_ACP_AGENTS
+        .iter()
+        .find(|built_in| built_in.history_with == Some(native))
+        .and_then(|built_in| built_in.id.parse().ok())
+        .map(AgentPreset::Acp)
 }
 
 #[must_use]
@@ -257,6 +325,13 @@ mod tests {
                     Some("gemini"),
                     "Gemini CLI (ACP)".to_owned()
                 ),
+                (
+                    "antigravity",
+                    "agy",
+                    vec!["acp"],
+                    Some("agy"),
+                    "Antigravity (ACP)".to_owned()
+                ),
             ]
         );
         assert!(agents.iter().all(AcpAgent::is_built_in));
@@ -271,6 +346,26 @@ mod tests {
                 Some("npm i -g @agentclientprotocol/codex-acp".to_owned()),
                 Some("curl -fsSL https://opencode.ai/install | bash".to_owned()),
                 Some("npm i -g @google/gemini-cli".to_owned()),
+                Some("curl -fsSL https://antigravity.google/cli/install.sh | bash".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn google_s_agents_carry_their_own_mark() {
+        let agents = built_in_acp_agents();
+        let marks: Vec<(&str, Option<AcpMark>)> = agents
+            .iter()
+            .map(|agent| (agent.id.as_str(), acp_mark(agent.id)))
+            .collect();
+        assert_eq!(
+            marks,
+            [
+                ("claude-code-acp", None),
+                ("codex-acp", None),
+                ("opencode", None),
+                ("gemini-cli", Some(AcpMark::Gemini)),
+                ("antigravity", Some(AcpMark::Antigravity)),
             ]
         );
     }
@@ -297,6 +392,7 @@ mod tests {
                 ("codex-acp", None),
                 ("opencode", None),
                 ("gemini-cli", None),
+                ("antigravity", None),
             ]
         );
         let claude = agents
@@ -320,10 +416,32 @@ mod tests {
                 ("codex-acp", None),
                 ("opencode", None),
                 ("gemini-cli", None),
+                ("antigravity", None),
             ]
         );
         let claude = acp_stand_in_of(AgentPreset::ClaudeCode).and_then(AgentPreset::acp_agent);
         assert!(claude.is_some_and(is_claude_code_acp));
         assert_eq!(acp_stand_in_of(AgentPreset::Codex), None);
+    }
+
+    #[test]
+    fn antigravity_s_adapter_keeps_its_conversations_where_the_native_antigravity_does() {
+        let agents = built_in_acp_agents();
+        let kept: Vec<(&str, Option<AgentPreset>)> = agents
+            .iter()
+            .map(|agent| (agent.id.as_str(), acp_history_kept_with(agent.id)))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("claude-code-acp", None),
+                ("codex-acp", None),
+                ("opencode", None),
+                ("gemini-cli", None),
+                ("antigravity", Some(AgentPreset::Antigravity)),
+            ]
+        );
+        let custom = "my-agent".parse().ok().and_then(acp_history_kept_with);
+        assert_eq!(custom, None);
     }
 }

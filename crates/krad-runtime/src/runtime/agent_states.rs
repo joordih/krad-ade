@@ -57,7 +57,8 @@ pub(super) fn heard(event: &EventKind) -> Option<(AgentRef, Heard)> {
                 Heard::Report(StateReport::Hook(*state), delivered),
             ))
         }
-        EventKind::OpencodeTerminalState { terminal, state } => {
+        EventKind::OpencodeTerminalState { terminal, state }
+        | EventKind::AntigravityTurnState { terminal, state } => {
             plain(terminal, StateReport::Hook(*state))
         }
         EventKind::TerminalEnded(TerminalSummary {

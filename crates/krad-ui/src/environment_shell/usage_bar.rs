@@ -2,19 +2,13 @@ mod model;
 mod view;
 
 use gpui_kit::{App, Context};
-use krad_domain::{AgentPreset, Host, UsageIndicator};
+use krad_domain::{AgentPreset, Host, UsageIndicator, PLAN_USAGE_HARNESSES};
 use krad_protocol::{Command, HarnessSpot, UsageCommand, UsageShown};
 use std::collections::HashMap;
 
 use super::EnvironmentShell;
 
 pub(super) use view::USAGE_BAR_H;
-
-const USAGE_HARNESSES: [AgentPreset; 3] = [
-    AgentPreset::ClaudeCode,
-    AgentPreset::Codex,
-    AgentPreset::Opencode,
-];
 
 type UsageKey = (Host, AgentPreset);
 
@@ -95,7 +89,7 @@ impl EnvironmentShell {
 
     fn usage_harnesses(&self, host: &Host, cx: &App) -> Vec<AgentPreset> {
         let usage = &self.runtime.view.read(cx).usage;
-        USAGE_HARNESSES
+        PLAN_USAGE_HARNESSES
             .into_iter()
             .filter(|harness| {
                 self.installed_on(host, *harness, cx) || usage.knows(&(host.clone(), *harness))

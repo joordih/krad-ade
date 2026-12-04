@@ -111,7 +111,7 @@ fn snapshot_with_heavy_chats_and_terminal_scrollback_fits_inside_frame_limit() -
         }
     }
 
-    let frame = Frame::Message(Box::new(Message::Feed(Feed::Snapshot(snapshot))));
+    let frame = Frame::Message(Box::new(Message::Feed(Box::new(Feed::Snapshot(snapshot)))));
     let mut encoded = Vec::new();
     write_frame(&mut encoded, &frame)?;
     assert!(

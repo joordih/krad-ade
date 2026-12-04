@@ -78,6 +78,10 @@ pub enum EventKind {
         terminal: AgentRef,
         state: AgentState,
     },
+    AntigravityTurnState {
+        terminal: AgentRef,
+        state: AgentState,
+    },
     ModelListFailed {
         host: Host,
         harness: AgentPreset,

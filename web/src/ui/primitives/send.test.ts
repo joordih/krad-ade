@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { Command } from "../../protocol/Command";
 import type { Reply } from "../../protocol/Reply";
 import { RuntimeClient, type SocketLike } from "../../runtime/client";
 import { AppStore, LOCAL } from "../../state/store";
+import { toasts } from "../../state/toasts";
 import { sendCommand, sendCommands } from "./send";
 
 function makeStore(sendImpl: (command: Command) => Promise<Reply>): AppStore {
@@ -23,12 +24,14 @@ function makeStore(sendImpl: (command: Command) => Promise<Reply>): AppStore {
 const SAMPLE: Command = { area: "attention", verb: "clear_history" };
 
 describe("sendCommand and sendCommands", () => {
-  it("records a notice on refusal and resolves false", async () => {
+  beforeEach(() => toasts.clear());
+
+  it("shows a toast on refusal and resolves false", async () => {
     const store = makeStore(async () => ({ outcome: "refused", code: "forbidden", message: "not allowed" }));
     const ok = await sendCommand(store, LOCAL, SAMPLE);
     expect(ok).toBe(false);
-    expect(store.snapshot().notices).toHaveLength(1);
-    expect(store.snapshot().notices[0]).toMatchObject({ message: "not allowed", code: "forbidden" });
+    expect(toasts.snapshot().shown).toHaveLength(1);
+    expect(toasts.snapshot().shown[0]).toMatchObject({ text: "not allowed", level: "error" });
   });
 
   it("aborts sequential sendCommands on the first refusal without dispatching later commands", async () => {
@@ -43,6 +46,6 @@ describe("sendCommand and sendCommands", () => {
     const ok = await sendCommands(store, LOCAL, [SAMPLE, SAMPLE, SAMPLE]);
     expect(ok).toBe(false);
     expect(seen).toHaveLength(2);
-    expect(store.snapshot().notices.map((n) => n.message)).toEqual(["try later"]);
+    expect(toasts.snapshot().shown.map((toast) => toast.text)).toEqual(["try later"]);
   });
 });

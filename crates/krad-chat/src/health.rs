@@ -5,6 +5,7 @@ use serde::Deserialize;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::antigravity::listed_models;
 use crate::process::{harness_command, Runner};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -13,6 +14,9 @@ const CLAUDE_STATUS_ARGS: &[&str] = &["auth", "status"];
 const CODEX_STATUS_ARGS: &[&str] = &["login", "status"];
 const OPENCODE_JSON_ARGS: &[&str] = &["auth", "list", "--format", "json"];
 const OPENCODE_TEXT_ARGS: &[&str] = &["auth", "list"];
+const ANTIGRAVITY_MODELS_ARGS: &[&str] = &["models"];
+const ANTIGRAVITY_SIGNED_OUT_WORDS: [&str; 5] =
+    ["log in", "login", "sign in", "sign-in", "authenticat"];
 const OPENCODE_JSON_SINCE: HarnessVersion = HarnessVersion::new(2, 0, 0);
 const CODEX_SIGNED_OUT: &str = "not logged in";
 const CODEX_SIGNED_IN: &str = "logged in";
@@ -37,6 +41,7 @@ enum SignInProbe {
     CodexStatus,
     OpencodeJson,
     OpencodeText,
+    AntigravityModels,
 }
 
 impl SignInProbe {
@@ -47,6 +52,7 @@ impl SignInProbe {
             AgentPreset::Codex => Some(Self::CodexStatus),
             AgentPreset::Opencode if version >= OPENCODE_JSON_SINCE => Some(Self::OpencodeJson),
             AgentPreset::Opencode => Some(Self::OpencodeText),
+            AgentPreset::Antigravity => Some(Self::AntigravityModels),
             AgentPreset::Shell | AgentPreset::Gateway | AgentPreset::Acp(_) => None,
         }
     }
@@ -57,6 +63,7 @@ impl SignInProbe {
             Self::CodexStatus => CODEX_STATUS_ARGS,
             Self::OpencodeJson => OPENCODE_JSON_ARGS,
             Self::OpencodeText => OPENCODE_TEXT_ARGS,
+            Self::AntigravityModels => ANTIGRAVITY_MODELS_ARGS,
         }
     }
 
@@ -66,6 +73,7 @@ impl SignInProbe {
             Self::CodexStatus => codex_sign_in(&output.text()),
             Self::OpencodeJson => opencode_json_sign_in(&output.stdout),
             Self::OpencodeText => opencode_text_sign_in(&output.text()),
+            Self::AntigravityModels => antigravity_sign_in(output),
         }
     }
 }
@@ -102,6 +110,20 @@ fn codex_sign_in(text: &str) -> SignIn {
     }
     if said.contains(CODEX_SIGNED_IN) {
         return SignIn::SignedIn;
+    }
+    SignIn::Unknown
+}
+
+fn antigravity_sign_in(output: &ProbeOutput) -> SignIn {
+    if !listed_models(&output.stdout).is_empty() {
+        return SignIn::SignedIn;
+    }
+    let said = output.text().to_lowercase();
+    if ANTIGRAVITY_SIGNED_OUT_WORDS
+        .iter()
+        .any(|word| said.contains(word))
+    {
+        return SignIn::SignedOut;
     }
     SignIn::Unknown
 }

@@ -1,4 +1,4 @@
-use krad_chat::{claude_models, codex_models, Runner};
+use krad_chat::{antigravity_models, claude_models, codex_models, Runner};
 use krad_domain::{AgentPreset, Host, ModelOffer};
 use krad_protocol::{EventKind, ListedModels, ModelsCommand, ModelsOrigin, ModelsSnapshot, Reply};
 use std::collections::{HashMap, HashSet};
@@ -16,6 +16,7 @@ type ModelsKey = (Host, AgentPreset);
 enum Listing {
     Claude,
     Codex,
+    Antigravity,
 }
 
 impl Listing {
@@ -23,6 +24,7 @@ impl Listing {
         match harness {
             AgentPreset::ClaudeCode => Some(Self::Claude),
             AgentPreset::Codex => Some(Self::Codex),
+            AgentPreset::Antigravity => Some(Self::Antigravity),
             AgentPreset::Shell
             | AgentPreset::Opencode
             | AgentPreset::Gateway
@@ -34,6 +36,7 @@ impl Listing {
         match self {
             Self::Claude => claude_models(runner, cwd).map_err(|error| error.to_string()),
             Self::Codex => codex_models(runner, cwd).map_err(|error| error.to_string()),
+            Self::Antigravity => antigravity_models(runner, cwd).map_err(|error| error.to_string()),
         }
     }
 }

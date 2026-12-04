@@ -1,9 +1,35 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
+import { placePopover, type Placement } from "./menuPlacement";
 
-export type Placement = "below-end" | "below-start" | "above-start" | "above-end" | "under-tabs";
+export type { Placement } from "./menuPlacement";
 
 const CLOSE_LABEL = "Close";
+const MENU_GAP_TOKEN = "--krad-web-menu-gap";
+const MENU_EDGE_TOKEN = "--krad-web-menu-edge";
+
+type Box = {
+  top: number;
+  left: number;
+  maxHeight: number;
+  width: number;
+};
+
+function tokenPx(name: string): number {
+  const parsed = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function anchorRectFor(anchor: HTMLElement | null, placement: Placement): DOMRect | null {
+  const host = anchor?.parentElement;
+  if (!host) return null;
+  if (placement === "under-tabs") {
+    const tabs = host.querySelector(".tabs") ?? document.querySelector(".tabs");
+    if (tabs) return tabs.getBoundingClientRect();
+  }
+  return host.getBoundingClientRect();
+}
 
 export function useMenu() {
   const [open, setOpen] = useState(false);
@@ -43,7 +69,6 @@ export function Floating({
   onClose,
   placement = "below-end",
   className,
-  bare = false,
   children,
 }: {
   title: string;
@@ -54,21 +79,83 @@ export function Floating({
   bare?: boolean;
   children: ReactNode;
 }) {
+  const anchor = useRef<HTMLSpanElement | null>(null);
+  const surface = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState<Box>();
+  const fill = className?.split(" ").includes("fill") ?? false;
+
+  useLayoutEffect(() => {
+    if (!wide) {
+      setBox(undefined);
+      return;
+    }
+    const place = () => {
+      const rect = anchorRectFor(anchor.current, placement);
+      const menu = surface.current;
+      if (!rect || !menu) return;
+      const width = fill ? rect.width : menu.offsetWidth;
+      const spot = placePopover(
+        rect,
+        { width, height: menu.offsetHeight },
+        { width: window.innerWidth, height: window.innerHeight },
+        placement,
+        tokenPx(MENU_GAP_TOKEN),
+        tokenPx(MENU_EDGE_TOKEN),
+      );
+      setBox({ ...spot, width });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [wide, placement, fill]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   const shape = wide ? `menu popover ${placement}` : "menu sheet";
+  const style: CSSProperties | undefined =
+    wide && box
+      ? {
+          top: box.top,
+          left: box.left,
+          maxHeight: box.maxHeight,
+          width: fill ? box.width : undefined,
+        }
+      : undefined;
+
   return (
     <>
-      <button className="menu-scrim" title={CLOSE_LABEL} aria-label={CLOSE_LABEL} onClick={onClose} />
-      <div className={className ? `${shape} ${className}` : shape} role="menu" aria-label={title}>
-        {(!wide || !bare) && (
-          <div className="menu-head">
-            <span className="menu-title">{title}</span>
-            <button className="round menu-close" title={CLOSE_LABEL} aria-label={CLOSE_LABEL} onClick={onClose}>
-              <Icon name="cancel-01" size="sm" />
-            </button>
-          </div>
-        )}
-        {children}
-      </div>
+      <span ref={anchor} className="menu-anchor" aria-hidden="true" />
+      {createPortal(<button className="menu-scrim" aria-label={CLOSE_LABEL} onClick={onClose} />, document.body)}
+      {createPortal(
+        <div
+          ref={surface}
+          className={className ? `${shape} ${className}` : shape}
+          style={style}
+          role="menu"
+          aria-label={title}
+        >
+          {!wide && (
+            <div className="menu-head">
+              <span className="menu-title">{title}</span>
+              <button className="round menu-close" title={CLOSE_LABEL} aria-label={CLOSE_LABEL} onClick={onClose}>
+                <Icon name="cancel-01" size="sm" />
+              </button>
+            </div>
+          )}
+          {children}
+        </div>,
+        document.body,
+      )}
     </>
   );
 }

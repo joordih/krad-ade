@@ -105,6 +105,31 @@ fn a_turn_becomes_its_tools_text_usage_and_end() {
 }
 
 #[test]
+fn a_turn_that_spends_the_plan_raises_a_reached_limit_before_its_error() {
+    let mut translator = Translator::default();
+    let failed = |info: Value| {
+        json!({"threadId": "t", "turn": {"id": "turn-1", "items": [], "status": "failed",
+            "error": {"message": "You've hit your usage limit.", "codexErrorInfo": info}}})
+    };
+    let spent = translator.translate(TURN_COMPLETED, &failed(json!("usageLimitExceeded")));
+    let [LiveEvent::Limit(Some(alert)), LiveEvent::Chat(ChatEvent::Error(message))] =
+        spent.as_slice()
+    else {
+        unreachable!("a limit and an error: {spent:?}");
+    };
+    assert_eq!(alert.status, LimitStatus::Reached);
+    assert_eq!(message, "You've hit your usage limit.");
+    let other = translator.translate(
+        TURN_COMPLETED,
+        &failed(json!({"httpConnectionFailed": {"httpStatusCode": 502}})),
+    );
+    assert!(matches!(
+        other.as_slice(),
+        [LiveEvent::Chat(ChatEvent::Error(_))]
+    ));
+}
+
+#[test]
 fn a_rate_limits_notice_merges_into_the_last_reading() {
     let mut translator = Translator::default();
     let first = translator.translate(

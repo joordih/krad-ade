@@ -3,6 +3,7 @@ mod disk;
 mod editor_area;
 pub(super) mod editor_marks;
 mod git_marks;
+mod image_view;
 mod line_numbers;
 mod minimap;
 mod problem_lens;
@@ -11,11 +12,12 @@ mod problem_underlines;
 
 use gpui_kit::component::input::{EditorState, InputEvent};
 use gpui_kit::{
-    div, px, rgb, AnyElement, AppContext as _, Context, Entity, InteractiveElement, IntoElement,
-    ParentElement, Styled, Subscription, Window,
+    div, px, rgb, AnyElement, AppContext as _, Context, Entity, Image, InteractiveElement,
+    IntoElement, ParentElement, Styled, Subscription, Window,
 };
 use krad_domain::{EnvironmentName, FileOpening, FileView, NodeEdit, TerminalId, TextScale};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use super::disk_text::{read_ask, read_of, ReadError, ReadFile};
@@ -27,6 +29,7 @@ use crate::highlight::Syntax;
 use crate::language::editor_id;
 use crate::theme::{palette, LINE_SM, SPACE_1, SPACE_2, TEXT_SM};
 use editor_marks::EditorMarks;
+use image_view::{image_format, image_view};
 use minimap::{new_minimap, Minimap};
 use problem_list::ProblemList;
 
@@ -42,6 +45,7 @@ enum Load {
     Reading,
     Read(ReadFile),
     Ready,
+    Image(Arc<Image>),
     Failed(ReadError),
 }
 
@@ -204,10 +208,15 @@ impl EnvironmentShell {
             .collect();
         live.editors.retain(|id, _| files.contains(id));
         self.close_unseen_documents();
-        let Some(live) = self.envs.get_mut(&env) else {
+        let shown = self.envs.get(&env).and_then(|live| {
+            live.shown_file()
+                .map(|(id, path)| (id, path, live.data.host.clone()))
+        });
+        let Some((id, path, host)) = shown else {
             return;
         };
-        let Some((id, path)) = live.shown_file() else {
+        let link = self.link_for(&host);
+        let Some(live) = self.envs.get_mut(&env) else {
             return;
         };
         let editor = live
@@ -220,7 +229,10 @@ impl EnvironmentShell {
         match std::mem::replace(&mut editor.load, Load::Ready) {
             Load::Pending => {
                 editor.load = Load::Reading;
-                self.read_into_tab(env, id, path, cx);
+                match image_format(&path) {
+                    Some(format) => Self::read_image_into_tab(link, env, id, path, format, cx),
+                    None => self.read_into_tab(env, id, path, cx),
+                }
                 return;
             }
             Load::Read(file) => self.fill_editor(&env, id, file, window, cx),
@@ -391,9 +403,13 @@ impl EnvironmentShell {
         let Some(editor) = live.editors.get(&id) else {
             return div().flex_1().into_any_element();
         };
-        if let Load::Failed(error) = &editor.load {
-            return EmptyState::new(IconName::File, OPEN_FAILED_TITLE, error.text().to_owned())
-                .into_any_element();
+        match &editor.load {
+            Load::Failed(error) => {
+                return EmptyState::new(IconName::File, OPEN_FAILED_TITLE, error.text().to_owned())
+                    .into_any_element();
+            }
+            Load::Image(image) => return image_view(image),
+            Load::Pending | Load::Reading | Load::Read(_) | Load::Ready => {}
         }
         let Some(state) = &editor.state else {
             return div().flex_1().into_any_element();

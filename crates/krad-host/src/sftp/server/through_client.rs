@@ -4,7 +4,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use super::super::{join, Saved, Sftp, SftpError};
 use super::serve;
@@ -173,6 +173,19 @@ fn large_files_and_many_callers_share_one_channel() -> TestResult {
         worker.join().map_err(|_| "a worker panicked")??;
     }
     assert_eq!(sftp.read_dir(&dir)?.len(), 81);
+    fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn the_modification_time_can_be_set() -> TestResult {
+    let sftp = connect()?;
+    let dir = text(&scratch("client-time")?);
+    let file = join(&dir, "index");
+    sftp.write(&file, b"index")?;
+    let wanted = SystemTime::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+    sftp.set_modified(&file, wanted)?;
+    assert_eq!(sftp.stat(&file)?.modified, Some(wanted));
     fs::remove_dir_all(&dir)?;
     Ok(())
 }

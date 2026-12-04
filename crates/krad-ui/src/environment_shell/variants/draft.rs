@@ -17,7 +17,8 @@ const PROMPT_ROWS: usize = 5;
 const PROMPT_PLACEHOLDER: &str = "The task every variant works on";
 const MODEL_PLACEHOLDER: &str = "Model (optional)";
 const INSTRUCTION_PLACEHOLDER: &str = "Extra instruction for this variant (optional)";
-const NO_AGENTS_TEXT: &str = "Install Claude Code, Codex, opencode or an ACP agent to run variants";
+const NO_AGENTS_TEXT: &str =
+    "Install Claude Code, Codex, opencode, Antigravity or an ACP agent to run variants";
 const TEST_TASK_NAME: &str = "test";
 const INVALID_MODEL_TEXT: &str = "That model name has characters a model id cannot have";
 
@@ -256,6 +257,19 @@ mod tests {
 
     fn dollars(amount: f64) -> UsdCost {
         UsdCost::try_from(amount).unwrap_or_default()
+    }
+
+    #[test]
+    fn the_no_agents_toast_names_every_native_harness_that_runs_variants() {
+        let variant_harnesses = AgentPreset::NATIVE
+            .into_iter()
+            .filter(|preset| preset.is_agent() && preset.worker_surface() == WorkerSurface::Chat);
+        for harness in variant_harnesses {
+            assert!(
+                NO_AGENTS_TEXT.contains(harness.display_name()),
+                "{harness:?}"
+            );
+        }
     }
 
     #[test]

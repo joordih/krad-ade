@@ -4,8 +4,8 @@ const WATCHER_SCRIPT: &str = r#"exec 3>&2 2>/dev/null 4<&0
 if command -v setsid >/dev/null 2>&1; then setsid sh -c "$1" </dev/null 2>&3 3>&- 4<&- & else sh -c "$1" </dev/null 2>&3 3>&- 4<&- & fi
 c=$!
 k() { for p in $(cat /proc/"$1"/task/*/children 2>/dev/null || pgrep -P "$1" 2>/dev/null); do k "$p"; done; kill -TERM "$1" 2>/dev/null; }
-{ cat <&4 >/dev/null 4<&-; kill -TERM -"$c" 2>/dev/null; k "$c"; } & w=$!
-exec 4<&-
+{ cat <&4 4<&-; kill -TERM -"$c" 2>/dev/null; k "$c"; } >/dev/null 2>&1 3>&- & w=$!
+exec 3>&- 4<&-
 wait "$c"; s=$?; k "$w"; exit "$s""#;
 const WATCHER_SHELL: &str = "exec sh -c";
 const WATCHER_NAME: &str = "sh";

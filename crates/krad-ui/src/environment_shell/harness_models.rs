@@ -1,5 +1,7 @@
 use gpui_kit::{App, Context};
-use krad_domain::{AcpAgentId, AgentPreset, EnvironmentName, Host, ModelOffer, ToastKind};
+use krad_domain::{
+    AcpAgentId, AgentPreset, EnvironmentName, Host, ModelOffer, OfferedTwin, ToastKind,
+};
 use krad_protocol::{
     AcpListing as Listing, AcpOffers, Command, HarnessSpot, ListedModels as Listed, ModelsCommand,
 };
@@ -7,6 +9,31 @@ use std::collections::HashMap;
 
 use super::surface::AcpSeed;
 use super::EnvironmentShell;
+
+fn acp_agents_of(harnesses: impl IntoIterator<Item = AgentPreset>) -> Vec<AcpAgentId> {
+    let mut agents: Vec<AcpAgentId> = harnesses
+        .into_iter()
+        .filter_map(AgentPreset::acp_agent)
+        .collect();
+    agents.sort_unstable();
+    agents.dedup();
+    agents
+}
+
+fn unlisted_acp_agents(
+    available: &[AgentPreset],
+    twin: OfferedTwin,
+    is_known: impl Fn(AcpAgentId) -> bool,
+) -> Vec<AcpAgentId> {
+    let offered = available
+        .iter()
+        .copied()
+        .filter(|preset| preset.is_offered(available, twin));
+    acp_agents_of(offered)
+        .into_iter()
+        .filter(|agent| !is_known(*agent))
+        .collect()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum AcpListing {
@@ -77,6 +104,22 @@ impl ModelsMirror {
 }
 
 impl EnvironmentShell {
+    pub(super) fn list_offered_acp_models(&mut self, cx: &mut Context<Self>) {
+        let host = self.active_host();
+        let installed = self.installed_agents(cx).to_vec();
+        let twin = self.runtime.settings.offered_twin;
+        let unlisted = {
+            let model = self.runtime.view.read(cx);
+            unlisted_acp_agents(&installed, twin, |agent| {
+                model.acp.acp_listing(&host, agent).is_some()
+                    || !model.models.of(&host, AgentPreset::Acp(agent)).is_empty()
+            })
+        };
+        for agent in unlisted {
+            self.list_acp_models(agent, cx);
+        }
+    }
+
     pub(super) fn list_harness_models(&self, cx: &App) {
         for harness in AgentPreset::NATIVE {
             if self.agents(cx).native().contains(&harness) {
@@ -131,5 +174,43 @@ impl EnvironmentShell {
             self.seed_acp_chats(cx);
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fresh_chat_lists_the_offered_acp_agents_whose_models_are_not_known_yet() {
+        let id = |id: &str| {
+            id.parse::<AcpAgentId>()
+                .unwrap_or_else(|_| unreachable!("a valid id"))
+        };
+        let (antigravity, claude, gemini) =
+            (id("antigravity"), id("claude-code-acp"), id("gemini-cli"));
+        let available = [
+            AgentPreset::ClaudeCode,
+            AgentPreset::Antigravity,
+            AgentPreset::Acp(claude),
+            AgentPreset::Acp(antigravity),
+            AgentPreset::Acp(gemini),
+        ];
+        let mut both = vec![antigravity, gemini];
+        both.sort_unstable();
+        assert_eq!(
+            unlisted_acp_agents(&available, OfferedTwin::Native, |_| false),
+            both
+        );
+        assert_eq!(
+            unlisted_acp_agents(&available, OfferedTwin::Native, |agent| agent == gemini),
+            vec![antigravity]
+        );
+        let mut with_claude = vec![antigravity, claude, gemini];
+        with_claude.sort_unstable();
+        assert_eq!(
+            unlisted_acp_agents(&available, OfferedTwin::Acp, |_| false),
+            with_claude
+        );
     }
 }

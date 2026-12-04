@@ -1,5 +1,6 @@
 import type { Command } from "../../protocol/Command";
 import type { AppStore, RuntimeKey } from "../../state/store";
+import { messageOf } from "../../state/toasts";
 
 export function warn(error: unknown): void {
   console.warn(error);
@@ -16,7 +17,7 @@ export async function sendCommand(store: AppStore, runtime: RuntimeKey, command:
     return true;
   } catch (error) {
     warn(error);
-    store.notify(error instanceof Error ? error.message : String(error));
+    store.notify(messageOf(error));
     return false;
   }
 }

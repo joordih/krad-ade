@@ -37,6 +37,8 @@ pub(crate) fn output_fed_within(
 ) -> Result<Output, HostError> {
     if input.is_some() {
         command.stdin(Stdio::piped());
+    } else {
+        command.stdin(Stdio::null());
     }
     let mut child = command
         .stdout(Stdio::piped())
@@ -141,6 +143,17 @@ mod tests {
         assert_eq!(output.stdout, b"out");
         assert_eq!(output.stderr.len(), 16 * 1024);
         assert_eq!(output.status.code(), Some(4));
+        Ok(())
+    }
+
+    #[test]
+    fn a_command_without_input_gets_a_null_stdin() -> Result<(), HostError> {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", "test /dev/fd/0 -ef /dev/null"])
+            .stdin(Stdio::piped());
+        let output = output_within(command, Duration::from_secs(5), Waited::Command)?;
+        assert!(output.status.success());
         Ok(())
     }
 }

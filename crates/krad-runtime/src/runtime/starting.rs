@@ -39,7 +39,7 @@ use krad_protocol::{Problem, Seq};
 use krad_store::{ChatImages, Secrets};
 
 use super::session_events::SessionsSeen;
-use super::{Runtime, RuntimeSetup};
+use super::{antigravity, Runtime, RuntimeSetup};
 
 const THREAD_NAME: &str = "krad-runtime";
 const INPUT_CAPACITY: usize = 1024;
@@ -128,6 +128,7 @@ impl Runtime {
             bus: access.map(|access| Bus::new(access, inbox.clone())),
             events: owned.events,
             attention: Attention::default(),
+            antigravity: antigravity::Antigravity::default(),
             jobs: Jobs::new(inbox.clone()),
             health: Health::default(),
             usage: owned.usage,

@@ -26,7 +26,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     define: { __KRAD_WEB_VERSION__: JSON.stringify(packageJson.version) },
-    server: { proxy: proxied },
+    server: { proxy: proxied, fs: { allow: [".."] } },
     build: { outDir: "dist", emptyOutDir: true, sourcemap: false },
   };
 });

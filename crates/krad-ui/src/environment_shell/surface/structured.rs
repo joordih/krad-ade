@@ -25,6 +25,7 @@ use runtime_chat::RuntimeShown;
 
 const FULL_PERCENT: u64 = 100;
 const THINKING_DEFAULT: bool = true;
+
 pub(in crate::environment_shell) struct StructuredChat {
     pub(in crate::environment_shell) harness: AgentPreset,
     pub(super) session: LiveSession,
@@ -174,6 +175,3 @@ impl EnvironmentShell {
         );
     }
 }
-
-#[cfg(test)]
-mod tests;

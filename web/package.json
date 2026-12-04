@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@pierre/diffs": "1.7.2",
     "ghostty-web": "0.4.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

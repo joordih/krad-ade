@@ -7,7 +7,7 @@ use krad_domain::{EnvironmentName, LiveSession, NodeEdit, TerminalId, WorkerSpaw
 use super::terminal_lifecycle::WorkerChat;
 use super::EnvironmentShell;
 
-pub(super) use card::{spawned_worker, WorkerCard, NEEDS_YOU_LABEL};
+pub(super) use card::{worker_card_spots, WorkerCard, NEEDS_YOU_LABEL};
 pub(super) use ending::LeadEnding;
 
 impl EnvironmentShell {

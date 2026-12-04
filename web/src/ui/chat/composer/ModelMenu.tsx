@@ -1,9 +1,19 @@
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import type { AgentPreset } from "../../../protocol/AgentPreset";
-import { harnessIcon, harnessLabel, harnessTone, type HarnessSource } from "../../../state/harnesses";
+import { adaptedHarness, harnessIcon, harnessLabel, harnessTone, type HarnessSource } from "../../../state/harnesses";
 import { Icon } from "../../primitives/Icon";
 import { Floating } from "../../primitives/Menu";
-import { contextLabel, modelRows, openingHarness, railHarnesses, railStep, steppedHarness, type ModelChoice, type ModelMark } from "./models";
+import {
+  choicesForRail,
+  contextLabel,
+  modelRows,
+  openingHarness,
+  railHarnesses,
+  railStep,
+  steppedHarness,
+  type ModelChoice,
+  type ModelMark,
+} from "./models";
 
 const MODEL_TITLE = "Model";
 const SEARCH_PLACEHOLDER = "Search models";
@@ -46,6 +56,7 @@ function MarkButton({ icon, on, title, onClick }: { icon: string; on: boolean; t
 }
 
 function ModelRowButton({
+  ref,
   choice,
   highlighted,
   described,
@@ -54,6 +65,7 @@ function ModelRowButton({
   onPick,
   onMark,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   choice: ModelChoice;
   highlighted: boolean;
   described: boolean;
@@ -68,7 +80,7 @@ function ModelRowButton({
   if (highlighted) classes.push("highlighted");
   if (tall) classes.push("tall");
   return (
-    <button className={classes.join(" ")} role="menuitemradio" aria-checked={choice.current} onMouseEnter={onHover} onFocus={onHover} onClick={onPick}>
+    <button ref={ref} className={classes.join(" ")} role="menuitemradio" aria-checked={choice.current} onMouseEnter={onHover} onFocus={onHover} onClick={onPick}>
       <span className="model-text">
         <span className="model-name-line">
           <span className="model-name">{choice.label}</span>
@@ -123,17 +135,29 @@ export function ModelMenu({
   onClose: () => void;
 }) {
   const rail = railHarnesses(choices);
-  const [shown, setShown] = useState<AgentPreset>(() => openingHarness(choices) ?? harness);
+  const fallback = adaptedHarness(harness);
+  const [shown, setShown] = useState<AgentPreset>(() => openingHarness(choices) ?? fallback);
   const [query, setQuery] = useState("");
-  const rows = modelRows(choices.filter((choice) => choice.harness === shown), query);
+  const rows = modelRows(choicesForRail(choices, shown), query, (preset) => harnessLabel(settings, preset));
   const models = rows.flatMap((row) => (row.kind === "model" ? [row.choice] : []));
   const [highlighted, setHighlighted] = useState(() => Math.max(models.findIndex((choice) => choice.current), 0));
   const at = Math.min(highlighted, Math.max(models.length - 1, 0));
+  const highlightedRow = useRef<HTMLButtonElement | null>(null);
+  const keyboard = useRef(false);
+
+  useEffect(() => {
+    highlightedRow.current?.scrollIntoView?.({ block: "nearest" });
+  }, [shown, query]);
+
+  useEffect(() => {
+    if (keyboard.current) highlightedRow.current?.scrollIntoView?.({ block: "nearest" });
+  }, [at]);
 
   function show(next: AgentPreset) {
-    setShown(next);
+    const target = adaptedHarness(next);
+    setShown(target);
     setQuery("");
-    const opened = choices.filter((choice) => choice.harness === next);
+    const opened = choicesForRail(choices, target);
     setHighlighted(Math.max(opened.findIndex((choice) => choice.current), 0));
   }
 
@@ -149,6 +173,7 @@ export function ModelMenu({
     if (count === 0) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
+      keyboard.current = true;
       setHighlighted((at + (event.key === "ArrowDown" ? 1 : count - 1)) % count);
     } else if (event.key === "Enter") {
       event.preventDefault();
@@ -162,7 +187,7 @@ export function ModelMenu({
     <Floating title={MODEL_TITLE} wide={wide} onClose={onClose} placement="above-end" className="model-menu" bare>
       <div className="model-menu-body">
         <div className="model-rail">
-          {(rail.length > 0 ? rail : [harness]).map((known) => (
+          {(rail.length > 0 ? rail : [fallback]).map((known) => (
             <RailButton key={known} harness={known} settings={settings} selected={known === shown} onShow={() => show(known)} />
           ))}
         </div>
@@ -182,18 +207,23 @@ export function ModelMenu({
             />
           </label>
           <div className="model-list" role="menu" aria-label={MODEL_TITLE}>
-            {rows.map((row) => {
-              if (row.kind === "section") return <div key={`section/${row.label}`} className="model-section">{row.label}</div>;
+            {rows.map((row, rowIndex) => {
+              if (row.kind === "group") return <div key={`group/${row.harness}`} className="model-group">{row.label}</div>;
+              if (row.kind === "section") return <div key={`section/${rowIndex}/${row.label}`} className="model-section">{row.label}</div>;
               index += 1;
               const mine = index;
               return (
                 <ModelRowButton
                   key={`${row.choice.harness}/${row.choice.id}`}
+                  ref={mine === at ? highlightedRow : undefined}
                   choice={row.choice}
                   highlighted={mine === at}
                   described={described}
                   canMark={canMark}
-                  onHover={() => setHighlighted(mine)}
+                  onHover={() => {
+                    keyboard.current = false;
+                    setHighlighted(mine);
+                  }}
                   onPick={() => onPick(row.choice)}
                   onMark={(mark) => onMark(row.choice, mark)}
                 />

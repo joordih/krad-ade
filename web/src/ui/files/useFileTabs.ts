@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { FileOpening } from "../../protocol/FileOpening";
+import type { FileView } from "../../protocol/FileView";
 import {
   closeFileTab,
   fileTabsKey,
@@ -16,11 +17,11 @@ import type { SessionPlace } from "../../state/sessions";
 
 export type FileTabsOf = FileTabs & {
   key: string | undefined;
-  open: (path: string, opening: FileOpening) => void;
-  pin: (path: string) => void;
-  show: (path: string) => void;
+  open: (path: string, view: FileView, opening: FileOpening) => void;
+  pin: (id: string) => void;
+  show: (id: string) => void;
   hide: () => void;
-  close: (path: string) => void;
+  close: (id: string) => void;
 };
 
 export function useFileTabs(place: SessionPlace | undefined): FileTabsOf {
@@ -39,10 +40,10 @@ export function useFileTabs(place: SessionPlace | undefined): FileTabsOf {
   return {
     ...current,
     key,
-    open: (path, opening) => update((state) => openFileTab(state, path, opening)),
-    pin: (path) => update((state) => pinFileTab(state, path)),
-    show: (path) => update((state) => showFileTab(state, path)),
+    open: (path, view, opening) => update((state) => openFileTab(state, path, view, opening)),
+    pin: (id) => update((state) => pinFileTab(state, id)),
+    show: (id) => update((state) => showFileTab(state, id)),
     hide: () => update(hideFileTabs),
-    close: (path) => update((state) => closeFileTab(state, path)),
+    close: (id) => update((state) => closeFileTab(state, id)),
   };
 }

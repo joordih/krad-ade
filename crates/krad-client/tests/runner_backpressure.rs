@@ -49,12 +49,12 @@ fn welcomed() -> Result<(Runner, UnixStream), Box<dyn Error>> {
 }
 
 fn pong(seq: u64) -> Frame {
-    Frame::Message(Box::new(Message::Feed(Feed::Event(Event {
+    Frame::Message(Box::new(Message::Feed(Box::new(Feed::Event(Event {
         seq: Seq(seq),
         kind: EventKind::Pong {
             request: RequestId(seq),
         },
-    }))))
+    })))))
 }
 
 #[test]

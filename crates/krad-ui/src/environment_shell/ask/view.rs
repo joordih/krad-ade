@@ -207,11 +207,14 @@ fn permission_detail(
     mono: SharedString,
     pal: &Palette,
     cx: &App,
-) -> AnyElement {
+) -> Option<AnyElement> {
     if let Some(diffs) = edit_diffs(edits, &mono, pal, cx) {
-        return diffs;
+        return Some(diffs);
     }
-    div()
+    if summary.is_empty() && title.is_none() {
+        return None;
+    }
+    let detail = div()
         .id(owned_id(DETAIL_PREFIX, owner, 0))
         .max_h(px(DETAIL_MAX_H))
         .overflow_y_scroll()
@@ -231,7 +234,8 @@ fn permission_detail(
                 .text_color(rgb(pal.text_muted))
                 .child(title.to_owned())
         }))
-        .into_any_element()
+        .into_any_element();
+    Some(detail)
 }
 
 impl EnvironmentShell {
@@ -272,15 +276,17 @@ impl EnvironmentShell {
             ),
             AskKind::Plan { plan } => (
                 PLAN_QUESTION.into(),
-                div()
-                    .id(owned_id(PLAN_PREFIX, owner, 0))
-                    .max_h(px(PLAN_MAX_H))
-                    .overflow_y_scroll()
-                    .child(
-                        TextView::markdown(owned_id(PLAN_PREFIX, owner, 1), plan.clone())
-                            .selectable(true),
-                    )
-                    .into_any_element(),
+                Some(
+                    div()
+                        .id(owned_id(PLAN_PREFIX, owner, 0))
+                        .max_h(px(PLAN_MAX_H))
+                        .overflow_y_scroll()
+                        .child(
+                            TextView::markdown(owned_id(PLAN_PREFIX, owner, 1), plan.clone())
+                                .selectable(true),
+                        )
+                        .into_any_element(),
+                ),
             ),
         };
         let count = queue.waiting.len();
@@ -312,8 +318,10 @@ impl EnvironmentShell {
         Some(
             Self::ask_keys(owner, queue, tray(pal), cx)
                 .child(header)
-                .child(div().h(px(DIVIDER_H)).bg(pal.divider))
-                .child(detail)
+                .when_some(detail, |tray, detail| {
+                    tray.child(div().h(px(DIVIDER_H)).bg(pal.divider))
+                        .child(detail)
+                })
                 .children(note)
                 .into_any_element(),
         )

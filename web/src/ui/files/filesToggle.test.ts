@@ -40,5 +40,11 @@ describe("the files panel", () => {
     expect(readSideSection(storage)).toBe("explorer");
     writeSideSection(storage, "changes");
     expect(readSideSection(storage)).toBe("changes");
+    writeSideSection(storage, "search");
+    expect(readSideSection(storage)).toBe("search");
+    writeSideSection(storage, "problems");
+    expect(readSideSection(storage)).toBe("problems");
+    storage.setItem("krad-web-side-section", "unknown");
+    expect(readSideSection(storage)).toBe("explorer");
   });
 });

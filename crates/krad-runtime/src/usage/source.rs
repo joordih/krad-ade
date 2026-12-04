@@ -1,4 +1,7 @@
-use krad_chat::{read_claude_usage, read_codex_usage, read_opencode_usage, OpencodeServer, Runner};
+use krad_chat::{
+    read_antigravity_usage, read_claude_usage, read_codex_usage, read_opencode_usage,
+    OpencodeServer, Runner,
+};
 use krad_domain::{
     AgentPreset, AgentStatus, Host, PlanUsage, UsageBudget, UsageCadence, UsageFailure,
     UsageWindow, WindowSpan,
@@ -14,6 +17,7 @@ pub enum UsageSource {
     Claude(Runner, PathBuf),
     Codex(Runner, PathBuf),
     Opencode(Arc<OpencodeServer>),
+    Antigravity(Runner, PathBuf),
 }
 
 impl fmt::Debug for UsageSource {
@@ -30,6 +34,11 @@ impl fmt::Debug for UsageSource {
                 .field(cwd)
                 .finish(),
             Self::Opencode(_) => formatter.write_str("Opencode"),
+            Self::Antigravity(runner, cwd) => formatter
+                .debug_tuple("Antigravity")
+                .field(runner)
+                .field(cwd)
+                .finish(),
         }
     }
 }
@@ -38,7 +47,7 @@ impl UsageSource {
     pub(super) fn claims(&self, budget: &UsageBudget, now: Instant) -> bool {
         match self {
             Self::Claude(..) => budget.try_spend(now, UsageCadence::of(AgentPreset::ClaudeCode)),
-            Self::Codex(..) | Self::Opencode(_) => true,
+            Self::Codex(..) | Self::Opencode(_) | Self::Antigravity(..) => true,
         }
     }
 
@@ -47,6 +56,7 @@ impl UsageSource {
             Self::Claude(runner, cwd) => read_claude_usage(&runner, &cwd),
             Self::Codex(runner, cwd) => read_codex_usage(&runner, &cwd),
             Self::Opencode(server) => read_opencode_usage(&server),
+            Self::Antigravity(runner, cwd) => read_antigravity_usage(&runner, &cwd),
         }
     }
 }
@@ -110,9 +120,12 @@ mod tests {
         let claude =
             || UsageSource::Claude(Runner::Native(PathBuf::from("claude")), PathBuf::new());
         let codex = UsageSource::Codex(Runner::Native(PathBuf::from("codex")), PathBuf::new());
+        let antigravity =
+            UsageSource::Antigravity(Runner::Native(PathBuf::from("agy")), PathBuf::new());
         assert!(budget.try_spend(now, UsageCadence::of(AgentPreset::ClaudeCode)));
         assert!(!claude().claims(&budget, now));
         assert!(codex.claims(&budget, now));
+        assert!(antigravity.claims(&budget, now));
         assert!(claude().claims(&budget, now + PAST_THE_GAP));
     }
 

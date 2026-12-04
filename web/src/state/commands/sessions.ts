@@ -8,8 +8,11 @@ import type { GroupId } from "../../protocol/GroupId";
 import type { NodeCommand } from "../../protocol/NodeCommand";
 import type { Session } from "../../protocol/Session";
 import type { SessionCommand } from "../../protocol/SessionCommand";
+import type { SessionLook } from "../../protocol/SessionLook";
 import type { TerminalId } from "../../protocol/TerminalId";
 import type { TerminalNode } from "../../protocol/TerminalNode";
+import { chatHarness, isChatHarness } from "../harnesses";
+import { captureSessionChangesCommand } from "./changes";
 
 export type SessionEditCommand = { area: "session" } & SessionCommand;
 export type NodeEditCommand = { area: "node" } & NodeCommand;
@@ -29,6 +32,26 @@ export function nodeTitle(label: string, id: TerminalId): string {
   return `${label}${TITLE_SEPARATOR}${id}`;
 }
 
+export function newSessionCommand(
+  environment: EnvironmentName,
+  session: number,
+  group: GroupId | null,
+): SessionEditCommand {
+  return { area: "session", environment, edit: { verb: "open", session, group, name: "", shown: true } };
+}
+
+export function newSessionCommands(
+  environment: EnvironmentName,
+  session: number,
+  group: GroupId | null,
+): [SessionEditCommand, Command] {
+  return [newSessionCommand(environment, session, group), captureSessionChangesCommand(environment, session)];
+}
+
+export function selectSessionCommand(environment: EnvironmentName, session: number): SessionEditCommand {
+  return { area: "session", environment, edit: { verb: "select", session } };
+}
+
 export function renameSessionCommand(
   environment: EnvironmentName,
   session: number,
@@ -38,6 +61,18 @@ export function renameSessionCommand(
   return trimmed
     ? { area: "session", environment, edit: { verb: "rename", session, name: trimmed } }
     : undefined;
+}
+
+export function toggleAttentionCommand(environment: EnvironmentName, session: number): SessionEditCommand {
+  return { area: "session", environment, edit: { verb: "toggle_attention", session } };
+}
+
+export function setSessionLookCommand(
+  environment: EnvironmentName,
+  session: number,
+  look: SessionLook,
+): SessionEditCommand {
+  return { area: "session", environment, edit: { verb: "set_look", session, look } };
 }
 
 export function renameNodeCommand(
@@ -115,7 +150,8 @@ export function openChatCommand(
   newResumeId: () => string,
   harness?: AgentPreset,
 ): ChatEditCommand {
-  const chosen = harness ?? (node?.harness && node.harness !== "Shell" ? node.harness : FALLBACK_CHAT_HARNESS);
+  const resolved = node?.harness ? chatHarness(node.harness) : undefined;
+  const chosen = harness ?? (resolved && isChatHarness(resolved) ? resolved : FALLBACK_CHAT_HARNESS);
   const session: ChatOpen["session"] = node?.resume
     ? { kind: "resume", from: node.resume }
     : { kind: "start", from: newResumeId() };
@@ -129,7 +165,7 @@ export function openChatCommand(
       effort: null,
       permission_mode: null,
       mcp_servers: null,
-      acp: { mode: null, options: [] },
+      acp: { mode: null, options: [], effort: null },
       session,
       messages: [],
       notices: [],

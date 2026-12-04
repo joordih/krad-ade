@@ -29,6 +29,7 @@ mod scenarios;
 use std::io::Write as _;
 use std::process::ExitCode;
 
+#[cfg(unix)]
 type Case = (&'static str, fn() -> cloud::TestResult);
 
 #[cfg(unix)]

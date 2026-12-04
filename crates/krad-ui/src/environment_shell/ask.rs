@@ -233,6 +233,9 @@ impl EnvironmentShell {
         if let Some(structured) = self.structured_of_mut(owner) {
             structured.permission_mode = Some(mode);
         }
+        if let Some(local) = place.local().cloned() {
+            self.remember_mode(&local, owner, mode, cx);
+        }
         cx.notify();
     }
 

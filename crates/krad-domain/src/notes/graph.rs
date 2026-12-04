@@ -144,12 +144,9 @@ impl GraphLayout {
             forces[*b].1 -= fy;
         }
         let mut fastest = 0.0_f32;
-        for node in 0..count {
+        for (node, &(fx, fy)) in forces.iter().enumerate().take(count) {
             let (x, y) = self.positions[node];
-            let force = (
-                forces[node].0 - x * CENTERING,
-                forces[node].1 - y * CENTERING,
-            );
+            let force = (fx - x * CENTERING, fy - y * CENTERING);
             let velocity = &mut self.velocities[node];
             velocity.0 = (velocity.0 + force.0) * DAMPING;
             velocity.1 = (velocity.1 + force.1) * DAMPING;

@@ -219,10 +219,8 @@ impl TryFrom<TemplateFile> for SessionTemplate {
         if name.is_empty() {
             return Err(TemplateError::EmptyName);
         }
-        if let Some(harness) = file
-            .harness
-            .filter(|harness| !harness.has_structured_chat())
-        {
+        let harness = file.harness.map(AgentPreset::chat_harness);
+        if let Some(harness) = harness.filter(|harness| !harness.has_structured_chat()) {
             return Err(TemplateError::NotAChatHarness(harness));
         }
         let branch = file
@@ -234,7 +232,7 @@ impl TryFrom<TemplateFile> for SessionTemplate {
         }
         Ok(Self {
             name: name.to_owned(),
-            harness: file.harness,
+            harness,
             model: file.model,
             worktree: file.worktree,
             mcp_servers: file.mcp_servers,
@@ -325,6 +323,11 @@ mod tests {
         assert_eq!(
             parse(r#"{"format": 1, "name": "Shell", "harness": "Shell"}"#),
             Err(TemplateError::NotAChatHarness(AgentPreset::Shell))
+        );
+        assert_eq!(
+            parse(r#"{"format": 1, "name": "Gemini", "harness": "Antigravity"}"#)
+                .map(|template| template.harness),
+            Ok(Some(AgentPreset::Antigravity.chat_harness()))
         );
         assert_eq!(
             parse(r#"{"format": 1, "name": "Loop", "worktree": {"branch": "x-{{branch}}"}}"#),

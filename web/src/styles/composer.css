@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--krad-space-1-5);
+  min-width: 0;
   width: 100%;
 }
 
@@ -10,6 +11,7 @@
   display: flex;
   align-items: flex-end;
   gap: var(--krad-space-2);
+  min-width: 0;
   width: 100%;
   padding: var(--krad-space-1-5) var(--krad-space-1-5) var(--krad-space-1-5) var(--krad-space-3);
   border-radius: var(--krad-radius-xl);
@@ -23,10 +25,13 @@
 .composer-input {
   flex: 1;
   min-width: 0;
-  min-height: calc(var(--krad-line-sm) + 2 * var(--krad-space-1));
+  max-width: 100%;
+  min-height: var(--krad-web-round-button);
   max-height: var(--krad-web-composer-max-h);
   margin: 0;
-  padding: var(--krad-space-1) 0;
+  box-sizing: border-box;
+  padding-block: calc((var(--krad-web-round-button) - var(--krad-line-sm)) / 2);
+  padding-inline: 0;
   border: none;
   outline: none;
   background: none;
@@ -66,8 +71,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--krad-space-1);
+  gap: var(--krad-space-2);
+  min-width: 0;
   padding: 0 var(--krad-space-1);
+}
+.composer-primary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--krad-space-1);
+  min-width: 0;
 }
 .model-controls {
   display: flex;
@@ -271,6 +284,23 @@
   border: var(--krad-web-hairline) solid var(--krad-border);
   background: var(--krad-bg-surface);
 }
+.attached-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: calc(var(--krad-cta-sm-h) - var(--krad-space-1));
+  height: calc(var(--krad-cta-sm-h) - var(--krad-space-1));
+  border-radius: var(--krad-radius-xs);
+  overflow: hidden;
+  background: var(--krad-bg-surface);
+}
+.attached-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 
 .queued {
   display: flex;
@@ -376,6 +406,17 @@
   padding: var(--krad-space-1-5);
   overflow-y: auto;
 }
+.model-group {
+  display: flex;
+  align-items: flex-end;
+  flex: none;
+  height: var(--krad-web-section-h);
+  padding: 0 var(--krad-space-2) var(--krad-space-0-5);
+  color: var(--krad-text-muted);
+  font-size: var(--krad-text-xs);
+  line-height: var(--krad-line-xs);
+  font-weight: 600;
+}
 .model-section {
   display: flex;
   align-items: flex-end;
@@ -469,8 +510,38 @@
 }
 
 @media (max-width: 899px) {
+  .composer-field {
+    padding: var(--krad-space-2) var(--krad-space-2) var(--krad-space-2) var(--krad-space-3);
+  }
   .composer-input {
+    padding-block: calc((var(--krad-web-round-button) - var(--krad-line-base)) / 2);
     font-size: var(--krad-web-phone-text);
+    line-height: var(--krad-line-base);
+  }
+  .composer-settings {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--krad-space-0-5) var(--krad-space-1);
+    padding: 0 var(--krad-space-1);
+  }
+  .composer-primary,
+  .model-controls {
+    flex-wrap: wrap;
+    gap: var(--krad-space-1);
+    width: auto;
+    margin-left: 0;
+  }
+  .composer-account {
+    display: none;
+  }
+  .model-controls > .icon,
+  .model-controls > .usage {
+    flex: none;
+  }
+  .model-controls > .usage {
+    margin-left: auto;
   }
   .control-pill,
   .attach-button {

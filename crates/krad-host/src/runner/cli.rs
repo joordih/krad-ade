@@ -6,14 +6,12 @@ use std::path::PathBuf;
 
 use self::attach_args::{parse_attach, parse_size, resolve_program, PATH_VAR};
 use super::{
-    attach, bridge, list, resize, runner_socket, runtime_socket, stop, ATTACH_VERB, CONNECT_VERB,
-    INSTALL_ENV, RESIZE_VERB, STATUS_VERB, STOP_VERB, TOKEN_ENV,
+    attach, bridge, list, resize, runner_root, runner_socket, runtime_socket, stop, ATTACH_VERB,
+    CONNECT_VERB, INSTALL_ENV, RESIZE_VERB, STATUS_VERB, STOP_VERB, TOKEN_ENV,
 };
-use crate::layout::HostLayout;
 
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_FAILED: i32 = 1;
-const NO_HOME: &str = "the cloud runner needs HOME to find its folder";
 const NO_PAIRING: &str =
     "the cloud runner needs KRAD_ADE_CLOUD_INSTALL and KRAD_ADE_CLOUD_TOKEN in the environment";
 const NOT_ON_PATH: &str = "the program to start is not on the PATH";
@@ -36,14 +34,6 @@ pub fn run_client_verb(verb: &str, rest: &[String]) -> Option<i32> {
         Ok(code) => code,
         Err(error) => report(&error.to_string()),
     })
-}
-
-/// # Errors
-///
-/// Fails when there is no `HOME` to find the runner's folder in.
-pub fn runner_root() -> io::Result<PathBuf> {
-    let home = std::env::home_dir().ok_or_else(|| io::Error::other(NO_HOME))?;
-    Ok(HostLayout::new(&home, None).runner_dir())
 }
 
 fn socket() -> io::Result<PathBuf> {

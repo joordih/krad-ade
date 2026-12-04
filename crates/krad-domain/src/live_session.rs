@@ -22,6 +22,11 @@ pub enum LiveSession {
 
 impl LiveSession {
     #[must_use]
+    pub const fn continues_conversation(&self) -> bool {
+        matches!(self, Self::Resume(_) | Self::Cut(_))
+    }
+
+    #[must_use]
     pub const fn history(&self) -> Option<&ResumeId> {
         match self {
             Self::Start(_) => None,

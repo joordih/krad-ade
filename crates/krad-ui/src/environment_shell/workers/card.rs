@@ -3,8 +3,9 @@ use gpui_kit::{
     div, px, rgb, AnyElement, Context, ElementId, FontWeight, InteractiveElement, IntoElement,
     ParentElement, SharedString, StatefulInteractiveElement, Styled,
 };
-use krad_domain::{AgentState, EnvironmentName, TerminalId};
+use krad_domain::{AgentState, EnvironmentName, TerminalId, ToolKind};
 use krad_protocol::ChatLaunch;
+use std::collections::HashMap;
 
 use super::super::ask::WorkerAsk;
 use super::super::chat::{AnswerPart, ChatMessage};
@@ -34,10 +35,7 @@ pub(in crate::environment_shell) struct WorkerCard {
     pub(in crate::environment_shell) spent: Option<String>,
 }
 
-pub(in crate::environment_shell) fn spawned_worker<'a>(
-    command: &str,
-    cards: &'a [WorkerCard],
-) -> Option<&'a WorkerCard> {
+fn spawned_worker<'a>(command: &str, cards: &'a [WorkerCard]) -> Option<&'a WorkerCard> {
     if cards.is_empty() || !command.contains(krad_extensions::host::HOST_CLI_PROGRAM) {
         return None;
     }
@@ -49,6 +47,36 @@ pub(in crate::environment_shell) fn spawned_worker<'a>(
         let task = unescaped(card.task.trim());
         !task.is_empty() && command.contains(task.as_str())
     })
+}
+
+pub(in crate::environment_shell) fn worker_card_spots<'a>(
+    message: &ChatMessage,
+    cards: &'a [WorkerCard],
+) -> HashMap<usize, &'a WorkerCard> {
+    if cards.is_empty() {
+        return HashMap::new();
+    }
+    let mut latest: HashMap<TerminalId, (usize, &WorkerCard)> = HashMap::new();
+    for (at, part) in message.parts.iter().enumerate() {
+        let AnswerPart::Tool(call) = part else {
+            continue;
+        };
+        if call.kind != ToolKind::Shell {
+            continue;
+        }
+        let failed = call
+            .id
+            .as_ref()
+            .and_then(|tool| message.tool_outputs.get(tool))
+            .is_some_and(|output| output.failure.is_some());
+        if failed {
+            continue;
+        }
+        if let Some(card) = spawned_worker(&call.summary, cards) {
+            latest.insert(card.terminal, (at, card));
+        }
+    }
+    latest.into_values().collect()
 }
 
 fn unescaped(text: &str) -> String {
@@ -297,5 +325,55 @@ mod tests {
             shown_activity(ChatLaunch::Answered, &brief),
             latest_activity(&brief)
         );
+    }
+
+    #[test]
+    fn a_worker_shows_one_card_at_the_last_spawn_that_did_not_fail() {
+        use super::super::super::chat::fold_entry;
+        use krad_domain::{AgentPreset, ChatEntry, ChatEvent, ToolCall, ToolOutput, ToolUseId};
+
+        let spawn = r#"krad-ade-agents spawn --agent claude "Fix the login form""#;
+        let call = |step: &str| ToolCall {
+            id: Some(ToolUseId::from(step)),
+            name: "run_command".to_owned(),
+            kind: ToolKind::Shell,
+            summary: spawn.to_owned(),
+            edits: Vec::new(),
+        };
+        let output = |step: &str, exit_code| ChatEvent::ToolOutput {
+            tool: ToolUseId::from(step),
+            output: ToolOutput {
+                text: "agent bus I/O failure".to_owned(),
+                truncated: false,
+                exit_code: Some(exit_code),
+                signal: None,
+            },
+        };
+        let mut messages = Vec::new();
+        fold_entry(
+            &mut messages,
+            &ChatEntry::User {
+                text: "start a worker".to_owned(),
+                preset: AgentPreset::Antigravity,
+                model: None,
+                images: Vec::new(),
+            },
+        );
+        for event in [
+            ChatEvent::Tool(call("sandboxed")),
+            output("sandboxed", 1),
+            ChatEvent::Tool(call("denied")),
+            ChatEvent::Tool(call("ran")),
+            output("ran", 0),
+        ] {
+            fold_entry(&mut messages, &ChatEntry::Event(event));
+        }
+        let cards = [card(3, "Fix the login form")];
+        let Some(message) = messages.last() else {
+            unreachable!("the tools fold into one answer");
+        };
+        let spots = worker_card_spots(message, &cards);
+        assert_eq!(spots.len(), 1);
+        assert_eq!(spots.get(&2), Some(&&cards[0]));
     }
 }

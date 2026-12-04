@@ -207,22 +207,21 @@ pub fn create_cloud_session(
     if send(&started.runtime, Command::Cloud(create))? != Reply::Accepted {
         return Err("the cloud session was refused".into());
     }
-    match news(&started.feed, |news| {
-        matches!(news, CloudNews::Preparing { .. })
-    })? {
-        CloudNews::Preparing { runner: RUNNER } => Ok(()),
-        other => Err(format!("the cloud session did not prepare: {other:?}")),
-    }?;
-    opened_with_settled_logins(&started.feed)
-}
-
-fn opened_with_settled_logins(
-    feed: &Receiver<Feed>,
-) -> Result<(RunnerLogins, CloudOpened), Box<dyn Error>> {
+    let mut prepared = false;
     let mut settled: Option<RunnerLogins> = None;
     let mut opened: Option<CloudOpened> = None;
-    until(feed, |kind| {
+    let mut failed: Option<String> = None;
+    until(&started.feed, |kind| {
         match kind {
+            EventKind::CloudNews(CloudNews::Preparing { .. }) => prepared = true,
+            EventKind::CloudNews(
+                news @ (CloudNews::NotPrepared { .. }
+                | CloudNews::ResultFailed { .. }
+                | CloudNews::RunnerFailed { .. }),
+            ) if opened.is_none() => {
+                failed = Some(format!("the cloud session did not prepare: {news:?}"));
+                return Some(());
+            }
             EventKind::RunnerLoginsChanged(logins)
                 if logins.logins.len() == RunnerCli::ALL.len()
                     && logins
@@ -235,8 +234,11 @@ fn opened_with_settled_logins(
             EventKind::CloudSessionOpened(session) => opened = Some(session),
             _ => {}
         }
-        (settled.is_some() && opened.is_some()).then_some(())
+        (prepared && settled.is_some() && opened.is_some()).then_some(())
     })?;
+    if let Some(failed) = failed {
+        return Err(failed.into());
+    }
     match (settled, opened) {
         (Some(logins), Some(opened)) => Ok((logins, opened)),
         _ => Err(TIMED_OUT.into()),

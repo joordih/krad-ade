@@ -326,7 +326,9 @@ impl LaunchFacts<'_> {
             AgentPreset::ClaudeCode | AgentPreset::Codex | AgentPreset::Opencode => {
                 self.live_config((chat, harness, place, cloud), brief, choices)?
             }
-            AgentPreset::Acp(_) | AgentPreset::Shell => return Err(problem(name, NO_CHAT_TEXT)),
+            AgentPreset::Acp(_) | AgentPreset::Antigravity | AgentPreset::Shell => {
+                return Err(problem(name, NO_CHAT_TEXT))
+            }
         };
         let model_dropped = matches!(offered, Offered::Dropped(_));
         let notices = offered.notice().into_iter().collect();

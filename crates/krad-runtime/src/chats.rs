@@ -13,6 +13,7 @@ mod mcp_prep;
 mod mentions;
 mod moving;
 mod queue;
+mod quota;
 mod resolve;
 mod subagents_read;
 mod summary;
@@ -37,6 +38,7 @@ use crate::input::Input;
 use crate::jobs::Jobs;
 use crate::opencode::OpencodeServers;
 use crate::runtime::refused;
+use crate::usage::Usage;
 use acp::AcpChoice;
 pub(crate) use acp::AcpSecretsRead;
 use backend::ensure_live;
@@ -151,6 +153,7 @@ pub(crate) struct ChatWork<'a> {
     pub(crate) opencode: &'a mut OpencodeServers,
     pub(crate) outbox: &'a mut Vec<EventKind>,
     pub(crate) effects: &'a mut Vec<ChatEffect>,
+    pub(crate) usage: &'a Usage,
     pub(crate) facts: LaunchFacts<'a>,
 }
 
@@ -286,6 +289,7 @@ impl Chats {
             }
             ChatCommand::SignIn { method, .. } => self.sign_in(&id, method),
             ChatCommand::TrustMcp { trust, .. } => self.trust_mcp(&id, trust, work),
+            ChatCommand::CancelQuotaWait { .. } => self.cancel_quota_wait(&id),
             ChatCommand::Open { .. }
             | ChatCommand::Close { .. }
             | ChatCommand::Page { .. }

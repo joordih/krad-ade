@@ -1,16 +1,16 @@
-import { newChatCommands, nextSessionId } from "../../state/commands/sessions";
-import { environmentNamed } from "../../state/environments";
-import { defaultChatHarness } from "../../state/harnesses";
-import { newResumeId } from "../../state/ids";
+import { setSidebarDensityCommand } from "../../state/commands/settings";
 import { kraddieGroups, kraddieSessionHidden } from "../../state/kraddies";
 import { environmentNames, groupsOf, type SessionPlace } from "../../state/sessions";
 import { LOCAL, type AppState, type AppStore } from "../../state/store";
 import { Icon } from "../primitives/Icon";
-import { sendCommand, sendCommands } from "../primitives/send";
+import { sendCommand } from "../primitives/send";
+import { CloudGroupButton } from "./CloudGroupButton";
+import { startSession } from "./newSession";
 import { SessionList } from "./SessionList";
 import { SidebarHead } from "./SidebarHead";
 
 const CLOUD_GROUP = "Cloud";
+const ARCHIVE = "Archive";
 
 export function Sidebar({
   store,
@@ -20,7 +20,10 @@ export function Sidebar({
   selected,
   onSelect,
   onJump,
+  onArchive,
   attentionCount,
+  inboxOpen,
+  onInbox,
   wide,
 }: {
   store: AppStore;
@@ -30,35 +33,39 @@ export function Sidebar({
   selected: SessionPlace | undefined;
   onSelect: (selected: SessionPlace | undefined, terminal?: number) => void;
   onJump: () => void;
+  onArchive: (group: number) => void;
   attentionCount: number;
+  inboxOpen: boolean;
+  onInbox: () => void;
   wide: boolean;
 }) {
   const groups = groupsOf(state, environment);
   const kraddies = kraddieGroups(state, environment);
   const list = { store, state, selected, wide, onSelect };
+  const settings = state.views[LOCAL]?.snapshot?.settings;
+  const density = settings?.sidebar?.density ?? "normal";
+
+  function toggleDensity() {
+    if (settings) sendCommand(store, LOCAL, setSidebarDensityCommand(settings, density === "compact" ? "normal" : "compact"));
+  }
 
   function newSessionIn(group: number) {
-    const local = environmentNamed(state.views[LOCAL]?.environments, environment);
-    if (!local) return;
-    const session = nextSessionId(local.sessions);
-    const id = local.next_id;
-    sendCommand(store, LOCAL, {
-      area: "session",
-      environment,
-      edit: { verb: "open", session, group, name: "", shown: true },
-    });
-    sendCommands(store, LOCAL, newChatCommands(environment, id, group, defaultChatHarness(state.views[LOCAL]?.snapshot?.settings), newResumeId));
-    onSelect({ runtime: LOCAL, environment, session }, id);
+    startSession(store, state, environment, group, onSelect);
   }
 
   return (
-    <nav className="sidebar">
+    <nav className={`sidebar ${density}`}>
       <SidebarHead
+        store={store}
         environment={environment}
         environments={environmentNames(state)}
         onEnvironment={onEnvironment}
         attentionCount={attentionCount}
         onJump={onJump}
+        inboxOpen={inboxOpen}
+        onInbox={onInbox}
+        density={density}
+        onToggleDensity={toggleDensity}
         wide={wide}
       />
       {kraddies.length > 0 && (
@@ -84,6 +91,19 @@ export function Sidebar({
                 <Icon name="git-branch" size="sm" />
                 {group.worktree.branch}
               </span>
+            )}
+            {group && (
+              <CloudGroupButton store={store} state={state} environment={environment} group={group} wide={wide} />
+            )}
+            {group && (
+              <button
+                className="round group-archive"
+                title={ARCHIVE}
+                aria-label={`${ARCHIVE} of ${group.name}`}
+                onClick={() => onArchive(group.id)}
+              >
+                <Icon name="book-open-01" size="sm" />
+              </button>
             )}
             {group && (
               <button

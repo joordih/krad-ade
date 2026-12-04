@@ -28,14 +28,17 @@ impl EnvironmentShell {
     }
 
     pub(super) fn offered_agents(&self, cx: &App) -> Vec<AgentPreset> {
-        AgentPreset::offered(self.installed_agents(cx))
+        AgentPreset::offered(
+            self.installed_agents(cx),
+            self.runtime.settings.offered_twin,
+        )
     }
 
     pub(super) fn offered_default_harness(&self, cx: &App) -> AgentPreset {
-        self.runtime
-            .settings
-            .default_harness
-            .as_offered(self.installed_agents(cx))
+        self.runtime.settings.default_harness.as_offered(
+            self.installed_agents(cx),
+            self.runtime.settings.offered_twin,
+        )
     }
 
     pub(super) fn host_agents_known(&self, env: &EnvironmentName, cx: &App) -> bool {
@@ -144,6 +147,7 @@ impl EnvironmentShell {
         if found.place == AgentPlace::Native {
             self.ensure_opencode(cx);
             self.list_harness_models(cx);
+            self.list_offered_acp_models(cx);
             self.place_usage();
         }
         cx.notify();

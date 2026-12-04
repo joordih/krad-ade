@@ -286,14 +286,21 @@ impl EnvironmentShell {
 
     pub(super) fn default_chat_harness(&self, env: &EnvironmentName, cx: &App) -> AgentPreset {
         let available = self.agents_for(env, None, cx);
-        let chosen = self.runtime.settings.default_harness.as_offered(available);
+        let twin = self.runtime.settings.offered_twin;
+        let chosen = self
+            .runtime
+            .settings
+            .default_harness
+            .as_offered(available, twin);
         let preferred = chosen.has_structured_chat().then_some(chosen);
         preferred
             .into_iter()
             .chain(AgentPreset::chat_harnesses(
                 &self.runtime.settings.acp.all_agents(),
             ))
-            .find(|preset| self.chats_on(env, None, *preset, cx) && preset.is_offered(available))
+            .find(|preset| {
+                self.chats_on(env, None, *preset, cx) && preset.is_offered(available, twin)
+            })
             .unwrap_or(DEFAULT_CHAT_HARNESS)
     }
 

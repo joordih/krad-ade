@@ -294,7 +294,6 @@ impl EnvironmentShell {
 
 #[cfg(test)]
 mod tests {
-    use super::markers::{has_marker, marker_paths};
     use super::*;
 
     #[test]
@@ -328,6 +327,8 @@ mod tests {
     #[test]
     fn a_marker_counts_in_the_folder_or_any_folder_above_it_up_to_the_root() -> std::io::Result<()>
     {
+        use super::markers::{has_marker, marker_paths};
+
         let root = std::env::temp_dir().join(format!("krad-markers-{}", std::process::id()));
         let nested = root.join("web/src/components");
         std::fs::create_dir_all(&nested)?;

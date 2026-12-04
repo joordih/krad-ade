@@ -1,4 +1,5 @@
 pub mod acp;
+mod antigravity;
 mod checklist;
 mod cloud;
 mod codex;
@@ -12,6 +13,7 @@ mod exit;
 mod gateway;
 mod health;
 mod history;
+mod instructions;
 mod live;
 mod mention;
 mod message;
@@ -30,6 +32,12 @@ pub use acp::{
     acp_agent_env, acp_package_state, install_acp_package, install_managed_adapter,
     managed_adapter_program, managed_adapter_update_due, AcpConfig, AcpPackageError, AcpWanted,
     MissingSecret, Variables,
+};
+pub use antigravity::{
+    antigravity_conversation_in, antigravity_conversations_in, antigravity_models,
+    antigravity_subagent_file, antigravity_subagents, antigravity_transcript_file,
+    antigravity_turn_state, read_antigravity_subagent, read_antigravity_transcript,
+    read_antigravity_usage, AntigravityError, AntigravitySubagent,
 };
 pub use cloud::{stop_cloud_process, AttachRefusal, CloudRun};
 pub use codex::{codex_models, read_codex_transcript, read_codex_usage, CodexError};

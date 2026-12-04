@@ -1,5 +1,5 @@
 use krad_domain::{
-    AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpModelId, ChatEvent, ModelId, Prompt,
+    AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpModelId, ChatEvent, Effort, ModelId, Prompt,
 };
 use serde_json::{json, Value};
 
@@ -202,6 +202,7 @@ fn the_mode_and_options_chosen_before_the_session_opened_are_set_before_the_firs
                 AcpConfigValue("max".to_owned()),
             ),
         ],
+        effort: Some(Effort::Low),
     };
     let mut started = start_choosing(&fresh(), None, wanted);
     let events = open_session(
@@ -240,6 +241,35 @@ fn the_mode_and_options_chosen_before_the_session_opened_are_set_before_the_firs
     started.agent.reply(
         &effort,
         &json!({"configOptions": effort_and_mode("high", "plan")}),
+    );
+    let prompt = started.agent.expect("session/prompt");
+    assert_eq!(prompt["params"]["sessionId"], SESSION);
+}
+
+#[test]
+fn the_remembered_effort_is_set_on_the_agent_s_effort_option_when_the_session_opens() {
+    let wanted = AcpWanted {
+        effort: Some(Effort::Low),
+        ..AcpWanted::default()
+    };
+    let mut started = start_choosing(&fresh(), None, wanted);
+    let events = open_session(
+        &mut started,
+        &json!({"sessionId": SESSION, "configOptions": effort_and_mode("high", "default")}),
+    );
+    assert!(events.iter().any(|event| matches!(
+        event,
+        LiveEvent::Acp(AcpEvent::Options(options)) if options[0].current.0 == "low"
+    )));
+    order(&started, Order::Send(Prompt::from("hello")));
+    let effort = started.agent.expect("session/set_config_option");
+    assert_eq!(
+        effort["params"],
+        json!({"sessionId": SESSION, "configId": "effort", "value": "low"})
+    );
+    started.agent.reply(
+        &effort,
+        &json!({"configOptions": effort_and_mode("low", "default")}),
     );
     let prompt = started.agent.expect("session/prompt");
     assert_eq!(prompt["params"]["sessionId"], SESSION);

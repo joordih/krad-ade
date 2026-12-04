@@ -1,5 +1,7 @@
 use krad_chat::Runner;
-use krad_domain::{parse_wsl_path, AgentPreset, EnvironmentName, CHECKED_HARNESSES};
+use krad_domain::{
+    parse_wsl_path, AgentPreset, EnvironmentName, CHECKED_HARNESSES, PLAN_USAGE_HARNESSES,
+};
 use krad_host::HostLink;
 use krad_protocol::{
     AgentPlace, ErrorCode, HarnessSpot, HealthCommand, HealthPlace, ModelsCommand, OpencodeCommand,
@@ -14,11 +16,6 @@ use crate::harness_sites::{launch_program, HarnessHere, NotHere, NO_PROGRAM_TEXT
 use crate::opencode::{OpencodeInput, Reach};
 use crate::usage::{SourceState, UsagePlace, UsageSource};
 
-const USAGE_HARNESSES: [AgentPreset; 3] = [
-    AgentPreset::ClaudeCode,
-    AgentPreset::Codex,
-    AgentPreset::Opencode,
-];
 const OPENCODE_FAILED_TEXT: &str = "The opencode server did not start";
 
 type Sited = Result<(Runner, PathBuf), NotHere>;
@@ -212,7 +209,7 @@ impl Runtime {
 
     fn usage_place(&mut self, spotted: &Spotted) -> UsagePlace {
         let host = spotted.link.host();
-        let harnesses: Vec<AgentPreset> = USAGE_HARNESSES
+        let harnesses: Vec<AgentPreset> = PLAN_USAGE_HARNESSES
             .into_iter()
             .filter(|harness| {
                 self.installed_at(spotted, *harness)
@@ -236,6 +233,7 @@ impl Runtime {
             AgentPreset::Opencode => self.opencode_source(spotted, sited),
             AgentPreset::ClaudeCode => runner_source(sited, broken, UsageSource::Claude),
             AgentPreset::Codex => runner_source(sited, broken, UsageSource::Codex),
+            AgentPreset::Antigravity => runner_source(sited, broken, UsageSource::Antigravity),
             AgentPreset::Gateway | AgentPreset::Shell | AgentPreset::Acp(_) => {
                 SourceState::Waiting(UsageNote::HostNotReady)
             }

@@ -192,6 +192,8 @@ pub struct AcpAuthMethod {
 pub struct AcpWanted {
     pub mode: Option<AcpModeId>,
     pub options: Vec<(AcpConfigOptionId, AcpConfigValue)>,
+    #[serde(default)]
+    pub effort: Option<crate::Effort>,
 }
 
 #[cfg(test)]

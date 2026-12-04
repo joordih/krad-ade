@@ -119,6 +119,23 @@ mod tests {
     use super::*;
     use crate::mcp::{McpValue, McpVariable};
 
+    #[test]
+    fn every_built_in_agent_is_found_by_its_id() {
+        let settings = AcpSettings::default();
+        for built_in in built_in_acp_agents() {
+            assert_eq!(
+                settings.agent(built_in.id).map(|agent| agent.id),
+                Some(built_in.id),
+                "{}",
+                built_in.id
+            );
+        }
+        let antigravity = "antigravity"
+            .parse::<AcpAgentId>()
+            .unwrap_or_else(|_| unreachable!("a valid id"));
+        assert!(settings.agent(antigravity).is_some());
+    }
+
     fn agent(id: &str) -> AcpAgent {
         AcpAgent {
             id: id.parse().unwrap_or_else(|_| unreachable!("{id} is an id")),
@@ -164,6 +181,7 @@ mod tests {
                 "codex-acp",
                 "opencode",
                 "gemini-cli",
+                "antigravity",
                 "gemini"
             ]
         );

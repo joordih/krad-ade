@@ -13,9 +13,9 @@ const GIT_SUFFIX: &str = ".git";
 const FALLBACK_SLUG: &str = "repo";
 const NAME_SLUG_MAX: usize = 24;
 const SESSION_SLUG_MAX: usize = 32;
-const NONCE_LEN: usize = 8;
-const PROCESS_NONCE_LEN: usize = 6;
-const NONCE_FALLBACK: &str = "0";
+const SUFFIX_LEN: usize = 8;
+const PROCESS_SUFFIX_LEN: usize = 6;
+const SUFFIX_FALLBACK: &str = "0";
 const FNV_OFFSET: u32 = 0x811c_9dc5;
 const FNV_PRIME: u32 = 0x0100_0193;
 const SESSION_NAME_PREFIX: &str = "Cloud · ";
@@ -61,11 +61,11 @@ pub(crate) fn repo_slug(remote_url: &str) -> String {
     )
 }
 
-pub(crate) fn session_slug(group_name: &str, nonce: &str) -> String {
+pub(crate) fn session_slug(group_name: &str, suffix: &str) -> String {
     format!(
         "{}{SLUG_SEPARATOR}{}",
         slug_of(group_name, NAME_SLUG_MAX),
-        nonce_of(nonce, NONCE_LEN)
+        suffix_of(suffix, SUFFIX_LEN)
     )
 }
 
@@ -91,14 +91,14 @@ pub(crate) fn placement_for(
 pub fn node_process_id(
     placement: &CloudPlacement,
     terminal: TerminalId,
-    nonce: &str,
+    suffix: &str,
 ) -> Option<CloudProcessId> {
     let session = placement.worktree.file_name()?.to_string_lossy();
     let session = slug_of(&session, SESSION_SLUG_MAX);
     format!(
         "{session}{SLUG_SEPARATOR}{}{SLUG_SEPARATOR}{}",
         terminal.as_u64(),
-        nonce_of(nonce, PROCESS_NONCE_LEN)
+        suffix_of(suffix, PROCESS_SUFFIX_LEN)
     )
     .parse()
     .ok()
@@ -107,10 +107,10 @@ pub fn node_process_id(
 #[must_use]
 pub fn new_nonce() -> String {
     krad_host::new_install_id()
-        .map_or_else(|| NONCE_FALLBACK.to_owned(), |id| id.as_str().to_owned())
+        .map_or_else(|| SUFFIX_FALLBACK.to_owned(), |id| id.as_str().to_owned())
 }
 
-fn nonce_of(raw: &str, length: usize) -> String {
+fn suffix_of(raw: &str, length: usize) -> String {
     raw.chars()
         .filter(char::is_ascii_alphanumeric)
         .flat_map(char::to_lowercase)

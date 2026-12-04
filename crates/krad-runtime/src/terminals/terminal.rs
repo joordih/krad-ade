@@ -7,6 +7,7 @@ use krad_session::{
     AnsiPalette, GridSize, LiveSession, ProgramSignal, PtyInput, SharedKiller, WheelInput,
 };
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -160,6 +161,14 @@ impl Terminal {
             self.classified = Some(state);
             state
         })
+    }
+
+    pub(crate) fn state(&self) -> Option<AgentState> {
+        self.classified
+    }
+
+    pub(crate) fn cwd(&self) -> Option<PathBuf> {
+        self.session.cwd.clone().map(PathBuf::from)
     }
 
     pub(crate) fn ready(&mut self, cwd: Option<String>, killer: SharedKiller) {

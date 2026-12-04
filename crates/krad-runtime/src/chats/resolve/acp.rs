@@ -12,6 +12,7 @@ use super::{
     local_home, problem, LaunchFacts, Offered, Resolved, NO_CONFIG_FOLDER_TEXT, NO_PROGRAM_TEXT,
 };
 use crate::adapters::{kept_package, AdapterLaunch};
+use crate::launches::cli_name;
 
 const INSTALLING_TEXT: &str = "Installing";
 const INSTALLING_TAIL: &str = "for its first chat…";
@@ -41,7 +42,7 @@ fn adapter_runner(
     }
 }
 
-type EnvRunner = (Runner, PathBuf, Vec<(String, String)>);
+type EnvRunner = (Runner, PathBuf, Option<String>, Vec<(String, String)>);
 
 fn env_runner(
     (chat, agent, place): (&AgentRef, &krad_domain::AcpAgent, &ChatPlace),
@@ -50,7 +51,7 @@ fn env_runner(
 ) -> Result<EnvRunner, Unready> {
     let preset = AgentPreset::Acp(agent.id);
     let name = work.facts.settings.acp.harness_name(preset);
-    let remote = work.facts.site(chat, place)?.remote.is_some();
+    let site = work.facts.site(chat, place)?;
     let (runner, cwd) = match kept_package(agent.id, &place.link, place.root.as_deref()) {
         Some(package) => {
             let launch = work.adapters.start(agent, package, work.jobs, work.outbox);
@@ -60,13 +61,20 @@ fn env_runner(
             .facts
             .program_runner(chat, (preset, agent.program.clone()), place)?,
     };
-    let off_bus = brief.role == ChatRole::Digest || (runner.on_ssh() && !remote);
-    let bus_vars = if off_bus {
-        Vec::new()
-    } else {
-        work.facts.bus_vars(chat, place, runner.in_wsl())
+    let off_bus = runner.on_ssh() && site.remote.is_none();
+    let (system_prompt, bus_vars) = match brief.role {
+        ChatRole::Digest => (None, Vec::new()),
+        ChatRole::Agent if off_bus => (work.facts.memory(chat), Vec::new()),
+        ChatRole::Agent => (
+            work.facts.system_prompt(
+                site.role,
+                runner.in_wsl(),
+                work.facts.memory(chat).as_deref(),
+            ),
+            work.facts.bus_vars(chat, place, runner.in_wsl()),
+        ),
     };
-    Ok((runner, cwd, bus_vars))
+    Ok((runner, cwd, system_prompt, bus_vars))
 }
 
 pub(in crate::chats) fn resolve_acp(
@@ -83,16 +91,22 @@ pub(in crate::chats) fn resolve_acp(
         .acp
         .agent(agent)
         .ok_or_else(|| problem(&name, NO_PROGRAM_TEXT))?;
-    let (runner, cwd, bus_vars) = match cloud {
+    let (runner, cwd, system_prompt, bus_vars) = match cloud {
         Some(cloud) => {
             let runner = LaunchFacts::cloud_runner(cloud, agent.program.clone());
             let vars = match brief.role {
                 ChatRole::Digest => Vec::new(),
                 ChatRole::Agent => work.facts.cloud_bus_vars(chat, preset, cloud),
             };
-            (runner, cloud.site.placement.worktree.clone(), vars)
+            let prompt = work.facts.cloud_prompt(chat, brief, cloud);
+            (runner, cloud.site.placement.worktree.clone(), prompt, vars)
         }
         None => env_runner((chat, &agent, place), brief, work)?,
+    };
+    let trusted_commands = if bus_vars.is_empty() {
+        Vec::new()
+    } else {
+        vec![cli_name(runner.in_wsl()).to_owned()]
     };
     let offered = work.facts.offered(preset, place, choices);
     let config = AcpConfig {
@@ -109,6 +123,8 @@ pub(in crate::chats) fn resolve_acp(
             .model()
             .map(|model| AcpModelId(model.as_str().to_owned())),
         wanted: AcpWanted::default(),
+        system_prompt,
+        trusted_commands,
     };
     let model_dropped = matches!(offered, Offered::Dropped(_));
     Ok(Resolved {

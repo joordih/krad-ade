@@ -109,6 +109,12 @@ impl EnvironmentShell {
                     .is_some()
                     .then(|| Self::attach_control(id, cx)),
             )
+            .children(
+                chat.chat
+                    .structured()
+                    .is_some()
+                    .then(|| self.voice_control(id, cx)),
+            )
             .children(self.chat_mode_control(id, chat, cx))
             .children(
                 chat.chat

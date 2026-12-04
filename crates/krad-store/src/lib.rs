@@ -38,7 +38,9 @@ pub use cloud_runner_token::{
     delete_cloud_claude_token, find_cloud_opencode_password, write_cloud_claude_token,
     write_cloud_opencode_password,
 };
-pub use config_dir::{acp_adapters_dir, config_dir, gateway_sessions_dir, APP_NAME};
+pub use config_dir::{
+    acp_adapters_dir, config_dir, gateway_sessions_dir, voice_models_dir, APP_NAME,
+};
 pub use event_journal::{events_dir, EventJournal, JournalSend};
 pub use extension_secret::{
     delete_extension_secret, find_extension_secret, write_extension_secret,

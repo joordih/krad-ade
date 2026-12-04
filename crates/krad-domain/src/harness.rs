@@ -7,7 +7,7 @@ pub use capabilities::*;
 pub use health::*;
 pub use hooks::*;
 pub use inherited_env::INHERITED_SESSION_VARS;
-pub use stand_in::{OfferedTwin, OFFERED_TWIN};
+pub use stand_in::OfferedTwin;
 
 use crate::agent::{AgentPreset, AgentState};
 use crate::ids::ResumeId;
@@ -96,6 +96,8 @@ const CLAUDE_RESUME_FLAG: &str = "--resume";
 const CODEX_RESUME_COMMAND: &str = "resume";
 const CLAUDE_FORK_FLAG: &str = "--fork-session";
 const OPENCODE_PROMPT_FLAG: &str = "--prompt";
+const ANTIGRAVITY_PROMPT_FLAG: &str = "--prompt-interactive";
+const ANTIGRAVITY_RESUME_FLAG: &str = "--conversation";
 const OPENCODE_SERVER_FLAG: &str = "--server";
 const OPENCODE_SESSION_FLAG: &str = "--session";
 const POSIX_QUOTE_ESCAPE: &str = r"'\''";
@@ -112,6 +114,7 @@ impl AgentPreset {
         match self {
             Self::ClaudeCode | Self::Codex => PromptDelivery::Argument,
             Self::Opencode => PromptDelivery::Flag(OPENCODE_PROMPT_FLAG),
+            Self::Antigravity => PromptDelivery::Flag(ANTIGRAVITY_PROMPT_FLAG),
             Self::Shell | Self::Gateway | Self::Acp(_) => PromptDelivery::AfterStart,
         }
     }
@@ -122,7 +125,7 @@ impl AgentPreset {
             Self::ClaudeCode => claude_signal(event, tool),
             Self::Codex => (event == CODEX_TURN_COMPLETE).then_some(HookSignal::Finished),
             Self::Opencode => opencode_signal(event),
-            Self::Shell | Self::Gateway | Self::Acp(_) => None,
+            Self::Shell | Self::Antigravity | Self::Gateway | Self::Acp(_) => None,
         }
     }
 }
@@ -149,6 +152,7 @@ impl AgentPreset {
         match self {
             Self::ClaudeCode => Some(CLAUDE_RESUME_FLAG),
             Self::Codex => Some(CODEX_RESUME_COMMAND),
+            Self::Antigravity => Some(ANTIGRAVITY_RESUME_FLAG),
             Self::Shell | Self::Opencode | Self::Gateway | Self::Acp(_) => None,
         }
     }
@@ -157,7 +161,12 @@ impl AgentPreset {
     pub const fn plan_dialog_keys(self) -> Option<PlanDialogKeys> {
         match self {
             Self::ClaudeCode => Some(CLAUDE_PLAN_DIALOG),
-            Self::Shell | Self::Codex | Self::Opencode | Self::Gateway | Self::Acp(_) => None,
+            Self::Shell
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Gateway
+            | Self::Acp(_) => None,
         }
     }
 
@@ -165,7 +174,12 @@ impl AgentPreset {
     pub const fn fork_flag(self) -> Option<&'static str> {
         match self {
             Self::ClaudeCode => Some(CLAUDE_FORK_FLAG),
-            Self::Shell | Self::Codex | Self::Opencode | Self::Gateway | Self::Acp(_) => None,
+            Self::Shell
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Gateway
+            | Self::Acp(_) => None,
         }
     }
 
@@ -457,6 +471,27 @@ mod tests {
             resume_line("opencode", AgentPreset::Opencode, &id, ShellQuoting::Posix),
             "opencode"
         );
+    }
+
+    #[test]
+    fn an_antigravity_terminal_takes_its_prompt_by_flag_and_resumes_by_conversation() {
+        let parsed = "055e939b-f953".parse::<ResumeId>();
+        assert!(parsed.is_ok(), "a uuid-like id parses");
+        let Ok(id) = parsed else {
+            return;
+        };
+        let agy = AgentPreset::Antigravity;
+        assert_eq!(
+            resume_line("agy", agy, &id, ShellQuoting::Posix),
+            "agy --conversation 055e939b-f953 || agy"
+        );
+        assert_eq!(
+            launch_with_prompt("agy", agy, "fix it", ShellQuoting::Posix),
+            ("agy --prompt-interactive 'fix it'".to_owned(), None)
+        );
+        assert_eq!(agy.hook_signal("Stop", None), None);
+        assert_eq!(agy.fork_flag(), None);
+        assert_eq!(agy.plan_dialog_keys(), None);
     }
 
     #[test]

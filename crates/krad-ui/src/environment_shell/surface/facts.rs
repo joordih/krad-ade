@@ -240,6 +240,7 @@ impl EnvironmentShell {
             AgentPreset::ClaudeCode
             | AgentPreset::Codex
             | AgentPreset::Opencode
+            | AgentPreset::Antigravity
             | AgentPreset::Acp(_) => self.agents_for(env, root, cx).contains(&harness),
             AgentPreset::Shell => false,
         }
@@ -267,6 +268,7 @@ impl EnvironmentShell {
             AgentPreset::ClaudeCode
             | AgentPreset::Codex
             | AgentPreset::Opencode
+            | AgentPreset::Antigravity
             | AgentPreset::Acp(_) => self.runtime.view.read(cx).models.of(&host, harness),
             AgentPreset::Shell => &[],
         };
@@ -331,7 +333,7 @@ impl EnvironmentShell {
                         .into_iter()
                         .filter(|other| {
                             other.native_twin() != harness.native_twin()
-                                && other.is_offered(available)
+                                && other.is_offered(available, self.runtime.settings.offered_twin)
                                 && !(in_cloud && other.unavailable_in_cloud().is_some())
                                 && self.chats_on(&here, root, *other, cx)
                         })

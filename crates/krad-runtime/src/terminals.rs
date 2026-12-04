@@ -18,7 +18,7 @@ pub use watch::{TerminalWatch, WatchId};
 pub(crate) use typed::Typed;
 pub(crate) use view::Shared;
 
-use krad_domain::{ProcessRun, StateReport, TerminalMeta};
+use krad_domain::{AgentState, ProcessRun, StateReport, TerminalMeta};
 use krad_protocol::{
     AgentRef, ErrorCode, EventKind, Reply, TerminalClassified, TerminalCommand, TerminalSummary,
 };
@@ -27,6 +27,7 @@ use krad_session::{
     SpawnJob, VtEngine, DEFAULT_COLS, DEFAULT_ROWS, THREAD_IO_NAME, XTERM_PALETTE,
 };
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{channel, Receiver, SyncSender};
 use std::sync::Arc;
@@ -199,6 +200,14 @@ impl Terminals {
         self.live
             .get(terminal)
             .is_some_and(|live| live.run().is_running())
+    }
+
+    pub(crate) fn state(&self, terminal: &AgentRef) -> Option<AgentState> {
+        self.live.get(terminal).and_then(Terminal::state)
+    }
+
+    pub(crate) fn cwd(&self, terminal: &AgentRef) -> Option<PathBuf> {
+        self.live.get(terminal).and_then(Terminal::cwd)
     }
 
     pub(crate) fn close(&mut self, terminal: &AgentRef) -> bool {

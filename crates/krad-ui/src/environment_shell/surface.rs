@@ -23,6 +23,7 @@ mod origin;
 mod place;
 mod prose_views;
 mod queued;
+mod quota_wait;
 mod shown_images;
 mod status_line;
 mod structured;
@@ -325,6 +326,8 @@ impl EnvironmentShell {
     ) {
         if let SurfaceCommand::Effort(effort) = command {
             if self.choose_acp_effort(id, effort, cx) {
+                let env = self.active.clone();
+                self.remember_choice(&env, id, &command, cx);
                 return;
             }
         }

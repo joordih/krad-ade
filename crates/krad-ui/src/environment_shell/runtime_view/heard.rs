@@ -198,7 +198,8 @@ impl EnvironmentShell {
             EventKind::AgentHooked(heard) => self.hook_heard(heard),
             EventKind::ModelListFailed { error, .. } => self.model_list_failed(&error, cx),
             EventKind::AcpOffers(offers) => self.acp_offers_heard(&offers, cx),
-            EventKind::OpencodeTerminalState { terminal, .. } => {
+            EventKind::OpencodeTerminalState { terminal, .. }
+            | EventKind::AntigravityTurnState { terminal, .. } => {
                 self.mark_terminal_hooked(&terminal.environment, terminal.terminal);
             }
             gateway

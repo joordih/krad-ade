@@ -8,6 +8,7 @@ import type { ModelOffer } from "../../../protocol/ModelOffer";
 import type { ModelPreferences } from "../../../protocol/ModelPreferences";
 import type { ModelSource } from "../../../protocol/ModelSource";
 import { sameHost } from "../../../state/git";
+import { adaptedHarness, isAcpHarness } from "../../../state/harnesses";
 
 export type ModelChoice = {
   id: string;
@@ -32,6 +33,7 @@ export type ModelFacts = {
   efforts: Effort[];
   defaultEffort: Effort | null;
   offersEffort: boolean;
+  thinking: boolean | null;
   account: string | null;
   contextPercent: number | undefined;
   contextWindow: number | null;
@@ -45,7 +47,10 @@ export type ModelSourceInput = {
   preferences: ModelPreferences | undefined;
 };
 
-export type ModelRow = { kind: "section"; label: string } | { kind: "model"; choice: ModelChoice };
+export type ModelRow =
+  | { kind: "group"; harness: AgentPreset; label: string }
+  | { kind: "section"; label: string }
+  | { kind: "model"; choice: ModelChoice };
 
 export const CLAUDE_EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
 const MODEL_FALLBACK = "Model";
@@ -126,6 +131,7 @@ export function modelFacts(state: ChatState | undefined, source: ModelSourceInpu
     efforts: shown ? shown.efforts : [...harnessEfforts(harness)],
     defaultEffort: shown?.default_effort ?? null,
     offersEffort: harnessEfforts(harness).length > 0 || offers.some((offer) => offer.efforts.length > 0),
+    thinking: shown?.thinking_off ? true : null,
     account: state?.account ?? null,
     contextPercent: contextPercent(state),
     contextWindow: state?.context.window ?? null,
@@ -151,11 +157,16 @@ export function otherHarnessChoices(
 }
 
 export function railHarnesses(choices: readonly ModelChoice[]): AgentPreset[] {
-  return [...new Set(choices.map((choice) => choice.harness))];
+  return [...new Set(choices.map((choice) => adaptedHarness(choice.harness)))];
 }
 
 export function openingHarness(choices: readonly ModelChoice[]): AgentPreset | undefined {
-  return (choices.find((choice) => choice.current) ?? choices[0])?.harness;
+  const picked = (choices.find((choice) => choice.current) ?? choices[0])?.harness;
+  return picked ? adaptedHarness(picked) : undefined;
+}
+
+export function choicesForRail(choices: readonly ModelChoice[], railHarness: AgentPreset): ModelChoice[] {
+  return choices.filter((choice) => adaptedHarness(choice.harness) === railHarness);
 }
 
 const RAIL_KEYS: Record<string, boolean> = { ArrowRight: true, ArrowLeft: false };
@@ -196,25 +207,42 @@ function matches(choice: ModelChoice, query: string): boolean {
   return [choice.label, choice.description ?? "", choice.id].some((text) => text.toLowerCase().includes(query));
 }
 
-export function modelRows(choices: readonly ModelChoice[], query: string): ModelRow[] {
+export function modelRows(
+  choices: readonly ModelChoice[],
+  query: string,
+  groupLabel: (harness: AgentPreset) => string = (harness) => harness,
+): ModelRow[] {
   const wanted = query.trim().toLowerCase();
+  const groupOrder = new Map<AgentPreset, number>();
+  for (const choice of choices) {
+    if (!groupOrder.has(choice.harness)) groupOrder.set(choice.harness, groupOrder.size);
+  }
   const shown = choices
     .map((choice, index) => ({ choice, index }))
     .filter(({ choice }) => !wanted || matches(choice, wanted))
     .sort(
       (left, right) =>
+        Number(isAcpHarness(left.choice.harness)) - Number(isAcpHarness(right.choice.harness)) ||
+        (groupOrder.get(left.choice.harness) ?? 0) - (groupOrder.get(right.choice.harness) ?? 0) ||
         Number(!left.choice.favorite) - Number(!right.choice.favorite) ||
         rankOf(left.choice.section) - rankOf(right.choice.section) ||
         left.index - right.index,
     )
     .map(({ choice }) => choice);
+  const headed = shown.length > 0 && shown.some((choice) => choice.harness !== shown[0]?.harness);
   const rows: ModelRow[] = [];
-  let previous: string | undefined;
+  let previousGroup: AgentPreset | undefined;
+  let previousShelf: string | undefined;
   for (const choice of shown) {
+    if (headed && choice.harness !== previousGroup) {
+      rows.push({ kind: "group", harness: choice.harness, label: groupLabel(choice.harness) });
+      previousGroup = choice.harness;
+      previousShelf = undefined;
+    }
     const shelf = shelfOf(choice);
-    const label = shelf.label ?? (previous === undefined ? undefined : MODELS_LABEL);
-    if (shelf.key !== previous && label) rows.push({ kind: "section", label });
-    previous = shelf.key;
+    const label = shelf.label ?? (previousShelf === undefined ? undefined : MODELS_LABEL);
+    if (shelf.key !== previousShelf && label) rows.push({ kind: "section", label });
+    previousShelf = shelf.key;
     rows.push({ kind: "model", choice });
   }
   return rows;

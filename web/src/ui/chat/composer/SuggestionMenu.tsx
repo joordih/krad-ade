@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Icon } from "../../primitives/Icon";
 import { entryLabels } from "./suggestions";
 import type { Suggested, Suggestion } from "./useSuggestions";
@@ -15,6 +16,12 @@ function labelsOf(row: Suggestion): { icon: string; name: string; detail: string
 export function SuggestionMenu({ suggested, onPick, onHover }: { suggested: Suggested; onPick: (row: Suggestion) => void; onHover: (index: number) => void }) {
   const { rows, trigger, selected } = suggested;
   const empty = trigger.kind === "mention" ? NO_FILES : NO_SKILLS;
+  const option = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    option.current?.scrollIntoView?.({ block: "nearest" });
+  }, [rows, selected]);
+
   return (
     <div className="suggestions" role="listbox">
       {rows === undefined && <div className="suggestion-note">{LOADING}</div>}
@@ -24,6 +31,7 @@ export function SuggestionMenu({ suggested, onPick, onHover }: { suggested: Sugg
         return (
           <button
             key={`${name}/${detail}`}
+            ref={index === selected ? option : undefined}
             className={index === selected ? "suggestion selected" : "suggestion"}
             role="option"
             aria-selected={index === selected}

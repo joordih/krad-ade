@@ -82,15 +82,19 @@ fn a_paired_browser_uploads_a_file_into_a_folder_of_the_environment() -> TestRes
             body.len()
         )
     };
+    let assert_status = |response: &str, expected: &str| {
+        let single_line = response.replace(['\r', '\n'], " ");
+        assert!(response.starts_with(expected), "{single_line}");
+    };
     let origin = format!("http://{address}");
     let refused = http(address, &head("theme=dark", &origin), body)?;
-    assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
+    assert_status(&refused, "HTTP/1.1 403");
     let cross = http(address, &head(&cookie, "http://evil.example"), body)?;
-    assert!(cross.starts_with("HTTP/1.1 403"), "{cross}");
+    assert_status(&cross, "HTTP/1.1 403");
     let answer = http(address, &head(&cookie, &origin), body)?;
-    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert_status(&answer, "HTTP/1.1 200");
     assert_eq!(std::fs::read(files.join("logo one.png"))?, body);
     let again = http(address, &head(&cookie, &origin), body)?;
-    assert!(again.starts_with("HTTP/1.1 400"), "{again}");
+    assert_status(&again, "HTTP/1.1 400");
     Ok(())
 }

@@ -90,6 +90,14 @@
   background: var(--krad-web-brand-claude);
   color: var(--krad-on-accent);
 }
+.tab-badge.gemini {
+  background: var(--krad-web-brand-gemini);
+  color: var(--krad-on-accent);
+}
+.tab-badge.antigravity {
+  background: var(--krad-web-brand-antigravity);
+  color: var(--krad-on-accent);
+}
 .tab-badge.strong {
   background: var(--krad-text-strong);
   color: var(--krad-bg-surface);
@@ -181,5 +189,46 @@
   }
   .tab-rename-input {
     font-size: var(--krad-web-phone-text);
+  }
+}
+
+.tab-wrap.dragging {
+  opacity: var(--krad-web-unavailable);
+}
+.tab-wrap.drop-before::before,
+.tab-wrap.drop-after::after {
+  content: "";
+  position: absolute;
+  top: var(--krad-space-1);
+  bottom: var(--krad-space-1);
+  width: var(--krad-web-pane-line);
+  border-radius: var(--krad-radius-xs);
+  background: var(--krad-accent);
+  pointer-events: none;
+}
+.tab-wrap.drop-before::before {
+  left: calc(-1 * var(--krad-space-0-5));
+}
+.tab-wrap.drop-after::after {
+  right: calc(-1 * var(--krad-space-0-5));
+}
+.tab-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--krad-space-0-5);
+}
+.tab-action {
+  background: none;
+  color: var(--krad-text-muted);
+}
+.tab-action:hover {
+  background: var(--krad-bg-hover);
+  color: var(--krad-text-strong);
+}
+@media (max-width: 899px) {
+  .tab-action {
+    width: var(--krad-icon-button);
+    height: var(--krad-icon-button);
   }
 }

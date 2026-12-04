@@ -3,13 +3,18 @@ import type { AttentionKind } from "../protocol/AttentionKind";
 import type { AttentionNotice } from "../protocol/AttentionNotice";
 import type { AttentionWaiting } from "../protocol/AttentionWaiting";
 import {
+  ATTENTION_HISTORY_LIMIT,
   attentionCleared,
   attentionFromSnapshot,
   attentionLeft,
   attentionRaised,
   countIn,
   EMPTY_ATTENTION,
+  inboxHistory,
+  inboxWaiting,
+  INBOX_FILTERS,
   nextSpot,
+  relativeAge,
   spotsOf,
   type Attention,
 } from "./attention";
@@ -24,6 +29,16 @@ function notice(terminal: number, kind: AttentionKind, minute: number): Attentio
 function waiting(terminal: number, kind: AttentionKind, minute: number): AttentionWaiting {
   return { target: target(terminal), kind, since: at(minute) };
 }
+
+const environment = {
+  name: "main",
+  nodes: [
+    { id: 1, title: "First agent" },
+    { id: 2, title: "Second agent" },
+  ],
+};
+
+const now = Date.parse(at(30));
 
 describe("attention state", () => {
   it("replaces a raised target in the queue and keeps the newest history first", () => {
@@ -80,5 +95,70 @@ describe("attention state", () => {
     expect(nextSpot(spots, { environment: "main", terminal: 1 })?.target.terminal).toBe(2);
     expect(nextSpot(spots, { environment: "main", terminal: 2 })?.target.terminal).toBe(1);
     expect(nextSpot([])).toBeUndefined();
+  });
+
+  it("keeps at most a hundred history entries", () => {
+    let attention = EMPTY_ATTENTION;
+    for (let index = 0; index < ATTENTION_HISTORY_LIMIT + 5; index += 1) {
+      attention = attentionRaised(attention, notice(index, "finished", index % 60));
+    }
+    expect(attention.history).toHaveLength(ATTENTION_HISTORY_LIMIT);
+  });
+});
+
+describe("the attention inbox", () => {
+  it("filters waiting rows by kind and orders them like the desktop queue", () => {
+    const views = {
+      local: {
+        attention: {
+          ...EMPTY_ATTENTION,
+          waiting: [
+            waiting(1, "finished", 1),
+            waiting(2, "ask", 2),
+            { ...waiting(1, "permission", 3), target: { environment: "main", terminal: 1 } },
+          ],
+        },
+        environments: [environment],
+      },
+    };
+    expect(inboxWaiting(views, "all").map((row) => [row.kind, row.title])).toEqual([
+      ["permission", "First agent"],
+      ["ask", "Second agent"],
+      ["finished", "First agent"],
+    ]);
+    expect(inboxWaiting(views, "permission").map((row) => row.target.terminal)).toEqual([1]);
+    expect(inboxWaiting(views, "error")).toEqual([]);
+  });
+
+  it("merges history from local and relayed runtimes newest first", () => {
+    const views = {
+      local: { attention: { ...EMPTY_ATTENTION, history: [notice(1, "ask", 4), notice(2, "finished", 2)] } },
+      "runner:1": { attention: { ...EMPTY_ATTENTION, history: [notice(3, "error", 3)] } },
+    };
+    expect(inboxHistory(views, "all").map((row) => [row.runtime, row.target.terminal])).toEqual([
+      ["local", 1],
+      ["runner:1", 3],
+      ["local", 2],
+    ]);
+    expect(inboxHistory(views, "error").map((row) => row.target.terminal)).toEqual([3]);
+  });
+
+  it("offers the desktop's five filters", () => {
+    expect(INBOX_FILTERS.map((filter) => filter.label)).toEqual([
+      "All",
+      "Finished",
+      "Asks",
+      "Permissions",
+      "Errors",
+    ]);
+  });
+
+  it("writes ages the way the desktop tally does", () => {
+    expect(relativeAge("2026-11-16T10:29:30Z", now)).toBe("now");
+    expect(relativeAge(at(20), now)).toBe("10m");
+    expect(relativeAge(at(0), now)).toBe("30m");
+    expect(relativeAge("2026-11-16T08:30:00Z", now)).toBe("2h");
+    expect(relativeAge("2026-11-14T10:30:00Z", now)).toBe("2d");
+    expect(relativeAge("not a date", now).endsWith("d")).toBe(true);
   });
 });

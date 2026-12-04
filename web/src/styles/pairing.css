@@ -1,3 +1,14 @@
+.pairing-screen {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  display: flex;
+  padding: var(--krad-window-inset);
+  padding-top: max(var(--krad-window-inset), env(safe-area-inset-top));
+  padding-bottom: max(var(--krad-window-inset), env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+
 .pairing {
   margin: auto;
   width: min(var(--krad-web-pairing-w), 100%);
@@ -6,28 +17,166 @@
   gap: var(--krad-space-3);
   padding: var(--krad-space-6);
   background: var(--krad-bg-surface);
+  border: var(--krad-web-hairline) solid var(--krad-border);
   border-radius: var(--krad-radius-xl);
   box-shadow: var(--krad-shadow-floating);
 }
+
+.pairing-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--krad-space-3);
+}
+
+.pairing-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--krad-space-1);
+}
+
 .pairing-title {
+  margin: 0;
   color: var(--krad-text-strong);
   font-size: var(--krad-text-lg);
+  line-height: var(--krad-line-lg);
+  font-weight: 600;
 }
+
 .pairing-hint {
+  margin: 0;
   color: var(--krad-text-muted);
+  font-size: var(--krad-text-sm);
+  line-height: var(--krad-line-sm);
 }
-.pairing input {
+
+.pairing-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--krad-space-1);
+}
+
+.pairing-detail {
+  margin: 0;
+  color: var(--krad-text-muted);
+  font-size: var(--krad-text-xs);
+  line-height: var(--krad-line-xs);
+  overflow-wrap: anywhere;
+}
+
+.pairing-detail.broken {
+  color: var(--krad-error);
+}
+
+.pairing-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--krad-space-1);
+}
+
+.pairing-label {
+  color: var(--krad-text-muted);
+  font-size: var(--krad-text-xs);
+  line-height: var(--krad-line-xs);
+}
+
+.pairing-code {
   height: var(--krad-input-h);
   border-radius: var(--krad-radius-sm);
   border: var(--krad-web-hairline) solid var(--krad-border);
   background: var(--krad-bg-panel);
+  color: var(--krad-text-strong);
   padding: 0 var(--krad-space-3);
+  font-family: var(--krad-mono);
   letter-spacing: var(--krad-web-code-letters);
   text-transform: uppercase;
 }
 
+.pairing-code:focus-visible {
+  outline: none;
+  border-color: var(--krad-accent);
+  box-shadow: 0 0 0 var(--krad-web-hairline) var(--krad-accent);
+}
+
+.pairing-code[aria-invalid="true"] {
+  border-color: var(--krad-error);
+}
+
+.pairing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--krad-space-2);
+}
+
+.pairing-submit {
+  flex: 1 1 auto;
+}
+
+.pairing-code-hint {
+  margin: 0;
+  color: var(--krad-text-muted);
+  font-size: var(--krad-text-xs);
+  line-height: var(--krad-line-xs);
+}
+
+.pairing-note {
+  margin: 0;
+  color: var(--krad-text-muted);
+  font-size: var(--krad-text-xs);
+  line-height: var(--krad-line-xs);
+}
+
+.pairing-access {
+  display: flex;
+  flex-direction: column;
+  gap: var(--krad-space-2);
+  padding-top: var(--krad-space-3);
+  border-top: var(--krad-web-hairline) solid var(--krad-border);
+}
+
+.pairing-access-title {
+  margin: 0;
+  color: var(--krad-text-default);
+  font-size: var(--krad-text-sm);
+  line-height: var(--krad-line-sm);
+  font-weight: 600;
+}
+
+.pairing-access-detail {
+  margin: 0;
+  color: var(--krad-text-muted);
+  font-size: var(--krad-text-xs);
+  line-height: var(--krad-line-xs);
+}
+
+.pairing-access-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--krad-space-1);
+}
+
+.pairing-chip {
+  padding: var(--krad-space-0-5) var(--krad-space-2);
+  border: var(--krad-web-hairline) solid var(--krad-border);
+  border-radius: var(--krad-radius-sm);
+  background: var(--krad-bg-panel);
+  color: var(--krad-text-muted);
+  font-size: var(--krad-text-xs);
+  line-height: var(--krad-line-xs);
+}
+
 @media (max-width: 899px) {
-  .pairing input {
+  .pairing-screen {
+    padding: var(--krad-space-3);
+    padding-top: max(var(--krad-space-3), env(safe-area-inset-top));
+    padding-bottom: max(var(--krad-space-3), env(safe-area-inset-bottom));
+  }
+  .pairing {
+    padding: var(--krad-space-5);
+  }
+  .pairing-code {
     font-size: var(--krad-web-phone-text);
   }
 }

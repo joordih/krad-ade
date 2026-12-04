@@ -13,7 +13,7 @@ import type { Welcome } from "../protocol/Welcome";
 import { decodeFrame, encodeMessage, type TerminalBytes } from "./frames";
 
 export const PROTOCOL_VERSION = 1;
-export const PROTOCOL_REVISION = 8;
+export const PROTOCOL_REVISION = 9;
 export const RUNTIME_PATH = "/runtime";
 const FIRST_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;

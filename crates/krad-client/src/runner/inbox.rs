@@ -221,7 +221,7 @@ fn take(message: Message, waiting: &Waiting) {
             }
         }
         Message::Feed(feed) => {
-            waiting.hand_feed(feed);
+            waiting.hand_feed(*feed);
         }
         Message::Delegated(delegated) => {
             let refused = waiting

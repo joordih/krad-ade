@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["sdk/rust"]
 
 [workspace.package]
-version = "0.4.1"
+version = "0.4.4"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/joordih/krad-ade"
@@ -13,6 +13,7 @@ repository = "https://github.com/joordih/krad-ade"
 base64 = "0.22"
 block2 = "0.6"
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+cpal = "0.18"
 futures = "0.3"
 globset = "0.4"
 grep-matcher = "0.1"
@@ -138,6 +139,7 @@ ureq = { version = "3.5", default-features = false, features = [
   "json",
   "rustls",
 ] }
+whisper-rs = { version = "0.16", features = ["tracing_backend"] }
 krad-agents = { path = "crates/krad-agents" }
 krad-chat = { path = "crates/krad-chat" }
 krad-client = { path = "crates/krad-client" }
@@ -161,6 +163,10 @@ krad-store = { path = "crates/krad-store" }
 krad-ui = { path = "crates/krad-ui" }
 krad-web-listener = { path = "crates/krad-web-listener" }
 krad-update = { path = "crates/krad-update" }
+krad-voice = { path = "crates/krad-voice" }
+
+[patch.crates-io]
+whisper-rs-sys = { git = "https://github.com/raloonsoc/whisper-rs", rev = "00e0c77ae9a34e9c7adc030b682b6d7cdc67a4b6" }
 
 [profile.dev.package]
 gpui-pre = { opt-level = 3 }
@@ -171,3 +177,4 @@ gpui-pre-macros = { opt-level = 3 }
 gpui-pre-platform = { opt-level = 3 }
 rustybuzz = { opt-level = 3 }
 taffy = { opt-level = 3 }
+whisper-rs-sys = { opt-level = 3 }

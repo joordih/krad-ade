@@ -135,7 +135,7 @@ impl Outbox {
 
 async fn forward_feed(mut feed: impl FeedStream<Item = Feed> + Unpin, outbox: &Outbox) {
     while let Some(feed) = feed.next().await {
-        if !outbox.stream(Message::Feed(feed)) {
+        if !outbox.stream(Message::Feed(Box::new(feed))) {
             return;
         }
     }

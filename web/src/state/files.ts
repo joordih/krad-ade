@@ -24,6 +24,13 @@ export function listingOf(listings: FolderListings, environment: string, dir: st
   return listings[folderKey(environment, dir)];
 }
 
+export function listedFolders(listings: FolderListings, environment: string): string[] {
+  const prefix = `${environment}${SEPARATOR}`;
+  return Object.keys(listings)
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => key.slice(prefix.length));
+}
+
 export function applyFolderChanged(listings: FolderListings, event: FolderChanged): FolderListings {
   return withListing(listings, event.environment, event.dir, event.entries);
 }
@@ -34,4 +41,13 @@ export function withFileDiagnostics(diagnostics: FileDiagnosticMap, event: FileD
 
 export function diagnosticsOf(diagnostics: FileDiagnosticMap, environment: string, path: string): CodeDiagnostic[] {
   return diagnostics[diagnosticsKey(environment, path)] ?? [];
+}
+
+export type EnvironmentDiagnostics = { path: string; diagnostics: CodeDiagnostic[] };
+
+export function environmentDiagnostics(diagnostics: FileDiagnosticMap, environment: string): EnvironmentDiagnostics[] {
+  const prefix = `${environment}${SEPARATOR}`;
+  return Object.keys(diagnostics)
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => ({ path: key.slice(prefix.length), diagnostics: diagnostics[key] ?? [] }));
 }

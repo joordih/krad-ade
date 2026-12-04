@@ -69,7 +69,7 @@ fn follow(
                 Some(Frame::Message(message)) => match *message {
                     Message::Welcome(_) => send(&mut output, Message::Subscribe { since: None })?,
                     Message::Feed(feed) => {
-                        if !pass_on(sender, watcher.take(feed)) {
+                        if !pass_on(sender, watcher.take(*feed)) {
                             return Ok(());
                         }
                     }

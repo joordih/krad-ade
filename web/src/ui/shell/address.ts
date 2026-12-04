@@ -4,6 +4,15 @@ const SESSION_FRAGMENT = "#s=";
 const PAIR_FRAGMENT = "#pair=";
 const PLACE_SEPARATOR = "|";
 
+export const SESSION_STATE = { krad: "session" } as const;
+
+export type SessionHistoryState = typeof SESSION_STATE;
+
+export function isSessionState(state: unknown): state is SessionHistoryState {
+  if (typeof state !== "object" || state === null || !("krad" in state)) return false;
+  return state.krad === SESSION_STATE.krad;
+}
+
 export function placeFromHash(hash: string): SessionPlace | undefined {
   if (!hash.startsWith(SESSION_FRAGMENT)) return undefined;
   const [runtime, environment, session] = decodeURIComponent(hash.slice(SESSION_FRAGMENT.length)).split(PLACE_SEPARATOR);

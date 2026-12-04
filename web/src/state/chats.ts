@@ -1,5 +1,6 @@
 import type { AgentRef } from "../protocol/AgentRef";
 import type { ChatAsk } from "../protocol/ChatAsk";
+import type { ChatImage } from "../protocol/ChatImage";
 import type { ChatMessage } from "../protocol/ChatMessage";
 import type { ChatState } from "../protocol/ChatState";
 import type { ChatSummary } from "../protocol/ChatSummary";
@@ -13,6 +14,7 @@ export type ChatView = {
   from: number;
   messages: ChatMessage[];
   asks: ChatAsk[];
+  attached: ChatImage[];
 };
 
 export type Chats = Record<ChatKey, ChatView>;
@@ -25,7 +27,14 @@ export function chatsFromSummaries(summaries: readonly ChatSummary[]): Chats {
   return Object.fromEntries(
     summaries.map((summary) => [
       chatKey(summary.tail.chat),
-      { chat: summary.tail.chat, state: summary.state, from: summary.tail.from, messages: summary.tail.messages, asks: summary.asks },
+      {
+        chat: summary.tail.chat,
+        state: summary.state,
+        from: summary.tail.from,
+        messages: summary.tail.messages,
+        asks: summary.asks,
+        attached: [],
+      },
     ]),
   );
 }
@@ -36,7 +45,7 @@ export function harnessSwitchable(runtime: RuntimeKey, chat: Pick<ChatView, "sta
 
 export function withChat(chats: Chats, chat: AgentRef, change: (known: ChatView) => ChatView): Chats {
   const key = chatKey(chat);
-  const known = chats[key] ?? { chat, state: undefined, from: 0, messages: [], asks: [] };
+  const known = chats[key] ?? { chat, state: undefined, from: 0, messages: [], asks: [], attached: [] };
   return { ...chats, [key]: change(known) };
 }
 
@@ -79,6 +88,14 @@ export function withAsk(chat: ChatView, ask: ChatAsk): ChatView {
 
 export function withoutAsk(chat: ChatView, ask: number): ChatView {
   return { ...chat, asks: chat.asks.filter((known) => known.ask !== ask) };
+}
+
+export function attachImage(chat: ChatView, image: ChatImage): ChatView {
+  return chat.attached.some((known) => known.path === image.path) ? chat : { ...chat, attached: [...chat.attached, image] };
+}
+
+export function clearImages(chat: ChatView): ChatView {
+  return chat.attached.length === 0 ? chat : { ...chat, attached: [] };
 }
 
 export function withEarlier(chat: ChatView, from: number, messages: ChatMessage[]): ChatView {

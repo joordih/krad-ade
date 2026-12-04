@@ -49,15 +49,56 @@ export async function forgetPairing(): Promise<void> {
   if (!response.ok) throw await failed(response);
 }
 
-export async function upload(environment: string, dir: string, file: File): Promise<string> {
+const OK_STATUS_MIN = 200;
+const OK_STATUS_MAX = 300;
+
+function parsedBody(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function errorText(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const error = (body as { error?: unknown }).error;
+  return typeof error === "string" ? error : undefined;
+}
+
+export function upload(
+  environment: string,
+  dir: string,
+  file: File,
+  onProgress?: (sent: number, total: number) => void,
+): Promise<string> {
   const query = new URLSearchParams({ environment, dir, name: file.name });
-  const response = await fetch(`${UPLOAD_PATH}?${query.toString()}`, {
-    method: "POST",
-    body: file,
-    credentials: "same-origin",
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", `${UPLOAD_PATH}?${query.toString()}`);
+    request.withCredentials = true;
+    request.responseType = "text";
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(event.loaded, event.total);
+    };
+    request.onload = () => {
+      const body = parsedBody(request.responseText);
+      if (request.status >= OK_STATUS_MIN && request.status < OK_STATUS_MAX) {
+        const path = (body as { path?: unknown } | undefined)?.path;
+        if (typeof path === "string") {
+          resolve(path);
+          return;
+        }
+        reject(new HttpError(request.status, "The upload response did not include a path."));
+        return;
+      }
+      reject(new HttpError(request.status, errorText(body) ?? request.statusText));
+    };
+    request.onerror = () => reject(new HttpError(0, "The upload could not be sent."));
+    request.onabort = () => reject(new HttpError(0, "The upload was cancelled."));
+    request.ontimeout = () => reject(new HttpError(0, "The upload timed out."));
+    request.send(file);
   });
-  if (!response.ok) throw await failed(response);
-  return ((await response.json()) as { path: string }).path;
 }
 
 export function reloadTheme(document: Document = window.document): void {

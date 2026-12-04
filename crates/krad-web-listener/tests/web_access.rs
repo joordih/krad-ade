@@ -135,6 +135,11 @@ fn cookie_of(answer: &str) -> Result<String, Box<dyn Error>> {
     Ok(value.to_owned())
 }
 
+fn assert_status(response: &str, expected: &str) {
+    let single_line = response.replace(['\r', '\n'], " ");
+    assert!(response.starts_with(expected), "{single_line}");
+}
+
 #[test]
 fn the_page_is_served_with_its_security_headers() -> TestResult {
     let served = served("page")?;
@@ -142,12 +147,12 @@ fn the_page_is_served_with_its_security_headers() -> TestResult {
         "GET / HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
         served.address
     ))?;
-    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert_status(&answer, "HTTP/1.1 200");
     assert!(answer.contains("Content-Security-Policy: default-src 'self'"));
     assert!(answer.contains("<title>Krad Web</title>"));
     let rebound =
         served.http("GET / HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n")?;
-    assert!(rebound.starts_with("HTTP/1.1 403"), "{rebound}");
+    assert_status(&rebound, "HTTP/1.1 403");
     Ok(())
 }
 
@@ -158,7 +163,7 @@ fn the_theme_is_served_as_css_from_the_runtime_settings() -> TestResult {
         "GET /theme.css HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
         served.address
     ))?;
-    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert_status(&answer, "HTTP/1.1 200");
     assert!(answer.contains("Content-Type: text/css"));
     assert!(answer.contains("--krad-accent: #"));
     assert!(answer.contains("--krad-text-sm: 13px;"));
@@ -210,14 +215,14 @@ fn a_browser_pairs_with_a_code_and_follows_the_runtime_through_its_cookie() -> T
         served.address,
         body.len()
     ))?;
-    assert!(cross.starts_with("HTTP/1.1 403"), "{cross}");
+    assert_status(&cross, "HTTP/1.1 403");
     let answer = served.http(&format!(
         "POST /pairing HTTP/1.1\r\nHost: {}\r\nOrigin: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         served.address,
         served.origin(),
         body.len()
     ))?;
-    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert_status(&answer, "HTTP/1.1 200");
     assert!(answer.contains("HttpOnly"));
     let cookie = cookie_of(&answer)?;
 
@@ -229,7 +234,7 @@ fn a_browser_pairs_with_a_code_and_follows_the_runtime_through_its_cookie() -> T
     send(&mut browser, Message::Subscribe { since: None })?;
     assert!(matches!(
         receive(&mut browser)?,
-        Message::Feed(Feed::Snapshot(_))
+        Message::Feed(feed) if matches!(*feed, Feed::Snapshot(_))
     ));
 
     let install: InstallId = BROWSER_INSTALL.parse()?;
@@ -285,7 +290,7 @@ fn web_access_served_in_process_pairs_a_browser_and_stops_when_turned_off() -> T
         served.origin(),
         body.len()
     ))?;
-    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert_status(&answer, "HTTP/1.1 200");
     let cookie = cookie_of(&answer)?;
     let mut browser = served.socket(&served.origin(), Some(&cookie))?;
     let Message::Welcome(welcome) = welcomed(&mut browser, Hello::new(BUILD))? else {

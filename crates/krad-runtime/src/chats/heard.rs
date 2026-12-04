@@ -111,7 +111,12 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
             });
         }
         LiveEvent::Usage(usage) => usage_heard(chat, UsageNews::Read { usage }, work),
-        LiveEvent::Limit(alert) => usage_heard(chat, UsageNews::Alert { alert }, work),
+        LiveEvent::Limit(alert) => {
+            if let Some(alert) = alert {
+                super::quota::heard(chat, alert);
+            }
+            usage_heard(chat, UsageNews::Alert { alert }, work);
+        }
         LiveEvent::Refused(_) => {}
         LiveEvent::Chat(event) => return hear_chat(chat, event, refused, work),
     }
@@ -139,10 +144,12 @@ fn hear_chat(
             if let Some(batch) = refused.and_then(|refused| chat.retries(&refused)) {
                 return Outcome::Retry(batch, event);
             }
+            let failed = matches!(&event, ChatEvent::Error(_));
             let ended = chat.live().is_none();
             if chat.closes_turn(ended) {
                 chat.cancel_asks(work.outbox);
                 chat.fold(&ChatEntry::Event(event), work.outbox);
+                super::quota::turn_ended(chat, failed, work);
             } else if let ChatEvent::Error(error) = event {
                 chat.problem = Some(error);
             }
@@ -218,7 +225,7 @@ fn keep_models(chat: &Chat, models: Vec<ModelOffer>, work: &mut ChatWork<'_>) {
 fn usage_heard(chat: &Chat, news: UsageNews, work: &mut ChatWork<'_>) {
     work.effects.push(ChatEffect::Usage {
         host: chat.place.host.clone(),
-        harness: chat.harness,
+        harness: chat.harness.adapted_harness(),
         news,
     });
 }

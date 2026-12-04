@@ -1,13 +1,16 @@
 mod reading;
 mod reset;
+mod resume;
 mod schedule;
 
+use crate::agent::AgentPreset;
 use crate::warn_percent::{lenient_warn_percent, WarnPercent};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::time::{Duration, SystemTime};
 
 pub use reading::{UsageFailure, UsageReading};
 pub use reset::ResetTime;
+pub use resume::{AutoResume, QuotaHold, RESUME_PROMPT};
 pub use schedule::{
     UsageBudget, UsageCadence, UsageSchedule, UsageTrigger, USAGE_REFRESH_INTERVAL,
 };
@@ -16,6 +19,17 @@ const FIVE_HOURS: Duration = Duration::from_hours(5);
 const WEEK: Duration = Duration::from_hours(168);
 const DEFAULT_PLAN_WARNING: WarnPercent = WarnPercent::known(80);
 pub const UNTIMED_ALERT_LASTS: Duration = Duration::from_mins(30);
+pub const PLAN_USAGE_HARNESSES: [AgentPreset; 4] = [
+    AgentPreset::ClaudeCode,
+    AgentPreset::Codex,
+    AgentPreset::Opencode,
+    AgentPreset::Antigravity,
+];
+
+#[must_use]
+pub fn tracks_plan_usage(harness: AgentPreset) -> bool {
+    PLAN_USAGE_HARNESSES.contains(&harness)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -168,6 +182,8 @@ pub struct PlanUsageSettings {
         deserialize_with = "lenient_plan_warning"
     )]
     pub warn_at: WarnPercent,
+    #[serde(default)]
+    pub auto_resume: AutoResume,
 }
 
 impl Default for PlanUsageSettings {
@@ -175,6 +191,7 @@ impl Default for PlanUsageSettings {
         Self {
             indicator: UsageIndicator::Shown,
             warn_at: DEFAULT_PLAN_WARNING,
+            auto_resume: AutoResume::Off,
         }
     }
 }
@@ -198,6 +215,7 @@ impl PlanUsageSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::AgentPreset;
 
     fn window(span: WindowSpan, used: u16) -> UsageWindow {
         UsageWindow {
@@ -207,6 +225,19 @@ mod tests {
             resets_at: None,
             limited: false,
         }
+    }
+
+    #[test]
+    fn an_acp_antigravity_preset_tracks_the_plan_usage_of_the_harness_it_adapts() {
+        let acp = "antigravity".parse().map(AgentPreset::Acp);
+        assert_eq!(
+            acp.map(AgentPreset::adapted_harness),
+            Ok(AgentPreset::Antigravity)
+        );
+        assert!(
+            acp.is_ok_and(|preset| tracks_plan_usage(preset.adapted_harness())),
+            "an ACP chat over Antigravity resumes and reads the native plan"
+        );
     }
 
     #[test]
@@ -323,6 +354,7 @@ mod tests {
         let hidden = PlanUsageSettings {
             indicator: UsageIndicator::Hidden,
             warn_at: WarnPercent::known(90),
+            auto_resume: AutoResume::On,
         };
         let saved = serde_json::to_string(&hidden).ok();
         let loaded: Option<PlanUsageSettings> =
@@ -346,6 +378,7 @@ mod tests {
             Some(PlanUsageSettings {
                 indicator: UsageIndicator::Hidden,
                 warn_at: DEFAULT_PLAN_WARNING,
+                auto_resume: AutoResume::Off,
             })
         );
     }

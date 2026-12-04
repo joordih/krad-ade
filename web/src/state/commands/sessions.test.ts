@@ -3,6 +3,8 @@ import {
   chatNode,
   closeNodeCommands,
   closeSessionCommands,
+  newSessionCommand,
+  newSessionCommands,
   nextSessionId,
   nodeTitle,
   openChatCommand,
@@ -10,6 +12,7 @@ import {
   openTerminalCommand,
   renameNodeCommand,
   renameSessionCommand,
+  setSessionLookCommand,
   terminalNode,
 } from "./sessions";
 
@@ -26,6 +29,22 @@ describe("session edits", () => {
     expect(nodeTitle("New chat", 7)).toBe("New chat · 7");
   });
 
+  it("opens a session with the default name in its group", () => {
+    expect(newSessionCommand("main", 5, 2)).toEqual({
+      area: "session",
+      environment: "main",
+      edit: { verb: "open", session: 5, group: 2, name: "", shown: true },
+    });
+    expect(newSessionCommand("main", 1, null).edit).toMatchObject({ group: null, shown: true });
+  });
+
+  it("captures the session baseline after opening it", () => {
+    expect(newSessionCommands("main", 5, 2)).toEqual([
+      { area: "session", environment: "main", edit: { verb: "open", session: 5, group: 2, name: "", shown: true } },
+      { area: "changes", environment: "main", session: 5, act: { verb: "capture" } },
+    ]);
+  });
+
   it("renames only to a non-empty name", () => {
     expect(renameSessionCommand("main", 3, "  Refunds ")).toEqual({
       area: "session",
@@ -38,6 +57,19 @@ describe("session edits", () => {
       area: "node",
       environment: "main",
       edit: { verb: "set", terminal: 7, field: { field: "title", value: "Build" } },
+    });
+  });
+
+  it("sets the session icon and colour", () => {
+    expect(setSessionLookCommand("main", 3, { icon: "spark", color: "teal" })).toEqual({
+      area: "session",
+      environment: "main",
+      edit: { verb: "set_look", session: 3, look: { icon: "spark", color: "teal" } },
+    });
+    expect(setSessionLookCommand("main", 3, { icon: null, color: null }).edit).toEqual({
+      verb: "set_look",
+      session: 3,
+      look: { icon: null, color: null },
     });
   });
 
@@ -105,7 +137,14 @@ describe("opening a chat", () => {
     if (command.verb !== "open") throw new Error("expected an open command");
     expect(command.start.session).toEqual({ kind: "start", from: "made-up" });
     expect(command.start.harness).toBe("ClaudeCode");
-    expect(command.start.acp).toEqual({ mode: null, options: [] });
+    expect(command.start.acp).toEqual({ mode: null, options: [], effort: null });
     expect(command.start.messages).toEqual([]);
+  });
+
+  it("opens an Antigravity node as its ACP chat harness", () => {
+    const node = chatNode(7, 2, "Antigravity", "chat");
+    const command = openChatCommand(chat, node, () => "made-up");
+    if (command.verb !== "open") throw new Error("expected an open command");
+    expect(command.start.harness).toBe("Acp:antigravity");
   });
 });

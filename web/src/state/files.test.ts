@@ -5,6 +5,7 @@ import {
   diagnosticsKey,
   diagnosticsOf,
   folderKey,
+  listedFolders,
   listingOf,
   withFileDiagnostics,
   withListing,
@@ -21,6 +22,8 @@ describe("file listings", () => {
     const listings = withListing({}, "main", "/r", [entry("/r/a.rs")]);
     expect(listingOf(listings, "main", "/r")).toHaveLength(1);
     expect(listingOf(listings, "other", "/r")).toBeUndefined();
+    expect(listedFolders(listings, "main")).toEqual(["/r"]);
+    expect(listedFolders(listings, "other")).toEqual([]);
   });
 
   it("replaces a watched folder with the listing its event carries", () => {
