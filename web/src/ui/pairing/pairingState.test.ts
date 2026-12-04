@@ -7,6 +7,8 @@ import {
   CODE_LABEL,
   FORGETTING_ACTION,
   FORGET_ACTION,
+  NOT_PAIRED_LABEL,
+  NOT_PAIRED_NOTE,
   PAIR_ACTION,
   PAIRING_ACCESS_DETAIL,
   PAIRING_ACCESS_TITLE,
@@ -168,6 +170,12 @@ describe("pairing copy", () => {
       "This browser can read sessions, answer agents and drive terminals. It cannot administer this computer.",
     );
     expect(PAIRING_PERMISSIONS).toEqual(["Read sessions", "Answer agents", "Drive terminals"]);
+  });
+
+  it("does not claim an unpaired browser is connected", () => {
+    expect(pairingStatus(OPEN, undefined, 0, false)).toEqual({ label: NOT_PAIRED_LABEL, tone: "off" });
+    expect(pairingNote(OPEN, false)).toBe(NOT_PAIRED_NOTE);
+    expect(pairingStatus(OPEN, undefined, 0, true)).toEqual({ label: "Connected", tone: "ready" });
   });
 
   it("explains each connection state beyond the status pill", () => {

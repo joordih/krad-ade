@@ -44,7 +44,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function Pairing({ status }: { status: ConnectionStatus }) {
+export function Pairing({ status, paired = true }: { status: ConnectionStatus; paired?: boolean }) {
   const [code, setCode] = useState(() => normalizeCode(pairingCodeFromHash(location.hash) ?? ""));
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -52,7 +52,7 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
   const [retryElapsed, setRetryElapsed] = useState(0);
   const autoPaired = useRef(false);
   const field = useRef<HTMLInputElement>(null);
-  const connection = pairingStatus(status, problem, retryElapsed);
+  const connection = pairingStatus(status, problem, retryElapsed, paired);
   const retryInMs = status.status === "waiting" ? status.retryInMs : undefined;
 
   useEffect(() => {
@@ -132,7 +132,7 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
           )}
         </div>
         <p className="pairing-note" role="status" aria-live="polite">
-          {pairingNote(status)}
+          {pairingNote(status, paired)}
         </p>
         <label className="pairing-field" htmlFor={CODE_FIELD}>
           <span className="pairing-label">{CODE_LABEL}</span>
@@ -171,7 +171,7 @@ export function Pairing({ status }: { status: ConnectionStatus }) {
               {CLEAR_ACTION}
             </button>
           )}
-          {canForget(status) && (
+          {paired && canForget(status) && (
             <button
               className="button pairing-secondary"
               type="button"

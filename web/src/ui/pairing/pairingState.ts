@@ -11,6 +11,9 @@ export type ConnectionCopy = {
 };
 
 export const PAIRING_TITLE = "Pair this browser";
+export const NOT_PAIRED_LABEL = "Not paired";
+export const NOT_PAIRED_NOTE =
+  "This browser is not paired yet. Enter a code from Krad ADE on your computer.";
 export const PAIRING_HINT =
   "In Krad ADE on your computer, open Settings, Cloud runners, Web access and choose Pair a browser.";
 export const CODE_LABEL = "Code";
@@ -91,12 +94,15 @@ export function pairingStatus(
   status: ConnectionStatus,
   problem: string | undefined,
   retryElapsedMs = 0,
+  paired = true,
 ): ConnectionCopy {
   if (problem) return { label: FAILED_LABEL, tone: "broken", detail: problemDetail(problem) };
+  if (!paired && status.status === "open") return { label: NOT_PAIRED_LABEL, tone: "off" };
   return connectionCopy(status, retryElapsedMs);
 }
 
-export function pairingNote(status: ConnectionStatus): string {
+export function pairingNote(status: ConnectionStatus, paired = true): string {
+  if (!paired && status.status === "open") return NOT_PAIRED_NOTE;
   switch (status.status) {
     case "open":
       return "This browser stays paired until you forget it here or in Settings, Cloud runners, Web access.";

@@ -7,6 +7,7 @@ import { attachmentLink, applyFormat, insertSnippet, type NoteFormat } from "../
 import { noteAttachmentPath } from "../../state/noteMedia";
 import { parseNote, wikiToMarkdown } from "../../state/noteSyntax";
 import { Icon } from "../primitives/Icon";
+import { noteUrlTransform, WIKI_PREFIX } from "./noteLink";
 
 export type NoteMode = "source" | "reading" | "split";
 
@@ -15,7 +16,6 @@ export const NOTE_MODES: readonly NoteMode[] = ["source", "reading", "split"];
 export const NOTE_MODE_LABELS: Record<NoteMode, string> = { source: "Source", reading: "Reading", split: "Split" };
 
 const REMARK_PLUGINS = [remarkGfm];
-const WIKI_PREFIX = "krad-note:";
 const EDITOR_PLACEHOLDER = "Write in Markdown…";
 const ATTACH_LABEL = "Attach a file";
 const TOO_LARGE = "That file is too large to attach.";
@@ -120,7 +120,6 @@ export function NoteEditor({
       <a
         href={href}
         onClick={(event) => {
-          if (!href) return;
           event.preventDefault();
           follow(href);
         }}
@@ -229,7 +228,7 @@ export function NoteEditor({
 
   const reading = (
     <div className="notes-reading">
-      <Markdown remarkPlugins={REMARK_PLUGINS} components={components}>
+      <Markdown remarkPlugins={REMARK_PLUGINS} components={components} urlTransform={noteUrlTransform}>
         {body}
       </Markdown>
     </div>

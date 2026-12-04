@@ -209,7 +209,7 @@ export function App() {
     return (
       <>
         <Backdrop settings={settings} image={backdrop.image} />
-        <Pairing status={status} />
+        <Pairing status={status} paired={paired} />
         <ToastStack lifetime={toastLifetime} placement={toastPlacement} />
       </>
     );

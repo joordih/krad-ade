@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SessionPlace } from "../../state/sessions";
-import { hashOf, placeFromHash } from "./address";
+import { hashOf, isSessionState, placeFromHash, SESSION_STATE } from "./address";
 
 const MOVES = ["popstate", "hashchange"] as const;
 
@@ -19,10 +19,13 @@ export function useSelected(): [SessionPlace | undefined, (selected: SessionPlac
   }, []);
   const select = (next: SessionPlace | undefined) => {
     if (next) {
-      history.pushState(null, "", hashOf(next));
+      history.pushState(SESSION_STATE, "", hashOf(next));
     } else if (fromAddress()) {
-      history.back();
-      return;
+      if (isSessionState(history.state)) {
+        history.back();
+        return;
+      }
+      history.replaceState(null, "", `${location.pathname}${location.search}`);
     }
     setSelected(next);
   };
