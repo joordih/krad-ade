@@ -2,7 +2,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     div, px, rgb, AnyElement, Context, FontWeight, IntoElement, ParentElement, SharedString, Styled,
 };
-use krad_domain::{RunTotals, TestVerdict, Variant, VariantRun, VariantStatus};
+use krad_domain::{RunTotals, TestVerdict, ToastKind, Variant, VariantRun, VariantStatus};
+use krad_protocol::VariantAct;
 use std::time::SystemTime;
 
 use super::super::spending::token_count;
@@ -107,7 +108,7 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pal = palette(cx);
-        let harness = self.settings.acp.harness_name(variant.spec.harness);
+        let harness = self.runtime.settings.acp.harness_name(variant.spec.harness);
         let (mark, mark_color) = harness_icon(variant.spec.harness, pal);
         let elapsed = variant.elapsed(now).map(|took| {
             let prefix = if variant.finished_at.is_some() {
@@ -214,7 +215,15 @@ impl EnvironmentShell {
                         .small()
                         .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
                             let env = this.active.clone();
-                            this.retest_variant(&env, run_id, id, cx);
+                            this.tell_variants(
+                                &env,
+                                VariantAct::Retest {
+                                    run: run_id,
+                                    variant: id,
+                                },
+                                cx,
+                                |shell, error, cx| shell.toast(ToastKind::Error, &error, cx),
+                            );
                         })),
                 )
             })

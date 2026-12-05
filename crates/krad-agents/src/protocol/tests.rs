@@ -1,10 +1,14 @@
 use super::*;
 use crate::handle::{LeadHandle, TerminalHandle};
+use krad_domain::AgentPreset;
+use krad_domain::AgentState;
+use std::path::PathBuf;
 
 #[test]
 fn envelope_roundtrips_through_json() -> Result<(), serde_json::Error> {
     let envelope = Envelope {
         api_version: API_VERSION,
+        api_revision: ApiRevision::default(),
         token: BusToken::from("secret"),
         from: Caller::Terminal(TerminalHandle {
             environment: "main".to_owned(),
@@ -91,6 +95,7 @@ fn harnesses_and_states_keep_their_strings_on_the_wire() -> Result<(), serde_jso
         state: TerminalState::Running(AgentState::WaitingForInput),
         harness: Some(AgentPreset::ClaudeCode),
         is_self: false,
+        program: krad_domain::AgentProgress::default(),
     };
     let agent_line = r#"{"terminal":4,"title":"Claude Code · 4","group":null,"state":"waiting-for-input","harness":"Claude Code","is_self":false}"#;
     assert_eq!(serde_json::to_string(&agent)?, agent_line);
@@ -140,6 +145,7 @@ fn acp_agents_travel_by_their_id() -> Result<(), serde_json::Error> {
         state: TerminalState::Running(AgentState::Working),
         harness: Some(gemini),
         is_self: false,
+        program: krad_domain::AgentProgress::default(),
     };
     let agent_line = r#"{"terminal":5,"title":"Gemini (ACP) · 5","group":null,"state":"working","harness":"acp:gemini","is_self":false}"#;
     assert_eq!(serde_json::to_string(&agent)?, agent_line);
@@ -186,6 +192,7 @@ fn extension_tool_requests_and_answers_roundtrip() -> Result<(), serde_json::Err
 fn debug_hides_the_token() {
     let envelope = Envelope {
         api_version: API_VERSION,
+        api_revision: ApiRevision::default(),
         token: BusToken::from("secret"),
         from: Caller::Terminal(TerminalHandle {
             environment: "main".to_owned(),
@@ -413,4 +420,37 @@ fn a_response_stays_small_enough_to_return_as_an_error_on_every_platform() {
         size <= MAX_RESPONSE_BYTES,
         "Response is {size} bytes; box its largest payloads"
     );
+}
+
+#[test]
+fn a_newer_kind_of_answer_reads_as_unknown() -> Result<(), serde_json::Error> {
+    assert_eq!(
+        r#"{"Resolved":[{"query":"api"}]}"#.parse::<Response>()?,
+        Response::Unknown
+    );
+    assert_eq!(r#""Pong""#.parse::<Response>()?, Response::Unknown);
+    assert_eq!(
+        r#"{"Spawned":{"terminal":12}}"#.parse::<Response>()?,
+        Response::Spawned { terminal: 12 }
+    );
+    assert!("{not json".parse::<Response>().is_err());
+    assert!(r#"{"Agents":[],"Noted":null}"#.parse::<Response>().is_err());
+    Ok(())
+}
+
+#[test]
+fn a_newer_reason_or_state_kind_reads_as_unknown() -> Result<(), serde_json::Error> {
+    assert_eq!(
+        serde_json::from_str::<StateReason>(r#""rate_limited""#)?,
+        StateReason::Unknown
+    );
+    assert_eq!(
+        serde_json::from_str::<CoarseState>(r#""paused""#)?,
+        CoarseState::Unknown
+    );
+    assert_eq!(
+        serde_json::from_str::<AgentChangeKind>(r#""renamed""#)?,
+        AgentChangeKind::Unknown
+    );
+    Ok(())
 }

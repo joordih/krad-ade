@@ -1,12 +1,12 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, rgb, AnyElement, Context, ElementId, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled,
+    div, px, rgb, AnyElement, App, Context, ElementId, InteractiveElement, IntoElement,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled,
 };
 use krad_domain::{
     kraddie_chip_text, matching_kraddies, mention_pack, mentioned_kraddies, EnvironmentName,
     KraddieChip, KraddieId, KraddieMood, KraddieName, MemoryOwner, MemorySize, PackRequest,
-    TerminalId, MENTION_PACK_TOKENS,
+    SessionEdit, TerminalId, MENTION_PACK_TOKENS,
 };
 use std::rc::Rc;
 use std::time::SystemTime;
@@ -39,6 +39,7 @@ impl EnvironmentShell {
         limit: usize,
     ) -> Vec<KraddieSuggestion> {
         let names = self
+            .runtime
             .kraddies
             .entries
             .iter()
@@ -48,10 +49,10 @@ impl EnvironmentShell {
             .take(limit)
             .filter_map(|name| {
                 let id = name.id();
-                let entry = self.kraddies.entry(&id)?;
+                let entry = self.runtime.kraddies.entry(&id)?;
                 Some(KraddieSuggestion {
                     size: self.memory_size(&id),
-                    sprite: Rc::clone(entry.sprite(KraddieMood::Idle)),
+                    sprite: self.kraddies.sprite(entry, KraddieMood::Idle),
                     name: name.clone(),
                     id,
                 })
@@ -60,7 +61,7 @@ impl EnvironmentShell {
     }
 
     fn kraddie_chip(&self, id: &KraddieId) -> Option<KraddieChip> {
-        let entry = self.kraddies.entry(id)?;
+        let entry = self.runtime.kraddies.entry(id)?;
         let owner = MemoryOwner::Kraddie(id.clone());
         let library = self.memory_library();
         let request = PackRequest {
@@ -112,8 +113,10 @@ impl EnvironmentShell {
         env: &EnvironmentName,
         composer: TerminalId,
         text: String,
+        cx: &mut App,
     ) -> String {
         let known: Vec<KraddieId> = self
+            .runtime
             .kraddies
             .entries
             .iter()
@@ -138,9 +141,11 @@ impl EnvironmentShell {
         if chosen.is_empty() {
             return text;
         }
-        if let Some(live) = self.envs.get_mut(env) {
-            live.data.note_kraddie_mentions(composer, &chosen);
-        }
+        let noted = SessionEdit::NoteKraddieMentions {
+            chat: composer,
+            kraddies: chosen.clone(),
+        };
+        self.edit_environment(env, noted, cx);
         let packs: Vec<String> = chosen
             .iter()
             .filter_map(|id| self.kraddie_chip(id))
@@ -171,8 +176,8 @@ impl EnvironmentShell {
             .filter(|chips| !chips.is_empty())?;
         let pal = palette(cx);
         let rows = chips.iter().filter_map(|chip| {
-            let entry = self.kraddies.entry(&chip.kraddie)?;
-            let sprite = entry.sprite(KraddieMood::Idle);
+            let entry = self.runtime.kraddies.entry(&chip.kraddie)?;
+            let sprite = self.kraddies.sprite(entry, KraddieMood::Idle);
             let tooltip = SharedString::from(chip.tooltip());
             let target = chip.kraddie.clone();
             let key = format!("{}-{}", composer.as_u64(), chip.kraddie);
@@ -211,7 +216,7 @@ impl EnvironmentShell {
                     row.border_color(rgb(pal.accent))
                 })
                 .tooltip(move |_, cx| tooltip_view(tooltip.clone(), cx))
-                .child(kraddie_avatar(sprite, CHIP_AVATAR, self.kraddies_frame()))
+                .child(kraddie_avatar(&sprite, CHIP_AVATAR, self.kraddies_frame()))
                 .child(chip.name.to_string())
                 .child(
                     div()

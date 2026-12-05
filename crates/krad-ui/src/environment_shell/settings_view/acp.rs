@@ -116,6 +116,7 @@ impl EnvironmentShell {
 
     fn edit_acp_agent(&mut self, id: AcpAgentId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(agent) = self
+            .runtime
             .settings
             .acp
             .agents
@@ -129,10 +130,9 @@ impl EnvironmentShell {
     }
 
     fn remove_acp_agent(&mut self, id: AcpAgentId, cx: &mut Context<Self>) {
-        let Some(agent) = self.settings.acp.remove_agent(id) else {
+        let Some(agent) = self.edit_settings(cx, |settings| settings.acp.remove_agent(id)) else {
             return;
         };
-        self.save_settings(cx);
         cx.notify();
         let removed = cx.background_spawn(async move {
             agent.secret_keys().iter().try_for_each(delete_acp_secret)
@@ -174,13 +174,13 @@ impl EnvironmentShell {
     ) -> AnyElement {
         let pal = palette(cx);
         if let Some(kept) = self
-            .kept_adapter(agent.id)
+            .kept_adapter(agent.id, cx)
             .filter(|_| *place == DetectionPlace::ThisComputer)
         {
             return Self::kept_adapter_row(index, agent, &kept, cx);
         }
         let detected = self
-            .installed_agents()
+            .installed_agents(cx)
             .contains(&AgentPreset::Acp(agent.id));
         let package = acp_package(agent.id);
         let install = package.map(|package| package.to_string());
@@ -248,8 +248,8 @@ impl EnvironmentShell {
                 .small()
                 .variant(ButtonVariant::Primary)
                 .tooltip(KEPT_RETRY_TOOLTIP)
-                .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
-                    this.retry_acp_adapter(id, cx);
+                .on_click(cx.listener(move |this: &mut Self, _, _, _| {
+                    this.retry_acp_adapter(id);
                 }))
         });
         let control = div()
@@ -319,10 +319,11 @@ impl EnvironmentShell {
 
     fn acp_custom_card(&self, form_open: bool, cx: &mut Context<Self>) -> AnyElement {
         let pal = palette(cx);
-        let rows: Vec<AnyElement> = if self.settings.acp.agents.is_empty() {
+        let rows: Vec<AnyElement> = if self.runtime.settings.acp.agents.is_empty() {
             vec![empty_row(CUSTOM_EMPTY, pal)]
         } else {
-            self.settings
+            self.runtime
+                .settings
                 .acp
                 .agents
                 .iter()

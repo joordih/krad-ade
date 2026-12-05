@@ -1,9 +1,11 @@
 pub mod acp;
 mod antigravity;
 mod checklist;
+mod cloud;
 mod codex;
 mod command;
 mod control;
+mod conversation_copy;
 mod edits;
 mod engine;
 mod error;
@@ -37,10 +39,14 @@ pub use antigravity::{
     antigravity_turn_state, read_antigravity_subagent, read_antigravity_transcript,
     read_antigravity_usage, AntigravityError, AntigravitySubagent,
 };
+pub use cloud::{stop_cloud_process, AttachRefusal, CloudRun};
 pub use codex::{codex_models, read_codex_transcript, read_codex_usage, CodexError};
 pub use control::{
     AcpEvent, AskAnswer, AskKind, Catalog, CommandOffer, LiveEvent, ModelOffer, ModelSource,
     PickedAnswer, Question, QuestionOption, SourceRank, ToolAsk,
+};
+pub use conversation_copy::{
+    claude_project_dir, copy_claude_conversation, ConversationCopyError, ConversationMove,
 };
 pub use engine::{
     engine_subagents, forget_engine_session, read_engine_subagent, read_engine_transcript,
@@ -51,20 +57,23 @@ pub use gateway::{gateway_models, GatewayError, GatewayModel, Vendor};
 pub use health::{harness_health, harness_off_path};
 pub use history::{
     claude_conversation_file, read_claude_transcript, read_claude_transcript_before,
-    read_claude_transcript_tail, TranscriptChunk, TranscriptMark,
+    read_claude_transcript_tail, transcript_started, TranscriptChunk, TranscriptMark,
 };
+pub use krad_domain::AcpOffered;
+pub use krad_domain::Speaker;
 pub use krad_domain::{ChatEvent, Effort, RewindPoint, RewindScope, ToolCall, ToolUseId};
 pub use live::{
     new_session_id, start_chat, BusVars, ChatBackend, LiveChat, LiveConfig, LiveSession,
 };
 pub use message::SlashCommand;
-pub use models::{acp_offers, claude_models, AcpOffered};
+pub use models::{acp_offers, claude_models};
 pub use opencode::{
-    new_opencode_session_id, opencode_models, prepare_opencode_session, read_opencode_transcript,
-    read_opencode_usage, watch_opencode_session, OpencodeError, OpencodeServer,
+    new_opencode_password, new_opencode_session_id, opencode_cloud_process, opencode_models,
+    prepare_opencode_session, read_opencode_transcript, read_opencode_usage,
+    watch_opencode_session, OpencodeError, OpencodeServer,
 };
 pub use process::Runner;
-pub use prompt::{shared_skill_message, Speaker};
+pub use prompt::shared_skill_message;
 pub use refused::ResumeRefused;
 pub use rewind::{RewindError, RewindRequest, Rewound};
 pub use skills::{

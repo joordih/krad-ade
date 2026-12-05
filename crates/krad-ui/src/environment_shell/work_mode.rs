@@ -50,8 +50,9 @@ impl EnvironmentShell {
             return;
         }
         self.work_mode = mode;
+        self.leave_hosted_chat();
         cx.notify();
-        self.store();
+        self.save_view();
     }
 
     pub(super) fn toggle_work_mode(&mut self, cx: &mut Context<Self>) {

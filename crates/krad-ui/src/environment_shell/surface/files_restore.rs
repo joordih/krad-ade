@@ -1,13 +1,16 @@
-use gpui_kit::{AppContext as _, Context, PromptButton, PromptLevel, Window};
-use krad_domain::{EnvironmentName, GitObjectId, Prompt, TerminalId};
-use krad_repo::{
-    checkpoint_changes, restore_checkpoint, CheckpointChange, CheckpointChangeKind, RepoError,
-    RestoredCheckpoint,
+use gpui_kit::{App, Context, PromptButton, PromptLevel, Window};
+use krad_client::ClientError;
+use krad_domain::{
+    CheckpointChange, CheckpointChangeKind, EnvironmentName, GitObjectId, Prompt,
+    RestoredCheckpoint, TerminalId,
 };
+use krad_protocol::{Answer, RepoAsk};
+use std::future::Future;
 
 use super::super::EnvironmentShell;
-use super::{Backend, SurfaceChat};
-use krad_chat::RewindScope;
+use super::ChatPlace;
+use super::{Backend, ChatView};
+use krad_domain::RewindScope;
 
 mod undo;
 
@@ -78,19 +81,57 @@ fn surface_chat<'a>(
     shell: &'a mut EnvironmentShell,
     env: &EnvironmentName,
     id: TerminalId,
-) -> Option<&'a mut SurfaceChat> {
+) -> Option<&'a mut ChatView> {
     shell.envs.get_mut(env)?.chats.get_mut(&id)
 }
 
 fn set_busy(shell: &mut EnvironmentShell, env: &EnvironmentName, id: TerminalId, busy: bool) {
     if let Some(Backend::Structured(structured)) =
-        surface_chat(shell, env, id).map(|chat| &mut chat.backend)
+        surface_chat(shell, env, id).map(|chat| &mut chat.chat.backend)
     {
         structured.working = busy;
     }
 }
 
 impl EnvironmentShell {
+    fn ask_checkpoint_changes(
+        &self,
+        env: &EnvironmentName,
+        id: TerminalId,
+        checkpoint: GitObjectId,
+        cx: &mut App,
+    ) -> Option<impl Future<Output = Result<Vec<CheckpointChange>, ClientError>> + 'static> {
+        let repo = self.group_root(env, id)?;
+        Some(self.ask_repo(
+            env,
+            RepoAsk::CheckpointChanges { repo, checkpoint },
+            |answer| match answer {
+                Answer::CheckpointChanges { changes } => Some(changes),
+                _ => None,
+            },
+            cx,
+        ))
+    }
+
+    fn ask_restore(
+        &self,
+        env: &EnvironmentName,
+        id: TerminalId,
+        checkpoint: GitObjectId,
+        cx: &mut App,
+    ) -> Option<impl Future<Output = Result<RestoredCheckpoint, ClientError>> + 'static> {
+        let repo = self.group_root(env, id)?;
+        Some(self.ask_repo(
+            env,
+            RepoAsk::RestoreCheckpoint { repo, checkpoint },
+            |answer| match answer {
+                Answer::CheckpointRestored { restored } => Some(restored),
+                _ => None,
+            },
+            cx,
+        ))
+    }
+
     pub(super) fn rewind_with_files(
         &mut self,
         env: &EnvironmentName,
@@ -99,12 +140,11 @@ impl EnvironmentShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((link, root)) = self.group_folder(env, id) else {
-            return self.rewind_conversation(env, id, rewind, cx);
+        let Some(listed) = self.ask_checkpoint_changes(env, id, rewind.checkpoint.clone(), cx)
+        else {
+            return self.rewind_conversation(env, id, rewind);
         };
         set_busy(self, env, id, true);
-        let target = rewind.checkpoint.clone();
-        let listed = cx.background_spawn(async move { checkpoint_changes(&link, &root, &target) });
         let env = env.clone();
         cx.spawn_in(window, async move |this, cx| {
             let listed = listed.await;
@@ -115,7 +155,7 @@ impl EnvironmentShell {
                     Vec::new()
                 });
                 if changes.is_empty() {
-                    shell.rewind_conversation(&env, id, rewind, cx);
+                    shell.rewind_conversation(&env, id, rewind);
                 } else {
                     Self::ask_rewind_files(&env, id, rewind, &changes, window, cx);
                 }
@@ -126,20 +166,13 @@ impl EnvironmentShell {
         .detach();
     }
 
-    fn rewind_conversation(
-        &mut self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        rewind: FilesRewind,
-        cx: &mut Context<Self>,
-    ) {
+    fn rewind_conversation(&mut self, env: &EnvironmentName, id: TerminalId, rewind: FilesRewind) {
         self.start_rewind(
-            env,
+            &ChatPlace::here(env),
             id,
             rewind.index,
             rewind.prompt,
             RewindScope::Conversation,
-            cx,
         );
     }
 
@@ -169,7 +202,7 @@ impl EnvironmentShell {
             this.update(cx, |shell, cx| {
                 match answer {
                     Ok(BOTH_ANSWER) => shell.restore_then_rewind(&env, id, rewind, cx),
-                    Ok(CONVERSATION_ANSWER) => shell.rewind_conversation(&env, id, rewind, cx),
+                    Ok(CONVERSATION_ANSWER) => shell.rewind_conversation(&env, id, rewind),
                     _ => {}
                 }
                 cx.notify();
@@ -186,19 +219,16 @@ impl EnvironmentShell {
         rewind: FilesRewind,
         cx: &mut Context<Self>,
     ) {
-        let Some((link, root)) = self.group_folder(env, id) else {
+        let Some(restored) = self.ask_restore(env, id, rewind.checkpoint.clone(), cx) else {
             return;
         };
         set_busy(self, env, id, true);
-        let target = rewind.checkpoint.clone();
-        let restored =
-            cx.background_spawn(async move { restore_checkpoint(&link, &root, &target) });
         let env = env.clone();
         cx.spawn(async move |this, cx| {
             let restored = restored.await;
             this.update(cx, |shell, cx| {
                 set_busy(shell, &env, id, false);
-                shell.files_restored(&env, id, rewind, restored, cx);
+                shell.files_restored(&env, id, rewind, restored);
                 cx.notify();
             })
             .unwrap_or_default();
@@ -211,21 +241,20 @@ impl EnvironmentShell {
         env: &EnvironmentName,
         id: TerminalId,
         rewind: FilesRewind,
-        restored: Result<RestoredCheckpoint, RepoError>,
-        cx: &mut Context<Self>,
+        restored: Result<RestoredCheckpoint, ClientError>,
     ) {
         let Some(chat) = surface_chat(self, env, id) else {
             return;
         };
         match restored {
             Ok(restored) => {
-                chat.files_undo = Some(FilesUndo {
+                chat.chat.files_undo = Some(FilesUndo {
                     undo: restored.undo,
                     rewind: RewindProgress::Waiting,
                 });
-                self.rewind_conversation(env, id, rewind, cx);
+                self.rewind_conversation(env, id, rewind);
             }
-            Err(error) => chat.problem = Some(error.to_string()),
+            Err(error) => chat.chat.problem = Some(error.to_string()),
         }
     }
 }

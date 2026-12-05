@@ -1,6 +1,10 @@
 {
   "title": "Krad ADE agents API",
   "api_version": 1,
+  "revision": 6,
+  "min_revision": 0,
+  "catalog": "krad-agents-api.catalog.json: every request with its callers, deadline, stability, the revision it appeared in and an example; the Describe request (revision 3) answers the same catalog at run time",
+  "versioning": "api_version is the major version, compared exactly. revision grows with every additive change within it: Hello answers the app's revision and min_revision (left out when 0), a client may name its own as api_revision in the envelope, a missing one reads as 0, and the app refuses only a client revision below min_revision, with unsupported_api_version. min_revision rises only with a new api_version. Check the app's revision before using a newer request or field; read unknown response kinds, codes, reasons and coarse states as a refusal or value you do not understand.",
   "transport": "One TCP connection on the loopback address per request. The client writes one envelope as a single JSON line ending in a newline; the app answers with one response line and closes, except SubscribeAgents, which keeps the connection open and writes one response line per message until either side closes it.",
   "discovery": {
     "file": "api.json in the app's config folder: $XDG_CONFIG_HOME/krad-ade, else ~/.config/krad-ade, else %APPDATA%\\krad-ade",
@@ -25,6 +29,7 @@
   "requests": {
     "hello": {
       "api_version": 1,
+      "api_revision": 6,
       "token": "6f1c0d9e2b7a4c58e3f09a1d7b6c2e40",
       "from": "Client",
       "request": "Hello"
@@ -63,11 +68,23 @@
       "token": "6f1c0d9e2b7a4c58e3f09a1d7b6c2e40",
       "from": "Client",
       "request": { "SubscribeAgents": {} }
+    },
+    "check": {
+      "api_version": 1,
+      "token": "6f1c0d9e2b7a4c58e3f09a1d7b6c2e40",
+      "from": { "Terminal": { "environment": "main", "terminal": 4 } },
+      "request": { "Check": { "wait_secs": 600 } }
+    },
+    "send": {
+      "api_version": 1,
+      "token": "6f1c0d9e2b7a4c58e3f09a1d7b6c2e40",
+      "from": { "Terminal": { "environment": "main", "terminal": 4 } },
+      "request": { "Send": { "to": 12, "body": "Add a test for the empty case" } }
     }
   },
   "responses": {
     "hello": {
-      "Hello": { "api_version": 1, "build": "0.3.3", "pid": 48211 }
+      "Hello": { "api_version": 1, "revision": 6, "build": "0.3.3", "pid": 48211 }
     },
     "agents": {
       "Agents": [
@@ -90,6 +107,20 @@
           "is_self": false
         }
       ]
+    },
+    "check_deprecated": {
+      "Messages": [
+        {
+          "id": 0,
+          "from": 0,
+          "from_title": "krad",
+          "body": "`krad check` is deprecated and will be removed in the next agents API version: agents no longer message each other; a lead follows its workers with wait and read",
+          "deprecated": { "removed_in": 2 }
+        }
+      ]
+    },
+    "submitted": {
+      "Submitted": { "terminal": 12 }
     },
     "agent_snapshot": {
       "AgentSnapshot": {
@@ -148,7 +179,9 @@
     "seq": "Grows by one per event within a stream; a snapshot and a heartbeat carry the seq of the last event before them",
     "stream": "Identifies one run of the app; seq starts again in a new stream",
     "at": "RFC 3339 in UTC with milliseconds",
-    "reason": "Present when known; one of reasons"
+    "reason": "Present when known; one of reasons",
+    "blocked_kind": "Since revision 2, optional: permission | question | auth, when the agent's program declared itself blocked through OSC 7501",
+    "progress": "Since revision 2, optional: 0 to 100, the progress the agent's program declared through OSC 7501 while working or blocked"
   },
   "states": ["idle", "working", "waiting-for-input", "done", "exited", "closed"],
   "coarse_states": ["idle", "working", "waiting-for-input", "closed"],
@@ -160,7 +193,9 @@
     "input_pending",
     "process_exited",
     "user_closed",
-    "environment_closed"
+    "environment_closed",
+    "auth_pending",
+    "program_failed"
   ],
   "subscription": {
     "first_line": "AgentSnapshot of every open agent the filter admits. With since_seq and the stream it came from, when that stream is the app's current one and the seq is still inside its buffer of the last 1024 events, a Heartbeat followed by the missed events instead; otherwise, including a since_seq without a stream, an AgentSnapshot with resync true.",
@@ -182,8 +217,24 @@
     "busy",
     "worktree_not_clean",
     "slow_subscriber",
-    "out_of_reach"
+    "out_of_reach",
+    "ambiguous"
   ],
+  "deprecated": {
+    "removed_in_api_version": 2,
+    "why": "Agents no longer message each other: there is no mailbox. A lead starts its workers with Spawn, types into them with Send and follows them with Wait and Read.",
+    "requests": {
+      "Check": "Still parsed and answered in v1, at once, whatever wait_secs says: no mail, only one Messages entry whose deprecated field names the version that removes it (check_deprecated). The krad CLI prints that entry's body once to stderr and No new messages to stdout; older CLIs print it as a message.",
+      "Send": "Only from a lead to its workers, answered Submitted. From any other caller it is refused with forbidden, as before, and the message points at leads and workers."
+    },
+    "responses": {
+      "Messages": "Only the deprecation notice of Check; the deprecated field of its entries is new and optional.",
+      "Sent": "No longer answered: agents no longer post messages."
+    },
+    "cli": {
+      "krad check [--wait SECS]": "Deprecated: prints No new messages, and the deprecation notice on stderr"
+    }
+  },
   "cli": {
     "krad agents list [--all] [--json]": "The agents of every environment when run outside the app, of the terminal's environment inside it; --all adds closed workers",
     "krad agents watch [--json] [--group G] [--harness H] [--terminal ID] [--since SEQ --stream ID]": "Prints the snapshot, whose first line names its seq and stream, then one line per event until interrupted; --since with --stream resumes after that seq",

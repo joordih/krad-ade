@@ -1,0 +1,664 @@
+{
+  "api_version": 1,
+  "revision": 6,
+  "min_revision": 0,
+  "requests": [
+    {
+      "name": "Hello",
+      "summary": "The API version, revision, build and process the app serves.",
+      "callers": "everyone",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": "Hello"
+    },
+    {
+      "name": "Describe",
+      "summary": "This catalog: every request with its callers, deadline, stability and an example.",
+      "callers": "everyone",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 3,
+      "example": {
+        "Describe": {}
+      }
+    },
+    {
+      "name": "Resolve",
+      "summary": "Turns ids, labels and @positions into targets of the kinds asked, or their candidates when ambiguous.",
+      "callers": "everyone",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 4,
+      "example": {
+        "Resolve": {
+          "kinds": [
+            "terminal"
+          ],
+          "queries": [
+            "Codex · 7",
+            "@2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Complete",
+      "summary": "The labels, @positions and ids of targets that start with a prefix.",
+      "callers": "everyone",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 4,
+      "example": {
+        "Complete": {
+          "kinds": [
+            "terminal",
+            "session"
+          ],
+          "prefix": "Do"
+        }
+      }
+    },
+    {
+      "name": "AppCommands",
+      "summary": "The app commands the connected windows offer: palette rows, shortcuts and view toggles.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 6,
+      "example": "AppCommands"
+    },
+    {
+      "name": "Do",
+      "summary": "Runs an app command in the window that has focus, as if from its palette.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 6,
+      "example": {
+        "Do": {
+          "command": "view.toggle_sidebar",
+          "origin": "cli"
+        }
+      }
+    },
+    {
+      "name": "Prompt",
+      "summary": "Asks the user through any connected client and waits for the first answer or how the prompt ended.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 301,
+      "stability": "stable",
+      "since": 5,
+      "example": {
+        "Prompt": {
+          "title": "Deploy to staging?",
+          "form": "choice",
+          "items": [
+            {
+              "id": "yes",
+              "title": "Deploy"
+            },
+            {
+              "id": "no",
+              "title": "Not now"
+            }
+          ],
+          "allow_other": false,
+          "timeout_secs": 300,
+          "when_nobody": "wait"
+        }
+      }
+    },
+    {
+      "name": "List",
+      "summary": "The agents of the caller's environment, or of every environment for a program outside the app.",
+      "callers": "everyone",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": "List"
+    },
+    {
+      "name": "ListAll",
+      "summary": "List, plus the Workers that were closed.",
+      "callers": "everyone",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": "ListAll"
+    },
+    {
+      "name": "SubscribeAgents",
+      "summary": "A stream of agent events, starting from a snapshot.",
+      "callers": "everyone",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "SubscribeAgents": {
+          "filter": {}
+        }
+      }
+    },
+    {
+      "name": "Wait",
+      "summary": "Blocks until a terminal stops working and answers its settled state.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 601,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "Wait": {
+          "target": 4,
+          "timeout_secs": 600
+        }
+      }
+    },
+    {
+      "name": "Read",
+      "summary": "The last lines of a terminal's screen or a chat's conversation.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "Read": {
+          "target": 4,
+          "lines": 40
+        }
+      }
+    },
+    {
+      "name": "Send",
+      "summary": "Types a message into one of the lead's Workers, reopening a closed one.",
+      "callers": "leads",
+      "lead_only": true,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "Send": {
+          "to": 12,
+          "body": "Add a test for the empty case"
+        }
+      }
+    },
+    {
+      "name": "Check",
+      "summary": "Deprecated: the mailbox is gone; answers one deprecation notice.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "deprecated",
+      "since": 1,
+      "example": {
+        "Check": {
+          "wait_secs": null
+        }
+      }
+    },
+    {
+      "name": "Spawn",
+      "summary": "Starts a Worker as a chat in a session of its own.",
+      "callers": "leads",
+      "lead_only": true,
+      "deadline_secs": 60,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "Spawn": {
+          "agent": "codex",
+          "worktree": "fix-login",
+          "task": "Fix the login redirect. Done when the tests pass"
+        }
+      }
+    },
+    {
+      "name": "Close",
+      "summary": "Closes the lead's Workers or a session, keeping or removing clean worktrees.",
+      "callers": "leads",
+      "lead_only": true,
+      "deadline_secs": 60,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "Close": {
+          "target": {
+            "agent": 12
+          },
+          "when_working": "refuse",
+          "worktree": "keep"
+        }
+      }
+    },
+    {
+      "name": "Sessions",
+      "summary": "The sessions of the caller's environment.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": "Sessions"
+    },
+    {
+      "name": "CreateSession",
+      "summary": "Opens a session in the caller's group, or the group named.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "CreateSession": {
+          "name": "Docs",
+          "group": null
+        }
+      }
+    },
+    {
+      "name": "CloseSession",
+      "summary": "Closes a session of the lead's group and the Workers it holds.",
+      "callers": "leads",
+      "lead_only": true,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "CloseSession": {
+          "session": 5
+        }
+      }
+    },
+    {
+      "name": "CreateWorktree",
+      "summary": "A git worktree of the group's repository on a new branch, opened as a group.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 60,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "CreateWorktree": {
+          "name": "fix-login"
+        }
+      }
+    },
+    {
+      "name": "OpenFile",
+      "summary": "Opens a file of the caller's group in the app's editor.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "OpenFile": {
+          "path": "src/main.rs",
+          "position": {
+            "line": 12,
+            "column": 5
+          }
+        }
+      }
+    },
+    {
+      "name": "Changes",
+      "summary": "The git changes of a session's group with the patch against HEAD.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 60,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "Changes": {
+          "session": null
+        }
+      }
+    },
+    {
+      "name": "RunVariants",
+      "summary": "Gives one task to two to four variants, each in a worktree of its own.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 60,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "RunVariants": {
+          "prompt": "Fix the flaky upload test",
+          "variants": [
+            {
+              "harness": "Codex"
+            },
+            {
+              "harness": "ClaudeCode",
+              "instruction": "Keep the diff small"
+            }
+          ],
+          "test": "cargo test"
+        }
+      }
+    },
+    {
+      "name": "Variants",
+      "summary": "The variant runs of the group, or the run named.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "integration",
+      "since": 1,
+      "example": {
+        "Variants": {
+          "run": 4
+        }
+      }
+    },
+    {
+      "name": "PickVariant",
+      "summary": "Keeps a variant run's winner and discards the others.",
+      "callers": "leads",
+      "lead_only": true,
+      "deadline_secs": 60,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "PickVariant": {
+          "run": 4,
+          "variant": 1,
+          "outcome": "keep_worktree",
+          "confirmed": true
+        }
+      }
+    },
+    {
+      "name": "Kraddies",
+      "summary": "The user's Kraddies.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": "Kraddies"
+    },
+    {
+      "name": "RunKraddie",
+      "summary": "Wakes a Kraddie to run its manual automation, or its first one.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "RunKraddie": {
+          "name": "owl",
+          "prompt": null
+        }
+      }
+    },
+    {
+      "name": "Automations",
+      "summary": "The automations of every Kraddie.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": "Automations"
+    },
+    {
+      "name": "RunAutomation",
+      "summary": "Runs an automation now, with an optional prompt.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "RunAutomation": {
+          "name": "owl/Docs",
+          "prompt": "Only the API folder"
+        }
+      }
+    },
+    {
+      "name": "SwitchAutomation",
+      "summary": "Switches an automation on or off.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "SwitchAutomation": {
+          "name": "owl/Docs",
+          "switch": "off"
+        }
+      }
+    },
+    {
+      "name": "RememberKraddie",
+      "summary": "Hands a Kraddie a keepsake.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "RememberKraddie": {
+          "name": "owl",
+          "text": "CI uses runner 7"
+        }
+      }
+    },
+    {
+      "name": "KraddieMemory",
+      "summary": "The keepsakes a Kraddie carries.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "KraddieMemory": {
+          "name": "owl"
+        }
+      }
+    },
+    {
+      "name": "KraddieRecall",
+      "summary": "A Kraddie's keepsakes, digests and the Kraddies it reads.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "KraddieRecall": {
+          "name": "owl",
+          "view": "show"
+        }
+      }
+    },
+    {
+      "name": "NewKraddieChat",
+      "summary": "Opens a new chat that belongs to a Kraddie.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "NewKraddieChat": {
+          "name": "owl"
+        }
+      }
+    },
+    {
+      "name": "ShareKraddieMemory",
+      "summary": "Lets one Kraddie read another's memory, or stops it.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "ShareKraddieMemory": {
+          "reader": "owl",
+          "from": "fox",
+          "switch": "on"
+        }
+      }
+    },
+    {
+      "name": "MemorySearch",
+      "summary": "Searches the memory the caller may read.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "MemorySearch": {
+          "query": "staging",
+          "limit": 8
+        }
+      }
+    },
+    {
+      "name": "MemoryRead",
+      "summary": "Reads one memory entry in full.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 1,
+      "example": {
+        "MemoryRead": {
+          "id": "kraddie/fox/keepsake/2"
+        }
+      }
+    },
+    {
+      "name": "Hook",
+      "summary": "A harness hook reported by `krad hook`; it sets the agent state.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "integration",
+      "since": 1,
+      "example": {
+        "Hook": {
+          "harness": "claude",
+          "event": "Stop",
+          "tool": null,
+          "detail": null
+        }
+      }
+    },
+    {
+      "name": "Status",
+      "summary": "A harness status line reported by `krad statusline`.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "integration",
+      "since": 1,
+      "example": {
+        "Status": {
+          "model_id": null,
+          "model_name": null,
+          "context_used": null,
+          "effort": null,
+          "thinking": null,
+          "five_hour_used": null,
+          "seven_day_used": null
+        }
+      }
+    },
+    {
+      "name": "Ask",
+      "summary": "A permission or question a terminal harness holds for the user.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 1801,
+      "stability": "integration",
+      "since": 1,
+      "example": {
+        "Ask": {
+          "tool": "Bash",
+          "input": {
+            "command": "ls"
+          },
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "name": "Code",
+      "summary": "Code intelligence from the group's language servers.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 120,
+      "stability": "integration",
+      "since": 1,
+      "example": {
+        "Code": {
+          "tool": "diagnostics",
+          "path": "src/main.rs"
+        }
+      }
+    },
+    {
+      "name": "Askpass",
+      "summary": "A git credential prompt from the app's own askpass.",
+      "callers": "app_git",
+      "lead_only": false,
+      "deadline_secs": 301,
+      "stability": "integration",
+      "since": 1,
+      "example": {
+        "Askpass": {
+          "prompt": "Password for 'https://example.com': "
+        }
+      }
+    },
+    {
+      "name": "Tools",
+      "summary": "The tools of the app's code tools and trusted extensions.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "integration",
+      "since": 1,
+      "example": "Tools"
+    },
+    {
+      "name": "ExtensionTool",
+      "summary": "Runs one tool of a trusted extension.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 120,
+      "stability": "integration",
+      "since": 1,
+      "example": {
+        "ExtensionTool": {
+          "name": "docker.containers",
+          "arguments": {}
+        }
+      }
+    }
+  ]
+}

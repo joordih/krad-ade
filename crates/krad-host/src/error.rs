@@ -48,12 +48,18 @@ pub enum HostError {
     Mux(#[from] MuxError),
     #[error("`{0}` is not a valid environment variable name")]
     InvalidEnvName(String),
+    #[error("the command reads {expected} secrets from stdin but was given {given}")]
+    SecretCount { expected: usize, given: usize },
+    #[error("the secret for `{0}` spans more than one line")]
+    MultilineSecret(String),
     #[error("refusing to remove {0}")]
     UnsafeRemoval(String),
     #[error("the extension that reaches this machine has not opened a channel to it")]
     NoMachineChannel,
     #[error("the channel to the machine closed: {0}")]
     MachineChannel(String),
+    #[error("{0}")]
+    SignInRefused(String),
 }
 
 impl From<HostError> for io::Error {
@@ -83,13 +89,18 @@ impl HostError {
     }
 
     #[must_use]
+    pub const fn is_session_refused(&self) -> bool {
+        matches!(self, Self::Ssh(failure) if failure.is_session_refused())
+    }
+
+    #[must_use]
     pub const fn breaks_the_channel(&self) -> bool {
         matches!(
             self,
             Self::Io(_)
                 | Self::NotConnected
                 | Self::TimedOut(_)
-                | Self::Sftp(SftpError::Io(_) | SftpError::TimedOut)
+                | Self::Sftp(SftpError::Io(_) | SftpError::TimedOut | SftpError::Closed)
                 | Self::Mux(MuxError::Closed | MuxError::Io(_))
         )
     }

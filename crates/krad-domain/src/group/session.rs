@@ -1,5 +1,6 @@
 use super::{DiffComment, SessionChanges, SessionLead, SessionLook, SessionMemory, SessionPanes};
 use crate::attention::SessionAttention;
+use crate::cloud::CloudPlacement;
 use crate::environment::{EnvironmentData, TerminalNode};
 use crate::ids::{GroupId, SessionId, TerminalId};
 use crate::mosaic::MosaicState;
@@ -10,6 +11,7 @@ use std::collections::HashMap;
 pub const DEFAULT_SESSION_NAME: &str = "Main";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Session {
     pub id: SessionId,
     pub group: Option<GroupId>,
@@ -35,6 +37,17 @@ pub struct Session {
     pub diff_comments: Vec<DiffComment>,
     #[serde(default, skip_serializing_if = "SessionMemory::is_plain")]
     pub memory: SessionMemory,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<CloudPlacement>,
+}
+
+impl Session {
+    pub fn tiles(&self) -> impl Iterator<Item = TerminalId> + '_ {
+        self.tabs
+            .tabs
+            .iter()
+            .flat_map(|tab| tab.tiles.iter().map(|tile| tile.id))
+    }
 }
 
 impl EnvironmentData {
@@ -176,14 +189,24 @@ impl EnvironmentData {
         }
     }
 
-    pub(super) fn push_session(&mut self, group: Option<GroupId>, name: String) -> SessionId {
-        let id = SessionId(
+    #[must_use]
+    pub fn next_session_id(&self) -> SessionId {
+        SessionId(
             self.sessions
                 .iter()
                 .map(|session| session.id.as_u64())
                 .max()
                 .map_or(1, |last| last + 1),
-        );
+        )
+    }
+
+    pub(super) fn push_session(&mut self, group: Option<GroupId>, name: String) -> SessionId {
+        let id = self.next_session_id();
+        self.insert_session(id, group, name);
+        id
+    }
+
+    pub(super) fn insert_session(&mut self, id: SessionId, group: Option<GroupId>, name: String) {
         self.sessions.push(Session {
             id,
             group,
@@ -197,8 +220,8 @@ impl EnvironmentData {
             attention: SessionAttention::default(),
             diff_comments: Vec::new(),
             memory: SessionMemory::default(),
+            cloud: None,
         });
-        id
     }
 
     pub(crate) fn home_of(&self, node: &TerminalNode) -> Option<GroupId> {

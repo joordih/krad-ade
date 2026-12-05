@@ -5,9 +5,9 @@ use gpui_kit::{
     div, px, rgb, AnyElement, ClipboardItem, Context, Entity, FontWeight, IntoElement,
     ParentElement, SharedString, StatefulInteractiveElement, Styled,
 };
+use krad_domain::LoginPlace;
 use krad_domain::{relative_age, GitlabSignIn, ToastKind};
 use krad_gitlab::{REDIRECT_URI, SCOPE};
-use krad_store::LoginPlace;
 use std::time::Duration;
 
 use super::super::super::dialog_parts::{sheet_group, sheet_row_with};
@@ -163,7 +163,7 @@ impl EnvironmentShell {
                     .small()
                     .variant(ButtonVariant::Primary)
                     .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.sign_in_gitlab(this.settings.gitlab.sign_in, cx);
+                        this.sign_in_gitlab(this.runtime.settings.gitlab.sign_in, cx);
                     })),
             ),
             GitlabStatus::SignedIn(_) => Some(
@@ -178,8 +178,8 @@ impl EnvironmentShell {
                     .label(CANCEL_LABEL)
                     .small()
                     .variant(ButtonVariant::Secondary)
-                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.cancel_gitlab_sign_in(cx);
+                    .on_click(cx.listener(|this: &mut Self, _, _, _| {
+                        this.cancel_gitlab_sign_in();
                     })),
             ),
         };
@@ -255,7 +255,7 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pal = palette(cx);
-        let chosen = self.settings.gitlab.sign_in;
+        let chosen = self.runtime.settings.gitlab.sign_in;
         let cards = GitlabSignIn::ALL.map(|method| {
             choice_card(
                 (METHOD_PREFIX, method as u64),
@@ -289,7 +289,7 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pal = palette(cx);
-        let host = &self.settings.gitlab.host;
+        let host = &self.runtime.settings.gitlab.host;
         let rows: Vec<AnyElement> = match &gitlab.remotes {
             None => vec![empty_row(PROJECTS_LOADING, pal)],
             Some(remotes) if remotes.is_empty() => vec![empty_row(PROJECTS_EMPTY, pal)],

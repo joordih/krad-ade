@@ -3,7 +3,10 @@ mod api_file;
 mod backdrop_image;
 mod beta;
 mod chat;
+mod cloud_runners;
+mod code_host_logins;
 mod editor;
+mod escape;
 mod extensions;
 mod flat_pane;
 mod fonts;
@@ -12,6 +15,7 @@ mod general;
 mod github;
 mod gitlab;
 mod harnesses;
+mod integration;
 mod integrations;
 mod java_engine;
 mod languages;
@@ -22,6 +26,7 @@ mod navigation;
 mod notifications;
 mod page;
 mod plan_usage;
+mod saving;
 mod search;
 mod sections;
 mod skills;
@@ -37,11 +42,10 @@ mod worktrees;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, rgb, AnyElement, AppContext as _, BoxShadow, Context, Div, ElementId,
-    InteractiveElement, IntoElement, ParentElement, SharedString, Stateful, Styled, Window,
+    div, px, rgb, AnyElement, BoxShadow, Context, Div, ElementId, FocusHandle, InteractiveElement,
+    IntoElement, ParentElement, SharedString, Stateful, Styled, Window,
 };
-use krad_domain::{AppearanceMode, ToastKind};
-use krad_store::write_settings;
+use krad_domain::AppearanceMode;
 
 use super::dialog_parts::{sheet_group, sheet_row};
 use super::EnvironmentShell;
@@ -53,7 +57,6 @@ use crate::theme::{
 use acp::AcpUi;
 use gateway::GatewayUi;
 use github::GithubUi;
-pub(super) use gitlab::gitlab_token_saver;
 use gitlab::GitlabUi;
 use mcp::McpUi;
 use webhooks::WebhooksUi;
@@ -62,7 +65,6 @@ const SWATCH_GAP: f32 = 10.0;
 const CHOICE_PAD: f32 = 14.0;
 const CHOICE_GAP: f32 = 10.0;
 const CHOICE_RING: f32 = 1.5;
-const SETTINGS_NOT_SAVED: &str = "Couldn't save the settings";
 
 pub(super) use navigation::SettingsPane;
 
@@ -79,14 +81,17 @@ pub(super) struct SettingsUi {
     mcp: McpUi,
     acp: AcpUi,
     webhooks: WebhooksUi,
+    cloud_runners: cloud_runners::CloudRunnersUi,
     tint: material::TintUi,
     tuning: tuning::TuningUi,
     backdrop: backdrop_image::BackdropUi,
     languages: languages::LanguagesUi,
     extensions: extensions::ExtensionsUi,
+    integration: integration::IntegrationUi,
     fonts: crate::font_catalog::FontCatalog,
     theme_editor: Option<theme_editor::ThemeEditor>,
     scroll: gpui_kit::ScrollHandle,
+    focus: FocusHandle,
 }
 
 impl From<AppearanceMode> for Appearance {
@@ -196,6 +201,7 @@ impl EnvironmentShell {
         let mcp = Self::mcp_ui(window, cx);
         let acp = Self::acp_ui(window, cx);
         let webhooks = Self::webhooks_ui(window, cx);
+        let cloud_runners = Self::cloud_runners_ui(window, cx);
         let tint = self.tint_ui(cx);
         let tuning = self.tuning_ui(window, cx);
         let backdrop = self.backdrop_ui(cx);
@@ -203,6 +209,8 @@ impl EnvironmentShell {
         let search = Self::settings_search_ui(window, cx);
         let skills = Self::skills_ui(window, cx);
         let worktrees = self.worktrees_ui(window, cx);
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         self.settings_ui = Some(SettingsUi {
             pane: SettingsPane::General,
             search,
@@ -214,17 +222,20 @@ impl EnvironmentShell {
             mcp,
             acp,
             webhooks,
+            cloud_runners,
             tint,
             tuning,
             backdrop,
             languages,
             extensions: extensions::ExtensionsUi::default(),
+            integration: integration::IntegrationUi::default(),
             fonts: crate::font_catalog::font_catalog(cx),
             theme_editor: None,
             scroll: gpui_kit::ScrollHandle::new(),
+            focus,
         });
-        self.refresh_gitlab_status(cx);
-        self.refresh_github_status(cx);
+        self.refresh_gitlab_status();
+        self.refresh_github_status();
         self.load_group_remotes(cx);
         cx.notify();
     }
@@ -250,25 +261,8 @@ impl EnvironmentShell {
         true
     }
 
-    pub(super) fn save_settings(&mut self, cx: &mut Context<Self>) {
-        self.redetect_after_acp_change(cx);
-        let settings = self.settings.clone();
-        let writing = cx.background_spawn(async move { write_settings(&settings) });
-        cx.spawn(async move |this, cx| {
-            let Err(error) = writing.await else {
-                return;
-            };
-            this.update(cx, |shell, cx| {
-                shell.push_toast(ToastKind::Error, format!("{SETTINGS_NOT_SAVED}: {error}"));
-                cx.notify();
-            })
-            .unwrap_or_default();
-        })
-        .detach();
-    }
-
     pub(super) fn sync_system_appearance(&mut self, cx: &mut Context<Self>) {
-        if self.settings.appearance != AppearanceMode::System {
+        if self.runtime.settings.appearance != AppearanceMode::System {
             return;
         }
         let wanted = mode_appearance(AppearanceMode::System, system_is_dark(cx));
@@ -278,9 +272,8 @@ impl EnvironmentShell {
     }
 
     fn set_appearance(&mut self, mode: AppearanceMode, cx: &mut Context<Self>) {
-        self.settings.appearance = mode;
+        self.edit_settings(cx, |settings| settings.appearance = mode);
         self.apply_active_theme(cx);
-        self.save_settings(cx);
     }
 
     pub(super) fn toggle_appearance(&mut self, cx: &mut Context<Self>) {
@@ -306,6 +299,9 @@ impl EnvironmentShell {
         }
         if pane == SettingsPane::Skills {
             self.refresh_skill_library(cx);
+        }
+        if pane == SettingsPane::CloudRunners {
+            self.show_cloud_runners(cx);
         }
         cx.notify();
     }

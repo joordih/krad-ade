@@ -2,12 +2,12 @@ use futures::channel::{mpsc, oneshot};
 use futures::executor::block_on;
 use futures::StreamExt;
 use krad_agents::{
-    call, serve, AgentInfo, ApiError, ApiVersion, BusToken, Caller, ChangeSet, ChangedFile,
-    Envelope, ErrorCode, FilePosition, LeadHandle, Request, Response, SessionInfo, TerminalHandle,
-    TerminalState, WorktreeInfo, API_VERSION,
+    call, serve, AgentInfo, ApiError, ApiRevision, ApiVersion, BusToken, Caller, ChangeSet,
+    ChangedFile, Envelope, ErrorCode, FilePosition, LeadHandle, Request, Response, SessionInfo,
+    TerminalHandle, TerminalState, WorktreeInfo, API_MIN_REVISION, API_REVISION, API_VERSION,
 };
 use krad_domain::ChangeKind;
-use krad_domain::{AgentPreset, AgentState};
+use krad_domain::{AgentPreset, AgentState, ToolDecision};
 use std::io::Write as _;
 use std::io::{BufRead as _, BufReader};
 use std::net::TcpStream;
@@ -18,6 +18,10 @@ use std::time::Duration;
 
 const CHANNEL_CAPACITY: usize = 8;
 const LEFT_CALLER_NOTICE: Duration = Duration::from_secs(5);
+const ASK_STILL_WAITING: Duration = Duration::from_millis(300);
+const ASK_ANSWERED: Duration = Duration::from_secs(5);
+const ASKED_TOOL: &str = "Bash";
+const ASKED_COMMAND: &str = "rm -rf build";
 
 fn agents() -> Vec<AgentInfo> {
     vec![AgentInfo {
@@ -28,6 +32,7 @@ fn agents() -> Vec<AgentInfo> {
         state: TerminalState::Running(AgentState::Working),
         harness: Some(AgentPreset::Codex),
         is_self: false,
+        program: krad_domain::AgentProgress::default(),
     }]
 }
 
@@ -139,6 +144,7 @@ fn a_caller_that_leaves_cancels_its_waiting_request() -> Result<(), krad_agents:
     let endpoint = serve(sender)?;
     let envelope = Envelope {
         api_version: API_VERSION,
+        api_revision: ApiRevision::default(),
         token: endpoint.token.clone(),
         from: caller(),
         request: Request::Ask {
@@ -167,6 +173,49 @@ fn a_caller_that_leaves_cancels_its_waiting_request() -> Result<(), krad_agents:
         gone.recv_timeout(LEFT_CALLER_NOTICE).is_ok(),
         "the app learns the hook is gone"
     );
+    Ok(())
+}
+
+#[test]
+fn an_ask_waits_for_the_app_and_returns_its_decision() -> Result<(), krad_agents::AgentsError> {
+    let (sender, mut receiver) = mpsc::channel(CHANNEL_CAPACITY);
+    let endpoint = serve(sender)?;
+    let address = endpoint.address.to_string();
+    let token = endpoint.token.clone();
+    let asked = Request::Ask {
+        tool: ASKED_TOOL.to_owned(),
+        input: serde_json::json!({ "command": ASKED_COMMAND }),
+        suggestions: Vec::new(),
+        call: None,
+    };
+    let (answered, answer) = std_mpsc::channel();
+    let pending = asked.clone();
+    thread::spawn(move || {
+        answered
+            .send(call(&address, &token, &caller(), pending))
+            .unwrap_or_default();
+    });
+    let Some(incoming) = block_on(receiver.next()) else {
+        unreachable!("the server hands the ask to the app");
+    };
+    assert_eq!(incoming.request, asked);
+    assert_eq!(incoming.from, caller());
+    assert!(
+        answer.recv_timeout(ASK_STILL_WAITING).is_err(),
+        "the agent waits until the app answers"
+    );
+    let allowed = ToolDecision::Allow {
+        updated_input: None,
+        permissions: Vec::new(),
+    };
+    assert!(incoming
+        .reply
+        .send(Response::Decided(allowed.clone()))
+        .is_ok());
+    let Ok(decided) = answer.recv_timeout(ASK_ANSWERED) else {
+        unreachable!("the agent gets the app's answer");
+    };
+    assert_eq!(decided?, Response::Decided(allowed));
     Ok(())
 }
 
@@ -247,6 +296,7 @@ fn a_caller_of_another_api_version_is_refused_with_its_code(
     fake_app(receiver);
     let mut envelope = Envelope {
         api_version: ApiVersion(API_VERSION.0 + 1),
+        api_revision: ApiRevision::default(),
         token: endpoint.token.clone(),
         from: caller(),
         request: Request::List,
@@ -263,6 +313,18 @@ fn a_caller_of_another_api_version_is_refused_with_its_code(
         raw_call(&endpoint, &unversioned)?,
         Response::Agents(agents())
     );
+    envelope.api_revision = API_REVISION;
+    assert!(serde_json::to_string(&envelope)?.contains(r#""api_revision":"#));
+    assert_eq!(
+        raw_call(&endpoint, &serde_json::to_string(&envelope)?)?,
+        Response::Agents(agents())
+    );
+    envelope.request = Request::Hello;
+    let Response::Hello(info) = raw_call(&endpoint, &serde_json::to_string(&envelope)?)? else {
+        unreachable!("Hello answers the API it serves");
+    };
+    assert_eq!(info.revision, API_REVISION);
+    assert_eq!(info.min_revision, API_MIN_REVISION);
     let malformed = raw_call(&endpoint, "{not json")?;
     assert!(matches!(
         malformed,
@@ -325,5 +387,39 @@ fn workspace_requests_reach_the_app_and_come_back() -> Result<(), krad_agents::A
         ask(Request::Changes { session: Some(7) })?,
         Response::Changes(Box::new(changes("session 7".to_owned())))
     );
+    Ok(())
+}
+
+#[test]
+fn the_bus_describes_its_requests_without_the_app() -> Result<(), Box<dyn std::error::Error>> {
+    let (sender, _receiver) = mpsc::channel(CHANNEL_CAPACITY);
+    let endpoint = serve(sender)?;
+    let address = endpoint.address.to_string();
+    let every = call(
+        &address,
+        &endpoint.token,
+        &Caller::Client,
+        Request::Describe { name: None },
+    )?;
+    let Response::Catalog(catalog) = every else {
+        unreachable!("the bus answers Describe itself");
+    };
+    assert_eq!(catalog.revision, API_REVISION);
+    assert!(catalog.requests.iter().any(|entry| entry.name == "Spawn"));
+    let missing = call(
+        &address,
+        &endpoint.token,
+        &Caller::Client,
+        Request::Describe {
+            name: Some("Teleport".to_owned()),
+        },
+    )?;
+    assert!(matches!(
+        missing,
+        Response::Error(ApiError {
+            code: ErrorCode::NotFound,
+            ..
+        })
+    ));
     Ok(())
 }

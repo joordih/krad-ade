@@ -1,17 +1,15 @@
-use gpui_kit::Context;
-use krad_agents::StateReason;
-use krad_chat::{new_session_id, LiveSession};
-use krad_domain::SessionSpec;
+use gpui_kit::{App, Context};
 use krad_domain::{
-    AgentPreset, AgentState, EnvironmentName, GroupId, NodeKind, PermissionMode, Prompt,
-    TerminalId, TerminalNode, TextScale, WorkerSpawn, DEFAULT_CHAT_HARNESS,
+    new_session_id, AgentPreset, AgentState, CloudPlacement, EnvironmentName, GroupId, LiveSession,
+    NodeEdit, NodeKind, NodePlace, PermissionMode, Prompt, SessionEdit, SessionSpec, TerminalId,
+    TerminalNode, TextScale, WorkerSpawn, DEFAULT_CHAT_HARNESS,
 };
 use krad_session::wsl_shell;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 
 use super::sessions::Launch;
 use super::sessions_view::{session_terminals, show_current_session};
+use super::surface::{ChatPlace, ChatSeed};
 use super::EnvironmentShell;
 
 const NEW_CHAT_LABEL: &str = "New chat";
@@ -30,6 +28,7 @@ pub(super) struct WorkerChat {
     pub(super) session: LiveSession,
     pub(super) prompts: Vec<Prompt>,
     pub(super) mode: Option<PermissionMode>,
+    pub(super) cloud: Option<CloudPlacement>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -41,15 +40,18 @@ pub(super) struct NodeSpec<'a> {
 }
 
 impl EnvironmentShell {
-    pub(super) fn alloc_terminal_id(&mut self, env: &EnvironmentName) -> Option<TerminalId> {
-        let live = self.envs.get_mut(env)?;
-        let id = TerminalId(live.data.next_id);
-        live.data.next_id += 1;
+    pub(super) fn alloc_terminal_id(
+        &mut self,
+        env: &EnvironmentName,
+        cx: &mut App,
+    ) -> Option<TerminalId> {
+        let id = TerminalId(self.envs.get(env)?.data.next_id);
+        self.edit_environment(env, NodeEdit::Reserve { terminal: id }, cx);
         Some(id)
     }
 
     pub(super) fn add_terminal(&mut self, preset: AgentPreset, cx: &mut Context<Self>) {
-        let label = self.settings.acp.harness_name(preset);
+        let label = self.runtime.settings.acp.harness_name(preset);
         self.spawn_terminal(&label, Launch::Preset(preset), None, cx);
     }
 
@@ -88,8 +90,13 @@ impl EnvironmentShell {
         for group in bare {
             self.start_chat_session(Some(group), cx);
         }
-        if let Some((shown, live)) = shown.zip(self.envs.get_mut(&self.active.clone())) {
-            live.data.select_session(shown);
+        let moved = self
+            .envs
+            .get(&self.active)
+            .is_some_and(|live| live.data.active_session != shown);
+        if let Some(shown) = shown.filter(|_| moved) {
+            let env = self.active.clone();
+            self.edit_environment(&env, SessionEdit::Select { session: shown }, cx);
         }
         if let Some(group) = empty {
             let env = self.active.clone();
@@ -152,8 +159,8 @@ impl EnvironmentShell {
         after: Option<TerminalId>,
         cx: &mut Context<Self>,
     ) -> Option<TerminalId> {
-        let (id, cwd) = self.add_node(env, spec, after)?;
-        self.start_session(env, id, launch, cwd, &[]);
+        let (id, cwd) = self.add_node(env, spec, after, cx)?;
+        self.start_session(env, id, launch, cwd, &[], cx);
         self.settle_new_node(cx);
         Some(id)
     }
@@ -166,8 +173,8 @@ impl EnvironmentShell {
         cwd: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Option<TerminalId> {
-        let (id, default_cwd) = self.add_node(env, spec, None)?;
-        self.start_session(env, id, launch, cwd.or(default_cwd), &[]);
+        let (id, default_cwd) = self.add_node(env, spec, None, cx)?;
+        self.start_session(env, id, launch, cwd.or(default_cwd), &[], cx);
         self.settle_new_node(cx);
         Some(id)
     }
@@ -176,11 +183,11 @@ impl EnvironmentShell {
         &mut self,
         env: &EnvironmentName,
         group: NodeGroup,
-        session: LiveSession,
+        seed: impl Into<ChatSeed>,
         cx: &mut Context<Self>,
     ) -> Option<TerminalId> {
-        let preset = self.default_chat_harness(env);
-        self.spawn_chat_as(env, group, preset, session, cx)
+        let preset = self.default_chat_harness(env, cx);
+        self.spawn_chat_as(env, group, preset, seed, cx)
     }
 
     pub(super) fn spawn_chat_as(
@@ -188,7 +195,7 @@ impl EnvironmentShell {
         env: &EnvironmentName,
         group: NodeGroup,
         preset: AgentPreset,
-        session: LiveSession,
+        seed: impl Into<ChatSeed>,
         cx: &mut Context<Self>,
     ) -> Option<TerminalId> {
         let spec = NodeSpec {
@@ -197,10 +204,8 @@ impl EnvironmentShell {
             label: NEW_CHAT_LABEL,
             group,
         };
-        let (id, _) = self.add_node(env, &spec, None)?;
-        if let Some(live) = self.envs.get_mut(env) {
-            live.pending_chats.insert(id, session);
-        }
+        let (id, _) = self.add_node(env, &spec, None, cx)?;
+        self.open_chat(env, id, seed.into(), cx);
         self.draw_arcade_game();
         self.settle_new_node(cx);
         Some(id)
@@ -215,19 +220,20 @@ impl EnvironmentShell {
         prompts: Vec<Prompt>,
         cx: &mut Context<Self>,
     ) -> Option<TerminalId> {
-        let label = self.settings.acp.harness_name(harness);
+        let label = self.runtime.settings.acp.harness_name(harness);
         let spec = NodeSpec {
             kind: NodeKind::Chat,
             harness: Some(harness),
             label: &label,
             group: NodeGroup::Exactly(group),
         };
-        let (id, _) = self.add_node(env, &spec, None)?;
-        let live = self.envs.get_mut(env)?;
-        live.pending_chats.insert(id, session);
-        if !prompts.is_empty() {
-            live.waiting_prompts.insert(id, prompts);
-        }
+        let (id, _) = self.add_node(env, &spec, None, cx)?;
+        let seed = ChatSeed {
+            session: Some(session),
+            prompts,
+            ..ChatSeed::default()
+        };
+        self.open_chat(env, id, seed, cx);
         self.settle_new_node(cx);
         Some(id)
     }
@@ -246,42 +252,61 @@ impl EnvironmentShell {
             session,
             prompts,
             mode,
+            cloud,
         } = chat;
         let spec = NodeSpec {
             kind: NodeKind::Chat,
             harness: Some(preset),
-            label: &self.settings.acp.harness_name(preset),
+            label: &self.runtime.settings.acp.harness_name(preset),
             group: NodeGroup::OrSelected(group),
         };
-        self.push_node(env, id, &spec, None)?;
-        let live = self.envs.get_mut(env)?;
-        live.data.open_worker_session(id, spawn);
-        live.pending_chats.insert(id, session);
-        if !prompts.is_empty() {
-            live.waiting_prompts.insert(id, prompts);
+        let (node, _, _) = self.new_node(env, id, &spec, None)?;
+        let place = NodePlace::Worker {
+            session: self.envs.get(env)?.data.next_session_id(),
+            spawn,
+            cloud,
+        };
+        let opened = NodeEdit::Open {
+            node: Box::new(node),
+            place,
+        };
+        if !self.edit_environment(env, opened, cx).applied() {
+            return None;
         }
-        if let Some(mode) = mode {
-            live.waiting_modes.insert(id, mode);
-        }
+        let seed = ChatSeed {
+            session: Some(session),
+            prompts,
+            mode,
+            ..ChatSeed::default()
+        };
+        self.open_chat(env, id, seed, cx);
         self.settle_new_node(cx);
         Some(id)
     }
 
-    fn default_chat_harness(&self, env: &EnvironmentName) -> AgentPreset {
-        let available = self.agents_for(env, None);
-        let twin = self.settings.offered_twin;
-        let chosen = self.settings.default_harness.as_offered(available, twin);
+    pub(super) fn default_chat_harness(&self, env: &EnvironmentName, cx: &App) -> AgentPreset {
+        let available = self.agents_for(env, None, cx);
+        let twin = self.runtime.settings.offered_twin;
+        let chosen = self
+            .runtime
+            .settings
+            .default_harness
+            .as_offered(available, twin);
         let preferred = chosen.has_structured_chat().then_some(chosen);
         preferred
             .into_iter()
-            .chain(AgentPreset::chat_harnesses(&self.settings.acp.all_agents()))
-            .find(|preset| self.chats_on(env, None, *preset) && preset.is_offered(available, twin))
+            .chain(AgentPreset::chat_harnesses(
+                &self.runtime.settings.acp.all_agents(),
+            ))
+            .find(|preset| {
+                self.chats_on(env, None, *preset, cx) && preset.is_offered(available, twin)
+            })
             .unwrap_or(DEFAULT_CHAT_HARNESS)
     }
 
     fn settle_new_node(&mut self, cx: &mut Context<Self>) {
         cx.notify();
-        self.store();
+        self.save_view();
     }
 
     fn add_node(
@@ -289,24 +314,30 @@ impl EnvironmentShell {
         env: &EnvironmentName,
         spec: &NodeSpec<'_>,
         after: Option<TerminalId>,
+        cx: &mut App,
     ) -> Option<(TerminalId, Option<PathBuf>)> {
-        let id = self.alloc_terminal_id(env)?;
-        let (cwd, anchor) = self.push_node(env, id, spec, after)?;
-        let live = self.envs.get_mut(env)?;
-        live.data.place_terminal(id, anchor);
-        live.focused = Some(id);
+        let id = TerminalId(self.envs.get(env)?.data.next_id);
+        let (node, cwd, anchor) = self.new_node(env, id, spec, after)?;
+        let opened = NodeEdit::Open {
+            node: Box::new(node),
+            place: NodePlace::Tab { anchor },
+        };
+        if !self.edit_environment(env, opened, cx).applied() {
+            return None;
+        }
+        self.envs.get_mut(env)?.focused = Some(id);
         Some((id, cwd))
     }
 
-    fn push_node(
-        &mut self,
+    fn new_node(
+        &self,
         env: &EnvironmentName,
         id: TerminalId,
         spec: &NodeSpec<'_>,
         after: Option<TerminalId>,
-    ) -> Option<(Option<PathBuf>, Option<TerminalId>)> {
+    ) -> Option<(TerminalNode, Option<PathBuf>, Option<TerminalId>)> {
         let title = format!("{} · {}", spec.label, id.as_u64());
-        let live = self.envs.get_mut(env)?;
+        let live = self.envs.get(env)?;
         let anchor_node = after.and_then(|anchor| {
             live.data
                 .nodes
@@ -323,7 +354,7 @@ impl EnvironmentShell {
             .map_or(wanted, |node| node.group)
             .and_then(|group| live.data.group(group));
         let cwd = group.map(|group| group.root.clone());
-        live.data.nodes.push(TerminalNode {
+        let node = TerminalNode {
             id,
             title,
             state: AgentState::Idle,
@@ -340,8 +371,9 @@ impl EnvironmentShell {
             usage: krad_domain::ChatUsage::default(),
             checkpoints: krad_domain::ChatCheckpoints::default(),
             choice: krad_domain::ChatChoice::default(),
-        });
-        Some((cwd, anchor_node.map(|node| node.id)))
+            cloud: None,
+        };
+        Some((node, cwd, anchor_node.map(|node| node.id)))
     }
 
     pub(super) fn close_chat_tab(
@@ -350,7 +382,7 @@ impl EnvironmentShell {
         id: TerminalId,
         cx: &mut Context<Self>,
     ) {
-        self.archive_chat_tab(env, id);
+        self.archive_chat_tab(env, id, cx);
         self.close_terminal_in(env, id, cx);
     }
 
@@ -365,8 +397,6 @@ impl EnvironmentShell {
         id: TerminalId,
         cx: &mut Context<Self>,
     ) {
-        self.digest_ended_chat(env, id, cx);
-        self.end_worker_launch(env, id);
         let workers = self
             .envs
             .get(env)
@@ -374,23 +404,28 @@ impl EnvironmentShell {
         for worker in workers {
             self.close_terminal_in(env, worker, cx);
         }
-        let Some(live) = self.envs.get_mut(env) else {
-            return;
-        };
-        live.data.retire_chat_usage(id);
-        if let Some(session) = live.sessions.remove(&id) {
-            session.cancelled.store(true, Ordering::SeqCst);
-            if let Some(killer) = session.killer {
-                killer.kill();
-            }
+        self.edit_environment(env, NodeEdit::Close { terminal: id }, cx);
+        let chat = self.forget_live_node(env, id, cx);
+        let archived = self.archive_holds(env, id);
+        if !archived && chat {
+            self.forget_chat_images(env, id);
+            self.forget_acp_transcript(env, id);
         }
+        cx.notify();
+        self.save_view();
+    }
+
+    pub(super) fn forget_live_node(
+        &mut self,
+        env: &EnvironmentName,
+        id: TerminalId,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(live) = self.envs.get_mut(env) else {
+            return false;
+        };
+        let ran = live.sessions.remove(&id).is_some();
         let chat = live.chats.remove(&id);
-        live.pending_chats.remove(&id);
-        live.waiting_prompts.remove(&id);
-        live.waiting_modes.remove(&id);
-        live.waiting_choices.remove(&id);
-        live.data.drop_terminal(id);
-        live.mailbox.forget(id.as_u64());
         if live.focused == Some(id) {
             live.focused = None;
             show_current_session(live);
@@ -398,14 +433,12 @@ impl EnvironmentShell {
                 live.focused = live.data.nodes.first().map(|node| node.id);
             }
         }
-        self.forget_attention(env, id);
-        self.publish_agent(env, id, Some(StateReason::UserClosed));
-        let archived = self.archive_holds(env, id);
-        if !archived && chat.is_some_and(|chat| chat.structured().is_some()) {
-            Self::forget_chat_images(env, id, cx);
-            self.forget_acp_transcript(env, id);
+        self.close_runtime_chat(&ChatPlace::here(env), id, cx);
+        if ran {
+            self.end_terminal(env, id);
         }
+        self.forget_attention(env, id, cx);
         cx.notify();
-        self.store();
+        chat.is_some_and(|chat| chat.chat.structured().is_some())
     }
 }

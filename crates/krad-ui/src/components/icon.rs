@@ -116,6 +116,7 @@ icons! {
     Undo => "arrow-turn-backward",
     Pencil => "pencil-edit-01",
     Lock => "square-lock-02",
+    Cloud => "cloud",
     BrandAntigravity => "brand-antigravity",
     BrandClaude => "brand-claude",
     BrandGemini => "brand-gemini",

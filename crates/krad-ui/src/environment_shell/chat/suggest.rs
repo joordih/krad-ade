@@ -1,19 +1,18 @@
 use gpui_kit::component::input::InlineToken;
 use gpui_kit::component::input::TextareaState;
-use gpui_kit::{AppContext as _, Context, Entity, SharedString, Window};
-use krad_chat::{claude_skills, search_skills, shared_skill_message, Skill, SkillSource};
-use krad_domain::{
-    kraddie_mention_at, parse_wsl_path, wsl_unc_path, AgentPreset, TerminalId, WslPath,
-};
-use krad_host::HostLink;
-use krad_repo::{wsl_home, EntryKind, IndexEntry, RepoError};
+use gpui_kit::{Context, Entity, SharedString, Window};
+use krad_domain::shared_skill_message;
+use krad_domain::{kraddie_mention_at, AgentPreset, TerminalId};
+use krad_domain::{search_skills, Skill, SkillSource};
+use krad_domain::{EntryKind, IndexEntry};
+use krad_protocol::{Answer, RepoAsk};
 use std::collections::HashMap;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::super::kraddie_memory::KraddieSuggestion;
-use super::super::terminal_card::home_dir;
 use super::super::EnvironmentShell;
+use super::file_index::FilesFor;
 
 pub(super) const MENTION_PREFIX: char = '@';
 const SKILL_PREFIX: char = '/';
@@ -108,10 +107,17 @@ impl EnvironmentShell {
             self.chat.suggest = found;
         }
         let root = self.composer_root(composer);
-        match opened {
-            Some(SuggestKind::Mention) => self.refresh_file_index(root, cx),
-            Some(SuggestKind::Skill) => Self::refresh_skills(self.active_link(), root, cx),
-            Some(SuggestKind::Kraddie) | None => {}
+        let mention = self
+            .chat
+            .suggest
+            .as_ref()
+            .filter(|suggest| suggest.kind == SuggestKind::Mention)
+            .map(|suggest| suggest.query.clone());
+        if let Some((root, query)) = root.clone().zip(mention) {
+            self.search_files((root, &query, SUGGESTION_LIMIT), FilesFor::Suggestions, cx);
+        }
+        if opened == Some(SuggestKind::Skill) && self.shown_here().is_some() {
+            self.refresh_skills(root, cx);
         }
         cx.notify();
     }
@@ -120,32 +126,27 @@ impl EnvironmentShell {
         &self,
         composer: TerminalId,
     ) -> Option<Entity<TextareaState>> {
-        self.envs
-            .get(&self.active)?
+        self.live(&self.chat_place())?
             .chats
             .get(&composer)
             .map(|chat| chat.input.clone())
     }
 
     fn composer_root(&self, composer: TerminalId) -> Option<PathBuf> {
-        self.envs
-            .get(&self.active)?
+        self.live(&self.chat_place())?
             .data
             .group_of(composer)
             .map(|group| group.root.clone())
     }
 
-    fn refresh_skills(link: HostLink, root: Option<PathBuf>, cx: &mut Context<Self>) {
-        let skills = cx.background_spawn(async move {
-            let home = workplace_home(&link, root.as_deref())?;
-            Ok::<_, RepoError>(claude_skills(&link, home.as_deref(), root.as_deref()))
-        });
+    fn refresh_skills(&self, root: Option<PathBuf>, cx: &mut Context<Self>) {
+        let skills = self.ask_active_repo(RepoAsk::ChatSkills { root }, chat_skills_of, cx);
         cx.spawn(async move |this, cx| {
             let skills = skills.await;
             this.update(cx, |shell, cx| {
                 match skills {
                     Ok(skills) => shell.chat.skills = Some(skills),
-                    Err(error) => shell.toast_failure(&error),
+                    Err(error) => shell.toast_failure(&error, cx),
                 }
                 cx.notify();
             })
@@ -159,8 +160,8 @@ impl EnvironmentShell {
         match suggest.kind {
             SuggestKind::Mention => {
                 let root = self.composer_root(suggest.composer)?;
-                let files = self.indexed_entries(&root, &suggest.query, SUGGESTION_LIMIT)?;
-                Some(files.into_iter().cloned().map(Suggestion::Entry).collect())
+                let files = self.suggested_entries(&root)?;
+                Some(files.iter().cloned().map(Suggestion::Entry).collect())
             }
             SuggestKind::Skill => {
                 let offered = self.harness_skills(suggest.composer);
@@ -168,7 +169,7 @@ impl EnvironmentShell {
                 Some(
                     search_skills(
                         skills,
-                        &self.settings.skills,
+                        &self.runtime.settings.skills,
                         &suggest.query,
                         SUGGESTION_LIMIT,
                     )
@@ -276,19 +277,18 @@ impl EnvironmentShell {
         &mut self,
         composer: TerminalId,
     ) -> Option<&mut HashMap<SharedString, IndexEntry>> {
-        self.envs
-            .get_mut(&self.active)?
+        self.live_mut(&self.chat_place())?
             .chats
             .get_mut(&composer)
             .map(|chat| &mut chat.mentions)
     }
 
     fn harness_skills(&self, composer: TerminalId) -> Option<Vec<Skill>> {
-        let chat = self.envs.get(&self.active)?.chats.get(&composer)?;
-        if chat.harness().reads_shared_skills() {
+        let chat = self.live(&self.chat_place())?.chats.get(&composer)?;
+        if chat.chat.harness().reads_shared_skills() {
             return None;
         }
-        let catalog = chat.structured()?.catalog.as_ref()?;
+        let catalog = chat.chat.structured()?.catalog.as_ref()?;
         Some(
             catalog
                 .commands
@@ -319,7 +319,7 @@ impl EnvironmentShell {
             .strip_prefix(SKILL_PREFIX)?
             .split_whitespace()
             .next()
-            .filter(|name| self.settings.skills.allows_call(name))?;
+            .filter(|name| self.runtime.settings.skills.allows_call(name))?;
         let skill = self
             .chat
             .skills
@@ -330,19 +330,6 @@ impl EnvironmentShell {
             return None;
         };
         Some(shared_skill_message(message, &self.harness_path(file)))
-    }
-}
-
-pub(in crate::environment_shell) fn workplace_home(
-    link: &HostLink,
-    root: Option<&Path>,
-) -> Result<Option<PathBuf>, RepoError> {
-    if let HostLink::Remote(ssh) = link {
-        return Ok(ssh.home().map(Path::to_path_buf));
-    }
-    match root.and_then(parse_wsl_path) {
-        Some(WslPath { distro, .. }) => Ok(Some(wsl_unc_path(&distro, &wsl_home(&distro)?))),
-        None => Ok(home_dir().map(PathBuf::from)),
     }
 }
 
@@ -357,6 +344,13 @@ pub(in crate::environment_shell) fn entry_labels(entry: &IndexEntry) -> (String,
         .map_or_else(String::new, |folder| folder.to_string_lossy().into_owned())
         .replace(WINDOWS_SEPARATOR, UNIX_SEPARATOR);
     (name, folder)
+}
+
+fn chat_skills_of(answer: Answer) -> Option<Vec<Skill>> {
+    match answer {
+        Answer::ChatSkills { skills } => Some(skills),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

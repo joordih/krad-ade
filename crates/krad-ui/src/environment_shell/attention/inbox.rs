@@ -1,11 +1,12 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, rgb, AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
+    div, px, rgb, AnyElement, App, Context, FontWeight, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 use krad_domain::{
-    relative_age, AttentionKind, AttentionTarget, InboxFilter, SessionId, Visibility,
+    relative_age, AttentionKind, AttentionTarget, InboxFilter, SessionEdit, SessionId, Visibility,
 };
+use krad_protocol::AttentionCommand;
 use std::time::Instant;
 
 use super::super::dialog_parts::{segment, SegmentSize};
@@ -77,8 +78,8 @@ impl EnvironmentShell {
         cx.notify();
     }
 
-    pub(in crate::environment_shell) fn attention_waiting(&self) -> bool {
-        !self.attention.queue.is_empty()
+    pub(in crate::environment_shell) fn attention_waiting(&self, cx: &App) -> bool {
+        !self.runtime.view.read(cx).attention.queue.is_empty()
     }
 
     pub(in crate::environment_shell) const fn attention_inbox_open(&self) -> bool {
@@ -90,7 +91,7 @@ impl EnvironmentShell {
         cx.notify();
     }
 
-    fn agent_title(&self, target: &AttentionTarget) -> Option<String> {
+    pub(super) fn agent_title(&self, target: &AttentionTarget) -> Option<String> {
         self.envs
             .get(&target.environment)?
             .data
@@ -100,9 +101,12 @@ impl EnvironmentShell {
             .map(|node| node.title.clone())
     }
 
-    fn waiting_rows(&self, now: Instant) -> Vec<InboxRow> {
+    fn waiting_rows(&self, now: Instant, cx: &App) -> Vec<InboxRow> {
         let filter = self.attention.filter;
-        self.attention
+        self.runtime
+            .view
+            .read(cx)
+            .attention
             .queue
             .ordered()
             .into_iter()
@@ -116,8 +120,11 @@ impl EnvironmentShell {
             .collect()
     }
 
-    fn history_rows(&self, now: Instant) -> Vec<InboxRow> {
-        self.attention
+    fn history_rows(&self, now: Instant, cx: &App) -> Vec<InboxRow> {
+        self.runtime
+            .view
+            .read(cx)
+            .attention
             .log
             .filtered(self.attention.filter)
             .map(|record| InboxRow {
@@ -141,8 +148,8 @@ impl EnvironmentShell {
         let (_, root_h) = self.root_size(window);
         let height = INBOX_MAX_H.min((root_h - INBOX_TOP - EDGE_MARGIN).max(0.0));
         let now = Instant::now();
-        let waiting = self.waiting_rows(now);
-        let history = self.history_rows(now);
+        let waiting = self.waiting_rows(now, cx);
+        let history = self.history_rows(now, cx);
         let dismiss = |this: &mut Self,
                        _: &gpui_kit::MouseDownEvent,
                        _: &mut Window,
@@ -225,24 +232,26 @@ impl EnvironmentShell {
                     .text_color(rgb(pal.text_strong))
                     .child(INBOX_TITLE),
             )
-            .when(!self.attention.log.is_empty(), |header| {
-                header.child(
-                    div()
-                        .id(CLEAR_ID)
-                        .cursor_pointer()
-                        .rounded(px(RADIUS_XS))
-                        .px(px(SPACE_1_5))
-                        .text_size(px(TEXT_XS))
-                        .line_height(px(LINE_XS))
-                        .text_color(rgb(pal.text_muted))
-                        .hover(|style| style.bg(pal.bg_hover))
-                        .child(CLEAR_LABEL)
-                        .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                            this.attention.log.clear();
-                            cx.notify();
-                        })),
-                )
-            })
+            .when(
+                !self.runtime.view.read(cx).attention.log.is_empty(),
+                |header| {
+                    header.child(
+                        div()
+                            .id(CLEAR_ID)
+                            .cursor_pointer()
+                            .rounded(px(RADIUS_XS))
+                            .px(px(SPACE_1_5))
+                            .text_size(px(TEXT_XS))
+                            .line_height(px(LINE_XS))
+                            .text_color(rgb(pal.text_muted))
+                            .hover(|style| style.bg(pal.bg_hover))
+                            .child(CLEAR_LABEL)
+                            .on_click(cx.listener(|this: &mut Self, _, _, _| {
+                                this.tell_attention(AttentionCommand::ClearHistory);
+                            })),
+                    )
+                },
+            )
             .into_any_element()
     }
 
@@ -330,11 +339,9 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) {
         let env = self.active.clone();
-        if let Some(live) = self.envs.get_mut(&env) {
-            live.data.toggle_session_attention(session);
-        }
+        self.edit_environment(&env, SessionEdit::ToggleAttention { session }, cx);
         cx.notify();
-        self.store();
+        self.save_view();
     }
 }
 

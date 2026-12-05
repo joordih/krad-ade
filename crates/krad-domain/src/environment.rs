@@ -2,6 +2,7 @@ use crate::agent::{AgentPreset, AgentState};
 use crate::archive::Archive;
 use crate::bookmark::ChatBookmarks;
 use crate::checkpoint::ChatCheckpoints;
+use crate::cloud::CloudProcess;
 use crate::group::{Session, ShownExtensionViews, TerminalGroup};
 use crate::host::Host;
 use crate::ids::{EnvironmentName, ResumeId, SessionId, TerminalId};
@@ -14,7 +15,16 @@ use crate::view::EnvironmentView;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashMap;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+mod change;
+mod edit;
+mod relaunch;
+
+pub use change::EnvironmentChange;
+pub use edit::{Edited, EnvironmentEdit, GroupEdit, NodeEdit, NodeField, NodePlace, SessionEdit};
+pub use relaunch::{Relaunch, RelaunchIntent, RESTORE_MARKER};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TerminalNode {
     pub id: TerminalId,
     pub title: String,
@@ -45,9 +55,12 @@ pub struct TerminalNode {
     pub checkpoints: ChatCheckpoints,
     #[serde(default, skip_serializing_if = "ChatChoice::is_empty")]
     pub choice: ChatChoice,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<CloudProcess>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum NodeKind {
     #[default]
     Terminal,
@@ -70,13 +83,15 @@ fn valid_resume_id<'de, D: Deserializer<'de>>(
     Ok(raw.and_then(|raw| ResumeId::try_from(raw).ok()))
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TerminalMeta {
     pub cwd: String,
     pub scrollback: Vec<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct EnvironmentData {
     pub name: EnvironmentName,
     #[serde(default, skip_serializing_if = "Host::is_local")]
@@ -84,9 +99,9 @@ pub struct EnvironmentData {
     pub nodes: Vec<TerminalNode>,
     pub meta: HashMap<TerminalId, TerminalMeta>,
     pub next_id: u64,
-    #[serde(default, deserialize_with = "crate::view::lenient_view")]
+    #[serde(skip)]
     pub view: EnvironmentView,
-    #[serde(default)]
+    #[serde(skip)]
     pub focus: Option<TerminalId>,
     #[serde(default)]
     pub title: Option<String>,
@@ -96,11 +111,11 @@ pub struct EnvironmentData {
     pub sessions: Vec<Session>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_session: Option<SessionId>,
-    #[serde(default)]
+    #[serde(skip)]
     pub side_panel: SidePanelLayout,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip)]
     pub note_tabs: Vec<crate::notes::NoteTabs>,
-    #[serde(default, skip_serializing_if = "ShownExtensionViews::is_empty")]
+    #[serde(skip)]
     pub extension_views: ShownExtensionViews,
     #[serde(default, skip_serializing_if = "RetiredSpend::is_empty")]
     pub retired_spend: RetiredSpend,
@@ -111,6 +126,14 @@ pub struct EnvironmentData {
 }
 
 impl EnvironmentData {
+    pub fn restart(&mut self) {
+        self.enter_sessions();
+        self.drop_file_tabs(true);
+        for node in &mut self.nodes {
+            node.state = AgentState::Idle;
+        }
+    }
+
     #[must_use]
     pub fn display_name(&self) -> &str {
         self.title.as_deref().unwrap_or(self.name.as_str())
@@ -183,6 +206,7 @@ pub(crate) fn seed_terminals() -> (Vec<TerminalNode>, u64) {
             usage: ChatUsage::default(),
             checkpoints: ChatCheckpoints::default(),
             choice: ChatChoice::default(),
+            cloud: None,
         })
         .collect();
     (terminals, SEED_NEXT_ID)

@@ -1,11 +1,15 @@
 mod sheet;
 
 use gpui_kit::component::input::InputState;
-use gpui_kit::{AppContext as _, Context, Entity, Window};
-use krad_domain::{docs_prompt, AgentPreset, ModelId, ToastKind, DEFAULT_DOCS_FOLDER, VAULT_DIR};
-use krad_repo::{docs_source_candidates, read_docs_sources, write_docs_sources, SourceEntry};
+use gpui_kit::{App, AppContext as _, Context, Entity, Window};
+use krad_domain::{
+    docs_prompt, AgentPreset, ModelId, SourceEntry, ToastKind, DEFAULT_DOCS_FOLDER, VAULT_DIR,
+};
+use krad_protocol::{Answer, RepoAsk};
+use std::path::PathBuf;
 
 use super::model_picker::{grouped, ModelChoice, PickFor};
+use super::repo_asks::done;
 use super::sessions::Launch;
 use super::EnvironmentShell;
 
@@ -54,26 +58,15 @@ impl EnvironmentShell {
         };
         self.list_harness_models(cx);
         self.ensure_opencode(cx);
-        let preset = self.default_agent();
-        let link = self.active_link();
-        let picked = read_docs_sources(&link, &root).unwrap_or_default();
-        let sources = docs_source_candidates(&link, &root)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|entry| {
-                let chosen = picked
-                    .as_ref()
-                    .is_none_or(|picked| picked.contains(&entry.relative));
-                (entry, chosen)
-            })
-            .collect();
+        let preset = self.default_agent(cx);
+        self.read_docs_sources(root, cx);
         let folder = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(FOLDER_PLACEHOLDER)
                 .default_value(DEFAULT_DOCS_FOLDER)
         });
         self.docs_dialog = Some(DocsDialog {
-            sources,
+            sources: Vec::new(),
             notes: NOTE_CHOICES
                 .iter()
                 .enumerate()
@@ -87,19 +80,54 @@ impl EnvironmentShell {
         cx.notify();
     }
 
-    fn briefed_agents(&self) -> Vec<AgentPreset> {
-        self.offered_agents()
+    fn read_docs_sources(&self, root: PathBuf, cx: &mut Context<Self>) {
+        let reading = self.ask_active_repo(
+            RepoAsk::DocsSources { root },
+            |answer| match answer {
+                Answer::DocsSources { picked, candidates } => Some((picked, candidates)),
+                _ => None,
+            },
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let read = reading.await;
+            this.update(cx, |shell, cx| {
+                let (picked, candidates) = match read {
+                    Ok(read) => read,
+                    Err(error) => return shell.toast_failure(&error, cx),
+                };
+                let Some(dialog) = shell.docs_dialog.as_mut() else {
+                    return;
+                };
+                dialog.sources = candidates
+                    .into_iter()
+                    .map(|entry| {
+                        let chosen = picked
+                            .as_ref()
+                            .is_none_or(|picked| picked.contains(&entry.relative));
+                        (entry, chosen)
+                    })
+                    .collect();
+                cx.notify();
+            })
+            .unwrap_or_default();
+        })
+        .detach();
+    }
+
+    fn briefed_agents(&self, cx: &App) -> Vec<AgentPreset> {
+        self.offered_agents(cx)
             .into_iter()
             .filter(|preset| preset.is_agent())
             .collect()
     }
 
-    pub(super) fn default_agent(&self) -> Option<AgentPreset> {
-        let agents = self.briefed_agents();
+    pub(super) fn default_agent(&self, cx: &App) -> Option<AgentPreset> {
+        let agents = self.briefed_agents(cx);
         agents
             .iter()
             .copied()
-            .find(|preset| *preset == self.offered_default_harness())
+            .find(|preset| *preset == self.offered_default_harness(cx))
             .or_else(|| agents.first().copied())
     }
 
@@ -108,10 +136,10 @@ impl EnvironmentShell {
             return;
         };
         let current = (dialog.preset, dialog.model.clone());
-        let picks = self.briefed_agents().into_iter().flat_map(|harness| {
+        let picks = self.briefed_agents(cx).into_iter().flat_map(|harness| {
             let chosen = current.0 == Some(harness);
             let model = current.1.as_ref().filter(|_| chosen);
-            let mut choices = self.model_choices(harness, model);
+            let mut choices = self.model_choices(harness, model, cx);
             if choices.is_empty() {
                 choices.push(ModelChoice {
                     id: None,
@@ -169,17 +197,22 @@ impl EnvironmentShell {
             &folder,
             &sources,
             &keep,
-            &self.settings.acp.harness_name(preset),
+            &self.runtime.settings.acp.harness_name(preset),
             dialog.model.as_ref(),
         );
         if let Some(root) = self.active_group().map(|group| group.root.clone()) {
             let saved = sources.clone();
-            let link = self.active_link();
-            let write =
-                cx.background_spawn(async move { write_docs_sources(&link, &root, &saved) });
+            let write = self.ask_active_repo(
+                RepoAsk::SaveDocsSources {
+                    root,
+                    sources: saved,
+                },
+                done,
+                cx,
+            );
             cx.spawn(async move |this, cx| {
                 if let Err(error) = write.await {
-                    this.update(cx, |shell, _| shell.toast_failure(&error))
+                    this.update(cx, |shell, cx| shell.toast_failure(&error, cx))
                         .unwrap_or_default();
                 }
             })

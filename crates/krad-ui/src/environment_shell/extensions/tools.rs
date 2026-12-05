@@ -1,15 +1,15 @@
-use futures::channel::oneshot::Sender as ReplySender;
 use gpui_kit::{AppContext as _, Context};
-use krad_agents::{
+use krad_domain::agents_api::{
     extension_tool_name, ErrorCode, ExtensionToolAnswer, ExtensionToolEffect, ExtensionToolInfo,
     ExtensionToolOutcome, MemoryTools, Request, Response, ToolCatalog,
 };
-use krad_domain::{CodeTools, EnvironmentName, ExtensionTools};
+use krad_domain::{EnvironmentName, ExtensionTools};
 use krad_extensions::api::manifest::{ExtensionManifest, Placement, ToolEffect};
 use krad_extensions::api::protocol::{
     CallTool, CallToolParams, CallToolResult, ToolContent, ToolOutcome,
 };
 use krad_extensions::api::{ExtensionId, ToolName};
+use krad_runtime::BusReply;
 use std::collections::HashSet;
 
 use super::super::language_servers::CodeCaller;
@@ -24,7 +24,7 @@ const CONTENT_SEPARATOR: &str = "\n";
 
 pub(in crate::environment_shell) struct ToolCall {
     params: CallToolParams,
-    reply: ReplySender<Response>,
+    reply: BusReply,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -88,14 +88,8 @@ fn answer_of(result: CallToolResult) -> ExtensionToolAnswer {
 }
 
 impl EnvironmentShell {
-    pub(in crate::environment_shell) fn agent_tools_offered(&self) -> bool {
-        self.settings.code_tools == CodeTools::On
-            || self.settings.extension_tools == ExtensionTools::On
-            || self.memory_tools_offered()
-    }
-
     pub(in crate::environment_shell) fn tool_catalog(&self) -> ToolCatalog {
-        let extension_tools = if self.settings.extension_tools == ExtensionTools::On {
+        let extension_tools = if self.runtime.settings.extension_tools == ExtensionTools::On {
             offered_tools(&self.usable_manifests())
                 .into_iter()
                 .map(|offered| offered.info)
@@ -104,7 +98,7 @@ impl EnvironmentShell {
             Vec::new()
         };
         ToolCatalog {
-            code_tools: self.settings.code_tools,
+            code_tools: self.runtime.settings.code_tools,
             extension_tools,
             memory_tools: if self.memory_tools_offered() {
                 MemoryTools::On
@@ -119,10 +113,10 @@ impl EnvironmentShell {
         environment: &str,
         caller: &CodeCaller,
         request: Request,
-        reply: ReplySender<Response>,
+        reply: BusReply,
         cx: &mut Context<Self>,
     ) {
-        let refuse = |reply: ReplySender<Response>, code: ErrorCode, message: &str| {
+        let refuse = |reply: BusReply, code: ErrorCode, message: &str| {
             reply
                 .send(Response::error(code, message))
                 .unwrap_or_default();
@@ -131,7 +125,7 @@ impl EnvironmentShell {
             refuse(reply, ErrorCode::BadRequest, NOT_A_TOOL_CALL);
             return;
         };
-        if self.settings.extension_tools != ExtensionTools::On {
+        if self.runtime.settings.extension_tools != ExtensionTools::On {
             refuse(reply, ErrorCode::Forbidden, TOOLS_OFF);
             return;
         }

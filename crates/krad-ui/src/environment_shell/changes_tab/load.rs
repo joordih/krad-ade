@@ -1,15 +1,18 @@
-use gpui_kit::{AppContext as _, Context};
+use gpui_kit::{Context, SharedString};
+use krad_client::ClientError;
 use krad_domain::review::CommitSha;
-use krad_domain::{EnvironmentName, FileOpening, FileView, TerminalId};
-use krad_host::HostLink;
-use krad_repo::{commit_diff, working_diff, ChangeKind, FileChange, RepoError};
+use krad_domain::{
+    ChangeKind, EnvironmentName, FileChange, FileOpening, FileView, NodeEdit, TerminalId,
+};
+use krad_protocol::{Answer, DiffOf, RepoAsk};
 use std::path::{Path, PathBuf};
 
-use super::super::review_view::{numbered_lines, DiffLine};
+use super::super::diff_view::{change_runs, new_diff_state, parse_files, with_headers};
+use super::super::review_view::numbered_lines;
 use super::super::session_changes::LoadGeneration;
 use super::super::EnvironmentShell;
 use super::revert::block_starts;
-use super::{DiffColors, DiffLoad, FileDiff, ReadDiff};
+use super::{DiffLoad, FileDiff, ReadDiff};
 
 enum DiffSource {
     Working(Option<(PathBuf, FileChange)>),
@@ -21,13 +24,13 @@ enum DiffSource {
 }
 
 impl DiffSource {
-    fn read(self, link: &HostLink) -> Result<Vec<DiffLine>, RepoError> {
-        let diff = match self {
-            Self::Working(None) => return Ok(Vec::new()),
-            Self::Working(Some((repo, change))) => working_diff(link, &repo, &change)?,
-            Self::Commit { repo, sha, change } => commit_diff(link, &repo, &sha, &change)?,
+    fn ask(self) -> Option<RepoAsk> {
+        let (repo, of) = match self {
+            Self::Working(None) => return None,
+            Self::Working(Some((repo, change))) => (repo, DiffOf::Working { change }),
+            Self::Commit { repo, sha, change } => (repo, DiffOf::Commit { sha, change }),
         };
-        Ok(numbered_lines(&diff))
+        Some(RepoAsk::Diff { repo, of })
     }
 }
 
@@ -40,15 +43,24 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) {
         let env = self.active.clone();
+        let Some(group) = self.envs.get(&env).map(|live| live.selected_group) else {
+            return;
+        };
+        let opened = NodeEdit::OpenFile {
+            group,
+            path: path.to_path_buf(),
+            view: FileView::Commit(sha),
+            opening,
+        };
+        let Some(id) = self.edit_environment(&env, opened, cx).opened() else {
+            return;
+        };
         let Some(live) = self.envs.get_mut(&env) else {
             return;
         };
-        let id = live
-            .data
-            .open_file_as(live.selected_group, path, FileView::Commit(sha), opening);
         live.focused = Some(id);
         cx.notify();
-        self.store();
+        self.save_view();
     }
 
     pub(in crate::environment_shell) fn sync_changes_tabs(&mut self, cx: &mut Context<Self>) {
@@ -78,8 +90,7 @@ impl EnvironmentShell {
         }
         match diff.load {
             DiffLoad::Pending => {}
-            DiffLoad::Ready(_) => return self.paint_diff(&env, id, cx),
-            DiffLoad::Reading | DiffLoad::Failed(_) => return,
+            DiffLoad::Ready(_) | DiffLoad::Reading | DiffLoad::Failed(_) => return,
         }
         diff.load = DiffLoad::Reading;
         let generation = diff.generation.advance();
@@ -103,8 +114,7 @@ impl EnvironmentShell {
             }
             FileView::Changes | FileView::Edit => DiffSource::Working(self.change_at(&path)),
         };
-        let link = self.env_link(&env);
-        Self::read_diff(link, env, id, generation, source, cx);
+        self.read_diff(env, id, generation, source, cx);
     }
 
     pub(in crate::environment_shell) fn forget_diffs(&mut self) {
@@ -119,39 +129,77 @@ impl EnvironmentShell {
 
     fn repo_holding(&self, path: &Path) -> Option<PathBuf> {
         let host = &self.envs.get(&self.active)?.data.host;
-        self.git
-            .iter()
-            .filter(|((owner, _), git)| owner == host && path.starts_with(&git.repo_root))
-            .map(|(_, git)| git.repo_root.clone())
+        self.runtime
+            .git
+            .on(host)
+            .filter(|git| path.starts_with(&git.repo_root))
+            .map(|git| git.repo_root.clone())
             .max_by_key(|root| root.components().count())
     }
 
     fn change_at(&self, path: &Path) -> Option<(PathBuf, FileChange)> {
         let host = &self.envs.get(&self.active)?.data.host;
-        self.git
-            .iter()
-            .filter(|((owner, _), _)| owner == host)
-            .find_map(|(_, git)| {
-                git.status
-                    .changes
-                    .iter()
-                    .find(|change| git.repo_root.join(&change.path) == path)
-                    .map(|change| (git.repo_root.clone(), change.clone()))
-            })
+        self.runtime.git.on(host).find_map(|git| {
+            git.status
+                .changes
+                .iter()
+                .find(|change| git.repo_root.join(&change.path) == path)
+                .map(|change| (git.repo_root.clone(), change.clone()))
+        })
     }
 
     fn read_diff(
-        link: HostLink,
+        &self,
         env: EnvironmentName,
         id: TerminalId,
         generation: LoadGeneration,
         source: DiffSource,
         cx: &mut Context<Self>,
     ) {
-        let reading = cx.background_spawn(async move { source.read(&link) });
+        let asked = source.ask().map(|ask| {
+            self.ask_repo(
+                &env,
+                ask,
+                |answer| match answer {
+                    Answer::Diff { text } => Some(text),
+                    _ => None,
+                },
+                cx,
+            )
+        });
+        let Some(path) = self
+            .envs
+            .get(&env)
+            .and_then(|live| live.diffs.get(&id))
+            .map(|diff| diff.path.to_string_lossy().into_owned())
+        else {
+            return;
+        };
+        let executor = cx.background_executor().clone();
+        let reading = async move {
+            let text = match asked {
+                Some(asked) => asked.await?,
+                None => String::new(),
+            };
+            Ok::<_, ClientError>(
+                executor
+                    .spawn(async move {
+                        let files = parse_files(&with_headers(&path, &path, &text));
+                        (numbered_lines(&text), files)
+                    })
+                    .await,
+            )
+        };
         cx.spawn(async move |this, cx| {
             let read = reading.await;
             this.update(cx, |shell, cx| {
+                let read = read
+                    .map_err(|error| error.to_string())
+                    .and_then(|(lines, files)| {
+                        files
+                            .map(|files| (lines, shell.with_languages(files)))
+                            .map_err(|error| error.to_string())
+                    });
                 if let Some(diff) = shell
                     .envs
                     .get_mut(&env)
@@ -160,23 +208,27 @@ impl EnvironmentShell {
                 {
                     let revertible = diff.view == FileView::Changes;
                     diff.load = match read {
-                        Ok(lines) => DiffLoad::Ready(ReadDiff {
-                            blocks: if revertible {
-                                block_starts(&lines)
-                            } else {
-                                Vec::new()
-                            },
-                            lines,
-                            rows: Vec::new(),
-                            widest: 0,
-                            colors: DiffColors::Unpainted,
-                        }),
-                        Err(error) => DiffLoad::Failed(error.to_string()),
+                        Ok((lines, files)) => {
+                            let path = files
+                                .first()
+                                .map_or_else(SharedString::default, |file| file.path().clone());
+                            DiffLoad::Ready(ReadDiff {
+                                blocks: if revertible {
+                                    block_starts(&lines)
+                                } else {
+                                    Vec::new()
+                                },
+                                runs: change_runs(&lines),
+                                lines,
+                                path,
+                                view: new_diff_state(files, cx),
+                            })
+                        }
+                        Err(reason) => DiffLoad::Failed(reason),
                     };
-                    diff.refold();
                     diff.relocate_draft();
                 }
-                shell.refresh_diff_comments(&env, id);
+                shell.refresh_diff_comments(&env, id, cx);
                 cx.notify();
             })
             .unwrap_or_default();

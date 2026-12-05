@@ -111,7 +111,7 @@ impl EnvironmentShell {
                     TOOLTIP_ATTENTION,
                     Some(Box::new(ToggleAttentionInbox)),
                     self.attention_inbox_open().then_some(pal.bg_selected),
-                    if self.attention_waiting() {
+                    if self.attention_waiting(cx) {
                         pal.attention
                     } else {
                         pal.text_muted
@@ -142,7 +142,7 @@ impl EnvironmentShell {
         self.envs
             .get(&self.active)
             .map_or(EnvironmentView::Sessions, |live| {
-                self.settings.sidebar.reachable_view(live.data.view)
+                self.runtime.settings.sidebar.reachable_view(live.view.view)
             })
     }
 }

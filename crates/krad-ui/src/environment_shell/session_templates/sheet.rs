@@ -3,8 +3,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement, Styled, Window,
 };
 use krad_domain::review::Issue;
-use krad_domain::{SessionTemplate, TEMPLATES_DIR};
-use krad_repo::StoredTemplate;
+use krad_domain::{SessionTemplate, StoredTemplate, TEMPLATES_DIR};
 
 use super::super::dialog_parts::{
     sheet_body, sheet_footer, sheet_group, sheet_overlay, sheet_panel, sheet_row_with,
@@ -96,7 +95,7 @@ impl EnvironmentShell {
     fn template_detail(&self, template: &SessionTemplate) -> Option<SharedString> {
         let mut parts: Vec<String> = Vec::new();
         if let Some(harness) = template.harness {
-            parts.push(self.settings.acp.harness_name(harness).into_owned());
+            parts.push(self.runtime.settings.acp.harness_name(harness).into_owned());
         }
         if let Some(model) = &template.model {
             parts.push(model.to_string());

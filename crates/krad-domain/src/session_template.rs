@@ -20,7 +20,10 @@ const ISSUE_TEMPLATE_NAME: &str = "Issue";
 const ID_PUNCTUATION: &str = "-_.";
 const HIDDEN_PREFIX: char = '.';
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(as = "String"))]
+#[serde(try_from = "String", into = "String")]
 pub struct TemplateId(String);
 
 impl TemplateId {
@@ -54,6 +57,20 @@ impl FromStr for TemplateId {
     }
 }
 
+impl TryFrom<String> for TemplateId {
+    type Error = InvalidTemplateId;
+
+    fn try_from(stem: String) -> Result<Self, Self::Error> {
+        stem.parse()
+    }
+}
+
+impl From<TemplateId> for String {
+    fn from(id: TemplateId) -> Self {
+        id.0
+    }
+}
+
 impl fmt::Display for TemplateId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
@@ -61,6 +78,7 @@ impl fmt::Display for TemplateId {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct WorktreeTemplate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,6 +86,8 @@ pub struct WorktreeTemplate {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(as = "TemplateFile"))]
 #[serde(try_from = "TemplateFile", into = "TemplateFile")]
 pub struct SessionTemplate {
     pub name: String,
@@ -117,13 +137,22 @@ impl SessionTemplate {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
 pub enum TemplateError {
     Json(String),
     Format(u32),
     EmptyName,
     NotAChatHarness(AgentPreset),
     BranchInBranch,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct StoredTemplate {
+    pub id: TemplateId,
+    pub template: Result<SessionTemplate, TemplateError>,
 }
 
 impl fmt::Display for TemplateError {
@@ -160,6 +189,7 @@ impl FromStr for SessionTemplate {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 struct TemplateFile {
     format: u32,

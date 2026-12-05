@@ -110,6 +110,18 @@ _Avoid_: jump list, breadcrumbs, undo
 A line of work the user opens inside a group, holding its own tabs; it opens on a chat. Every group keeps at least one, and removing a group removes its sessions.
 _Avoid_: workspace, thread, PTY session
 
+**Cloud session**:
+A session that runs on a cloud runner instead of the environment's host, so its chats, workers and terminals keep working while the app is closed. It works in its own clone of the group's repository, on its own branch, and the user opens it from any group of any environment or sends an existing session there. A question or permission it raises while nobody is connected waits for the user.
+_Avoid_: background agent, remote session, cloud agent
+
+**Cloud runner**:
+A Linux machine of the user's where the app installed the `cloud-runner` daemon of its host CLI as a user service, reached through the system `ssh`, which runs cloud sessions and keeps them alive without the app. Every installation of the app paired with it sees all its cloud sessions. It carries the agent configuration the user chose to sync, and its harnesses and git sign in on the runner itself, started from the app.
+_Avoid_: runner, cloud, server, worker, remote host
+
+**Pairing**:
+Giving one client, an installation of the app or a web client, a revocable token for a runtime with chosen permissions. A cloud runner's first one is created over SSH on the runner; later ones are redeemed from a one-use code shown by a client that may administer it. A runtime is only reachable from its loopback or the user's private network, so the token is never the only barrier.
+_Avoid_: login, linking, registration
+
 **Archive**:
 The closed sessions of a group with their chats, and the chats closed from sessions still open, kept so the user can look through them and reopen them, until the user deletes them or the archive retention removes them. A reopened session gets its chats and file tabs back; its shells start afresh. A lead's session is archived and reopened with its Workers; removing a group deletes its Archive. A session with nothing worth reopening (no used chat, pinned file or Worker) is not kept.
 _Avoid_: history, trash, recently closed
@@ -310,6 +322,10 @@ _Avoid_: todo list, plan, tasks
 A tool call a chat waits on the user for: a permission to run a tool, questions to answer by picking options or writing one's own, or the approval of a plan. While it waits it takes the place of the composer.
 _Avoid_: prompt, approval, confirmation, dialog
 
+**Prompt**:
+A question a runtime puts to the user through any connected client, as text to type or options to pick, for itself, a host's or git's sign-in, an extension, an agent or an automation run. The first answer wins; it ends answered, cancelled, timed out, with no client, unsupported, busy or failed. Not to be confused with an Ask, a chat's tool call, nor with the prompt a user sends an agent.
+_Avoid_: dialog, popup, question, input box
+
 **Permission mode**:
 How freely a chat may run tools without an Ask: manual, accept edits, plan or auto. It starts as Claude Code's own setting and keeps the last one the user picks for that chat.
 _Avoid_: approval mode, safety level
@@ -318,12 +334,16 @@ _Avoid_: approval mode, safety level
 Report an agent CLI sends to the app at a point of its work (a prompt submitted, a tool run, a permission asked, a turn finished); it sets the agent state.
 _Avoid_: callback, event, webhook
 
+**Agent integration**:
+The `krad` skill the user asks the CLI to install for Claude Code, Codex or opencode, for their account or one repository, so those agents learn the agents bus from `krad help`; it is checked, updated and removed by the same CLI and never installed on its own. Hooks are not part of it: they go with each launch.
+_Avoid_: plugin, setup, hook install
+
 **Worker**:
 Agent a lead starts through the bus to do part of the work, briefed to report back when done. It opens as a session of its own in the group, as a chat, without taking the user's place on screen; the lead owns it and its chat shows it as a Worker card. It closes when it fails to start, once it has finished and the lead has read its work, when the lead closes it (its chat is kept and reopens from the card, its worktree stays on disk unless the lead asks to remove a clean one), and when its lead is removed.
 _Avoid_: sub-agent, child, job, terminal
 
 **Kraddie**:
-The creature species of the app, and the feature named after it (the Kraddies): a Worker with an identity that lives between sessions, with a name the user gives it (there is no default name), a painted design, a harness and model and the repository it works in. It owns automations, its routines, and each of their runs works as a Worker session without a lead, reporting through the attention queue. Kept as a `.kraddie` file in the user's config folder (older `.kradpet` files and the folder of its former name still load), with its automations next to it. Its base art is also called Kraddie.
+The creature species of the app, and the feature named after it (the Kraddies): a Worker with an identity that lives between sessions, with a name the user gives it (there is no default name), a painted design, a harness and model and the repository it works in. It owns automations, its routines, and each of their runs works as a Worker session without a lead, reporting through the attention queue. Kept as a `.kraddie` file in the user's config folder, with its automations next to it. Its base art is also called Kraddie.
 _Avoid_: bot, cron job, mascot
 
 **Automation**:
@@ -430,6 +450,10 @@ _Avoid_: hook, callback, integration, sink
 Observable situation of an agent: idle, working, waiting-for-input or done (finished its turn and not yet seen).
 _Avoid_: status, presence, activity
 
+**Program status**:
+What a program running in a terminal declares about itself through OSC 7501: idle, working, done, blocked (on a permission, a question or a sign-in) or failed, with an optional progress and one-line message, as one record or several nested ones. In an agent terminal it decides the agent state before hooks and the output heuristics; in any other terminal it only marks the tab.
+_Avoid_: agent state, activity, progress report
+
 **Attention queue**:
 The agents waiting for the user, across environments: permissions first, then asks, errors and finished turns the user has not seen, oldest first within each. It feeds the app icon's count, the system notifications shown while the window is in the background and the shortcut that jumps to the next waiting agent.
 _Avoid_: unread, alerts
@@ -450,6 +474,40 @@ _Avoid_: skin, color scheme, terminal theme
 The themes the user can pick from: the app's own, well-known editor themes shipped with the app under their authors' licenses and credited to them, and the user's themes made from one of those in the app.
 _Avoid_: theme store, marketplace, gallery
 
+### Runtime and clients
+
+**Runtime**:
+The part of the app that owns its live state without a window: environments, sessions, chats, terminals, agents, attention, Kraddies, automations, variants and cloud runners. This computer runs one as a user service that starts at login and outlives the app's window, or inside the app on Windows, and each cloud runner runs its own. It changes only through commands and tells its clients what happened through events.
+_Avoid_: store, backend, core, engine, server, daemon
+
+**Client**:
+What drives a runtime: the app's window for its own runtime and for each cloud runner it is paired with, or any other program. It starts from a snapshot, follows the events and sends commands; it never changes the runtime's state directly.
+_Avoid_: frontend, UI, consumer, view
+
+**Web client**:
+Krad in a browser, on a computer or a phone: a client with the functions of the app's window, served by this computer's runtime and paired with it once. It sees the same groups, sessions, chats, history, Kraddies and automations as the app, cloud sessions included, because this computer's runtime reaches the cloud runners for it. On a large screen it looks like the app's window; on a phone it keeps the functions with a layout of its own. It only reaches runtimes on the user's private network and has no window-only features such as the dock badge or the native menu.
+_Avoid_: web app, dashboard, remote UI, browser app
+
+**Web access**:
+The setting of this computer's runtime that lets web clients reach and pair with it, off until the user turns it on from the app; turning it on keeps the runtime running as a service, serves it on the private network and shows a code to pair a browser. While it is on and an agent works or waits for an answer, the computer stays awake.
+_Avoid_: web server, remote access, exposure
+
+**Command**:
+What a client asks a runtime to do, such as opening a session, sending a message or answering an ask. The runtime accepts or refuses it at once, a refusal with a stable code; what it did arrives later as events, which every client sees.
+_Avoid_: action, request, message, intent
+
+**Event**:
+A fact a runtime reports to its clients, numbered by its seq: a session opened, a chat received a message, an agent changed state, a problem happened. A chat's events are already read from its harness, never the harness's raw output. Not to be confused with an app event, the smaller fact sent to webhooks, the event journal and extensions.
+_Avoid_: notification, update, message, signal
+
+**Snapshot**:
+The whole state of a runtime, of one of its environments or of one session at one seq, which a client starts from, or falls back to when it fell too far behind the events. A chat's messages come in pages, never whole.
+_Avoid_: dump, sync, cache, state
+
+**Seq**:
+The number a runtime gives each event, always rising, so a client that reconnects asks for the events after the last one it saw.
+_Avoid_: offset, cursor, version, revision
+
 ### Interaction
 
 **Focus**:
@@ -459,6 +517,10 @@ _Avoid_: active focus, selection, cursor
 **Command palette**:
 Filterable list to run app commands from the keyboard.
 _Avoid_: command-K, launcher, global search
+
+**App command**:
+One thing the user can run by name, with typed arguments, from the command palette, a shortcut, the menu, the `krad` CLI or the agents API; each run knows where it came from. Some act on the runtime, others on the window that last had focus.
+_Avoid_: action, command (alone), shortcut
 
 **Project search**:
 Search across the files of the group's folder from the side panel, as text or a regular expression, matching case or whole words, narrowed by files to include and exclude; its replace shows each change before it and applies to one file or to all of them.

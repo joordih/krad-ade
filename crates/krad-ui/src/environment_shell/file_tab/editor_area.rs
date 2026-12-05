@@ -9,7 +9,6 @@ use super::super::{EnvironmentShell, LiveEnv};
 use super::line_numbers::{gutter_width, line_numbers};
 use super::minimap::minimap;
 use super::problem_lens::problem_lens;
-use super::problem_marks::problem_marks;
 use super::problem_underlines::problem_underlines;
 use super::FileEditor;
 use crate::theme::{font_features, EDITOR_FONT_SIZE};
@@ -30,11 +29,15 @@ impl EnvironmentShell {
         let overlays = editor.problems.clone().map(|problems| {
             [
                 problem_underlines(state.clone(), problems.clone()),
-                problem_lens(state.clone(), problems.clone(), settings.problem_lens),
-                problem_marks(state.clone(), problems),
+                problem_lens(state.clone(), problems, settings.problem_lens),
             ]
         });
-        let font_size = self.settings.editor_font.size_or(EDITOR_FONT_SIZE).as_f32();
+        let font_size = self
+            .runtime
+            .settings
+            .editor_font
+            .size_or(EDITOR_FONT_SIZE)
+            .as_f32();
         let library = self.is_library_document(&Document::new(&live.data.host, &editor.path));
         let text_px = font_size * scale.as_f32();
         let lines = state.read(cx).text().lines_len();
@@ -64,7 +67,9 @@ impl EnvironmentShell {
                             .bordered(false)
                             .readonly(library)
                             .text_size(px(text_px))
-                            .font_features(font_features(self.settings.editor_font.ligatures))
+                            .font_features(font_features(
+                                self.runtime.settings.editor_font.ligatures,
+                            ))
                             .h_full(),
                     )
                     .children(overlays.into_iter().flatten()),

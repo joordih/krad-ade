@@ -14,7 +14,7 @@ use super::file_tree::FileAction;
 use super::name_dialogs::{DeleteTarget, NameTarget};
 use super::surface::{AcpChoice, ChatCopy};
 use super::workers::LeadEnding;
-use super::{EnvironmentShell, LiveEnv};
+use super::EnvironmentShell;
 use crate::components::{copy_with_feedback, IconName};
 
 const CREATE_WORKTREE_LABEL: &str = "Create worktree";
@@ -77,6 +77,7 @@ pub(super) enum MenuAction {
     ChatHit(super::chat_search::ChatHitAction),
     Automation(super::automations::AutomationMenu),
     OpenArchive(GroupId),
+    Cloud(super::cloud::CloudMenu),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -555,6 +556,7 @@ impl EnvironmentShell {
             MenuAction::Extension(menu) => self.run_extension_menu(*menu, window, cx),
             MenuAction::Automation(choice) => self.run_automation_menu(choice, window, cx),
             MenuAction::OpenArchive(group) => self.open_archive(group, window, cx),
+            MenuAction::Cloud(menu) => self.run_cloud_menu(menu, cx),
         }
         if let Some(menu) = closed {
             menu.restore_focus(window, cx);
@@ -564,11 +566,7 @@ impl EnvironmentShell {
 
     fn new_environment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.unused_env_name();
-        let data = EnvironmentData::empty(name.clone());
-        self.order.push(name.clone());
-        let link = self.link_for(&data.host);
-        self.envs
-            .insert(name.clone(), LiveEnv::new(data, None, link));
+        self.open_environment(EnvironmentData::empty(name.clone()), cx);
         self.switch_env(&name, cx);
         self.prompt_new_group(window, cx);
     }

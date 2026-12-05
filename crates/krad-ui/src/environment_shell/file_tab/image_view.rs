@@ -3,7 +3,7 @@ use gpui_kit::{
     ParentElement, Styled, StyledImage,
 };
 use krad_domain::{EnvironmentName, TerminalId};
-use krad_host::HostLink;
+use krad_extensions::host::HostLink;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

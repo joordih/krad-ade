@@ -217,6 +217,7 @@ impl FeedState {
             state: change.state,
             coarse_state: change.state.into(),
             reason: hint.or_else(|| StateReason::inferred(change.previous, change.state)),
+            program: shown.program,
         };
         match after {
             Some(after) => {

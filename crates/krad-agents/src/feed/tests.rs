@@ -23,6 +23,7 @@ fn agent(terminal: u64, state: TerminalState) -> AgentInfo {
         state,
         harness: Some(AgentPreset::Codex),
         is_self: true,
+        program: krad_domain::AgentProgress::default(),
     }
 }
 

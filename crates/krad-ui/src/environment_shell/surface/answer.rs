@@ -6,8 +6,7 @@ use gpui_kit::{
     div, px, rems, rgb, AnyElement, Context, ElementId, Entity, InteractiveElement, IntoElement,
     MouseButton, MouseDownEvent, ParentElement, SharedString, StatefulInteractiveElement, Styled,
 };
-use krad_chat::{ToolCall, ToolUseId};
-use krad_domain::{TerminalId, ToolKind};
+use krad_domain::{TerminalId, ToolCall, ToolKind, ToolUseId};
 use std::borrow::Cow;
 
 use super::super::ask::ask_line;
@@ -20,7 +19,7 @@ use super::message_actions::{copy_button, message_actions, message_group, Bookma
 use super::prose_views::ProseKey;
 use super::tool_group::{ToolLook, ToolRows};
 use super::view::error_line;
-use super::{SurfaceChat, THINKING_LABEL};
+use super::{ChatView, THINKING_LABEL};
 use crate::components::{icon, CopyFeedback, IconName};
 use crate::theme::{palette, ICON_XS, LINE_SM, LINE_XS, SPACE_1_5, SPACE_3, TEXT_BASE, TEXT_XS};
 
@@ -124,7 +123,7 @@ impl ShownAnswer<'_> {
 impl EnvironmentShell {
     pub(super) fn surface_answer(
         answer: ShownAnswer<'_>,
-        chat: &SurfaceChat,
+        chat: &ChatView,
         workers: &[WorkerCard],
         bookmark: Option<BookmarkAction>,
         copies: &Entity<CopyFeedback>,
@@ -164,7 +163,7 @@ impl EnvironmentShell {
                 match call.id.as_ref().filter(|_| call.kind == ToolKind::Subagent) {
                     Some(tool) => {
                         group(&mut calls, false, &mut parts, cx);
-                        let run = chat.subagents.runs.get(tool);
+                        let run = chat.chat.subagents.runs.get(tool);
                         parts.push(Self::subagent_card(id, call, tool, run, cx));
                     }
                     None => calls.push((part_index, call)),
@@ -211,7 +210,7 @@ impl EnvironmentShell {
         answer: ShownAnswer<'_>,
         part: usize,
         text: &str,
-        chat: &SurfaceChat,
+        chat: &ChatView,
         copies: &Entity<CopyFeedback>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -352,10 +351,9 @@ impl EnvironmentShell {
     }
 
     fn toggle_thought(&mut self, id: TerminalId, key: (usize, usize), cx: &mut Context<Self>) {
-        let env = self.active.clone();
+        let place = self.chat_place();
         if let Some(chat) = self
-            .envs
-            .get_mut(&env)
+            .live_mut(&place)
             .and_then(|live| live.chats.get_mut(&id))
         {
             if !chat.opened_thoughts.remove(&key) {
@@ -385,7 +383,7 @@ mod tests {
     #[test]
     fn copying_a_reply_takes_only_what_the_agent_said() {
         let message = ChatMessage {
-            speaker: krad_chat::Speaker::Assistant,
+            speaker: krad_domain::Speaker::Assistant,
             text: String::new(),
             parts: vec![
                 AnswerPart::Thinking("weigh it".to_owned()),

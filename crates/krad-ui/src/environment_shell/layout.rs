@@ -3,21 +3,18 @@ use gpui_kit::base::TextSelectionLayer;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     canvas, div, px, rgb, AnyElement, Context, DispatchPhase, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render, Styled,
-    Window,
+    MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Render, Styled, Window,
 };
 use krad_domain::EnvironmentView;
 use std::time::Instant;
 
 use super::code_viewer::VIEWER_MIN_W;
-use super::drag::DragState;
 use super::EnvironmentShell;
 use crate::actions::{MinimizeWindow, ZoomWindow};
 use crate::theme::{palette, window_backdrop, TOOLBAR_H, WINDOW_INSET};
 use crate::window_frame::{content_inset, window_frame};
 
 const PANE_MIN_W: f32 = 320.0;
-const WIDTH_HANDLE_W: f32 = 6.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum SidePanel {
@@ -41,48 +38,6 @@ impl PanelWidths {
         self.viewer
             .map(|width| width.clamp(VIEWER_MIN_W.min(max), max))
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct PanelDrag {
-    pub(super) panel: SidePanel,
-    mouse_start: f32,
-    width_start: f32,
-}
-
-impl PanelDrag {
-    pub(super) fn width_at(self, x: f32) -> f32 {
-        self.width_start + (self.mouse_start - x)
-    }
-}
-
-pub(super) fn width_handle(
-    panel: SidePanel,
-    width: f32,
-    cx: &mut Context<EnvironmentShell>,
-) -> AnyElement {
-    div()
-        .absolute()
-        .left_0()
-        .top_0()
-        .bottom_0()
-        .w(px(WIDTH_HANDLE_W))
-        .cursor_col_resize()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(
-                move |this: &mut EnvironmentShell, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.drag = DragState::ResizePanel(PanelDrag {
-                        panel,
-                        mouse_start: event.position.x.as_f32(),
-                        width_start: width,
-                    });
-                    cx.notify();
-                },
-            ),
-        )
-        .into_any_element()
 }
 
 impl EnvironmentShell {
@@ -151,11 +106,9 @@ impl EnvironmentShell {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.pressed_button == Some(MouseButton::Left) {
-            self.drag_to(event.position.x.as_f32(), event.position.y.as_f32(), cx);
-            return;
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.end_drag(cx);
         }
-        self.end_drag(cx);
     }
 
     fn pointer_watch(cx: &mut Context<Self>) -> AnyElement {
@@ -172,10 +125,7 @@ impl EnvironmentShell {
                     let window_h = window.viewport_size().height.as_f32();
                     moved
                         .update(cx, |shell, cx| match event.pressed_button {
-                            Some(MouseButton::Left) => {
-                                shell.follow_activity_drag(y, cx);
-                                shell.drag_in_terminal(x, y, cx);
-                            }
+                            Some(MouseButton::Left) => shell.drag_in_terminal(x, y, cx),
                             Some(_) => {}
                             None => {
                                 shell.follow_pointer_for_peek(x, cx);
@@ -230,7 +180,7 @@ impl EnvironmentShell {
         let beside_pane = viewer_extent + self.side_panel_extent();
         let view = self.view_card(view, window, cx);
         let view = self.content_shift.wrap(view, Instant::now());
-        let pane = self.main_pane(view, cx);
+        let pane = self.main_pane(view, window, cx);
         div()
             .relative()
             .flex()
@@ -263,7 +213,6 @@ impl EnvironmentShell {
         self.flush_extension_prompts(window, cx);
         self.sync_extension_fields(window, cx);
         self.sync_extension_events(cx);
-        self.sync_app_events();
         self.sync_extension_tabs(cx);
         self.sync_extension_popover_focus(window, cx);
     }
@@ -289,12 +238,14 @@ impl EnvironmentShell {
         self.sync_commit_box(window, cx);
         self.sync_notes_view(view, window, cx);
         self.ensure_chat_sessions(cx);
-        self.sync_session_panes();
+        self.sync_session_panes(cx);
         self.end_hidden_anchors();
         self.sync_menu_focus(window, cx);
         self.sync_model_picker_focus(window, cx);
         self.sync_focus_returns(window, cx);
         self.sync_ask_focus(window, cx);
+        self.runtime
+            .use_palette(crate::terminal_theme::terminal_colors(cx).ansi);
         self.sync_terminal_images(window);
         self.probe_review(cx);
         self.sync_window_background(window, cx);
@@ -319,7 +270,7 @@ impl Render for EnvironmentShell {
             && !self.activity_reveal.is_moving()
             && !self.drag.resizes_terminals();
         if settled {
-            self.sync_activity_grid(window);
+            self.sync_activity_grid(window, cx);
             if view == EnvironmentView::Sessions && !self.editing() {
                 self.sync_session_grid(window);
             }
@@ -374,6 +325,7 @@ impl Render for EnvironmentShell {
             .children(self.delete_file_dialog(cx))
             .children(self.session_changes_sheet(cx))
             .children(self.discard_dialog(cx))
+            .children(self.cloud_patch_dialog(cx))
             .children(self.lead_ending_dialog(cx))
             .children(self.signature_overlay(window, cx))
             .children(self.editor_popover_overlay(window, cx))
@@ -399,7 +351,6 @@ impl Render for EnvironmentShell {
         window_frame(
             root.into_any_element(),
             window,
-            pal,
             (window_backdrop(pal, cx), image),
         )
     }
@@ -408,10 +359,6 @@ impl Render for EnvironmentShell {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn same(a: f32, b: f32) -> bool {
-        (a - b).abs() < f32::EPSILON
-    }
 
     #[test]
     fn the_viewer_follows_the_card_until_dragged_and_then_leaves_room_for_the_view() {
@@ -424,16 +371,5 @@ mod tests {
         );
         widths.set(SidePanel::Viewer, 0.0);
         assert_eq!(widths.viewer_in(1_200.0), Some(VIEWER_MIN_W));
-    }
-
-    #[test]
-    fn dragging_a_left_edge_left_widens_its_card() {
-        let drag = PanelDrag {
-            panel: SidePanel::Viewer,
-            mouse_start: 800.0,
-            width_start: 400.0,
-        };
-        assert!(same(drag.width_at(700.0), 500.0));
-        assert!(same(drag.width_at(900.0), 300.0));
     }
 }

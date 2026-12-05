@@ -1,5 +1,6 @@
-use gpui_kit::{div, px, rgb, Context, ParentElement, Styled, Window};
-use krad_domain::{AgentState, TerminalId, TextScale};
+use gpui_kit::{div, px, rgb, App, Context, ParentElement, Styled, Window};
+use krad_domain::{AgentState, EnvironmentView, NodeField, SessionEdit, TerminalId, TextScale};
+use krad_protocol::{AgentRef, Command, TerminalCommand};
 
 use super::EnvironmentShell;
 use crate::actions::{TextLarger, TextReset, TextSmaller};
@@ -31,7 +32,7 @@ impl EnvironmentShell {
         window.focus(&self.focus, cx);
     }
 
-    pub(super) fn focus_terminal(&mut self, id: TerminalId) {
+    pub(super) fn focus_terminal(&mut self, id: TerminalId, cx: &mut App) {
         let env = self.active.clone();
         let shown = self
             .envs
@@ -40,19 +41,37 @@ impl EnvironmentShell {
         if shown {
             self.leave_main_overlays();
         }
+        if self
+            .edit_environment(&env, SessionEdit::Reveal { terminal: id }, cx)
+            .applied()
+        {
+            if let Some(live) = self.envs.get_mut(&env) {
+                live.view.view = EnvironmentView::Sessions;
+            }
+        }
+        let done = self.envs.get(&env).is_some_and(|live| {
+            live.data
+                .nodes
+                .iter()
+                .any(|node| node.id == id && node.state == AgentState::Done)
+        });
+        if done {
+            self.runtime
+                .client
+                .post(Command::Terminal(TerminalCommand::Seen {
+                    terminal: AgentRef {
+                        environment: env.clone(),
+                        terminal: id,
+                    },
+                }));
+        }
         if let Some(live) = self.envs.get_mut(&env) {
             live.focused = Some(id);
-            live.data.show_terminal(id);
             if let Some(group) = live.data.group_of(id) {
                 live.selected_group = Some(group.id);
             }
-            if let Some(node) = live.data.nodes.iter_mut().find(|node| node.id == id) {
-                if node.state == AgentState::Done {
-                    node.state = AgentState::Idle;
-                }
-            }
         }
-        self.attention_seen(&env, id);
+        self.attention_seen(&env, id, cx);
     }
 
     pub(super) fn step_text_scale(&mut self, id: TerminalId, bigger: bool, cx: &mut Context<Self>) {
@@ -76,15 +95,16 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) {
         let env = self.active.clone();
-        if let Some(node) = self
+        let scaled = self
             .envs
-            .get_mut(&env)
-            .and_then(|live| live.data.nodes.iter_mut().find(|node| node.id == id))
-        {
-            node.text_scale = change(node.text_scale);
+            .get(&env)
+            .and_then(|live| live.data.nodes.iter().find(|node| node.id == id))
+            .map(|node| (node.text_scale, change(node.text_scale)));
+        if let Some((_, scale)) = scaled.filter(|(before, after)| before != after) {
+            self.set_node(&env, id, NodeField::TextScale(scale), cx);
         }
         cx.notify();
-        self.store();
+        self.save_view();
     }
 
     pub(super) fn on_text_larger(

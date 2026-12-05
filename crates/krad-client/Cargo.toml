@@ -1,0 +1,14 @@
+[package]
+name = "krad-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+futures.workspace = true
+krad-domain.workspace = true
+krad-protocol.workspace = true
+krad-runtime.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

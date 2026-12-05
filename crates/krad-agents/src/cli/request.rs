@@ -13,12 +13,13 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
-pub(crate) const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_mins(10);
+const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_mins(10);
 pub(crate) const DEFAULT_READ_LINES: usize = 40;
 const UNKNOWN_AGENT: &str =
     "Unknown agent; use a harness program such as claude, codex, opencode or agy, or an ACP agent id";
 
 const FLAG_JSON: &str = "--json";
+const FLAG_QUIET: &str = "-q";
 const FLAG_WAIT: &str = "--wait";
 const FLAG_TIMEOUT: &str = "--timeout";
 const FLAG_LINES: &str = "--lines";
@@ -35,6 +36,26 @@ const FLAG_TERMINAL: &str = "--terminal";
 const FLAG_SINCE: &str = "--since";
 const FLAG_STREAM: &str = "--stream";
 const FLAG_SHOW_TOKEN: &str = "--show-token";
+pub(super) const FLAGS: [&str; 18] = [
+    FLAG_JSON,
+    FLAG_QUIET,
+    FLAG_WAIT,
+    FLAG_TIMEOUT,
+    FLAG_LINES,
+    FLAG_AGENT,
+    FLAG_WORKTREE,
+    FLAG_GROUP,
+    FLAG_ALL,
+    FLAG_ALL_IDLE,
+    FLAG_SESSION,
+    FLAG_FORCE,
+    FLAG_REMOVE_WORKTREE,
+    FLAG_HARNESS,
+    FLAG_TERMINAL,
+    FLAG_SINCE,
+    FLAG_STREAM,
+    FLAG_SHOW_TOKEN,
+];
 const SEQ: &str = "sequence number";
 const UNKNOWN_HARNESS: &str =
     "Unknown harness; use a program such as claude, codex, opencode or agy, or a name such as \"Claude Code\"";
@@ -79,7 +100,7 @@ pub(super) enum CliError {
         "agents needs list [--all] or watch [--group G] [--harness H] [--terminal ID]... [--since SEQ --stream ID]"
     )]
     AgentsNeedAction,
-    #[error("api takes no argument, or info [--show-token]")]
+    #[error("api takes no argument, or info [--show-token], list [-q], describe <request> or call <request> [JSON|@FILE|-]")]
     ApiNeedsAction,
     #[error("{UNKNOWN_HARNESS}: `{0}`")]
     UnknownHarness(String),
@@ -109,13 +130,23 @@ pub(super) enum CliError {
     FlagBeforeVariant(String),
     #[error("variants pick needs a run id and a variant number")]
     PickNeedsVariant,
+    #[error("do needs an app command id; list them with commands")]
+    DoNeedsCommand,
     #[error("picking a winner discards the other variants and removes their worktrees; add --yes")]
     PickNeedsConfirmation,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Listing {
+    #[default]
+    Full,
+    Names,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Options {
     pub(super) json: bool,
+    pub(super) listing: Listing,
     wait: Option<u64>,
     timeout: Option<u64>,
     lines: Option<usize>,
@@ -146,6 +177,7 @@ pub(super) fn parse_options(args: &[String]) -> Result<Options, CliError> {
         };
         match word.as_str() {
             FLAG_JSON => options.json = true,
+            FLAG_QUIET => options.listing = Listing::Names,
             FLAG_AGENT => options.agent = Some(value()?.clone()),
             FLAG_WORKTREE => options.worktree = Some(value()?.clone()),
             FLAG_GROUP => options.group = Some(value()?.clone()),
@@ -173,6 +205,15 @@ pub(super) fn build_request(verb: Verb, options: &Options) -> Result<Option<Requ
         Verb::Help | Verb::Hook | Verb::Ask | Verb::StatusLine | Verb::Mcp => return Ok(None),
         Verb::Code => code_request(options)?,
         Verb::Tools => Request::Tools,
+        Verb::Commands => Request::AppCommands,
+        Verb::Do => Request::Do {
+            command: options
+                .positional
+                .first()
+                .cloned()
+                .ok_or(CliError::DoNeedsCommand)?,
+            origin: krad_domain::CommandOrigin::Cli,
+        },
         Verb::Tool => {
             let (name, arguments) =
                 tool_call_request(&options.positional).map_err(CliError::Code)?;
@@ -182,10 +223,7 @@ pub(super) fn build_request(verb: Verb, options: &Options) -> Result<Option<Requ
         Verb::List | Verb::Status => Request::List,
         Verb::Agents => super::agents::agents_request(options)?,
         Verb::Close => Request::Close(close_order(options)?),
-        Verb::Api => {
-            super::agents::api_action(options)?;
-            Request::Hello
-        }
+        Verb::Api => super::api_calls::api_request(options, super::agents::api_action(options)?)?,
         Verb::Sessions => Request::Sessions,
         Verb::Session => session_request(options)?,
         Verb::Worktree => worktree_request(options)?,

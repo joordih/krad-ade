@@ -4,11 +4,12 @@ use gpui_kit::{
     div, px, rgb, AnyElement, AppContext as _, Context, Entity, ParentElement, Styled,
     Subscription, Window,
 };
-use krad_host::mux::{PromptAsker, PromptKind, PromptSender, Secret, SignInPrompt};
-use std::collections::VecDeque;
-use std::sync::mpsc;
+use krad_client::RuntimeClient;
+use krad_domain::{PromptAsker, PromptKind};
+use krad_protocol::{Command, HostCommand, HostPrompt, PromptAnswer};
+use std::sync::Arc;
 
-use super::super::dialog_parts::{sheet_footer, sheet_overlay, sheet_panel, sheet_title};
+use super::super::dialog_parts::{sheet_footer, sheet_overlay, sheet_panel, sheet_title, Dismiss};
 use super::super::EnvironmentShell;
 use super::HostDialog;
 use crate::components::{Button, ButtonVariant};
@@ -16,6 +17,7 @@ use crate::theme::{palette, LINE_SM, SPACE_2, SPACE_5, SPACE_6, TEXT_SM};
 
 const DIALOG_W: f32 = 460.0;
 const TITLE: &str = "Sign in to";
+const UNKNOWN_TITLE: &str = "Sign in";
 const GIT_TITLE: &str = "Git asks you to sign in";
 const SECRET_PLACEHOLDER: &str = "Type it here; it never leaves this computer except to ssh";
 const GIT_SECRET_PLACEHOLDER: &str = "Type it here; only git gets it and nothing keeps it";
@@ -27,89 +29,110 @@ const BTN_CLOSE: &str = "sign-in-close";
 const BTN_CANCEL: &str = "sign-in-cancel";
 const BTN_ANSWER: &str = "sign-in-answer";
 
-pub(in crate::environment_shell) struct PromptInbox {
-    sender: PromptSender,
-    arriving: mpsc::Receiver<SignInPrompt>,
-    waiting: VecDeque<SignInPrompt>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::environment_shell) enum SignInPlace {
+    Shell,
+    Settings,
 }
 
-impl Default for PromptInbox {
-    fn default() -> Self {
-        let (sender, arriving) = mpsc::channel();
+pub(in crate::environment_shell) struct PendingPrompt {
+    prompt: Option<HostPrompt>,
+    runtime: Arc<dyn RuntimeClient>,
+}
+
+impl PendingPrompt {
+    pub(in crate::environment_shell) fn new(
+        prompt: HostPrompt,
+        runtime: Arc<dyn RuntimeClient>,
+    ) -> Self {
         Self {
-            sender,
-            arriving,
-            waiting: VecDeque::new(),
+            prompt: Some(prompt),
+            runtime,
         }
     }
+
+    pub(in crate::environment_shell) fn answer(&mut self, typed: Option<String>) {
+        let Some(prompt) = self.prompt.take() else {
+            return;
+        };
+        let answer = typed.map(|typed| answer_of(prompt.kind, typed));
+        self.runtime.post(Command::Host(HostCommand::AnswerPrompt {
+            prompt: prompt.prompt,
+            answer,
+        }));
+    }
 }
 
-impl PromptInbox {
-    pub(in crate::environment_shell) fn sender(&self) -> PromptSender {
-        self.sender.clone()
-    }
-
-    fn collect(&mut self) -> bool {
-        let before = self.waiting.len();
-        self.waiting.extend(self.arriving.try_iter());
-        self.waiting.len() != before
+fn answer_of(kind: PromptKind, typed: String) -> PromptAnswer {
+    match kind {
+        PromptKind::Secret => PromptAnswer::new(typed),
+        PromptKind::Confirm => PromptAnswer::new(TRUSTED_ANSWER.to_owned()),
     }
 }
 
 pub(in crate::environment_shell) struct SignInDialog {
-    prompt: Option<SignInPrompt>,
+    pending: PendingPrompt,
     field: Entity<InputState>,
     _events: Subscription,
 }
 
-impl Drop for SignInDialog {
-    fn drop(&mut self) {
-        if let Some(prompt) = self.prompt.take() {
-            prompt.answer(None);
-        }
-    }
+fn dismiss_in_shell(
+    this: &mut EnvironmentShell,
+    _: &mut Window,
+    cx: &mut Context<EnvironmentShell>,
+) {
+    this.answer_sign_in(SignInPlace::Shell, false, cx);
 }
 
-fn dismiss(this: &mut EnvironmentShell, _: &mut Window, cx: &mut Context<EnvironmentShell>) {
-    this.answer_sign_in(false, cx);
+fn dismiss_in_settings(
+    this: &mut EnvironmentShell,
+    _: &mut Window,
+    cx: &mut Context<EnvironmentShell>,
+) {
+    this.answer_sign_in(SignInPlace::Settings, false, cx);
 }
 
-fn title_of(asker: &PromptAsker) -> String {
-    match asker {
-        PromptAsker::Host(destination) => format!("{TITLE} {destination}"),
-        PromptAsker::Git => GIT_TITLE.to_owned(),
+const fn dismiss_of(place: SignInPlace) -> Dismiss {
+    match place {
+        SignInPlace::Shell => dismiss_in_shell,
+        SignInPlace::Settings => dismiss_in_settings,
     }
 }
 
 const fn placeholder_of(asker: &PromptAsker) -> &'static str {
     match asker {
-        PromptAsker::Host(_) => SECRET_PLACEHOLDER,
         PromptAsker::Git => GIT_SECRET_PLACEHOLDER,
+        PromptAsker::Host { .. }
+        | PromptAsker::Runner { .. }
+        | PromptAsker::Runtime
+        | PromptAsker::Extension { .. }
+        | PromptAsker::Agent { .. }
+        | PromptAsker::Automation { .. }
+        | PromptAsker::Unknown => SECRET_PLACEHOLDER,
     }
 }
 
 impl EnvironmentShell {
-    pub(in crate::environment_shell) fn prompt_sender(&self) -> PromptSender {
-        self.hosts.prompts.sender()
-    }
-
-    pub(in crate::environment_shell) fn collect_sign_in_prompts(&mut self, cx: &mut Context<Self>) {
-        if self.hosts.prompts.collect() {
-            cx.notify();
+    fn sign_in_title(&self, asker: &PromptAsker) -> String {
+        match asker {
+            PromptAsker::Host { destination } => format!("{TITLE} {destination}"),
+            PromptAsker::Runner { runner } => format!("{TITLE} {}", self.runner_name(*runner)),
+            PromptAsker::Git => GIT_TITLE.to_owned(),
+            PromptAsker::Runtime
+            | PromptAsker::Extension { .. }
+            | PromptAsker::Agent { .. }
+            | PromptAsker::Automation { .. }
+            | PromptAsker::Unknown => UNKNOWN_TITLE.to_owned(),
         }
     }
 
-    pub(in crate::environment_shell) fn show_waiting_prompt(
-        &mut self,
+    pub(in crate::environment_shell) fn sign_in_dialog(
+        &self,
+        prompt: HostPrompt,
+        place: SignInPlace,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        if !matches!(self.hosts.dialog, HostDialog::Closed) {
-            return;
-        }
-        let Some(prompt) = self.hosts.prompts.waiting.pop_front() else {
-            return;
-        };
+    ) -> SignInDialog {
         let masked = prompt.kind == PromptKind::Secret;
         let placeholder = placeholder_of(&prompt.asker);
         let field = cx.new(|cx| {
@@ -124,40 +147,68 @@ impl EnvironmentShell {
         let events = cx.subscribe_in(
             &field,
             window,
-            |this: &mut Self, _, event: &InputEvent, _, cx| {
+            move |this: &mut Self, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.answer_sign_in(true, cx);
+                    this.answer_sign_in(place, true, cx);
                 }
             },
         );
-        self.hosts.dialog = HostDialog::SignIn(SignInDialog {
-            prompt: Some(prompt),
+        SignInDialog {
+            pending: PendingPrompt::new(prompt, Arc::clone(&self.runtime.client)),
             field,
             _events: events,
-        });
+        }
     }
 
-    fn answer_sign_in(&mut self, given: bool, cx: &mut Context<Self>) {
-        let HostDialog::SignIn(dialog) = &mut self.hosts.dialog else {
+    pub(in crate::environment_shell) fn show_waiting_prompt(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(self.hosts.dialog, HostDialog::Closed) {
+            return;
+        }
+        let Some(prompt) = self
+            .runtime
+            .view
+            .update(cx, |model, _| model.hosts.next_prompt())
+        else {
             return;
         };
-        let Some(prompt) = dialog.prompt.take() else {
+        let dialog = self.sign_in_dialog(prompt, SignInPlace::Shell, window, cx);
+        self.hosts.dialog = HostDialog::SignIn(dialog);
+    }
+
+    fn sign_in_dialog_at(&mut self, place: SignInPlace) -> Option<&mut SignInDialog> {
+        match place {
+            SignInPlace::Shell => match &mut self.hosts.dialog {
+                HostDialog::SignIn(dialog) => Some(dialog),
+                _ => None,
+            },
+            SignInPlace::Settings => self.runner_sign_in_dialog(),
+        }
+    }
+
+    fn answer_sign_in(&mut self, place: SignInPlace, given: bool, cx: &mut Context<Self>) {
+        let Some(dialog) = self.sign_in_dialog_at(place) else {
             return;
         };
-        let answer = given.then(|| match prompt.kind {
-            PromptKind::Secret => Secret::new(dialog.field.read(cx).value().to_string()),
-            PromptKind::Confirm => Secret::new(TRUSTED_ANSWER.to_owned()),
-        });
-        prompt.answer(answer);
-        self.hosts.dialog = HostDialog::Closed;
+        let typed = given.then(|| dialog.field.read(cx).value().to_string());
+        dialog.pending.answer(typed);
+        match place {
+            SignInPlace::Shell => self.hosts.dialog = HostDialog::Closed,
+            SignInPlace::Settings => self.close_runner_sign_in(),
+        }
         cx.notify();
     }
 
     pub(in crate::environment_shell) fn sign_in_sheet(
+        &self,
         dialog: &SignInDialog,
+        place: SignInPlace,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let prompt = dialog.prompt.as_ref()?;
+        let prompt = dialog.pending.prompt.as_ref()?;
         let pal = palette(cx);
         let asks_secret = prompt.kind == PromptKind::Secret;
         let body = div()
@@ -179,9 +230,10 @@ impl EnvironmentShell {
         } else {
             TRUST_LABEL
         };
+        let dismiss = dismiss_of(place);
         let sheet = sheet_panel(DIALOG_W, pal)
             .child(sheet_title(
-                title_of(&prompt.asker),
+                self.sign_in_title(&prompt.asker),
                 None,
                 BTN_CLOSE,
                 dismiss,
@@ -195,19 +247,79 @@ impl EnvironmentShell {
                         Button::new(BTN_CANCEL)
                             .label(CANCEL_LABEL)
                             .variant(ButtonVariant::Secondary)
-                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                this.answer_sign_in(false, cx);
+                            .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                                this.answer_sign_in(place, false, cx);
                             })),
                     )
                     .child(
                         Button::new(BTN_ANSWER)
                             .label(answer_label)
                             .variant(ButtonVariant::Primary)
-                            .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                                this.answer_sign_in(true, cx);
+                            .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                                this.answer_sign_in(place, true, cx);
                             })),
                     ),
             );
         Some(sheet_overlay(sheet, dismiss, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fake_client::RecordedClient;
+    use krad_domain::CloudRunnerId;
+    use krad_protocol::PromptId;
+
+    const PASSWORD: &str = "correct horse";
+
+    fn runner_prompt(kind: PromptKind) -> HostPrompt {
+        HostPrompt {
+            prompt: PromptId(4),
+            asker: PromptAsker::Runner {
+                runner: CloudRunnerId(2),
+            },
+            kind,
+            text: "me@gpu's password: ".to_owned(),
+        }
+    }
+
+    fn answered(command: &Command) -> Option<(PromptId, Option<String>)> {
+        match command {
+            Command::Host(HostCommand::AnswerPrompt { prompt, answer }) => {
+                Some((*prompt, answer.clone().map(PromptAnswer::into_text)))
+            }
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn submitting_answers_the_prompt_once_and_closing_unanswered_answers_nothing() {
+        let client = RecordedClient::new(Vec::new());
+        let mut pending = PendingPrompt::new(runner_prompt(PromptKind::Secret), client.clone());
+        pending.answer(Some(PASSWORD.to_owned()));
+        pending.answer(Some(PASSWORD.to_owned()));
+        drop(pending);
+        drop(PendingPrompt::new(
+            runner_prompt(PromptKind::Secret),
+            client.clone(),
+        ));
+        let sent: Vec<_> = client.sent().iter().filter_map(answered).collect();
+        assert_eq!(sent, [(PromptId(4), Some(PASSWORD.to_owned()))]);
+    }
+
+    #[test]
+    fn trusting_a_host_key_answers_yes_whatever_was_typed() {
+        let client = RecordedClient::new(Vec::new());
+        let mut pending = PendingPrompt::new(runner_prompt(PromptKind::Confirm), client.clone());
+        pending.answer(Some(String::new()));
+        let sent: Vec<_> = client.sent().iter().filter_map(answered).collect();
+        assert_eq!(sent, [(PromptId(4), Some(TRUSTED_ANSWER.to_owned()))]);
+    }
+
+    #[test]
+    fn an_answer_never_prints_its_secret() {
+        let answer = answer_of(PromptKind::Secret, PASSWORD.to_owned());
+        assert!(!format!("{answer:?}").contains(PASSWORD));
     }
 }

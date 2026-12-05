@@ -4,11 +4,12 @@ use crate::archive::ArchiveRetention;
 use crate::attention::AttentionSettings;
 use crate::backdrop_image::BackdropImage;
 use crate::beta::BetaSettings;
+use crate::cloud::CloudSettings;
 use crate::composer_height::ComposerHeight;
 use crate::event::WebhookSettings;
 use crate::extension_index::{lenient_index_repository, IndexRepository};
 use crate::file_icon::FileIconColors;
-use crate::font::{stored_font, FontChoice};
+use crate::font::{lenient_font, FontChoice};
 use crate::gateway::GatewaySettings;
 use crate::gitlab::GitlabSettings;
 use crate::harness::OfferedTwin;
@@ -34,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum AppearanceMode {
     #[default]
     Light,
@@ -45,6 +47,7 @@ pub const KRAD_LIGHT_THEME: &str = "krad-light";
 pub const KRAD_DARK_THEME: &str = "krad-dark";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ThemeSelection {
     pub light: ThemeId,
     pub dark: ThemeId,
@@ -76,91 +79,8 @@ impl ThemeSelection {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
-pub enum TerminalTheme {
-    #[default]
-    MatchApp,
-    XcodeLight,
-    XcodeDark,
-    SolarizedLight,
-    SolarizedDark,
-    GitHubLight,
-    OneDark,
-    Dracula,
-    Nord,
-    TokyoNight,
-    GruvboxDark,
-}
-
-impl TerminalTheme {
-    const fn library_theme(self) -> Option<(ThemeAppearance, &'static str)> {
-        match self {
-            Self::MatchApp => None,
-            Self::XcodeLight => Some((ThemeAppearance::Light, "xcode-light")),
-            Self::XcodeDark => Some((ThemeAppearance::Dark, "xcode-dark")),
-            Self::SolarizedLight => Some((ThemeAppearance::Light, "solarized-light")),
-            Self::SolarizedDark => Some((ThemeAppearance::Dark, "solarized-dark")),
-            Self::GitHubLight => Some((ThemeAppearance::Light, "github-light-default")),
-            Self::OneDark => Some((ThemeAppearance::Dark, "one-dark-pro")),
-            Self::Dracula => Some((ThemeAppearance::Dark, "dracula")),
-            Self::Nord => Some((ThemeAppearance::Dark, "nord")),
-            Self::TokyoNight => Some((ThemeAppearance::Dark, "tokyo-night")),
-            Self::GruvboxDark => Some((ThemeAppearance::Dark, "gruvbox-dark-medium")),
-        }
-    }
-
-    #[must_use]
-    pub fn as_selection(self) -> ThemeSelection {
-        let mut selection = ThemeSelection::default();
-        if let Some((appearance, id)) = self.library_theme() {
-            selection.set(appearance, ThemeId(id.to_owned()));
-        }
-        selection
-    }
-
-    #[must_use]
-    pub const fn all() -> [Self; 11] {
-        [
-            Self::MatchApp,
-            Self::XcodeLight,
-            Self::XcodeDark,
-            Self::SolarizedLight,
-            Self::SolarizedDark,
-            Self::GitHubLight,
-            Self::OneDark,
-            Self::Dracula,
-            Self::Nord,
-            Self::TokyoNight,
-            Self::GruvboxDark,
-        ]
-    }
-
-    #[must_use]
-    pub const fn display_name(self) -> &'static str {
-        match self {
-            Self::MatchApp => "Match app",
-            Self::XcodeLight => "Xcode Light",
-            Self::XcodeDark => "Xcode Dark",
-            Self::SolarizedLight => "Solarized Light",
-            Self::SolarizedDark => "Solarized Dark",
-            Self::GitHubLight => "GitHub Light",
-            Self::OneDark => "One Dark",
-            Self::Dracula => "Dracula",
-            Self::Nord => "Nord",
-            Self::TokyoNight => "Tokyo Night",
-            Self::GruvboxDark => "Gruvbox Dark",
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub enum TerminalFont {
-    #[default]
-    System,
-    JetBrainsMono,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Ligatures {
     #[default]
     On,
@@ -183,6 +103,7 @@ impl Ligatures {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum CopyMode {
     #[default]
     Shortcut,
@@ -217,6 +138,7 @@ impl CopyMode {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum HarnessOnboarding {
     #[default]
     Pending,
@@ -231,6 +153,7 @@ impl HarnessOnboarding {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum AppUpdateCheck {
     #[default]
     Automatic,
@@ -238,6 +161,7 @@ pub enum AppUpdateCheck {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum CodeTools {
     #[default]
@@ -246,6 +170,7 @@ pub enum CodeTools {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum ApiDiscoveryFile {
     #[default]
@@ -261,6 +186,7 @@ impl ApiDiscoveryFile {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum ExtensionTools {
     #[default]
@@ -269,6 +195,7 @@ pub enum ExtensionTools {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum PerformanceMode {
     #[default]
@@ -299,6 +226,7 @@ impl PerformanceMode {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Settings {
     #[serde(default)]
     pub appearance: AppearanceMode,
@@ -306,8 +234,6 @@ pub struct Settings {
     pub code_tools: CodeTools,
     #[serde(default)]
     pub extension_tools: ExtensionTools,
-    #[serde(default, skip_serializing)]
-    pub terminal_theme: TerminalTheme,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub themes: Option<ThemeSelection>,
     #[serde(default, skip_serializing_if = "EnvironmentThemes::is_empty")]
@@ -320,7 +246,7 @@ pub struct Settings {
     pub harness_commands: HashMap<AgentPreset, String>,
     #[serde(default)]
     pub copy_mode: CopyMode,
-    #[serde(default, deserialize_with = "stored_font")]
+    #[serde(default, deserialize_with = "lenient_font")]
     pub terminal_font: FontChoice,
     #[serde(default)]
     pub editor_font: FontChoice,
@@ -352,17 +278,13 @@ pub struct Settings {
     pub window_material: WindowMaterial,
     #[serde(default, skip_serializing_if = "WindowTint::is_default")]
     pub window_tint: WindowTint,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing)]
     pub backdrop_image: Option<BackdropImage>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing)]
     pub chat_backdrop_image: Option<BackdropImage>,
     #[serde(default)]
     pub app_updates: AppUpdateCheck,
-    #[serde(
-        default,
-        alias = "toolchains",
-        skip_serializing_if = "ServerRuntimePaths::is_empty"
-    )]
+    #[serde(default, skip_serializing_if = "ServerRuntimePaths::is_empty")]
     pub server_runtimes: ServerRuntimePaths,
     #[serde(
         default,
@@ -416,16 +338,13 @@ pub struct Settings {
     pub toasts: ToastSettings,
     #[serde(default, skip_serializing_if = "BetaSettings::is_default")]
     pub beta: BetaSettings,
+    #[serde(default, skip_serializing_if = "CloudSettings::is_default")]
+    pub cloud: CloudSettings,
     #[serde(default, skip_serializing_if = "ArchiveRetention::is_default")]
     pub archive_retention: ArchiveRetention,
 }
 
 impl Settings {
-    pub fn migrate_themes(&mut self) -> &ThemeSelection {
-        let legacy = self.terminal_theme;
-        self.themes.get_or_insert_with(|| legacy.as_selection())
-    }
-
     #[must_use]
     pub fn theme_selection(&self, environment: Option<&EnvironmentName>) -> ThemeSelection {
         let app = self.themes.clone().unwrap_or_default();
@@ -434,6 +353,7 @@ impl Settings {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum WindowMaterial {
     Opaque,
     Blurred,
@@ -452,6 +372,8 @@ impl WindowMaterial {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(as = "u8"))]
 #[serde(from = "u8", into = "u8")]
 pub struct TintOpacity(u8);
 
@@ -486,6 +408,7 @@ impl From<TintOpacity> for u8 {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WindowTint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hue: Option<Hue>,
@@ -527,19 +450,37 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backdrop_image::Backdrops;
 
     #[test]
-    fn a_chosen_backdrop_image_survives_a_restart_and_no_image_stays_out_of_the_file(
+    fn a_backdrop_image_of_an_older_settings_file_is_read_once_and_never_written(
     ) -> serde_json::Result<()> {
-        let plain = serde_json::to_string(&Settings::default())?;
-        assert!(!plain.contains("backdrop_image"));
-        let settings = Settings {
-            backdrop_image: Some(BackdropImage::new("backdrop/image.png")),
+        let older = r#"{"backdrop_image":{"file":"backdrop/image.png"}}"#;
+        let mut settings: Settings = serde_json::from_str(older)?;
+        assert!(!serde_json::to_string(&settings)?.contains("backdrop_image"));
+        let mut backdrops = Backdrops::default();
+        backdrops.adopt_from(&mut settings);
+        assert_eq!(
+            backdrops.window,
+            Some(BackdropImage::new("backdrop/image.png"))
+        );
+        assert_eq!(settings.backdrop_image, None);
+        Ok(())
+    }
+
+    #[test]
+    fn backdrops_already_in_the_view_file_win_over_an_older_settings_file() {
+        let mut settings = Settings {
+            chat_backdrop_image: Some(BackdropImage::new("old.png")),
             ..Settings::default()
         };
-        let back: Settings = serde_json::from_str(&serde_json::to_string(&settings)?)?;
-        assert_eq!(back.backdrop_image, settings.backdrop_image);
-        Ok(())
+        let mut backdrops = Backdrops {
+            window: Some(BackdropImage::new("new.png")),
+            chat: None,
+        };
+        backdrops.adopt_from(&mut settings);
+        assert_eq!(backdrops.chat, None);
+        assert_eq!(settings.chat_backdrop_image, None);
     }
 
     #[test]
@@ -610,21 +551,12 @@ mod tests {
     }
 
     #[test]
-    fn an_old_terminal_theme_becomes_the_theme_of_its_appearance() {
-        let mut settings: Settings =
-            serde_json::from_str(r#"{"terminal_theme":"Dracula"}"#).unwrap_or_default();
-        let selection = settings.migrate_themes().clone();
-        assert_eq!(selection.dark, ThemeId("dracula".to_owned()));
-        assert_eq!(selection.light, ThemeId(KRAD_LIGHT_THEME.to_owned()));
-        let written = serde_json::to_string(&settings).unwrap_or_default();
-        assert!(!written.contains("terminal_theme"));
-        assert!(written.contains("dracula"));
-    }
-
-    #[test]
     fn settings_roundtrip_and_old_files_get_defaults() -> serde_json::Result<()> {
         let mut settings = Settings {
-            themes: Some(TerminalTheme::Dracula.as_selection()),
+            themes: Some(ThemeSelection {
+                dark: ThemeId("dracula".to_owned()),
+                ..ThemeSelection::default()
+            }),
             default_harness: AgentPreset::Codex,
             copy_mode: CopyMode::Both,
             composer_height: ComposerHeight::Roomy,
@@ -635,9 +567,7 @@ mod tests {
             .insert(AgentPreset::ClaudeCode, "claude --model opus".to_owned());
         let back: Settings = serde_json::from_str(&serde_json::to_string(&settings)?)?;
         assert_eq!(back, settings);
-        let partial: Settings =
-            serde_json::from_str(r#"{"terminal_theme":"Nord","agent_surface":"Chat"}"#)?;
-        assert_eq!(partial.terminal_theme, TerminalTheme::Nord);
+        let partial: Settings = serde_json::from_str(r#"{"agent_surface":"Chat"}"#)?;
         assert_eq!(partial.default_harness, AgentPreset::Shell);
         assert_eq!(partial.copy_mode, CopyMode::Shortcut);
         assert_eq!(
@@ -733,11 +663,9 @@ mod tests {
     #[test]
     fn stored_lists_drop_invalid_and_repeated_names() -> serde_json::Result<()> {
         let stored: Settings = serde_json::from_str(
-            r#"{"terminal_theme":"Nord",
-            "harness_models":{"ClaudeCode":["opus"," ","opus","two words","haiku"]},
+            r#"{"harness_models":{"ClaudeCode":["opus"," ","opus","two words","haiku"]},
             "gateway":{"models":["gemini-3-pro","a&b","gemini-3-pro"]}}"#,
         )?;
-        assert_eq!(stored.terminal_theme, TerminalTheme::Nord);
         let names = |models: &[ModelId]| -> Vec<String> {
             models.iter().map(ToString::to_string).collect()
         };

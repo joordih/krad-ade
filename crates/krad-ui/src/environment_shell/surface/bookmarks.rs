@@ -1,12 +1,13 @@
-use gpui_kit::{Context, ElementId, IntoElement, StatefulInteractiveElement};
-use krad_chat::Speaker;
-use krad_domain::{Bookmark, ChatBookmarks, Mention, TerminalId, TurnPrint, TurnSide};
+use gpui_kit::{App, Context, ElementId, IntoElement, StatefulInteractiveElement};
+use krad_domain::{
+    Bookmark, ChatBookmarks, Mention, NodeField, Speaker, TerminalId, TurnPrint, TurnSide,
+};
 use std::collections::HashMap;
 
 use super::super::chat::ChatMessage;
 use super::super::EnvironmentShell;
 use super::message_actions::{tinted_action_button, BookmarkAction};
-use super::SurfaceChat;
+use super::ChatView;
 use crate::components::IconName;
 use crate::theme::Palette;
 
@@ -61,8 +62,7 @@ pub(super) fn bookmarks_of(messages: &[ChatMessage]) -> Vec<Option<Bookmark>> {
 
 impl EnvironmentShell {
     pub(super) fn chat_bookmarks(&self, id: TerminalId) -> Option<&ChatBookmarks> {
-        self.envs
-            .get(&self.active)?
+        self.live(&self.chat_place())?
             .data
             .nodes
             .iter()
@@ -74,7 +74,7 @@ impl EnvironmentShell {
         &self,
         id: TerminalId,
         index: usize,
-        chat: &SurfaceChat,
+        chat: &ChatView,
         pal: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<BookmarkAction> {
@@ -96,23 +96,27 @@ impl EnvironmentShell {
             pal,
         )
         .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
-            this.toggle_bookmark(id, bookmark);
+            this.toggle_bookmark(id, bookmark, cx);
             cx.notify();
         }))
         .into_any_element();
         Some(BookmarkAction { button, marked })
     }
 
-    fn toggle_bookmark(&mut self, id: TerminalId, bookmark: Bookmark) {
-        let Some(node) = self
-            .envs
-            .get_mut(&self.active)
-            .and_then(|live| live.data.nodes.iter_mut().find(|node| node.id == id))
+    fn toggle_bookmark(&mut self, id: TerminalId, bookmark: Bookmark, cx: &mut App) {
+        let place = self.chat_place();
+        let Some(mut bookmarks) = self
+            .live(&place)
+            .and_then(|live| live.data.nodes.iter().find(|node| node.id == id))
+            .map(|node| node.bookmarks.clone())
         else {
             return;
         };
-        node.bookmarks.toggle(bookmark);
-        self.store();
+        bookmarks.toggle(bookmark);
+        if let Some(local) = place.local() {
+            self.set_node(local, id, NodeField::Bookmarks(bookmarks), cx);
+        }
+        self.save_view();
     }
 }
 

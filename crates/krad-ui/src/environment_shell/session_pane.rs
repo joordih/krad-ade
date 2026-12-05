@@ -9,7 +9,8 @@ pub(in crate::environment_shell) use tab_motion::entering_tab;
 pub(in crate::environment_shell) use tab_picker::tab_picker_shell;
 
 use tab_look::{
-    sweep_color, tab_badge, tab_tile, working_sweep, BadgeLook, StateDot, TAB_HOVER_GROUP,
+    sweep_color, tab_badge, tab_marks, tab_tile, working_sweep, BadgeLook, StateDot,
+    TAB_HOVER_GROUP,
 };
 
 use panes::{pane_px, PANE_STRIP_H};
@@ -23,8 +24,8 @@ use gpui_kit::{
     ParentElement, Pixels, Point, SharedString, Stateful, StatefulInteractiveElement, Styled,
     Window,
 };
+use krad_domain::{leading_record, GridSize, ProcessRun, ProgramRecord};
 use krad_domain::{AgentPreset, AgentState, FileView, PaneId, SessionPanes, TerminalId, UnitRect};
-use krad_session::SessionState;
 
 use super::context_menu::{MenuAction, MenuEntry, MenuPlacement};
 use super::sessions_view::session_terminals;
@@ -42,6 +43,7 @@ use crate::terminal_theme::terminal_colors;
 use crate::theme::{
     mono_family, palette, row_fill, row_shadow, Palette, CAPSULE_H, CAPSULE_PAD, LINE_SM,
     RADIUS_LG, RADIUS_XS, SPACE_0_5, SPACE_1, SPACE_1_5, SPACE_2, TAB_H, TAB_STRIP_MARGIN, TEXT_SM,
+    TEXT_XS,
 };
 
 const TAB_MIN_W: f32 = 110.0;
@@ -50,6 +52,8 @@ const TAB_DIVIDER_H: f32 = 14.0;
 const CLOSE_BUTTON: f32 = 18.0;
 const STATUS_ICON: f32 = 12.0;
 const DIRTY_DOT: f32 = 6.0;
+const PROGRESS_SUFFIX: &str = "%";
+const HINT_SEPARATOR: &str = ": ";
 const UNZOOMED: f32 = 1.0;
 const TERMINAL_TAB_PREFIX: &str = "session-tab";
 const TAB_CLOSE_PREFIX: &str = "session-tab-close";
@@ -215,8 +219,54 @@ fn position_of(event: &ClickEvent) -> (f32, f32) {
     (x.as_f32(), y.as_f32())
 }
 
+fn edits_unsaved(live: &LiveEnv, id: TerminalId) -> bool {
+    live.editors
+        .get(&id)
+        .is_some_and(super::file_tab::FileEditor::is_dirty)
+}
+
+fn leading_program(live: &LiveEnv, id: TerminalId) -> Option<&ProgramRecord> {
+    live.program
+        .get(&id)
+        .and_then(|records| leading_record(records))
+}
+
+fn with_program_marks(
+    tab: Stateful<Div>,
+    record: Option<&ProgramRecord>,
+    pal: &Palette,
+) -> Stateful<Div> {
+    let progress = record
+        .and_then(|record| record.progress)
+        .map(|progress| format!("{}{PROGRESS_SUFFIX}", progress.percent()));
+    let hint = record.and_then(program_hint);
+    tab.when_some(progress, |tab, progress| {
+        tab.child(
+            div()
+                .flex_none()
+                .text_size(px(TEXT_XS))
+                .text_color(rgb(pal.text_muted))
+                .child(progress),
+        )
+    })
+    .when_some(hint, |tab, hint| {
+        tab.tooltip(move |_, cx| tooltip_view(hint.clone().into(), cx))
+    })
+}
+
+fn program_hint(record: &ProgramRecord) -> Option<String> {
+    let message = record.message.as_ref()?;
+    Some(match record.title.as_ref() {
+        Some(title) => format!("{title}{HINT_SEPARATOR}{message}"),
+        None => message.to_string(),
+    })
+}
+
 impl EnvironmentShell {
     pub(super) fn session_pane(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(hosted) = self.hosted_chat_pane(cx) {
+            return hosted;
+        }
         let pal = palette(cx);
         let Some(live) = self.envs.get(&self.active) else {
             return div().into_any_element();
@@ -374,10 +424,7 @@ impl EnvironmentShell {
         let leads = live.data.session_led_by(id).is_some();
         let file = node.file.as_ref();
         let preview = file.is_some_and(|file| !file.pinned);
-        let dirty = live
-            .editors
-            .get(&id)
-            .is_some_and(super::file_tab::FileEditor::is_dirty);
+        let dirty = edits_unsaved(live, id);
         let (mark, mark_color) = if leads {
             (IconName::Crown, pal.text_default)
         } else if file.is_some() {
@@ -385,8 +432,10 @@ impl EnvironmentShell {
         } else {
             harness_icon(preset, pal)
         };
-        let status = CardStatus::of(node.state, session);
+        let program = leading_program(live, id);
+        let status = CardStatus::of(node.state, session).with_program(program);
         let on_chat = live.chats.contains_key(&id);
+        let in_cloud = self.cloud_placement_of(&live.data.name, id).is_some();
         let is_file = file.is_some();
         let working = status == CardStatus::Agent(AgentState::Working);
         let peeks = !is_file && preset != AgentPreset::Shell;
@@ -452,9 +501,11 @@ impl EnvironmentShell {
                             .bg(rgb(pal.text_default)),
                     )
                 })
-                .when(on_chat, |tab| {
-                    tab.child(icon(IconName::Chat, STATUS_ICON, pal.text_muted))
-                })
+                .map(|tab| with_program_marks(tab, program, pal))
+                .children(
+                    tab_marks(on_chat, in_cloud)
+                        .map(|glyph| icon(glyph, STATUS_ICON, pal.text_muted)),
+                )
                 .when_some(peek, |tab, fallback| Self::with_peek(tab, id, fallback, cx))
                 .child(Self::close_tab_button(id, TabTrailing::of(shown), cx))
                 .when(working, |tab| {
@@ -517,7 +568,7 @@ impl EnvironmentShell {
             return self.surface_chat_body(id, chat, cx);
         }
         let node = live.data.nodes.iter().find(|node| node.id == id);
-        if node.is_none() && !live.data.side_panel.holds(id) {
+        if node.is_none() && !live.view.side_panel.holds(id) {
             return div().into_any_element();
         }
         if node.is_some_and(|node| node.kind == krad_domain::NodeKind::Extension) {
@@ -535,7 +586,7 @@ impl EnvironmentShell {
         }
         let pal = palette(cx);
         let session = live.sessions.get(&id);
-        let mono = mono_family(&self.settings.terminal_font);
+        let mono = mono_family(&self.runtime.settings.terminal_font);
         let colors = terminal_colors(cx);
         let text_zoom =
             node.map_or(UNZOOMED, |node| node.text_scale.as_f32()) * self.terminal_font_zoom();
@@ -549,9 +600,9 @@ impl EnvironmentShell {
             cell_w: self.cell_width_px.unwrap_or(TERMINAL_FONT_PX) * text_zoom,
             line_h: TERMINAL_LINE_PX * text_zoom,
         };
-        let failure = match session.map(|session| &session.state) {
-            Some(SessionState::Failed(text)) => Some(error_line(text, pal)),
-            _ => None,
+        let failure = match session.map(|session| session.view.status().run) {
+            Some(ProcessRun::Failed { error }) => Some(error_line(&error, pal)),
+            Some(ProcessRun::Running | ProcessRun::Exited { .. }) | None => None,
         };
         div()
             .flex()
@@ -563,7 +614,7 @@ impl EnvironmentShell {
                 MouseButton::Left,
                 cx.listener(move |this: &mut Self, _: &MouseDownEvent, window, cx| {
                     this.focus_pane(window, cx);
-                    this.focus_terminal(id);
+                    this.focus_terminal(id, cx);
                     cx.notify();
                 }),
             )
@@ -575,7 +626,7 @@ impl EnvironmentShell {
                 self.terminal_images(id),
                 BodyLook {
                     geometry,
-                    ligatures: self.settings.terminal_font.ligatures,
+                    ligatures: self.runtime.settings.terminal_font.ligatures,
                     zoom: UNZOOMED,
                     text_zoom,
                     focused: true,
@@ -638,7 +689,7 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) {
         self.focus_pane(window, cx);
-        self.focus_terminal(id);
+        self.focus_terminal(id, cx);
         cx.notify();
     }
 
@@ -648,30 +699,34 @@ impl EnvironmentShell {
         let size = self.canvas_px;
         let strip_h = self.pane_strip_h();
         let env = self.active.clone();
-        let Some(live) = self.envs.get_mut(&env) else {
+        let Some(live) = self.envs.get(&env) else {
             return;
         };
         let Some(session) = live.data.current_session() else {
             return;
         };
-        let shown: Vec<(TerminalId, UnitRect)> = session
+        let grids: Vec<(TerminalId, GridSize)> = session
             .panes
             .layout()
             .into_iter()
             .filter_map(|(pane, rect)| Some((session.panes.pane(pane)?.shown?, rect)))
+            .map(|(id, rect)| {
+                let (_, _, width, height) = pane_px(rect, (0.0, 0.0), size);
+                let text_scale = live
+                    .data
+                    .nodes
+                    .iter()
+                    .find(|node| node.id == id)
+                    .map_or(UNZOOMED, |node| node.text_scale.as_f32())
+                    * font_zoom;
+                (
+                    id,
+                    body_grid(width, height, strip_h, cell_width, text_scale),
+                )
+            })
             .collect();
-        for (id, rect) in shown {
-            let (_, _, width, height) = pane_px(rect, (0.0, 0.0), size);
-            let text_scale = live
-                .data
-                .nodes
-                .iter()
-                .find(|node| node.id == id)
-                .map_or(UNZOOMED, |node| node.text_scale.as_f32())
-                * font_zoom;
-            if let Some(session) = live.sessions.get_mut(&id) {
-                session.resize_grid(body_grid(width, height, strip_h, cell_width, text_scale));
-            }
+        for (id, grid) in grids {
+            self.resize_terminal(&env, id, grid);
         }
     }
 }

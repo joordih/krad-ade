@@ -1,8 +1,8 @@
 use futures::channel::mpsc::{channel, Receiver, Sender};
 use futures::StreamExt as _;
 use gpui_kit::Context;
-use krad_chat::acp::OpenBuffers;
 use krad_domain::EnvironmentName;
+use krad_domain::OpenBuffers;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Arc;
@@ -54,6 +54,15 @@ impl EnvironmentShell {
         let (asks, asked) = channel(ASKS_QUEUED);
         Self::answer_buffer_asks(env.clone(), asked, cx);
         Arc::new(TabBuffers(asks))
+    }
+
+    pub(in crate::environment_shell) fn offer_open_buffers(
+        &self,
+        env: &EnvironmentName,
+        cx: &mut Context<Self>,
+    ) {
+        let buffers = Self::tab_buffers(env, cx);
+        self.runtime.handle.offer_open_buffers(env.clone(), buffers);
     }
 
     fn answer_buffer_asks(

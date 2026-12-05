@@ -1,6 +1,8 @@
 use crate::error::AgentsError;
 use crate::handle::Caller;
-use crate::protocol::{AgentSubscription, BusToken, Envelope, Request, Response, API_VERSION};
+use crate::protocol::{
+    AgentSubscription, BusToken, Envelope, Request, Response, API_REVISION, API_VERSION,
+};
 use crate::server::HEARTBEAT_INTERVAL;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::TcpStream;
@@ -21,6 +23,7 @@ fn send(
     stream.set_read_timeout(Some(read_timeout))?;
     let envelope = Envelope {
         api_version: API_VERSION,
+        api_revision: API_REVISION,
         token: token.clone(),
         from: from.clone(),
         request,
@@ -44,7 +47,7 @@ pub fn call(
     if BufReader::new(&stream).read_line(&mut answer)? == 0 {
         return Err(AgentsError::ConnectionClosed);
     }
-    Ok(serde_json::from_str(&answer)?)
+    Ok(answer.parse()?)
 }
 
 /// # Errors
@@ -75,7 +78,7 @@ pub fn watch(
             }
             Err(error) => return Err(error.into()),
         }
-        if each(serde_json::from_str(&line)?).is_break() {
+        if each(line.parse()?).is_break() {
             return Ok(());
         }
     }

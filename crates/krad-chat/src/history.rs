@@ -3,12 +3,13 @@ use krad_host::HostLink;
 use serde_json::Value;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use crate::parse::{claude, permission_mode};
 use crate::skills::CLAUDE_DIR;
 
-const PROJECTS_DIR: &str = "projects";
-const CONVERSATION_EXTENSION: &str = "jsonl";
+pub(crate) const PROJECTS_DIR: &str = "projects";
+pub(crate) const CONVERSATION_EXTENSION: &str = "jsonl";
 const TEXT_BLOCK: &str = "text";
 const TOOL_RESULT_BLOCK: &str = "tool_result";
 const BLOCK_SEPARATOR: &str = "\n\n";
@@ -22,18 +23,7 @@ const UUID_KEY: &str = "uuid";
 const TOOL_USE_ID_KEY: &str = "tool_use_id";
 const INTERRUPT_MARKER: &str = "[Request interrupted by user";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TranscriptMark {
-    ToolFinished(ToolUseId),
-    Interrupted,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TranscriptChunk {
-    pub entries: Vec<ChatEntry>,
-    pub marks: Vec<TranscriptMark>,
-    pub next: u64,
-}
+pub use krad_domain::{TranscriptChunk, TranscriptMark};
 
 #[must_use]
 pub fn claude_conversation_file(host: &HostLink, home: &Path, id: &ResumeId) -> Option<PathBuf> {
@@ -99,6 +89,15 @@ pub(crate) fn read_lines(
     let mut chunk = chunk_of_bytes(&bytes[..end], sidechain);
     chunk.next = from + u64::try_from(end + 1).unwrap_or(u64::MAX);
     Ok(chunk)
+}
+
+#[must_use]
+pub fn transcript_started(host: &HostLink, file: &Path) -> Option<SystemTime> {
+    if host.is_local() {
+        let metadata = std::fs::metadata(file).ok()?;
+        return metadata.created().or_else(|_| metadata.modified()).ok();
+    }
+    host.metadata(file).ok()?.modified
 }
 
 /// # Errors

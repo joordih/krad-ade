@@ -7,8 +7,9 @@ use gpui_kit::{
     Context, Div, ElementId, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
     MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled,
 };
-use krad_chat::{AskKind, Question, QuestionOption};
-use krad_domain::{AskOutcome, AskVerdict, FileEdit, PermissionMode, TerminalId};
+use krad_domain::{
+    AskKind, AskOutcome, AskVerdict, FileEdit, PermissionMode, Question, QuestionOption, TerminalId,
+};
 use std::time::Duration;
 
 use super::super::context_menu::{MenuAction, MenuEntry, MenuPlacement};
@@ -247,7 +248,7 @@ impl EnvironmentShell {
         let waiting = queue.front()?;
         let pal = palette(cx);
         let mono = cx.theme().mono_font_family.clone();
-        let (question, detail) = match &waiting.ask.kind {
+        let (question, detail) = match &waiting.kind {
             AskKind::Questions(questions) => {
                 return Some(Self::question_tray(owner, questions, queue, cx));
             }
@@ -379,7 +380,7 @@ impl EnvironmentShell {
             .enumerate()
             .rev()
             .map(|(index, choice)| {
-                let kind = &waiting.ask.kind;
+                let kind = &waiting.kind;
                 let key = format!("{} ({})", choice.label(kind), index + 1);
                 let rejects = choice.rejects(kind);
                 tray_button(owned_id(CHOICE_PREFIX, owner, index), index == 0, pal)

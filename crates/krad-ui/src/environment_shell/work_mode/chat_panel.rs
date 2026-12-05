@@ -1,9 +1,8 @@
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, ClickEvent, Context, InteractiveElement, IntoElement, ParentElement,
-    PinchEvent, Pixels, Point, StatefulInteractiveElement, Styled,
+    Pixels, Point, StatefulInteractiveElement, Styled,
 };
-use krad_domain::TerminalId;
+use krad_domain::{SessionEdit, TerminalId};
 use std::rc::Rc;
 
 use super::super::context_menu::{MenuAction, MenuEntry, MenuSearch};
@@ -30,11 +29,10 @@ impl EnvironmentShell {
         id: TerminalId,
         cx: &mut Context<Self>,
     ) {
-        if let Some(live) = self.envs.get_mut(&self.active) {
-            live.data.remember_chat(id);
-        }
+        let env = self.active.clone();
+        self.edit_environment(&env, SessionEdit::RememberChat { terminal: id }, cx);
         cx.notify();
-        self.store();
+        self.save_view();
     }
 
     fn chat_picker_entries(&self, live: &LiveEnv) -> Vec<MenuEntry> {
@@ -162,19 +160,11 @@ impl EnvironmentShell {
             Self::no_editor_chat(cx)
         };
         let header = self.editor_chat_strip(live, cx);
-        let pinched = shown.map(|(id, _)| id);
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
-            .when_some(pinched, |panel, id| {
-                panel.on_pinch(
-                    cx.listener(move |this: &mut Self, event: &PinchEvent, _, cx| {
-                        this.pinch_tab(id, event, cx);
-                    }),
-                )
-            })
             .child(header)
             .child(div().flex().flex_col().flex_1().min_h_0().child(body))
             .into_any_element()

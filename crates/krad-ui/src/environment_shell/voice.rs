@@ -5,12 +5,13 @@ use gpui_kit::{
     div, px, AnyElement, AppContext as _, Context, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, Window,
 };
-use krad_domain::{EnvironmentName, TerminalId, ToastKind, VoiceModel};
+use krad_domain::{TerminalId, ToastKind, VoiceModel};
 use krad_voice::{
     ensure_model, start_recording, ModelDownload, Recording, Transcriber, VoiceError,
 };
 use std::sync::Arc;
 
+use super::surface::ChatPlace;
 use super::EnvironmentShell;
 use crate::components::{icon, tooltip_view, IconName};
 use crate::theme::{palette, ICON_SM, RADIUS_MD};
@@ -34,7 +35,7 @@ enum VoiceStep {
 
 #[derive(Default)]
 pub(super) struct Voice {
-    active: Option<(EnvironmentName, TerminalId, VoiceStep)>,
+    active: Option<(ChatPlace, TerminalId, VoiceStep)>,
     transcriber: Option<(VoiceModel, Arc<Transcriber>)>,
 }
 
@@ -70,11 +71,12 @@ fn joined(current: &str, spoken: &str) -> String {
 
 impl EnvironmentShell {
     fn voice_step_of(&self, id: TerminalId) -> Option<&VoiceStep> {
+        let place = self.chat_place();
         self.chat
             .voice
             .active
             .as_ref()
-            .filter(|(env, owner, _)| *env == self.active && *owner == id)
+            .filter(|(env, owner, _)| *env == place && *owner == id)
             .map(|(_, _, step)| step)
     }
 
@@ -112,20 +114,22 @@ impl EnvironmentShell {
     }
 
     fn toggle_voice(&mut self, id: TerminalId, window: &mut Window, cx: &mut Context<Self>) {
-        let env = self.active.clone();
+        let place = self.chat_place();
         match self.chat.voice.active.take() {
             None => {
                 self.chat.voice.active = Some((
-                    env,
+                    place,
                     id,
-                    VoiceStep::Recording(start_recording(self.settings.voice.microphone.clone())),
+                    VoiceStep::Recording(start_recording(
+                        self.runtime.settings.voice.microphone.clone(),
+                    )),
                 ));
             }
-            Some((owner_env, owner, VoiceStep::Recording(recording)))
-                if owner_env == env && owner == id =>
+            Some((owner_place, owner, VoiceStep::Recording(recording)))
+                if owner_place == place && owner == id =>
             {
-                self.chat.voice.active = Some((env.clone(), id, VoiceStep::Downloading(None)));
-                self.transcribe_recording(env, id, recording, window, cx);
+                self.chat.voice.active = Some((place.clone(), id, VoiceStep::Downloading(None)));
+                self.transcribe_recording(place, id, recording, window, cx);
             }
             busy => self.chat.voice.active = busy,
         }
@@ -134,13 +138,13 @@ impl EnvironmentShell {
 
     fn transcribe_recording(
         &mut self,
-        env: EnvironmentName,
+        place: ChatPlace,
         id: TerminalId,
         recording: Recording,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let model = self.settings.voice.model;
+        let model = self.runtime.settings.voice.model;
         let cached = self
             .chat
             .voice
@@ -173,7 +177,7 @@ impl EnvironmentShell {
             }
             let transcribed: Transcribed = work.await;
             this.update_in(cx, |shell, window, cx| {
-                shell.voice_finished(&env, id, model, transcribed, window, cx);
+                shell.voice_finished(&place, id, model, transcribed, window, cx);
             })
             .unwrap_or_default();
         })
@@ -193,7 +197,7 @@ impl EnvironmentShell {
 
     fn voice_finished(
         &mut self,
-        env: &EnvironmentName,
+        place: &ChatPlace,
         id: TerminalId,
         model: VoiceModel,
         outcome: Transcribed,
@@ -216,8 +220,7 @@ impl EnvironmentShell {
             return self.push_toast(ToastKind::Info, NOTHING_HEARD.to_owned());
         }
         let Some(input) = self
-            .envs
-            .get(env)
+            .live(place)
             .and_then(|live| live.chats.get(&id))
             .map(|chat| chat.input.clone())
         else {

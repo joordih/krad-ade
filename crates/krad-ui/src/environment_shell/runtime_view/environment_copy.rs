@@ -1,0 +1,142 @@
+use krad_domain::{
+    Edited, EnvironmentChange, EnvironmentData, EnvironmentEdit, NodeKind, TerminalId,
+};
+use krad_protocol::RequestId;
+use std::ops::Deref;
+
+#[derive(Clone)]
+pub(in crate::environment_shell) struct EnvironmentCopy {
+    data: EnvironmentData,
+    awaiting: Option<RequestId>,
+    missed: bool,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(in crate::environment_shell) struct NodesMoved {
+    pub(in crate::environment_shell) gone: Vec<TerminalId>,
+    pub(in crate::environment_shell) came: Vec<TerminalId>,
+}
+
+impl NodesMoved {
+    pub(in crate::environment_shell) fn is_empty(&self) -> bool {
+        self.gone.is_empty() && self.came.is_empty()
+    }
+}
+
+fn nodes_of(data: &EnvironmentData) -> Vec<(TerminalId, NodeKind)> {
+    data.nodes.iter().map(|node| (node.id, node.kind)).collect()
+}
+
+fn moved(before: &[(TerminalId, NodeKind)], after: &[(TerminalId, NodeKind)]) -> NodesMoved {
+    NodesMoved {
+        gone: before
+            .iter()
+            .filter(|node| !after.contains(node))
+            .map(|(id, _)| *id)
+            .collect(),
+        came: after
+            .iter()
+            .filter(|node| !before.contains(node))
+            .map(|(id, _)| *id)
+            .collect(),
+    }
+}
+
+impl Deref for EnvironmentCopy {
+    type Target = EnvironmentData;
+
+    fn deref(&self) -> &EnvironmentData {
+        &self.data
+    }
+}
+
+impl EnvironmentCopy {
+    pub(in crate::environment_shell) const fn new(data: EnvironmentData) -> Self {
+        Self {
+            data,
+            awaiting: None,
+            missed: false,
+        }
+    }
+
+    pub(in crate::environment_shell) fn edit(
+        &mut self,
+        edit: &EnvironmentEdit,
+        request: RequestId,
+    ) -> Edited {
+        self.awaiting = Some(request);
+        self.data.edit(edit)
+    }
+
+    pub(in crate::environment_shell) fn heard(
+        &mut self,
+        changes: &[EnvironmentChange],
+        answers: Option<RequestId>,
+        runtime: &EnvironmentData,
+    ) -> NodesMoved {
+        let answered = self
+            .awaiting
+            .zip(answers)
+            .is_some_and(|(awaited, answers)| answers >= awaited);
+        if answered {
+            self.awaiting = None;
+            if !std::mem::take(&mut self.missed) {
+                return NodesMoved::default();
+            }
+            return self.adopt(runtime);
+        }
+        let owned = changes.iter().filter(|change| change.is_runtime_owned());
+        if self.awaiting.is_none() {
+            let before = nodes_of(&self.data);
+            for change in owned {
+                self.data.apply(change.clone());
+            }
+            return moved(&before, &nodes_of(&self.data));
+        }
+        if answers.is_none() {
+            for change in owned {
+                if change.is_terminal_meta() {
+                    self.data.apply(change.clone());
+                } else {
+                    self.missed = true;
+                }
+            }
+        }
+        NodesMoved::default()
+    }
+
+    pub(in crate::environment_shell) fn adopt(&mut self, runtime: &EnvironmentData) -> NodesMoved {
+        if self.awaiting.is_some() {
+            self.missed = true;
+            return NodesMoved::default();
+        }
+        let before = nodes_of(&self.data);
+        self.data.adopt_runtime_items(runtime);
+        moved(&before, &nodes_of(&self.data))
+    }
+
+    pub(in crate::environment_shell) fn rollback(
+        &mut self,
+        request: RequestId,
+        runtime: &EnvironmentData,
+    ) -> NodesMoved {
+        if self.awaiting != Some(request) {
+            if self.awaiting.is_some() {
+                self.missed = true;
+            }
+            return NodesMoved::default();
+        }
+        self.awaiting = None;
+        self.missed = false;
+        let before = nodes_of(&self.data);
+        self.data = runtime.clone();
+        moved(&before, &nodes_of(&self.data))
+    }
+
+    pub(in crate::environment_shell) fn set_title(&mut self, title: Option<String>) {
+        self.data.title = title;
+    }
+}
+
+#[cfg(test)]
+mod tests;

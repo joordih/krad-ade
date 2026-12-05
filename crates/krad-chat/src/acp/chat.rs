@@ -8,10 +8,8 @@ mod translate;
 mod trusted;
 mod worker;
 
-use krad_domain::{
-    AcpAgentStart, AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpModelId, ChatEvent, Effort,
-    McpServerStart,
-};
+pub use krad_domain::AcpWanted;
+use krad_domain::{AcpAgentStart, AcpModeId, AcpModelId, ChatEvent, McpServerStart};
 use krad_host::HostLink;
 use std::io;
 use std::path::PathBuf;
@@ -48,13 +46,6 @@ pub struct AcpConfig {
     pub wanted: AcpWanted,
     pub system_prompt: Option<String>,
     pub trusted_commands: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AcpWanted {
-    pub mode: Option<AcpModeId>,
-    pub options: Vec<(AcpConfigOptionId, AcpConfigValue)>,
-    pub effort: Option<Effort>,
 }
 
 #[derive(Debug, Error)]
@@ -198,7 +189,11 @@ fn connect(
             agent: config.agent.agent.display_name(),
             error,
         })?;
-    Ok(AcpConnection::start(pipes.stdout, pipes.stdin, forward))
+    Ok(AcpConnection::start_lines(
+        pipes.stdout,
+        pipes.stdin,
+        forward,
+    ))
 }
 
 pub(crate) fn spawn_acp(

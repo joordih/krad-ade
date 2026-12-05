@@ -3,7 +3,7 @@ mod sheets;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
-use krad_domain::{EnvironmentName, GroupId};
+use krad_domain::{EnvironmentName, GroupEdit, GroupId};
 use krad_lsp::lsp_types::Position;
 use std::path::PathBuf;
 
@@ -141,19 +141,15 @@ impl EnvironmentShell {
         if !typed.is_empty() {
             match dialog.target {
                 NameTarget::Environment(name) => {
-                    if let Some(live) = self.envs.get_mut(&name) {
-                        live.data.title = Some(typed);
-                    }
+                    self.retitle_environment(&name, Some(typed), cx);
                 }
                 NameTarget::Group(id) => {
                     let env = self.active.clone();
-                    if let Some(group) = self
-                        .envs
-                        .get_mut(&env)
-                        .and_then(|live| live.data.groups.iter_mut().find(|group| group.id == id))
-                    {
-                        group.name = typed;
-                    }
+                    let renamed = GroupEdit::Rename {
+                        group: id,
+                        name: typed,
+                    };
+                    self.edit_environment(&env, renamed, cx);
                 }
                 NameTarget::Symbol { path, at, .. } => {
                     self.rename_symbol(&path, at, typed, cx);
@@ -169,14 +165,14 @@ impl EnvironmentShell {
                 }
                 NameTarget::ServerInput { .. } | NameTarget::ExtensionInput { .. } => return,
             }
-            self.store();
+            self.save_view();
         }
         let entries = self.switcher_menu_entries();
         self.replace_menu_entries(entries);
         cx.notify();
     }
 
-    fn close_name_dialog(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_name_dialog(&mut self, cx: &mut Context<Self>) {
         let closed = std::mem::take(&mut self.name_dialogs);
         match closed {
             NameDialogs::Name(NameDialog {

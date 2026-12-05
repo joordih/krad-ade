@@ -1,16 +1,19 @@
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 use crate::agent::AgentPreset;
 use crate::git_object::GitObjectId;
 use crate::rewind::RewindPoint;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TurnCheckpoint {
     pub point: RewindPoint,
     pub checkpoint: GitObjectId,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(transparent)]
 pub struct ChatCheckpoints(Vec<TurnCheckpoint>);
 
@@ -45,6 +48,30 @@ impl AgentPreset {
     pub const fn checkpoints_files(self) -> bool {
         self.rewinds() && !self.restores_files()
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum CheckpointChangeKind {
+    Reverted,
+    Recreated,
+    Removed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CheckpointChange {
+    pub path: PathBuf,
+    pub kind: CheckpointChangeKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[must_use]
+pub struct RestoredCheckpoint {
+    pub undo: GitObjectId,
+    pub changes: Vec<CheckpointChange>,
 }
 
 #[cfg(test)]

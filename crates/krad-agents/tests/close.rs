@@ -46,6 +46,7 @@ fn node(id: u64, group: GroupId, state: AgentState) -> TerminalNode {
         usage: ChatUsage::default(),
         checkpoints: ChatCheckpoints::default(),
         choice: krad_domain::ChatChoice::default(),
+        cloud: None,
     }
 }
 
@@ -155,6 +156,7 @@ fn info(node: &TerminalNode) -> AgentInfo {
         state: TerminalState::Running(node.state),
         harness: node.harness,
         is_self: false,
+        program: krad_domain::AgentProgress::default(),
     }
 }
 
@@ -206,6 +208,7 @@ fn listed(data: &EnvironmentData, all: bool) -> Vec<AgentInfo> {
         state: TerminalState::Running(node.state),
         harness: node.harness,
         is_self: false,
+        program: krad_domain::AgentProgress::default(),
     });
     let closed = data
         .sessions
@@ -221,6 +224,7 @@ fn listed(data: &EnvironmentData, all: bool) -> Vec<AgentInfo> {
             state: TerminalState::Closed,
             harness: None,
             is_self: false,
+            program: krad_domain::AgentProgress::default(),
         });
     open.chain(closed).collect()
 }

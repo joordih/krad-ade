@@ -4,8 +4,7 @@ use gpui_kit::{
     ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled,
 };
-use krad_chat::ToolCall;
-use krad_domain::{TerminalId, ToolKind, ToolUseId};
+use krad_domain::{TerminalId, ToolCall, ToolKind, ToolUseId};
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
@@ -374,10 +373,9 @@ impl EnvironmentShell {
         open: bool,
         cx: &mut Context<Self>,
     ) {
-        let env = self.active.clone();
+        let place = self.chat_place();
         if let Some(chat) = self
-            .envs
-            .get_mut(&env)
+            .live_mut(&place)
             .and_then(|live| live.chats.get_mut(&id))
         {
             chat.tool_groups.insert(key, !open);

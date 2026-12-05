@@ -1,8 +1,10 @@
+mod agent;
 mod code_host_watch;
 mod delivery;
 mod timestamp;
 mod webhook;
 
+pub use agent::{agent_event, hook_state};
 pub use code_host_watch::{code_host_events, CodeHostSnapshot, PipelineWatch};
 pub use delivery::{
     backoff_after, next_delivery_step, DeliveryOutcome, DeliveryStep, WEBHOOK_FIRST_BACKOFF,
@@ -22,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use std::time::SystemTime;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(transparent)]
 pub struct EventApiVersion(pub u32);
 
@@ -35,6 +38,8 @@ impl EventApiVersion {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "AppEventKind"))]
 #[serde(rename_all = "snake_case")]
 pub enum EventKind {
     AgentStarted,
@@ -106,6 +111,7 @@ impl EventKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewVerdict {
     Commented,
@@ -114,6 +120,7 @@ pub enum ReviewVerdict {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AppEvent {
     AgentStarted {
@@ -193,6 +200,7 @@ impl AppEvent {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct EventRecord {
     pub api: EventApiVersion,
     pub at: Timestamp,

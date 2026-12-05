@@ -1,8 +1,5 @@
-use gpui_kit::Context;
-use krad_domain::{
-    BudgetStatus, EnvironmentData, EnvironmentName, GroupId, ModelId, Spend, TerminalId, ToastKind,
-    UsageReport, UsdCost,
-};
+use krad_domain::{BudgetStatus, EnvironmentData, GroupId, Spend, ToastKind, UsdCost};
+use krad_protocol::SpendingCrossed;
 
 use super::EnvironmentShell;
 
@@ -81,54 +78,27 @@ pub(super) struct GroupSpendLabel {
 }
 
 impl EnvironmentShell {
-    pub(super) fn record_spend(
-        &mut self,
-        env: &EnvironmentName,
-        chat: TerminalId,
-        report: UsageReport,
-        model: Option<&str>,
-        cx: &mut Context<Self>,
-    ) {
-        let prices = self.settings.spending.model_prices();
-        let report = report.or_model(model.and_then(ModelId::parse));
-        let Some(live) = self.envs.get_mut(env) else {
+    pub(super) fn spending_crossed(&mut self, crossed: &SpendingCrossed) {
+        let Some(live) = self.envs.get(&crossed.environment) else {
             return;
         };
-        let group = live.data.group_of_chat(chat);
-        let before = live.data.group_spend(group).cost;
-        live.data.record_usage(chat, &report, &prices);
-        let after = live.data.group_spend(group).cost;
-        self.note_variant_spend(env, chat);
-        let Some(live) = self.envs.get_mut(env) else {
-            return;
-        };
-        let spending = &self.settings.spending;
-        let crossed = spending
-            .status(before)
-            .zip(spending.status(after))
-            .and_then(|(before, after)| BudgetStatus::crossed(before, after));
-        let warning = crossed
-            .zip(spending.group_budget)
-            .and_then(|(status, budget)| {
-                budget_warning(&group_name(&live.data, group), status, after, budget)
-            });
-        if let Some(warning) = warning {
+        let group = group_name(&live.data, crossed.group);
+        if let Some(warning) = budget_warning(&group, crossed.status, crossed.spent, crossed.budget)
+        {
             self.push_toast(ToastKind::Warning, warning);
         }
-        cx.notify();
-        self.store();
     }
 
     pub(super) fn group_spend_label(&self, group: Option<GroupId>) -> Option<GroupSpendLabel> {
         let live = self.envs.get(&self.active)?;
         let spent = live.data.group_spend(group).cost;
-        let budget = self.settings.spending.group_budget;
+        let budget = self.runtime.settings.spending.group_budget;
         if spent.is_zero() {
             return None;
         }
         Some(GroupSpendLabel {
             text: budget_caption(spent, budget),
-            status: self.settings.spending.status(spent),
+            status: self.runtime.settings.spending.status(spent),
         })
     }
 }

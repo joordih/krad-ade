@@ -1,7 +1,6 @@
 use gpui_kit::component::switch::Switch;
 use gpui_kit::{AnyElement, Context, IntoElement};
-use krad_chat::{GatewayModel, ModelSource};
-use krad_domain::ModelId;
+use krad_domain::{GatewayModel, ModelId, ModelSource};
 
 use super::super::sections::{empty_row, settings_section};
 use super::super::{form_row, panel_card, EnvironmentShell};
@@ -58,15 +57,19 @@ fn model_rows(served: &[GatewayModel], curated: &[ModelId]) -> Vec<ModelRow> {
 
 impl EnvironmentShell {
     fn toggle_gateway_model(&mut self, model: &ModelId, cx: &mut Context<Self>) {
-        self.settings.gateway.toggle_model(model);
-        self.refresh_gateway_offers();
-        self.save_settings(cx);
+        self.edit_settings(cx, |settings| {
+            settings.gateway.toggle_model(model);
+        });
+        self.refresh_gateway_offers(cx);
         cx.notify();
     }
 
     pub(super) fn gateway_models_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let pal = palette(cx);
-        let rows = model_rows(self.gateway_served(), &self.settings.gateway.models);
+        let rows = model_rows(
+            self.gateway(cx).served(),
+            &self.runtime.settings.gateway.models,
+        );
         let shown: Vec<AnyElement> = if rows.is_empty() {
             vec![empty_row(MODELS_EMPTY, pal)]
         } else {
@@ -110,7 +113,7 @@ impl EnvironmentShell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use krad_chat::{ModelOffer, Vendor};
+    use krad_domain::{ModelOffer, Vendor};
 
     fn model(id: &str) -> ModelId {
         ModelId::parse(id).unwrap_or_else(|| unreachable!("{id} is a model id"))

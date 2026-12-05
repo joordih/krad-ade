@@ -119,20 +119,20 @@ impl EnvironmentShell {
             return None;
         }
         let pal = palette(cx);
-        let link = self.active_link();
-        let host = link.host();
+        let host = self.active_host();
         let now = SystemTime::now();
-        let warn_at = self.settings.plan_usage.warn_at;
+        let warn_at = self.runtime.settings.plan_usage.warn_at;
         let blocks: Vec<AnyElement> = self
-            .usage_harnesses(&link)
+            .usage_harnesses(&host, cx)
             .into_iter()
             .enumerate()
             .map(|(index, harness)| {
                 let key = (host.clone(), harness);
+                let shown = self.runtime.view.read(cx).usage.get(&key);
                 let input = BlockInput {
                     harness,
-                    reading: self.usage.readings.get(&key),
-                    note: self.usage.notes.get(&key),
+                    reading: shown.and_then(|shown| shown.reading.as_ref()),
+                    note: shown.and_then(|shown| shown.note.as_ref()),
                 };
                 block_view(index, usage_block(input, warn_at, now), pal)
             })

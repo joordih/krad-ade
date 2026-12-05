@@ -7,6 +7,7 @@ use crate::ids::{GroupId, TerminalId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct GroupSpend {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<GroupId>,
@@ -14,6 +15,7 @@ pub struct GroupSpend {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(transparent)]
 pub struct RetiredSpend(Vec<GroupSpend>);
 
@@ -68,6 +70,20 @@ impl EnvironmentData {
     pub fn record_usage(&mut self, chat: TerminalId, report: &UsageReport, prices: &ModelPrices) {
         if let Some(node) = self.nodes.iter_mut().find(|node| node.id == chat) {
             node.usage.record(report, prices);
+        }
+        let spent = self.chat_spend(chat);
+        let Some((run, variant)) = self.variant_runs.of_terminal(chat) else {
+            return;
+        };
+        if spent.is_empty() {
+            return;
+        }
+        if let Some(target) = self
+            .variant_runs
+            .run_mut(run)
+            .and_then(|found| found.variant_mut(variant))
+        {
+            target.spent = spent;
         }
     }
 

@@ -1,9 +1,8 @@
 use gpui_kit::{
-    div, px, rgb, AnyElement, AppContext as _, Context, IntoElement, ParentElement, PromptButton,
-    PromptLevel, Styled, Window,
+    div, px, rgb, AnyElement, Context, IntoElement, ParentElement, PromptButton, PromptLevel,
+    Styled, Window,
 };
-use krad_domain::{EnvironmentName, GitObjectId, TerminalId};
-use krad_repo::{checkpoint_changes, restore_checkpoint, CheckpointChange};
+use krad_domain::{CheckpointChange, EnvironmentName, GitObjectId, TerminalId};
 
 use super::super::super::EnvironmentShell;
 use super::{files_detail, surface_chat, RewindProgress, CANCEL_LABEL, KEPT_NOTE};
@@ -32,7 +31,7 @@ impl EnvironmentShell {
         let Some(chat) = surface_chat(self, env, id) else {
             return;
         };
-        let Some(files) = chat.files_undo.as_mut() else {
+        let Some(files) = chat.chat.files_undo.as_mut() else {
             return;
         };
         if files.rewind == RewindProgress::Settled {
@@ -43,7 +42,7 @@ impl EnvironmentShell {
             return;
         }
         let undo = files.undo.clone();
-        chat.files_undo = None;
+        chat.chat.files_undo = None;
         self.put_files_back(env, id, undo, Some(PUT_BACK_TEXT), cx);
     }
 
@@ -55,10 +54,9 @@ impl EnvironmentShell {
         notice: Option<&'static str>,
         cx: &mut Context<Self>,
     ) {
-        let Some((link, root)) = self.group_folder(env, id) else {
+        let Some(restored) = self.ask_restore(env, id, undo, cx) else {
             return;
         };
-        let restored = cx.background_spawn(async move { restore_checkpoint(&link, &root, &undo) });
         let env = env.clone();
         cx.spawn(async move |this, cx| {
             let restored = restored.await;
@@ -71,7 +69,7 @@ impl EnvironmentShell {
                     Err(error) => Some(error.to_string()),
                 };
                 if let Some(shown) = shown {
-                    chat.problem = Some(shown);
+                    chat.chat.problem = Some(shown);
                 }
                 cx.notify();
             })
@@ -88,16 +86,14 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) {
         let Some(undo) = surface_chat(self, env, id)
-            .and_then(|chat| chat.files_undo.as_ref())
+            .and_then(|chat| chat.chat.files_undo.as_ref())
             .map(|files| files.undo.clone())
         else {
             return;
         };
-        let Some((link, root)) = self.group_folder(env, id) else {
+        let Some(listed) = self.ask_checkpoint_changes(env, id, undo.clone(), cx) else {
             return;
         };
-        let target = undo.clone();
-        let listed = cx.background_spawn(async move { checkpoint_changes(&link, &root, &target) });
         let env = env.clone();
         cx.spawn_in(window, async move |this, cx| {
             let listed = listed.await;
@@ -105,14 +101,14 @@ impl EnvironmentShell {
                 match listed {
                     Ok(changes) if changes.is_empty() => {
                         if let Some(chat) = surface_chat(shell, &env, id) {
-                            chat.files_undo = None;
-                            chat.problem = Some(NOTHING_TO_UNDO_TEXT.to_owned());
+                            chat.chat.files_undo = None;
+                            chat.chat.problem = Some(NOTHING_TO_UNDO_TEXT.to_owned());
                         }
                     }
                     Ok(changes) => Self::confirm_undo(&env, id, undo, &changes, window, cx),
                     Err(error) => {
                         if let Some(chat) = surface_chat(shell, &env, id) {
-                            chat.problem = Some(error.to_string());
+                            chat.chat.problem = Some(error.to_string());
                         }
                     }
                 }
@@ -149,7 +145,7 @@ impl EnvironmentShell {
             }
             this.update(cx, |shell, cx| {
                 if let Some(chat) = surface_chat(shell, &env, id) {
-                    chat.files_undo = None;
+                    chat.chat.files_undo = None;
                 }
                 shell.put_files_back(&env, id, undo, None, cx);
                 cx.notify();
@@ -192,7 +188,7 @@ impl EnvironmentShell {
                     .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
                         let env = this.active.clone();
                         if let Some(chat) = surface_chat(this, &env, id) {
-                            chat.files_undo = None;
+                            chat.chat.files_undo = None;
                         }
                         cx.notify();
                     })),

@@ -18,14 +18,14 @@ const OVER_ACP_SWITCH: &str = "acp-claude-code-over-acp";
 impl EnvironmentShell {
     pub(super) fn acp_claude_code_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let pal = palette(cx);
-        let on = self.settings.offered_twin == OfferedTwin::Acp;
+        let on = self.runtime.settings.offered_twin == OfferedTwin::Acp;
         let control = div()
             .id(ElementId::Name(OVER_ACP_SWITCH.into()))
             .cursor_pointer()
             .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                this.settings.offered_twin = this.settings.offered_twin.flipped();
-                this.save_settings(cx);
-                cx.notify();
+                this.edit_settings(cx, |settings| {
+                    settings.offered_twin = settings.offered_twin.flipped();
+                });
             }))
             .child(toggle_switch(
                 ElementId::Name(OVER_ACP_SWITCH.into()),

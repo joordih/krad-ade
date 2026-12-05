@@ -2,6 +2,7 @@ mod blocks;
 mod color;
 mod images;
 mod input;
+mod program;
 mod snapshot;
 mod wheel;
 
@@ -10,6 +11,7 @@ pub use color::{AnsiPalette, ANSI_COLORS, XTERM_PALETTE};
 pub use images::{ImageDepth, ImagePixels, SourceRect, TermImage};
 pub use input::KeyModifiers;
 pub use libghostty_vt::Error as EngineError;
+pub use program::{ProgramSignal, ReportKind, ReportState, StatusReport};
 pub use snapshot::{CursorShape, SpanStyle, TermCursor, TermRow, TermScreen, TermSpan};
 pub use wheel::{MouseAction, WheelInput};
 
@@ -28,6 +30,8 @@ use std::sync::Once;
 use wheel::MouseInput;
 
 pub const SCROLLBACK_LINES: usize = 50_000;
+pub const MAX_TERMINAL_DIM: u16 = 1000;
+pub const MAX_CELL_PX: u16 = 256;
 const ESC: char = '\u{1b}';
 const BEL: char = '\u{7}';
 const LINE_BREAK: char = '\n';
@@ -77,7 +81,7 @@ fn select(term: &Terminal<'_, '_>, selection: Option<&Selection<'_>>) {
 }
 
 fn grid_size(value: usize) -> u16 {
-    u16::try_from(value.max(1)).unwrap_or(u16::MAX)
+    u16::try_from(value.clamp(1, usize::from(MAX_TERMINAL_DIM))).unwrap_or(MAX_TERMINAL_DIM)
 }
 
 pub struct VtEngine {
@@ -88,6 +92,7 @@ pub struct VtEngine {
     palette: Cell<Option<AnsiPalette>>,
     replies: Rc<RefCell<Vec<u8>>>,
     bell: Rc<Cell<bool>>,
+    program: Rc<RefCell<Vec<ProgramSignal>>>,
     anchor: Option<TrackedGridRef>,
     search: Option<OpenSearch>,
     cell: CellPixels,
@@ -115,10 +120,23 @@ impl VtEngine {
             .set_kitty_image_temp_file_dir(Some(&std::env::temp_dir()))?;
         let replies = Rc::new(RefCell::new(Vec::new()));
         let bell = Rc::new(Cell::new(false));
+        let program = Rc::new(RefCell::new(Vec::new()));
         let reply_sink = Rc::clone(&replies);
         let bell_sink = Rc::clone(&bell);
+        let report_sink = Rc::clone(&program);
+        let prompt_sink = Rc::clone(&program);
         term.on_pty_write(move |_, data| reply_sink.borrow_mut().extend_from_slice(data))?
-            .on_bell(move |_| bell_sink.set(true))?;
+            .on_bell(move |_| bell_sink.set(true))?
+            .on_program_status(move |_, report| {
+                report_sink
+                    .borrow_mut()
+                    .extend(program::signal_of_report(report));
+            })?
+            .on_semantic_prompt(move |_, prompt| {
+                prompt_sink
+                    .borrow_mut()
+                    .extend(program::signal_of_prompt(prompt));
+            })?;
         Ok(Self {
             term: RefCell::new(term),
             renderer: RefCell::new(Renderer::new()?),
@@ -127,6 +145,7 @@ impl VtEngine {
             palette: Cell::new(None),
             replies,
             bell,
+            program,
             anchor: None,
             search: None,
             cell: DEFAULT_CELL,
@@ -140,7 +159,10 @@ impl VtEngine {
 
     pub fn resize(&mut self, cols: usize, rows: usize, cell: CellPixels) -> bool {
         if cell.width > 0 && cell.height > 0 {
-            self.cell = cell;
+            self.cell = CellPixels {
+                width: cell.width.min(u32::from(MAX_CELL_PX)),
+                height: cell.height.min(u32::from(MAX_CELL_PX)),
+            };
         }
         let (cols, rows) = (grid_size(cols), grid_size(rows));
         let term = self.term.get_mut();
@@ -161,6 +183,11 @@ impl VtEngine {
     #[must_use]
     pub fn take_bell(&self) -> bool {
         self.bell.replace(false)
+    }
+
+    #[must_use]
+    pub fn take_program_signals(&self) -> Vec<ProgramSignal> {
+        std::mem::take(&mut *self.program.borrow_mut())
     }
 
     #[must_use]
@@ -263,6 +290,11 @@ impl VtEngine {
             .borrow()
             .mode(Mode::BRACKETED_PASTE)
             .unwrap_or(false)
+    }
+
+    #[must_use]
+    pub fn mouse_tracking(&self) -> bool {
+        self.term.borrow().is_mouse_tracking().unwrap_or(false)
     }
 
     #[must_use]

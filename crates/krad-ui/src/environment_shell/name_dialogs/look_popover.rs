@@ -5,7 +5,7 @@ use gpui_kit::{
     IntoElement, KeyDownEvent, MouseButton, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Subscription, Window,
 };
-use krad_domain::{Hue, SessionIcon, SessionId, SessionLook};
+use krad_domain::{Hue, SessionEdit, SessionIcon, SessionId, SessionLook};
 
 use super::super::rename::KEY_ESCAPE;
 use super::super::session_look::session_icon;
@@ -23,6 +23,7 @@ const POPOVER_ID: &str = "session-look";
 const POPOVER_MOTION_ID: &str = "session-look-motion";
 const POPOVER_W: f32 = 312.0;
 const POPOVER_H: f32 = 236.0;
+const ACTION_ROW_H: f32 = 32.0;
 const GLYPH_CELL: f32 = 32.0;
 const SWATCH: f32 = 22.0;
 const SELECTED_RING: f32 = 2.0;
@@ -79,7 +80,17 @@ impl EnvironmentShell {
                 InputEvent::Change => {
                     let typed = field.read(cx).value().trim().to_owned();
                     if !typed.is_empty() {
-                        this.edit_session(session, |found| found.name = typed, cx);
+                        let env = this.active.clone();
+                        this.edit_environment(
+                            &env,
+                            SessionEdit::Rename {
+                                session,
+                                name: typed,
+                            },
+                            cx,
+                        );
+                        this.save_view();
+                        cx.notify();
                     }
                 }
                 InputEvent::PressEnter { .. } => this.close_name_dialog(cx),
@@ -95,33 +106,25 @@ impl EnvironmentShell {
         cx.notify();
     }
 
-    fn edit_session(
-        &mut self,
-        session: SessionId,
-        edit: impl FnOnce(&mut krad_domain::Session),
-        cx: &mut Context<Self>,
-    ) {
-        let env = self.active.clone();
-        let Some(found) = self.envs.get_mut(&env).and_then(|live| {
-            live.data
-                .sessions
-                .iter_mut()
-                .find(|found| found.id == session)
-        }) else {
-            return;
-        };
-        edit(found);
-        self.store();
-        cx.notify();
-    }
-
     fn edit_look(
         &mut self,
         session: SessionId,
         edit: impl FnOnce(&mut SessionLook),
         cx: &mut Context<Self>,
     ) {
-        self.edit_session(session, |found| edit(&mut found.look), cx);
+        let env = self.active.clone();
+        let Some(mut look) = self
+            .envs
+            .get(&env)
+            .and_then(|live| live.data.session(session))
+            .map(|found| found.look)
+        else {
+            return;
+        };
+        edit(&mut look);
+        self.edit_environment(&env, SessionEdit::SetLook { session, look }, cx);
+        self.save_view();
+        cx.notify();
     }
 
     pub(super) fn look_popover(
@@ -134,10 +137,12 @@ impl EnvironmentShell {
         let look = live.data.session(popover.session)?.look;
         let pal = palette(cx);
         let (root_w, root_h) = self.root_size(window);
+        let actions = self.session_cloud_rows(popover.session, popover.origin, cx);
+        let actions_h: f32 = actions.iter().map(|_| ACTION_ROW_H).sum();
         let placed = place(
             Anchor::Point(point(px(popover.origin.0), px(popover.origin.1)))
                 .relative_to(self.frame_inset),
-            size(px(POPOVER_W), px(POPOVER_H)),
+            size(px(POPOVER_W), px(POPOVER_H + actions_h)),
             size(px(root_w), px(root_h)),
             Side::Below,
         );
@@ -151,6 +156,7 @@ impl EnvironmentShell {
             .child(Self::glyph_picks(session, look, pal, cx))
             .child(Self::color_picks(session, look, pal, cx))
             .child(div().h(px(RULE)).mx(px(SPACE_1)).bg(pal.divider))
+            .children(actions)
             .child(Self::close_row(session, pal, cx));
         Some(
             div()

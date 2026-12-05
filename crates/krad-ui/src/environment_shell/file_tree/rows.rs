@@ -5,8 +5,7 @@ use gpui_kit::{
     FontWeight, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
     Stateful, StatefulInteractiveElement, Styled, Window,
 };
-use krad_domain::{FileOpening, FolderKind, ProblemSeverity};
-use krad_repo::{ChangeKind, DirEntry, EntryKind};
+use krad_domain::{ChangeKind, DirEntry, EntryKind, FileOpening, FolderKind, ProblemSeverity};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -287,7 +286,7 @@ impl EnvironmentShell {
     fn entry_icon(&self, entry: &DirEntry, expanded: bool, cx: &App) -> AnyElement {
         let is_dir = entry.kind == EntryKind::Directory;
         let dark = appearance(cx) == Appearance::Dark;
-        let colors = self.settings.file_icon_colors.palette(dark);
+        let colors = self.runtime.settings.file_icon_colors.palette(dark);
         let colored = self.file_icons.as_ref().and_then(|icons| {
             if !is_dir {
                 return icons.file(&entry.name, colors, ICON_SM);

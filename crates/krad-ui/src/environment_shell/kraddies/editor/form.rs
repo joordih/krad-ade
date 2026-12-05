@@ -1,7 +1,7 @@
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, rgb, AnyElement, Context, Div, IntoElement, ParentElement, SharedString,
+    div, px, rgb, AnyElement, App, Context, Div, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
 use krad_domain::{AgentPreset, KraddieWorkspace};
@@ -93,7 +93,7 @@ impl EnvironmentShell {
                 .child(field_label(MODEL_LABEL, pal))
                 .child(Input::new(&editor.model))
                 .children(self.kraddie_model_chips(editor, pal, cx))
-                .children(self.kraddie_model_note(editor, pal))
+                .children(self.kraddie_model_note(editor, pal, cx))
                 .child(field_label(WORKSPACE_LABEL, pal))
                 .child(self.kraddie_workspace_chips(editor, pal, cx)),
         );
@@ -201,10 +201,10 @@ impl EnvironmentShell {
         pal: &Palette,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let agents = self.kraddie_agents();
+        let agents = self.kraddie_agents(cx);
         let chosen = editor
             .harness
-            .as_offered(&agents, self.settings.offered_twin);
+            .as_offered(&agents, self.runtime.settings.offered_twin);
         agents
             .into_iter()
             .enumerate()
@@ -212,7 +212,7 @@ impl EnvironmentShell {
                 let (glyph, _) = harness_icon(preset, pal);
                 segment(
                     (AGENT_PREFIX, index),
-                    self.settings.acp.harness_name(preset),
+                    self.runtime.settings.acp.harness_name(preset),
                     Some(glyph),
                     chosen == preset,
                     SegmentSize::Compact,
@@ -234,7 +234,7 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let typed = editor.model.read(cx).value().trim().to_owned();
-        let models = self.kraddie_model_rows(editor.harness);
+        let models = self.kraddie_model_rows(editor.harness, cx);
         if models.is_empty() {
             return None;
         }
@@ -266,17 +266,17 @@ impl EnvironmentShell {
         Some(chips().children(picks).into_any_element())
     }
 
-    fn kraddie_model_rows(&self, harness: AgentPreset) -> Vec<ModelChoice> {
+    fn kraddie_model_rows(&self, harness: AgentPreset, cx: &App) -> Vec<ModelChoice> {
         let mut group = HarnessModels {
             harness,
-            name: self.settings.acp.harness_name(harness).into(),
+            name: self.runtime.settings.acp.harness_name(harness).into(),
             models: self
-                .model_choices(harness, None)
+                .model_choices(harness, None, cx)
                 .into_iter()
                 .filter(|choice| choice.id.is_some())
                 .collect(),
         };
-        mark(&mut group, &self.settings.model_preferences);
+        mark(&mut group, &self.runtime.settings.model_preferences);
         group
             .models
             .sort_by_key(|choice| (!choice.marks.favorite, !choice.marks.default));
@@ -284,12 +284,17 @@ impl EnvironmentShell {
         group.models
     }
 
-    fn kraddie_model_note(&self, editor: &KraddieEditor, pal: &Palette) -> Option<AnyElement> {
+    fn kraddie_model_note(
+        &self,
+        editor: &KraddieEditor,
+        pal: &Palette,
+        cx: &App,
+    ) -> Option<AnyElement> {
         let AgentPreset::Acp(agent) = editor.harness else {
             return None;
         };
-        let host = self.active_link().host();
-        let text = match self.listed_models.acp_listing(&host, agent)? {
+        let host = self.active_host();
+        let text = match self.runtime.view.read(cx).acp.acp_listing(&host, agent)? {
             AcpListing::Listing => LISTING_MODELS.to_owned(),
             AcpListing::NoModels => NO_MODELS.to_owned(),
             AcpListing::Failed(reason) => format!("{MODELS_FAILED}: {reason}"),

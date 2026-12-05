@@ -1,4 +1,6 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
 pub enum ContextSize {
     OneMillion,
 }
@@ -130,6 +132,14 @@ fn gpt_name(words: &[&str]) -> String {
         _ => rest.insert(0, GPT_BRAND.to_owned()),
     }
     rest.join(" ")
+}
+
+#[must_use]
+pub fn model_label(id: &str) -> String {
+    claude_alias_name(id)
+        .map(str::to_owned)
+        .or_else(|| humanize_model_id(id))
+        .unwrap_or_else(|| id.to_owned())
 }
 
 #[must_use]

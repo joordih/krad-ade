@@ -3,12 +3,13 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _,
 };
 use krad_domain::{Effort, TerminalId};
+use krad_protocol::ChatCommand;
 use std::rc::Rc;
 
 use super::super::super::context_menu::{MenuAction, MenuEntry};
 use super::super::super::EnvironmentShell;
 use super::super::composer::control_pill;
-use super::super::SurfaceChat;
+use super::super::ChatView;
 use super::{AcpChoice, AcpOffers};
 use crate::components::{icon, tooltip_view, IconName};
 use crate::theme::{palette, ICON_XS};
@@ -111,19 +112,19 @@ impl EnvironmentShell {
 
     pub(in crate::environment_shell) fn acp_mode_control(
         id: TerminalId,
-        chat: &SurfaceChat,
+        chat: &ChatView,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let picker = chat.structured()?.acp.mode_picker(id)?;
+        let picker = chat.chat.structured()?.acp.mode_picker(id)?;
         Some(Self::picker_pill(picker, cx))
     }
 
     pub(in crate::environment_shell) fn acp_option_controls(
         id: TerminalId,
-        chat: &SurfaceChat,
+        chat: &ChatView,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let Some(structured) = chat.structured() else {
+        let Some(structured) = chat.chat.structured() else {
             return Vec::new();
         };
         let pickers: Vec<Picker> = structured.acp.option_pickers(id).collect();
@@ -134,10 +135,10 @@ impl EnvironmentShell {
     }
 
     fn acp_offers_of(&self, id: TerminalId) -> Option<&AcpOffers> {
-        self.envs
-            .get(&self.active)?
+        self.live(&self.chat_place())?
             .chats
             .get(&id)?
+            .chat
             .structured()
             .map(|structured| &structured.acp)
     }
@@ -162,7 +163,7 @@ impl EnvironmentShell {
             .envs
             .get_mut(&self.active)
             .and_then(|live| live.chats.get_mut(&id))
-            .and_then(SurfaceChat::structured_mut)
+            .and_then(|view| view.chat.structured_mut())
         {
             structured.effort = Some(effort);
         }
@@ -189,12 +190,11 @@ impl EnvironmentShell {
         choice: AcpChoice,
         cx: &mut Context<Self>,
     ) {
-        let env = self.active.clone();
+        let place = self.chat_place();
         let Some(structured) = self
-            .envs
-            .get_mut(&env)
+            .live_mut(&place)
             .and_then(|live| live.chats.get_mut(&id))
-            .and_then(SurfaceChat::structured_mut)
+            .and_then(|view| view.chat.structured_mut())
         else {
             return;
         };
@@ -205,14 +205,16 @@ impl EnvironmentShell {
             AcpChoice::Mode(mode) => Some(mode.clone()),
             AcpChoice::Option(..) => None,
         };
-        if let Some(live) = structured.live() {
-            match choice {
-                AcpChoice::Mode(mode) => live.set_acp_mode(mode),
-                AcpChoice::Option(option, value) => live.set_acp_option(option, value),
-            }
-        }
-        if let Some(mode) = chosen_mode {
-            self.remember_agent_mode(id, &mode, cx);
+        self.post_runtime_chat(&place, id, |chat| match choice {
+            AcpChoice::Mode(mode) => ChatCommand::SetAcpMode { chat, mode },
+            AcpChoice::Option(option, value) => ChatCommand::SetAcpOption {
+                chat,
+                option,
+                value,
+            },
+        });
+        if let (Some(local), Some(mode)) = (place.local().cloned(), chosen_mode) {
+            self.remember_agent_mode(&local, id, &mode, cx);
         }
         cx.notify();
     }

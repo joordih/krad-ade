@@ -9,7 +9,7 @@ use krad_domain::TerminalId;
 
 use super::super::super::model_picker::{grouped, ModelChoice, PickFor};
 use super::super::facts::Facts;
-use super::super::{SurfaceChat, SurfaceCommand};
+use super::super::{ChatView, SurfaceCommand};
 use super::usage::{context_percent, usage_ring};
 use super::EnvironmentShell;
 use crate::components::{harness_icon, icon, tooltip_view, IconName};
@@ -52,11 +52,11 @@ impl EnvironmentShell {
     pub(super) fn tray_composer(
         &self,
         id: TerminalId,
-        chat: &SurfaceChat,
+        chat: &ChatView,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pal = palette(cx);
-        let facts = self.composer_facts(id, chat);
+        let facts = self.composer_facts(id, chat, cx);
         let card = self.tray_card(id, chat, cx);
         let foot = self.tray_foot(id, chat, &facts, cx);
         let ring = BoxShadow::new(px(0.0), px(0.0), pal.border.into()).spread_radius(px(TRAY_RING));
@@ -74,7 +74,7 @@ impl EnvironmentShell {
             .into_any_element()
     }
 
-    fn tray_card(&self, id: TerminalId, chat: &SurfaceChat, cx: &mut Context<Self>) -> AnyElement {
+    fn tray_card(&self, id: TerminalId, chat: &ChatView, cx: &mut Context<Self>) -> AnyElement {
         let pal = palette(cx);
         let now = self.agent_now(id);
         let shell = cx.entity().downgrade();
@@ -90,9 +90,9 @@ impl EnvironmentShell {
                             .update(cx, |shell, cx| shell.paste_chat_attachment(id, item, cx))
                             .unwrap_or_default()
                     })
-                    .disabled(chat.asks().blocks_typing()),
+                    .disabled(chat.chat.asks().blocks_typing()),
             );
-        let structured = chat.structured().is_some();
+        let structured = chat.chat.structured().is_some();
         let tools = div()
             .flex()
             .flex_row()
@@ -185,8 +185,7 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) {
         let Some(input) = self
-            .envs
-            .get(&self.active)
+            .live(&self.chat_place())
             .and_then(|live| live.chats.get(&id))
             .map(|chat| chat.input.clone())
         else {
@@ -201,12 +200,12 @@ impl EnvironmentShell {
     fn tray_foot(
         &self,
         id: TerminalId,
-        chat: &SurfaceChat,
+        chat: &ChatView,
         facts: &Facts,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pal = palette(cx);
-        let structured = chat.structured().is_some();
+        let structured = chat.chat.structured().is_some();
         let switches = div()
             .flex()
             .flex_row()
@@ -218,7 +217,9 @@ impl EnvironmentShell {
             .border_1()
             .border_color(pal.divider)
             .children(Self::tray_thinking(id, facts, cx))
-            .children(structured.then(|| self.tray_orchestrator(id, cx)))
+            .children(
+                (structured && self.shown_here().is_some()).then(|| self.tray_orchestrator(id, cx)),
+            )
             .children(self.chat_mode_control(id, chat, cx));
         let context = context_percent(facts).map(|used| {
             div()
@@ -245,6 +246,7 @@ impl EnvironmentShell {
             .children(Self::tray_model_pill(id, chat, facts, cx))
             .children(Self::acp_option_controls(id, chat, cx))
             .child(switches)
+            .children(self.run_on_control(id, cx))
             .child(div().flex_1())
             .children(context)
             .into_any_element()
@@ -252,18 +254,19 @@ impl EnvironmentShell {
 
     fn tray_model_pill(
         id: TerminalId,
-        chat: &SurfaceChat,
+        chat: &ChatView,
         facts: &Facts,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let acp = chat
+            .chat
             .structured()
             .is_some_and(|structured| structured.harness.acp_agent().is_some());
         if acp && facts.models.is_empty() {
             return None;
         }
         let pal = palette(cx);
-        let (mark, mark_color) = harness_icon(chat.harness(), pal);
+        let (mark, mark_color) = harness_icon(chat.chat.harness(), pal);
         let label = facts
             .model
             .clone()

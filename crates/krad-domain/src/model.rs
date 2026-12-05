@@ -5,16 +5,22 @@ use std::hash::Hash;
 mod choice;
 mod effort_scale;
 mod name;
+mod offer;
 mod preference;
 
 pub use choice::ChatChoice;
 pub use effort_scale::{snap_effort, EffortSnap};
-pub use name::{claude_alias_name, humanize_model_id, split_context, ContextSize, CLAUDE_BRAND};
+pub use name::{
+    claude_alias_name, humanize_model_id, model_label, split_context, ContextSize, CLAUDE_BRAND,
+};
+pub use offer::{ModelOffer, ModelSource, SourceRank};
 pub use preference::{Marked, ModelPreferences};
 
 const MODEL_PUNCTUATION: &str = "._/:@-[]";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(as = "String"))]
 #[serde(try_from = "String", into = "String")]
 pub struct ModelId(String);
 
@@ -108,6 +114,7 @@ pub(crate) fn lenient_effort<'de, D: Deserializer<'de>>(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum Effort {
     Minimal,

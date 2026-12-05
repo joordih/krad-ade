@@ -1,7 +1,6 @@
 use gpui_kit::base::TextSelection;
 use gpui_kit::{Context, MouseDownEvent, Window};
-use krad_chat::Speaker;
-use krad_domain::TerminalId;
+use krad_domain::{Speaker, TerminalId};
 
 use super::super::chat::AnswerPart;
 use super::super::context_menu::{MenuAction, MenuEntry};
@@ -79,10 +78,9 @@ impl EnvironmentShell {
 
     fn chat_copies(&self, spot: ChatSpot) -> (Option<String>, Option<String>) {
         let Some(message) = self
-            .envs
-            .get(&self.active)
+            .live(&self.chat_place())
             .and_then(|live| live.chats.get(&spot.chat))
-            .and_then(|chat| chat.messages.get(spot.message))
+            .and_then(|chat| chat.chat.messages.get(spot.message))
         else {
             return (None, None);
         };

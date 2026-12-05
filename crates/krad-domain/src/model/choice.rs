@@ -17,6 +17,7 @@ fn lenient_mode<'de, D: Deserializer<'de>>(
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChatChoice {
     #[serde(
         default,

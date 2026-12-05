@@ -14,8 +14,10 @@ use std::fmt;
 
 const REDACTED: &str = "[REDACTED]";
 const SECRET_KEY_SEPARATOR: char = '/';
+const ARGUMENT_JOINER: &str = " ";
 
 #[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum McpValue {
     Plain(String),
@@ -32,12 +34,14 @@ impl fmt::Debug for McpValue {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct McpVariable {
     pub name: McpVariableName,
     pub value: McpValue,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum McpTransport {
     Stdio {
@@ -65,6 +69,7 @@ impl McpTransport {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum McpServerState {
     #[default]
@@ -83,6 +88,7 @@ impl McpServerState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct McpServer {
     pub name: McpServerName,
     pub transport: McpTransport,
@@ -91,6 +97,17 @@ pub struct McpServer {
 }
 
 impl McpServer {
+    #[must_use]
+    pub fn summary(&self) -> String {
+        match &self.transport {
+            McpTransport::Stdio { command, args, .. } => std::iter::once(command.as_str())
+                .chain(args.iter().map(String::as_str))
+                .collect::<Vec<_>>()
+                .join(ARGUMENT_JOINER),
+            McpTransport::Http { url, .. } => url.to_string(),
+        }
+    }
+
     #[must_use]
     pub fn secret_keys(&self) -> Vec<McpSecretKey> {
         self.transport
@@ -128,6 +145,7 @@ impl fmt::Display for McpSecretKey {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(transparent)]
 pub struct McpSecret(String);
 
@@ -188,6 +206,8 @@ mod tests {
         assert_eq!(keys.len(), 1);
         assert_eq!(keys[0].to_string(), "github/GITHUB_TOKEN");
         assert!(!format!("{server:?}").contains("debug"));
+        assert_eq!(server.summary(), "npx");
+        assert!(!server.summary().contains("debug"));
     }
 
     #[test]

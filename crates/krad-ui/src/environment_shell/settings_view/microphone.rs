@@ -43,6 +43,7 @@ impl EnvironmentShell {
     pub(super) fn microphone_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let pal = palette(cx);
         let shown = self
+            .runtime
             .settings
             .voice
             .microphone
@@ -87,7 +88,7 @@ impl EnvironmentShell {
             let available = listing.await;
             this.update(cx, |shell, cx| {
                 let entries =
-                    microphone_entries(shell.settings.voice.microphone.as_ref(), available);
+                    microphone_entries(shell.runtime.settings.voice.microphone.as_ref(), available);
                 shell.open_menu(origin, MenuPlacement::Below, entries, cx);
             })
             .unwrap_or_default();
@@ -100,12 +101,10 @@ impl EnvironmentShell {
         microphone: Option<MicrophoneName>,
         cx: &mut Context<Self>,
     ) {
-        if self.settings.voice.microphone == microphone {
+        if self.runtime.settings.voice.microphone == microphone {
             return;
         }
-        self.settings.voice.microphone = microphone;
-        self.save_settings(cx);
-        cx.notify();
+        self.edit_settings(cx, |settings| settings.voice.microphone = microphone);
     }
 }
 

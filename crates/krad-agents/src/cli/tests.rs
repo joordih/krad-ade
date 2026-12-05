@@ -24,6 +24,7 @@ fn agent(terminal: u64, state: TerminalState) -> AgentInfo {
         state,
         harness: Some(AgentPreset::Codex),
         is_self: false,
+        program: krad_domain::AgentProgress::default(),
     }
 }
 
@@ -67,7 +68,7 @@ fn spawn_needs_an_agent_and_a_task() -> Result<(), CliError> {
 fn the_usage_names_every_public_verb_under_the_invoked_name() {
     assert_eq!(
         usage(CLI_NAME),
-        "Usage: krad <list|agents|status|send|check|wait|read|spawn|close|sessions|session|worktree|open|changes|diff|kraddie|automation|variants|code|tools|tool|api|help> [args] [--json]"
+        "Usage: krad <list|agents|status|send|check|wait|read|spawn|close|sessions|session|worktree|open|changes|diff|kraddie|automation|variants|code|tools|tool|commands|do|api|help> [args] [--json]"
     );
     assert_eq!(program_name(OsStr::new("/usr/local/bin/krad")), CLI_NAME);
     assert_eq!(program_name(OsStr::new("krad.exe")), CLI_NAME);
@@ -243,11 +244,37 @@ fn errors_print_their_code_in_json_and_their_message_in_text() {
         unreachable!("text errors go to stderr");
     };
     assert_eq!(text, "No session 9");
-    let hello = Response::Hello(crate::protocol::ApiInfo::current());
+    let hello = Response::Hello(crate::protocol::current_api_info());
     let (Output::Stdout(text), Exit::Ok) = report(Verb::Api, &Request::Hello, &hello, false) else {
         unreachable!("api prints to stdout");
     };
     assert!(text.starts_with(&format!("Agents API {API_VERSION} (build ")));
+}
+
+#[test]
+fn a_deprecated_check_prints_no_mail_and_its_notice_once_on_stderr() {
+    let request = Request::Check { wait_secs: None };
+    let answer = crate::protocol::check_answer();
+    assert_eq!(
+        deprecation_notices(&answer),
+        [crate::protocol::CHECK_DEPRECATED]
+    );
+    let (Output::Stdout(text), Exit::Ok) = report(Verb::Check, &request, &answer, false) else {
+        unreachable!("check prints to stdout");
+    };
+    assert_eq!(text, "No new messages");
+    let older_mail = Response::Messages(vec![crate::protocol::Message {
+        id: 3,
+        from: 4,
+        from_title: "Claude Code · 4".to_owned(),
+        body: "API done".to_owned(),
+        deprecated: None,
+    }]);
+    assert_eq!(deprecation_notices(&older_mail), Vec::<&str>::new());
+    let (Output::Stdout(text), _) = report(Verb::Check, &request, &older_mail, false) else {
+        unreachable!("check prints to stdout");
+    };
+    assert_eq!(text, "#3 from 4 (Claude Code · 4): API done");
 }
 
 #[test]
@@ -273,6 +300,7 @@ fn spawn_starts_an_acp_agent_by_its_id_and_list_names_it() -> Result<(), CliErro
         state: TerminalState::Exited,
         harness: Some(gemini),
         is_self: false,
+        program: krad_domain::AgentProgress::default(),
     };
     assert_eq!(
         render::render_agent(&listed),
@@ -390,7 +418,7 @@ fn kraddie_verbs_list_and_wake_kraddies_by_name() -> Result<(), CliError> {
 }
 
 #[test]
-fn kraddie_chats_memory_and_sharing_go_through_the_cli_and_the_pet_alias() -> Result<(), CliError> {
+fn kraddie_chats_memory_and_sharing_go_through_the_cli() -> Result<(), CliError> {
     assert_eq!(
         request_of("kraddie", &["chat", "new", "nightly"])?,
         Some(Request::NewKraddieChat {
@@ -398,14 +426,14 @@ fn kraddie_chats_memory_and_sharing_go_through_the_cli_and_the_pet_alias() -> Re
         })
     );
     assert_eq!(
-        request_of("pet", &["memory", "show", "nightly", "--json"])?,
+        request_of("kraddie", &["memory", "show", "nightly", "--json"])?,
         Some(Request::KraddieRecall {
             name: "nightly".to_owned(),
             view: crate::protocol::RecallView::Show,
         })
     );
     assert_eq!(
-        request_of("pet", &["share", "nightly", "linter"])?,
+        request_of("kraddie", &["share", "nightly", "linter"])?,
         Some(Request::ShareKraddieMemory {
             reader: "nightly".to_owned(),
             from: "linter".to_owned(),
@@ -827,18 +855,13 @@ fn automations_render_as_lines_and_refusals_keep_their_exit_code() {
 }
 
 #[test]
-fn the_old_verb_still_reaches_kraddies_but_stays_out_of_the_usage() -> Result<(), CliError> {
-    let old = super::verb::LEGACY_KRADDIE_VERB;
-    assert_eq!(request_of(old, &["list"])?, Some(Request::Kraddies));
+fn the_former_kraddie_verb_is_an_unknown_command() {
+    const FORMER_VERB: &str = "pet";
     assert_eq!(
-        request_of(old, &["memory", "nightly"])?,
-        Some(Request::KraddieMemory {
-            name: "nightly".to_owned(),
-        })
+        FORMER_VERB.parse::<Verb>(),
+        Err(CliError::UnknownCommand(FORMER_VERB.to_owned()))
     );
-    assert_eq!(request_of(old, &[]), Err(CliError::KraddieNeedsAction));
     let usage = usage(CLI_NAME);
     assert!(usage.contains("|kraddie|"), "{usage}");
-    assert!(!usage.contains(&format!("|{old}|")), "{usage}");
-    Ok(())
+    assert!(!usage.contains(&format!("|{FORMER_VERB}|")), "{usage}");
 }

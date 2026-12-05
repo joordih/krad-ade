@@ -10,10 +10,12 @@ pub(crate) enum Exit {
     Refused,
     UnsupportedApi,
     Failed,
+    Ambiguous,
+    Cancelled,
 }
 
 impl Exit {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Ok,
         Self::Usage,
         Self::Bus,
@@ -22,6 +24,8 @@ impl Exit {
         Self::Refused,
         Self::UnsupportedApi,
         Self::Failed,
+        Self::Ambiguous,
+        Self::Cancelled,
     ];
 
     pub(crate) const fn code(self) -> i32 {
@@ -34,6 +38,8 @@ impl Exit {
             Self::Refused => 5,
             Self::UnsupportedApi => 6,
             Self::Failed => 7,
+            Self::Ambiguous => 8,
+            Self::Cancelled => 9,
         }
     }
 
@@ -47,6 +53,8 @@ impl Exit {
             Self::Refused => "refused for this caller",
             Self::UnsupportedApi => "the app speaks another API version",
             Self::Failed => "the app could not do it",
+            Self::Ambiguous => "the target matches more than one thing",
+            Self::Cancelled => "the user cancelled the question",
         }
     }
 }
@@ -64,7 +72,8 @@ impl From<ErrorCode> for Exit {
             | ErrorCode::Busy
             | ErrorCode::OutOfReach => Self::Refused,
             ErrorCode::UnsupportedApiVersion => Self::UnsupportedApi,
-            ErrorCode::Failed | ErrorCode::WorktreeNotClean => Self::Failed,
+            ErrorCode::Ambiguous => Self::Ambiguous,
+            ErrorCode::Failed | ErrorCode::WorktreeNotClean | ErrorCode::Unknown => Self::Failed,
         }
     }
 }
@@ -84,7 +93,8 @@ mod tests {
     #[test]
     fn exit_codes_are_stable_and_distinct() {
         let codes: Vec<i32> = Exit::ALL.iter().map(|exit| exit.code()).collect();
-        assert_eq!(codes, (0..8).collect::<Vec<_>>());
+        assert_eq!(codes, (0..10).collect::<Vec<_>>());
+        assert_eq!(Exit::from(ErrorCode::Ambiguous), Exit::Ambiguous);
         assert_eq!(Exit::from(ErrorCode::NotFound), Exit::NotFound);
         assert_eq!(Exit::from(ErrorCode::Unauthorized), Exit::Refused);
         assert_eq!(

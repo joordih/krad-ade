@@ -1,12 +1,14 @@
 use gpui_kit::component::input::{InputState, TextareaState};
-use gpui_kit::{AppContext as _, Context, Entity, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 use krad_domain::{
     launch_budget_warning, AgentPreset, BudgetStatus, GroupId, LaunchBudgetWarning, LaunchEstimate,
     ModelId, ProjectTask, ToastKind, VariantSpec, VariantsOrder, WorkerSurface, MAX_VARIANTS,
     MIN_VARIANTS,
 };
-use krad_repo::detect_tasks;
+use krad_protocol::RepoAsk;
+use krad_protocol::VariantAct;
 
+use super::super::repo_asks::tasks_of;
 use super::super::review_view::Remote;
 use super::super::EnvironmentShell;
 use super::NO_GROUP_TEXT;
@@ -64,8 +66,8 @@ fn row(harness: AgentPreset, window: &mut Window, cx: &mut Context<EnvironmentSh
 }
 
 impl EnvironmentShell {
-    pub(super) fn variant_harnesses(&self) -> Vec<AgentPreset> {
-        self.offered_agents()
+    pub(super) fn variant_harnesses(&self, cx: &App) -> Vec<AgentPreset> {
+        self.offered_agents(cx)
             .into_iter()
             .filter(|preset| preset.is_agent() && preset.worker_surface() == WorkerSurface::Chat)
             .collect()
@@ -82,11 +84,11 @@ impl EnvironmentShell {
         else {
             return self.toast(ToastKind::Warning, NO_GROUP_TEXT, cx);
         };
-        let harnesses = self.variant_harnesses();
+        let harnesses = self.variant_harnesses(cx);
         let Some(first) = harnesses
             .iter()
             .copied()
-            .find(|preset| *preset == self.offered_default_harness())
+            .find(|preset| *preset == self.offered_default_harness(cx))
             .or_else(|| harnesses.first().copied())
         else {
             return self.toast(ToastKind::Warning, NO_AGENTS_TEXT, cx);
@@ -122,17 +124,16 @@ impl EnvironmentShell {
     }
 
     fn detect_variant_tasks(&self, root: std::path::PathBuf, cx: &mut Context<Self>) {
-        let link = self.active_link();
-        let detected = cx.background_spawn(async move { detect_tasks(&link, &root) });
+        let detected = self.ask_active_repo(RepoAsk::Tasks { root }, tasks_of, cx);
         cx.spawn(async move |this, cx| {
-            let detection = detected.await;
+            let tasks = detected.await.unwrap_or_else(|error| {
+                tracing::debug!(%error, "project tasks could not be detected");
+                Vec::new()
+            });
             this.update(cx, |shell, cx| {
                 if let Some(draft) = &mut shell.variants.draft {
-                    draft.test = detection
-                        .tasks
-                        .iter()
-                        .position(|task| task.name == TEST_TASK_NAME);
-                    draft.tasks = Remote::Ready(detection.tasks);
+                    draft.test = tasks.iter().position(|task| task.name == TEST_TASK_NAME);
+                    draft.tasks = Remote::Ready(tasks);
                 }
                 cx.notify();
             })
@@ -159,7 +160,7 @@ impl EnvironmentShell {
             .data
             .group(group)
             .map_or_default(|group| group.name.clone());
-        let warning = launch_budget_warning(&self.settings.spending, spent, estimate)
+        let warning = launch_budget_warning(&self.runtime.settings.spending, spent, estimate)
             .map(|warning| launch_warning_text(&name, &warning));
         if let Some(draft) = &mut self.variants.draft {
             draft.warning = warning;
@@ -167,7 +168,7 @@ impl EnvironmentShell {
     }
 
     pub(super) fn add_variant_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let harness = self.variant_harnesses().first().copied();
+        let harness = self.variant_harnesses(cx).first().copied();
         let full = self
             .variants
             .draft
@@ -226,12 +227,18 @@ impl EnvironmentShell {
             VariantsOrder::new(&prompt, specs, test).map_err(|error| error.to_string())
         });
         let env = self.active.clone();
-        let launched = order.and_then(|order| self.launch_variants(&env, group, order, cx));
-        match launched {
-            Ok(run) => {
+        match order {
+            Ok(order) => {
+                let act = VariantAct::Run {
+                    group,
+                    order: Box::new(order),
+                };
+                self.tell_variants(&env, act, cx, |shell, error, cx| {
+                    shell.toast(ToastKind::Error, &error, cx);
+                });
                 self.variants.draft = None;
                 window.focus(&self.focus, cx);
-                self.show_variant_run(group, Some(run), cx);
+                self.show_variant_run(group, None, cx);
             }
             Err(error) => {
                 if let Some(draft) = &mut self.variants.draft {

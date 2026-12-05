@@ -1,0 +1,30 @@
+[package]
+name = "krad-web-listener"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+build = "build.rs"
+
+[target.'cfg(unix)'.dependencies]
+base64.workspace = true
+futures.workspace = true
+krad-domain.workspace = true
+krad-host.workspace = true
+krad-palette.workspace = true
+krad-protocol.workspace = true
+krad-runner = { workspace = true, features = ["runtime"] }
+krad-store.workspace = true
+ring.workspace = true
+rustls.workspace = true
+rustls-pki-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tungstenite.workspace = true
+ureq.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+krad-domain.workspace = true
+krad-runtime.workspace = true

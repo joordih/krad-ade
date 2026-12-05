@@ -2,13 +2,13 @@ mod adapter;
 mod controls;
 mod sign_in;
 
-use krad_chat::{AcpEvent, AcpOffered, AcpWanted, ModelOffer};
 use krad_domain::{
     AcpConfigOption, AcpConfigOptionId, AcpConfigValue, AcpEffort, AcpModeId, AcpModels, AcpModes,
-    Effort, ModelId,
+    AcpOffered, Effort, ModelId, ModelOffer,
 };
+use krad_protocol::AcpShown;
 
-pub(in crate::environment_shell) use adapter::{app_kept_adapter_present, KeptAdapterView};
+pub(in crate::environment_shell) use adapter::KeptAdapterView;
 pub(in crate::environment_shell) use sign_in::SignInAsk;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +47,7 @@ pub(in crate::environment_shell) struct AcpOffers {
     source: Source,
     chosen_early: Vec<AcpChoice>,
     pub(in crate::environment_shell) sign_in: Option<SignInAsk>,
+    sign_in_asked: u32,
 }
 
 impl AcpChoice {
@@ -68,40 +69,27 @@ impl AcpOffers {
         self.options.clone_from(&seed.options);
     }
 
-    pub(in crate::environment_shell) fn wanted(&self) -> AcpWanted {
-        let mut wanted = AcpWanted::default();
-        for choice in &self.chosen_early {
-            match choice {
-                AcpChoice::Mode(mode) => wanted.mode = Some(mode.clone()),
-                AcpChoice::Option(option, value) => {
-                    wanted.options.push((option.clone(), value.clone()));
-                }
-            }
-        }
-        wanted
-    }
-
-    #[must_use]
-    pub(super) fn reported(&mut self, event: AcpEvent) -> Vec<AcpChoice> {
-        let mut early = Vec::new();
-        if !matches!(event, AcpEvent::SignInNeeded(_)) && self.source == Source::Seed {
+    pub(in crate::environment_shell) fn adopt(&mut self, shown: &AcpShown) -> bool {
+        if shown.reported {
             self.source = Source::Agent;
-            early = std::mem::take(&mut self.chosen_early);
+            self.chosen_early.clear();
+            self.modes.clone_from(&shown.modes);
+            self.models.clone_from(&shown.models);
+            self.options.clone_from(&shown.options);
         }
-        match event {
-            AcpEvent::Modes(modes) => self.modes = Some(modes),
-            AcpEvent::Models(models) => self.models = Some(models),
-            AcpEvent::Options(options) => self.options = options,
-            AcpEvent::SignInNeeded(methods) => match &mut self.sign_in {
-                Some(asked) => asked.asked_again(methods),
-                None => self.sign_in = Some(SignInAsk::new(methods)),
-            },
+        let Some(asked) = &shown.sign_in else {
+            self.sign_in = None;
+            return false;
+        };
+        if asked.asked <= self.sign_in_asked {
+            return false;
         }
-        early
-    }
-
-    pub(super) fn opened(&mut self) {
-        self.sign_in = None;
+        self.sign_in_asked = asked.asked;
+        match &mut self.sign_in {
+            Some(ask) => ask.asked_again(asked.methods.clone()),
+            None => self.sign_in = Some(SignInAsk::new(asked.methods.clone())),
+        }
+        true
     }
 
     fn modes(&self) -> Option<&AcpModes> {

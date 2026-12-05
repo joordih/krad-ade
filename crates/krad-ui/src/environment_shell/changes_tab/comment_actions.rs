@@ -1,7 +1,7 @@
 use gpui_kit::component::input::{InputEvent, TextareaState};
-use gpui_kit::{AppContext as _, Context, Entity, SharedString, Subscription, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Subscription, Window};
 use krad_domain::{
-    review_message, DiffAnchor, DiffComment, DiffCommentId, EnvironmentName, HunkLines, Session,
+    review_message, DiffAnchor, DiffComment, DiffCommentId, EnvironmentName, Session, SessionEdit,
     TerminalId, ToastKind,
 };
 
@@ -55,17 +55,6 @@ pub(super) struct CommentDraft {
     _events: Subscription,
 }
 
-impl CommentDraft {
-    pub(super) fn covers(&self, index: usize) -> bool {
-        match self.target {
-            DraftTarget::New { one, other, .. } => {
-                HunkLines::new(one, other).range().contains(&index)
-            }
-            DraftTarget::Edit(_) => false,
-        }
-    }
-}
-
 fn draft_placeholder() -> String {
     format!("Comment for the agent ({COMMIT_HINT} to save)")
 }
@@ -73,14 +62,6 @@ fn draft_placeholder() -> String {
 impl LiveEnv {
     pub(super) fn tab_session(&self, tab: TerminalId) -> Option<&Session> {
         self.data.session(self.data.session_of(tab)?)
-    }
-
-    fn tab_session_mut(&mut self, tab: TerminalId) -> Option<&mut Session> {
-        let id = self.data.session_of(tab)?;
-        self.data
-            .sessions
-            .iter_mut()
-            .find(|session| session.id == id)
     }
 
     pub(super) fn tab_comment(&self, tab: TerminalId, id: DiffCommentId) -> Option<&DiffComment> {
@@ -95,40 +76,66 @@ impl LiveEnv {
             .map_or(0, |session| session.diff_comments.len())
     }
 
-    fn sync_diff_comments(&mut self, tab: TerminalId) -> bool {
+    fn sync_diff_comments(&mut self, tab: TerminalId) -> Option<SessionEdit> {
         let id = self.data.session_of(tab);
-        let Some(diff) = self.diffs.get_mut(&tab) else {
-            return false;
-        };
-        let session = id.and_then(|id| self.data.sessions.iter_mut().find(|s| s.id == id));
+        let diff = self.diffs.get_mut(&tab)?;
+        let session = id.and_then(|id| self.data.session(id));
         let (DiffLoad::Ready(read), Some(session)) = (&diff.load, session) else {
             diff.comments.clear();
-            diff.refold();
-            return false;
+            return None;
         };
         let mut changed = false;
+        let mut comments = session.diff_comments.clone();
         diff.comments = Vec::new();
-        for comment in &mut session.diff_comments {
+        for comment in &mut comments {
             if comment.quote.anchor.path != diff.path {
                 continue;
             }
             changed |= reanchor(&read.lines, std::slice::from_mut(comment));
             diff.comments.push(PlacedComment::new(&read.lines, comment));
         }
-        diff.refold();
-        changed
+        changed.then_some(SessionEdit::SetDiffComments {
+            session: session.id,
+            comments,
+        })
     }
 }
 
 impl EnvironmentShell {
-    pub(super) fn refresh_diff_comments(&mut self, env: &EnvironmentName, tab: TerminalId) {
-        let changed = self
+    pub(super) fn refresh_diff_comments(
+        &mut self,
+        env: &EnvironmentName,
+        tab: TerminalId,
+        cx: &mut App,
+    ) {
+        let reanchored = self
             .envs
             .get_mut(env)
-            .is_some_and(|live| live.sync_diff_comments(tab));
-        if changed {
-            self.store();
+            .and_then(|live| live.sync_diff_comments(tab));
+        if let Some(reanchored) = reanchored {
+            self.edit_environment(env, reanchored, cx);
+            self.save_view();
         }
+    }
+
+    fn edit_tab_comments<T>(
+        &mut self,
+        env: &EnvironmentName,
+        tab: TerminalId,
+        edit: impl FnOnce(&mut Session) -> T,
+        cx: &mut App,
+    ) -> Option<T> {
+        let mut session = self.envs.get(env)?.tab_session(tab)?.clone();
+        let before = session.diff_comments.clone();
+        let edited = edit(&mut session);
+        if session.diff_comments != before {
+            let kept = SessionEdit::SetDiffComments {
+                session: session.id,
+                comments: session.diff_comments,
+            };
+            self.edit_environment(env, kept, cx);
+        }
+        Some(edited)
     }
 
     fn open_draft(
@@ -181,48 +188,41 @@ impl EnvironmentShell {
     pub(super) fn start_comment(
         &mut self,
         tab: TerminalId,
-        line: usize,
-        extend: bool,
+        one: usize,
+        other: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let env = self.active.clone();
-        let Some(diff) = self
-            .envs
-            .get_mut(&env)
-            .and_then(|live| live.diffs.get_mut(&tab))
-        else {
+        let Some(diff) = self.envs.get(&env).and_then(|live| live.diffs.get(&tab)) else {
             return;
         };
         let DiffLoad::Ready(read) = &diff.load else {
             return;
         };
-        if let Some(CommentDraft {
-            target: DraftTarget::New { one, other, anchor },
-            title,
-            ..
-        }) = &mut diff.draft
-        {
-            if extend && same_hunk(&read.lines, *one, line) {
-                *other = line;
-                let quoted = quote(&read.lines, &diff.path, *one, line);
-                *title = quoted.as_ref().map(|quoted| comment_title(quoted.span));
-                *anchor = quoted.map(|quoted| quoted.anchor);
-                cx.notify();
-                return;
-            }
-        }
-        let quoted = quote(&read.lines, &diff.path, line, line);
+        let (one, other) = if same_hunk(&read.lines, one, other) {
+            (one, other)
+        } else {
+            (other, other)
+        };
+        let quoted = quote(&read.lines, &diff.path, one, other);
         let title = quoted.as_ref().map(|quoted| comment_title(quoted.span));
+        let kept = diff
+            .draft
+            .as_ref()
+            .filter(|draft| matches!(draft.target, DraftTarget::New { .. }))
+            .map_or_else(String::new, |draft| {
+                draft.field.read(cx).value().to_string()
+            });
         self.open_draft(
             tab,
             DraftTarget::New {
-                one: line,
-                other: line,
+                one,
+                other,
                 anchor: quoted.map(|quoted| quoted.anchor),
             },
             title,
-            String::new(),
+            kept,
             window,
             cx,
         );
@@ -282,8 +282,10 @@ impl EnvironmentShell {
             _ => None,
         };
         let mut moved = false;
-        if let Some(session) = live.tab_session_mut(tab) {
-            match draft.target {
+        self.edit_tab_comments(
+            &env,
+            tab,
+            |session| match draft.target {
                 DraftTarget::New { .. } if text.is_empty() => {}
                 DraftTarget::New { .. } => match quoted {
                     Some(quoted) => {
@@ -297,13 +299,14 @@ impl EnvironmentShell {
                 DraftTarget::Edit(id) => {
                     session.edit_diff_comment(id, text);
                 }
-            }
-        }
+            },
+            cx,
+        );
         if moved {
             self.toast(ToastKind::Warning, DRAFT_MOVED, cx);
         }
-        self.refresh_diff_comments(&env, tab);
-        self.store();
+        self.refresh_diff_comments(&env, tab, cx);
+        self.save_view();
         cx.notify();
     }
 
@@ -315,15 +318,13 @@ impl EnvironmentShell {
     ) {
         let env = self.active.clone();
         let removed = self
-            .envs
-            .get_mut(&env)
-            .and_then(|live| live.tab_session_mut(tab))
-            .is_some_and(|session| session.remove_diff_comment(id));
+            .edit_tab_comments(&env, tab, |session| session.remove_diff_comment(id), cx)
+            .unwrap_or_default();
         if !removed {
             return;
         }
-        self.refresh_diff_comments(&env, tab);
-        self.store();
+        self.refresh_diff_comments(&env, tab, cx);
+        self.save_view();
         cx.notify();
     }
 
@@ -351,15 +352,9 @@ impl EnvironmentShell {
             self.toast(ToastKind::Warning, NO_AGENT, cx);
             return;
         }
-        if let Some(session) = self
-            .envs
-            .get_mut(&env)
-            .and_then(|live| live.tab_session_mut(tab))
-        {
-            session.diff_comments.clear();
-        }
-        self.refresh_diff_comments(&env, tab);
-        self.store();
+        self.edit_tab_comments(&env, tab, |session| session.diff_comments.clear(), cx);
+        self.refresh_diff_comments(&env, tab, cx);
+        self.save_view();
         self.toast(ToastKind::Success, REVIEW_SENT, cx);
     }
 }

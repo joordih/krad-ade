@@ -41,7 +41,7 @@ impl EnvironmentShell {
     ) -> AnyElement {
         let harness = editor.draft.harness.map_or_else(
             || OWN_AGENT.to_owned(),
-            |preset| self.settings.acp.harness_name(preset).into_owned(),
+            |preset| self.runtime.settings.acp.harness_name(preset).into_owned(),
         );
         let glyph = editor
             .draft
@@ -101,11 +101,11 @@ impl EnvironmentShell {
     }
 
     fn open_harness_choice(&mut self, origin: (f32, f32), cx: &mut Context<Self>) {
-        let agents = self.kraddie_agents();
+        let agents = self.kraddie_agents(cx);
         let current: Option<AgentPreset> = self
             .editor_draft()
             .and_then(|draft| draft.harness)
-            .map(|harness| harness.as_offered(&agents, self.settings.offered_twin));
+            .map(|harness| harness.as_offered(&agents, self.runtime.settings.offered_twin));
         let mut entries = vec![choice(
             OWN_AGENT,
             current.is_none(),
@@ -113,7 +113,7 @@ impl EnvironmentShell {
         )];
         entries.extend(agents.into_iter().map(|preset| {
             choice(
-                self.settings.acp.harness_name(preset),
+                self.runtime.settings.acp.harness_name(preset),
                 current == Some(preset),
                 AutomationMenu::Harness(Some(preset)),
             )

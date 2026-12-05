@@ -1,178 +1,179 @@
-use gpui_kit::{AppContext as _, Context, PathPromptOptions, SharedString, Window};
+use gpui_kit::{App, Context, PathPromptOptions, SharedString, Window};
 use krad_domain::{
-    parse_wsl_path, AcpAgent, AgentPreset, EnvironmentName, GroupId, TerminalGroup, TerminalId,
-    ToastKind, WorktreeOrigin,
+    parse_wsl_path, AgentPreset, EnvironmentName, GroupEdit, GroupId, Host, TerminalGroup,
+    TerminalId, ToastKind, WorktreeOrigin,
 };
-use krad_host::HostLink;
-use krad_repo::{host_programs, wsl_programs};
-use krad_session::find_program;
+use krad_extensions::host::HostLink;
+use krad_protocol::{AgentPlace, Command, HostCommand, LocalAgents};
 use std::path::{Path, PathBuf};
 
-use super::surface::app_kept_adapter_present;
+use super::runtime_view::AgentsMirror;
 use super::EnvironmentShell;
 
 mod git_poll;
 
-pub(super) use git_poll::{GitKey, GroupGit};
+pub(super) use git_poll::GroupGit;
 
-const SHELL_ONLY: &[AgentPreset] = &[AgentPreset::Shell];
 const FOLDER_PROMPT: &str = "Choose the group's root folder";
 const NO_GROUP_TEXT: &str = "Select a group first";
 const HOST_NOT_READY_TEXT: &str = "Connect to the environment's host before adding a group";
 
-fn presets_found(acp_agents: &[AcpAgent], is_installed: impl Fn(&str) -> bool) -> Vec<AgentPreset> {
-    let native = AgentPreset::NATIVE
-        .into_iter()
-        .filter(|preset| preset.program().is_none_or(&is_installed));
-    let acp = acp_agents
-        .iter()
-        .filter(|agent| is_installed(&agent.program))
-        .map(|agent| AgentPreset::Acp(agent.id));
-    native.chain(acp).collect()
-}
-
-fn agent_programs(acp_agents: &[AcpAgent]) -> Vec<&str> {
-    let mut programs: Vec<&str> = AgentPreset::NATIVE
-        .into_iter()
-        .filter_map(AgentPreset::program)
-        .collect();
-    programs.extend(acp_agents.iter().map(|agent| agent.program.as_str()));
-    programs.sort_unstable();
-    programs.dedup();
-    programs
-}
-
-fn presets_on_host(link: &HostLink, acp_agents: &[AcpAgent]) -> Vec<AgentPreset> {
-    let found = host_programs(link, &agent_programs(acp_agents)).unwrap_or_else(|error| {
-        tracing::warn!(%error, "could not look for agent CLIs on the host");
-        Vec::new()
-    });
-    presets_found(acp_agents, |program| found.contains(&program))
-}
-
-fn presets_in_wsl(distro: &str, acp_agents: &[AcpAgent]) -> Vec<AgentPreset> {
-    let found = wsl_programs(distro, &agent_programs(acp_agents)).unwrap_or_default();
-    presets_found(acp_agents, |program| found.contains(&program))
-}
-
 impl EnvironmentShell {
-    pub(super) fn installed_agents(&self) -> &[AgentPreset] {
+    pub(super) fn installed_agents<'a>(&self, cx: &'a App) -> &'a [AgentPreset] {
         self.agents_for(
             &self.active,
             self.active_group().map(|group| group.root.as_path()),
+            cx,
         )
     }
 
-    pub(super) fn offered_agents(&self) -> Vec<AgentPreset> {
-        AgentPreset::offered(self.installed_agents(), self.settings.offered_twin)
+    pub(super) fn offered_agents(&self, cx: &App) -> Vec<AgentPreset> {
+        AgentPreset::offered(
+            self.installed_agents(cx),
+            self.runtime.settings.offered_twin,
+        )
     }
 
-    pub(super) fn offered_default_harness(&self) -> AgentPreset {
-        self.settings
-            .default_harness
-            .as_offered(self.installed_agents(), self.settings.offered_twin)
+    pub(super) fn offered_default_harness(&self, cx: &App) -> AgentPreset {
+        self.runtime.settings.default_harness.as_offered(
+            self.installed_agents(cx),
+            self.runtime.settings.offered_twin,
+        )
     }
 
-    pub(super) fn host_agents_known(&self, env: &EnvironmentName) -> bool {
+    pub(super) fn host_agents_known(&self, env: &EnvironmentName, cx: &App) -> bool {
         self.envs.get(env).is_some_and(|live| {
-            live.link.is_local()
-                || (live.host.is_connected() && self.host_agents.contains_key(&live.data.host))
+            live.data.host.is_local()
+                || (self.host_state(env, cx).is_connected()
+                    && self.agents(cx).on_host(&live.data.host).is_some())
         })
     }
 
-    pub(super) fn agents_for(&self, env: &EnvironmentName, root: Option<&Path>) -> &[AgentPreset] {
+    pub(super) fn agents<'a>(&self, cx: &'a App) -> &'a AgentsMirror {
+        &self.runtime.view.read(cx).agents
+    }
+
+    pub(super) fn agents_for<'a>(
+        &self,
+        env: &EnvironmentName,
+        root: Option<&Path>,
+        cx: &'a App,
+    ) -> &'a [AgentPreset] {
+        let agents = self.agents(cx);
         if let Some(host) = self
             .envs
             .get(env)
             .map(|live| &live.data.host)
             .filter(|host| !host.is_local())
         {
-            return self.host_agents.get(host).map_or(SHELL_ONLY, Vec::as_slice);
+            return agents.on_host_or_shell(host);
         }
         root.and_then(parse_wsl_path)
-            .and_then(|folder| self.wsl_agents.get(&folder.distro))
-            .unwrap_or(&self.native_agents)
+            .and_then(|folder| agents.in_wsl(&folder.distro))
+            .unwrap_or_else(|| agents.native())
     }
 
-    fn detect_wsl_agents(&mut self, roots: &[PathBuf], cx: &mut Context<Self>) {
+    pub(in crate::environment_shell) fn detect_wsl_agents(
+        &mut self,
+        roots: &[PathBuf],
+        cx: &mut App,
+    ) {
         let distros: Vec<String> = roots
             .iter()
             .filter_map(|root| parse_wsl_path(root))
             .map(|folder| folder.distro)
             .collect();
         for distro in distros {
-            if !self.wsl_agents.contains_key(&distro) {
-                self.wsl_agents
-                    .insert(distro.clone(), vec![AgentPreset::Shell]);
-                Self::detect_agents_in(distro, self.settings.acp.all_agents(), cx);
+            let asked = self
+                .runtime
+                .view
+                .update(cx, |model, _| model.agents.ask_in_wsl(&distro));
+            if asked {
+                self.detect_agents_in(distro);
             }
         }
     }
 
-    pub(super) fn detect_host_agents(&mut self, env: &EnvironmentName, cx: &mut Context<Self>) {
-        let link = self.env_link(env);
-        if link.is_local() {
+    pub(super) fn detect_host_agents(&mut self, env: &EnvironmentName) {
+        if self.env_is_local(env) {
             return;
         }
-        let host = link.host();
-        let env = env.clone();
-        let acp_agents = self.settings.acp.all_agents();
-        let lookup = cx.background_spawn(async move { presets_on_host(&link, &acp_agents) });
-        cx.spawn(async move |this, cx| {
-            let installed = lookup.await;
-            this.update(cx, |shell, cx| {
-                shell.host_agents.insert(host, installed);
-                shell.list_host_models(&env, cx);
-                shell.list_open_acp_models(cx);
-                shell.load_missing_histories(&env, cx);
-                let harnesses: Vec<AgentPreset> =
-                    AgentPreset::listed(&shell.settings.acp.all_agents()).collect();
-                for harness in harnesses {
-                    shell.flush_chats_of(harness, cx);
-                }
-                cx.notify();
-            })
-            .unwrap_or_default();
-        })
-        .detach();
+        self.runtime
+            .client
+            .post(Command::Host(HostCommand::DetectAgents {
+                environment: env.clone(),
+            }));
     }
 
-    pub(super) fn redetect_after_acp_change(&mut self, cx: &mut Context<Self>) {
-        let agents = self.settings.acp.all_agents();
-        if agents == self.detected_acp {
+    pub(super) fn host_agents_found(&mut self, env: &EnvironmentName, cx: &mut Context<Self>) {
+        self.list_host_models(env, cx);
+        self.place_usage();
+        cx.notify();
+    }
+
+    pub(super) fn redetect_after_acp_change(&mut self, cx: &mut App) {
+        let agents = self.runtime.settings.acp.all_agents();
+        let changed = self
+            .runtime
+            .view
+            .update(cx, |model, _| model.agents.acp_asked(agents));
+        if !changed {
             return;
         }
-        self.detect_agents(cx);
-        let distros: Vec<String> = self.wsl_agents.keys().cloned().collect();
+        self.detect_agents();
+        let distros = self.agents(cx).wsl_distros();
         for distro in distros {
-            Self::detect_agents_in(distro, agents.clone(), cx);
+            self.detect_agents_in(distro);
         }
         let remote: Vec<EnvironmentName> = self
             .envs
             .iter()
-            .filter(|(_, live)| !live.link.is_local())
+            .filter(|(_, live)| !live.data.host.is_local())
             .map(|(env, _)| env.clone())
             .collect();
         for env in remote {
-            self.detect_host_agents(&env, cx);
+            self.detect_host_agents(&env);
         }
-        self.detected_acp = agents;
     }
 
-    fn detect_agents_in(distro: String, acp_agents: Vec<AcpAgent>, cx: &mut Context<Self>) {
-        let lookup = cx.background_spawn({
-            let distro = distro.clone();
-            async move { presets_in_wsl(&distro, &acp_agents) }
-        });
-        cx.spawn(async move |this, cx| {
-            let installed = lookup.await;
-            this.update(cx, |shell, cx| {
-                shell.wsl_agents.insert(distro, installed);
-                cx.notify();
-            })
-            .unwrap_or_default();
-        })
-        .detach();
+    fn detect_agents_in(&self, distro: String) {
+        let place = AgentPlace::Wsl { distro };
+        self.runtime
+            .client
+            .post(Command::Host(HostCommand::DetectLocalAgents { place }));
+    }
+
+    pub(super) fn local_agents_found(&mut self, found: &LocalAgents, cx: &mut Context<Self>) {
+        if found.place == AgentPlace::Native {
+            self.ensure_opencode(cx);
+            self.list_harness_models(cx);
+            self.list_offered_acp_models(cx);
+            self.place_usage();
+        }
+        cx.notify();
+    }
+
+    pub(super) fn env_host(&self, env: &EnvironmentName) -> Host {
+        self.envs
+            .get(env)
+            .map_or_default(|live| live.data.host.clone())
+    }
+
+    pub(super) fn env_on_host(&self, host: &Host) -> Option<EnvironmentName> {
+        self.envs
+            .iter()
+            .find(|(_, live)| live.data.host == *host)
+            .map(|(name, _)| name.clone())
+    }
+
+    pub(super) fn active_host(&self) -> Host {
+        self.env_host(&self.active)
+    }
+
+    pub(super) fn env_is_local(&self, env: &EnvironmentName) -> bool {
+        self.envs
+            .get(env)
+            .is_none_or(|live| live.data.host.is_local())
     }
 
     pub(super) fn active_link(&self) -> HostLink {
@@ -180,7 +181,9 @@ impl EnvironmentShell {
     }
 
     pub(super) fn env_link(&self, env: &EnvironmentName) -> HostLink {
-        self.envs.get(env).map_or_default(|live| live.link.clone())
+        self.envs
+            .get(env)
+            .map_or_default(|live| self.runtime.handle.host_link(&live.data.host))
     }
 
     pub(super) fn active_group(&self) -> Option<&TerminalGroup> {
@@ -217,8 +220,8 @@ impl EnvironmentShell {
     }
 
     pub(super) fn prompt_new_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.active_link().is_local() {
-            if self.host_ready(&self.active) {
+        if !self.env_is_local(&self.active) {
+            if self.host_ready(&self.active, cx) {
                 self.open_folder_browser(window, cx);
             } else {
                 self.toast(ToastKind::Error, HOST_NOT_READY_TEXT, cx);
@@ -261,14 +264,24 @@ impl EnvironmentShell {
         worktree: Option<WorktreeOrigin>,
         cx: &mut Context<Self>,
     ) -> Option<GroupId> {
-        let id = self.envs.get_mut(env).map(|live| {
-            let id = live.data.add_group(root, worktree);
-            live.selected_group = Some(id);
-            id
-        });
+        let id = self.envs.get(env).map(|live| live.data.next_group_id());
+        if let Some(group) = id {
+            self.edit_environment(
+                env,
+                GroupEdit::Add {
+                    group,
+                    root,
+                    worktree,
+                },
+                cx,
+            );
+            if let Some(live) = self.envs.get_mut(env) {
+                live.selected_group = Some(group);
+            }
+        }
         self.refresh_git(cx);
         cx.notify();
-        self.store();
+        self.save_view();
         id
     }
 
@@ -302,10 +315,15 @@ impl EnvironmentShell {
         for terminal in held {
             self.close_terminal_in(env, terminal, cx);
         }
+        let removed = self
+            .envs
+            .get(env)
+            .and_then(|live| live.data.group(id))
+            .cloned();
+        self.edit_environment(env, GroupEdit::Remove { group: id }, cx);
         let Some(live) = self.envs.get_mut(env) else {
             return;
         };
-        let removed = live.data.remove_group(id);
         if live.selected_group.is_none_or(|selected| selected == id) {
             live.selected_group = live.data.groups.first().map(|group| group.id);
         }
@@ -315,91 +333,33 @@ impl EnvironmentShell {
         }
         self.forget_group_archive(env, id, cx);
         cx.notify();
-        self.store();
+        self.save_view();
     }
 
-    pub(super) fn detect_agents(&self, cx: &mut Context<Self>) {
-        let acp_agents = self.settings.acp.all_agents();
-        let lookup = cx.background_spawn(async move {
-            let mut found = presets_found(&acp_agents, |program| find_program(program).is_some());
-            let kept = acp_agents
+    pub(super) fn detect_agents(&self) {
+        self.runtime
+            .client
+            .post(Command::Host(HostCommand::DetectLocalAgents {
+                place: AgentPlace::Native,
+            }));
+    }
+
+    pub(super) fn group_roots(&self) -> Vec<PathBuf> {
+        self.envs.get(&self.active).map_or_default(|live| {
+            live.data
+                .groups
                 .iter()
-                .filter(|agent| app_kept_adapter_present(agent))
-                .map(|agent| AgentPreset::Acp(agent.id))
-                .filter(|preset| !found.contains(preset))
-                .collect::<Vec<_>>();
-            found.extend(kept);
-            found
-        });
-        cx.spawn(async move |this, cx| {
-            let installed = lookup.await;
-            this.update(cx, |shell, cx| {
-                shell.native_agents = installed;
-                shell.ensure_opencode(cx);
-                shell.list_harness_models(cx);
-                shell.list_open_acp_models(cx);
-                shell.watch_usage(cx);
-                cx.notify();
-            })
-            .unwrap_or_default();
+                .map(|group| group.root.clone())
+                .collect()
         })
-        .detach();
-    }
-
-    pub(super) fn group_roots(&self) -> (HostLink, Vec<PathBuf>) {
-        self.envs
-            .get(&self.active)
-            .map_or_else(Default::default, |live| {
-                (
-                    live.link.clone(),
-                    live.data
-                        .groups
-                        .iter()
-                        .map(|group| group.root.clone())
-                        .collect(),
-                )
-            })
     }
 
     pub(super) fn git_at(&self, env: &EnvironmentName, root: &Path) -> Option<&GroupGit> {
         let host = self.envs.get(env)?.data.host.clone();
-        self.git.get(&(host, root.to_path_buf()))
+        self.runtime.git.at(&host, root)
     }
 
     pub(super) fn active_git(&self, root: &Path) -> Option<&GroupGit> {
         self.git_at(&self.active, root)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use krad_domain::built_in_acp_agents;
-
-    #[test]
-    fn acp_agents_are_listed_once_their_program_is_found() {
-        let agents = built_in_acp_agents();
-        let found = ["claude", "codex-acp", "opencode"];
-        let presets = presets_found(&agents, |program| found.contains(&program));
-        let acp: Vec<String> = presets
-            .iter()
-            .filter_map(|preset| preset.acp_agent())
-            .map(|id| id.to_string())
-            .collect();
-        assert_eq!(acp, ["codex-acp", "opencode"]);
-        assert!(presets.contains(&AgentPreset::ClaudeCode));
-        assert!(!presets.contains(&AgentPreset::Codex));
-        assert_eq!(
-            agent_programs(&agents),
-            [
-                "agy",
-                "claude",
-                "claude-agent-acp",
-                "codex",
-                "codex-acp",
-                "gemini",
-                "opencode"
-            ]
-        );
     }
 }

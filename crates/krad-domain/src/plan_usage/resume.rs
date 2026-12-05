@@ -8,6 +8,7 @@ const RESUME_MARGIN: Duration = Duration::from_mins(1);
 const FULL_PERCENT: u16 = 100;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum AutoResume {
     #[default]
     Off,

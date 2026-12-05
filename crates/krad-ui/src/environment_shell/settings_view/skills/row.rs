@@ -4,7 +4,7 @@ use gpui_kit::{
     div, px, AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled,
 };
-use krad_chat::{LibrarySkill, SkillPlace};
+use krad_domain::{LibrarySkill, SkillPlace};
 use std::path::PathBuf;
 
 use super::super::super::dialog_parts::sheet_row_with;
@@ -68,7 +68,7 @@ impl EnvironmentShell {
     ) -> AnyElement {
         let pal = palette(cx);
         let id = element_index(index);
-        let enabled = self.settings.skills.is_enabled(&skill.key);
+        let enabled = self.runtime.settings.skills.is_enabled(&skill.key);
         let key = skill.key.clone();
         let tooltip = SharedString::from(places_tooltip(skill));
         let sources = div()
@@ -135,7 +135,7 @@ impl EnvironmentShell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use krad_chat::{SkillHarness, SkillScope};
+    use krad_domain::{SkillHarness, SkillScope};
     use krad_domain::{SkillKey, SkillKind};
 
     #[test]

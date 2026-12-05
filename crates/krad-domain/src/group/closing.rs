@@ -4,11 +4,21 @@ use crate::ids::{GroupId, SessionId, TerminalId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum WhenWorking {
     #[default]
     Refuse,
     CancelTurn,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeFate {
+    #[default]
+    Keep,
+    Remove,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -35,11 +45,7 @@ pub struct ClosePlan {
 }
 
 fn tiles_of(session: &Session) -> impl Iterator<Item = TerminalId> + '_ {
-    session
-        .tabs
-        .tabs
-        .iter()
-        .flat_map(|tab| tab.tiles.iter().map(|tile| tile.id))
+    session.tiles()
 }
 
 impl EnvironmentData {

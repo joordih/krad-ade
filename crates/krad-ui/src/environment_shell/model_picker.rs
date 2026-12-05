@@ -6,8 +6,9 @@ pub(super) use marks::mark;
 mod view;
 
 use gpui_kit::{Capslock, Context, FocusHandle, KeyDownEvent, SharedString, Window};
-use krad_chat::{ModelSource, SourceRank};
-use krad_domain::{AgentPreset, ComposerDesign, ContextSize, ModelId, TerminalId};
+use krad_domain::{
+    AgentPreset, ComposerDesign, ContextSize, ModelId, ModelSource, SourceRank, TerminalId,
+};
 
 use super::surface::SurfaceCommand;
 use super::EnvironmentShell;
@@ -288,21 +289,21 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) {
         for group in &mut groups {
-            group.name = self.settings.acp.harness_name(group.harness).into();
-            marks::mark(group, &self.settings.model_preferences);
+            group.name = self.runtime.settings.acp.harness_name(group.harness).into();
+            marks::mark(group, &self.runtime.settings.model_preferences);
         }
         if groups
             .iter()
             .any(|group| group.harness == AgentPreset::Opencode)
         {
-            self.refresh_opencode_models(cx);
+            self.refresh_opencode_models();
         }
         let Some(choosing) = Choosing::new(groups) else {
             return;
         };
         let focus = cx.focus_handle();
         if let PickFor::Chat(chat) = target {
-            if self.settings.beta.composer == ComposerDesign::Tray {
+            if self.runtime.settings.beta.composer == ComposerDesign::Tray {
                 self.embed_effort(chat, focus.clone());
             }
         }

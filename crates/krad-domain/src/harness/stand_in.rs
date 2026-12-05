@@ -4,6 +4,7 @@ use crate::acp::{acp_stand_in_for, acp_stand_in_of};
 use crate::agent::AgentPreset;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum OfferedTwin {
     #[default]
     Native,

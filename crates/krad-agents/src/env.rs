@@ -1,15 +1,17 @@
-use crate::cli::{exit_codes_help, DEFAULT_READ_LINES, DEFAULT_WAIT_TIMEOUT};
+use crate::cli::{exit_codes_help, DEFAULT_READ_LINES};
 use crate::discovery::ApiFile;
 use crate::handle::Caller;
-use crate::protocol::{BusToken, API_VERSION};
+use crate::protocol::{BusToken, API_VERSION, MAILBOX_REMOVED_IN};
 use crate::server::Endpoint;
 use krad_domain::AgentPreset;
 use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const ENV_ENDPOINT: &str = "KRAD_ADE_ENDPOINT";
 pub const ENV_TOKEN: &str = "KRAD_ADE_TOKEN";
 pub const ENV_TOKEN_FILE: &str = "KRAD_ADE_TOKEN_FILE";
+pub const ENV_ENDPOINT_FILE: &str = "KRAD_ADE_ENDPOINT_FILE";
 pub const ENV_TERMINAL: &str = "KRAD_ADE_TERMINAL";
 pub const CLI_PROGRAM: &str = krad_host::HOST_CLI_PROGRAM;
 const WORKER_REPORT_WAIT: Duration = Duration::from_mins(15);
@@ -17,6 +19,39 @@ const LEAD_WAIT_TIMEOUT: Duration = Duration::from_mins(25);
 const LEAD_READ_LINES: usize = 80;
 const PROGRAM_SEPARATOR: &str = "|";
 const ACP_AGENT_CHOICE: &str = "acp-agent-id";
+const PATH_VAR: &str = "PATH";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CliPlace {
+    BesideApp(PathBuf),
+    OnPath,
+}
+
+impl CliPlace {
+    #[must_use]
+    pub fn find() -> Option<Self> {
+        let file = format!("{CLI_PROGRAM}{}", std::env::consts::EXE_SUFFIX);
+        let beside = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf))
+            .filter(|dir| dir.join(&file).is_file());
+        if let Some(dir) = beside {
+            return Some(Self::BesideApp(dir));
+        }
+        let search = std::env::var_os(PATH_VAR)?;
+        std::env::split_paths(&search)
+            .any(|dir| dir.join(&file).is_file())
+            .then_some(Self::OnPath)
+    }
+
+    #[must_use]
+    pub fn dir(self) -> Option<PathBuf> {
+        match self {
+            Self::BesideApp(dir) => Some(dir),
+            Self::OnPath => None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum BusSource {
@@ -49,16 +84,21 @@ fn discovered_env(file: &ApiFile) -> Option<BusEnv> {
     })
 }
 
+fn file_text(path: OsString) -> Option<String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+}
+
 fn bus_env_from(var: impl Fn(&str) -> Option<OsString>) -> Option<BusEnv> {
     let text = |name: &str| var(name).and_then(|value| value.into_string().ok());
-    let endpoint = text(ENV_ENDPOINT)?;
+    let endpoint = match var(ENV_ENDPOINT_FILE) {
+        Some(path) => file_text(path)?,
+        None => text(ENV_ENDPOINT)?,
+    };
     let terminal = text(ENV_TERMINAL)?;
-    let token = text(ENV_TOKEN).or_else(|| {
-        var(ENV_TOKEN_FILE)
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .map(|token| token.trim().to_owned())
-            .filter(|token| !token.is_empty())
-    })?;
+    let token = text(ENV_TOKEN).or_else(|| var(ENV_TOKEN_FILE).and_then(file_text))?;
     Some(BusEnv {
         endpoint,
         token: BusToken::from(token),
@@ -89,6 +129,22 @@ pub fn token_file_env(
 }
 
 #[must_use]
+pub fn endpoint_file_env(
+    endpoint_file: &std::path::Path,
+    token_file: &std::path::Path,
+    caller: &Caller,
+) -> Vec<(String, String)> {
+    [
+        (ENV_ENDPOINT_FILE, endpoint_file),
+        (ENV_TOKEN_FILE, token_file),
+    ]
+    .into_iter()
+    .map(|(name, path)| (name.to_owned(), path.to_string_lossy().into_owned()))
+    .chain([(ENV_TERMINAL.to_owned(), caller.to_string())])
+    .collect()
+}
+
+#[must_use]
 pub fn terminal_env(endpoint: &Endpoint, caller: &Caller) -> Vec<(String, String)> {
     let token = match caller {
         Caller::Lead(_) => &endpoint.lead_token,
@@ -107,7 +163,7 @@ pub fn terminal_env(endpoint: &Endpoint, caller: &Caller) -> Vec<(String, String
 #[must_use]
 pub fn guide(cli: &str) -> String {
     let agents = agent_programs();
-    let check_wait = DEFAULT_WAIT_TIMEOUT.as_secs();
+    let removed_in = MAILBOX_REMOVED_IN;
     let report_wait = WORKER_REPORT_WAIT.as_secs();
     let exit_codes = exit_codes_help();
     format!(
@@ -119,11 +175,11 @@ Commands:
   {cli} list
       List the other agents: terminal id, title, state and group.
   {cli} send <id> \"<message>\"
-      Send a message to terminal <id>. Use it to report results or hand off work.
-      Example: {cli} send 4 \"API done, tests pass. Your turn on the UI.\"
+      Lead only: type an instruction into one of your workers. Agents no
+      longer message each other; anyone else is refused.
   {cli} check [--wait SECS]
-      Read your unread messages. With --wait, block until one arrives.
-      Example: {cli} check --wait {check_wait}
+      Deprecated: agents no longer have a mailbox. It answers no messages and
+      will be removed in the next agents API version ({removed_in}).
   {cli} wait <id> [--timeout SECS]
       Block until terminal <id> stops working. Do this before using its result.
       Example: {cli} wait 4
@@ -132,8 +188,8 @@ Commands:
       Example: {cli} read 4 --lines {DEFAULT_READ_LINES}
   {cli} spawn --agent <{agents}> [--worktree <name>] \"<task>\"
       Start a worker agent in a session of its own in your group (or a new
-      git worktree of it). It reports back to you with send when done; wait for
-      it with {cli} check --wait {report_wait}.
+      git worktree of it). Follow it with {cli} wait <id> --timeout {report_wait}
+      and {cli} read <id>.
       An ACP agent starts by the id Settings shows for it; write acp:<id>
       when the id is also a harness program, as in acp:opencode.
   {cli} status
@@ -190,14 +246,14 @@ Commands:
   {cli} api info [--show-token]
       Where the agents API listens, found through this terminal or through
       the app's api.json from any other terminal.
+  {cli} integration setup|status|remove [--agent claude|codex|opencode]... [--project] [--dry-run] [--force]
+      Install, check or remove the krad skill that teaches Claude Code, Codex
+      and opencode this guide, for your account or, with --project, for the
+      current repository. It only touches a krad skill it installed itself.
   Add --json to any command for raw JSON output.
 
 Exit codes:
 {exit_codes}
-
-Messages may also arrive as a typed notice like
-\"You have N new message(s) from other agents...\".
-When you see it, run `{cli} check` to read them.
 "
     )
 }
@@ -297,13 +353,40 @@ mod tests {
     }
 
     #[test]
+    fn a_cloud_agent_reads_the_current_endpoint_from_its_file_on_every_call() -> TestResult {
+        let dir = std::env::temp_dir().join(format!("krad-bus-endpoint-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let (endpoint, token) = (dir.join("runner-3.endpoint"), dir.join("runner-3.token"));
+        std::fs::write(&token, "secret")?;
+        let caller = Caller::Terminal(crate::handle::TerminalHandle {
+            environment: "api".to_owned(),
+            terminal: 4,
+        });
+        let vars: HashMap<String, OsString> = endpoint_file_env(&endpoint, &token, &caller)
+            .into_iter()
+            .map(|(name, value)| (name, OsString::from(value)))
+            .collect();
+        let resolve = || bus_env_from(|name| vars.get(name).cloned());
+        assert!(resolve().is_none());
+        std::fs::write(&endpoint, "127.0.0.1:41000\n")?;
+        assert_eq!(resolve().ok_or("no bus env")?.endpoint, "127.0.0.1:41000");
+        std::fs::write(&endpoint, "127.0.0.1:42017")?;
+        let moved = resolve().ok_or("no bus env")?;
+        std::fs::remove_dir_all(&dir)?;
+        assert_eq!(moved.endpoint, "127.0.0.1:42017");
+        assert_eq!(moved.token, BusToken::from("secret"));
+        assert_eq!(moved.terminal, "api:4");
+        Ok(())
+    }
+
+    #[test]
     fn the_guides_name_every_agent_program_and_the_suggested_waits() {
         let member = guide(CLI_PROGRAM);
         for line in [
             "krad-ade-agents spawn --agent <claude|codex|opencode|agy|acp-agent-id> [--worktree <name>]",
-            "Example: krad-ade-agents check --wait 600",
+            "will be removed in the next agents API version (v2).",
             "Example: krad-ade-agents read 4 --lines 40",
-            "it with krad-ade-agents check --wait 900.",
+            "Follow it with krad-ade-agents wait <id> --timeout 900",
             "krad-ade-agents session create [NAME] [--group GROUP]",
             "krad-ade-agents open <file>[:LINE[:COLUMN]]",
             "(this CLI speaks v1)",

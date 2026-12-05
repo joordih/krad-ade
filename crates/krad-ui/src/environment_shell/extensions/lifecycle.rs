@@ -3,6 +3,7 @@ mod restart;
 use futures::channel::mpsc;
 use futures::StreamExt as _;
 use gpui_kit::{AppContext as _, Context};
+use krad_domain::HostPlatform;
 use krad_domain::{Host, ServerRuntimeId, ToastKind};
 use krad_extensions::api::manifest::Placement;
 use krad_extensions::api::protocol::{
@@ -10,10 +11,10 @@ use krad_extensions::api::protocol::{
     InitializeParams,
 };
 use krad_extensions::api::CURRENT_API;
+use krad_extensions::host::HostLink;
 use krad_extensions::program::{initialize, ExtensionProcess, ProgramEvent};
 use krad_extensions::ExtensionError;
 use krad_extensions::Trust;
-use krad_host::{HostLink, HostPlatform};
 use std::collections::BTreeSet;
 
 use super::super::EnvironmentShell;
@@ -151,7 +152,7 @@ impl EnvironmentShell {
         self.extensions
             .slots
             .insert(key.clone(), Slot::Starting(waiting));
-        let chosen = self.settings.server_runtimes.clone();
+        let chosen = self.runtime.settings.server_runtimes.clone();
         let log = record.log.clone();
         let starting = cx.background_spawn(async move {
             let mut params = params;
@@ -204,11 +205,12 @@ impl EnvironmentShell {
         if matches!(live.data.host, Host::Local) {
             return Some((HostLink::Local, None));
         }
-        let platform = match &live.link {
+        let link = self.runtime.handle.host_link(&live.data.host);
+        let platform = match &link {
             HostLink::Local => None,
             HostLink::Remote(remote) => remote.platform(),
         };
-        Some((live.link.clone(), platform))
+        Some((link, platform))
     }
 
     fn program_started(

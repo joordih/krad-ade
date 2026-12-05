@@ -19,8 +19,8 @@ globset = "0.4"
 grep-matcher = "0.1"
 grep-regex = "0.1"
 grep-searcher = "0.1"
-gpui-fps = "0.7.3"
-gpui-kit = { version = "0.7.3", features = [
+gpui-fps = "0.10.0"
+gpui-kit = { version = "0.10.0", features = [
   "tree-sitter-astro",
   "tree-sitter-bash",
   "tree-sitter-c",
@@ -109,13 +109,25 @@ ratex-layout = "0.1.15"
 ratex-parser = "0.1.15"
 ratex-svg = { version = "0.1.15", features = ["embed-fonts"] }
 ratex-types = "0.1.15"
+qrcode = { version = "0.14", default-features = false }
 raw-window-handle = "0.6"
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = [
+  "ring",
+  "std",
+  "tls12",
+] }
+rustls-pki-types = { version = "1.15", features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 serde_json = "1"
 schemars = "1.2"
 thiserror = "2"
 toml = "1"
+ts-rs = { version = "12", features = ["no-serde-warnings", "serde-json-impl"] }
+tungstenite = { version = "0.30", default-features = false, features = [
+  "handshake",
+] }
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", default-features = false, features = [
@@ -130,6 +142,7 @@ ureq = { version = "3.5", default-features = false, features = [
 whisper-rs = { version = "0.16", features = ["tracing_backend"] }
 krad-agents = { path = "crates/krad-agents" }
 krad-chat = { path = "crates/krad-chat" }
+krad-client = { path = "crates/krad-client" }
 krad-domain = { path = "crates/krad-domain" }
 krad-extension-api = { path = "crates/krad-extension-api", version = "0.4.0" }
 krad-extension-id = { path = "crates/krad-extension-id", version = "0.3.0" }
@@ -138,12 +151,17 @@ krad-github = { path = "crates/krad-github" }
 krad-gitlab = { path = "crates/krad-gitlab" }
 krad-host = { path = "crates/krad-host" }
 krad-lsp = { path = "crates/krad-lsp" }
+krad-palette = { path = "crates/krad-palette" }
+krad-protocol = { path = "crates/krad-protocol" }
 krad-pty = { path = "crates/krad-pty" }
 krad-repo = { path = "crates/krad-repo" }
+krad-runner = { path = "crates/krad-runner", default-features = false }
+krad-runtime = { path = "crates/krad-runtime" }
 krad-term = { path = "crates/krad-term" }
 krad-session = { path = "crates/krad-session" }
 krad-store = { path = "crates/krad-store" }
 krad-ui = { path = "crates/krad-ui" }
+krad-web-listener = { path = "crates/krad-web-listener" }
 krad-update = { path = "crates/krad-update" }
 krad-voice = { path = "crates/krad-voice" }
 

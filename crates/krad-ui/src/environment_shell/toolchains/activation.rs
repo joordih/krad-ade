@@ -1,19 +1,20 @@
 use gpui_kit::Context;
+use krad_client::RuntimeClient;
 use krad_domain::{
-    EffectiveToolchain, EnvironmentName, GroupActivation, GroupId, Host, ProjectFolder,
+    EffectiveToolchain, EnvironmentName, GroupActivation, GroupEdit, GroupId, Host, ProjectFolder,
     TerminalGroup, TerminalId, ToolchainActivation, ToolchainChoices,
 };
+use krad_extensions::host::{HostCommand, HostLink};
 use krad_extensions::{
     activation_lines, SharedLocatorManifest, ToolchainCache, ToolchainFamilyManifest,
 };
-use krad_host::{HostCommand, HostLink};
-use krad_session::{FirstInput, PtyInput};
+use krad_protocol::{AgentRef, Command, TerminalCommand, WriteBy};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::context_menu::{MenuAction, MenuEntry};
+use super::super::live_terminal::terminal_ref;
 use super::super::shell_site::ShellSite;
 use super::super::EnvironmentShell;
 use super::resolve::{discover_scope, DiscoveryInputs};
@@ -98,15 +99,23 @@ impl ActivationCache {
     }
 }
 
-fn type_once(writer: &Sender<PtyInput>, first_input: &FirstInput, lines: &[String]) {
-    let Some(typed) = typed_activation(lines) else {
-        return;
-    };
-    if !first_input.claim_for_app() {
-        tracing::debug!("toolchain activation skipped: the terminal was already in use");
-        return;
+#[derive(Clone)]
+struct Typist {
+    runtime: Arc<dyn RuntimeClient>,
+    terminal: AgentRef,
+}
+
+impl Typist {
+    fn type_once(&self, lines: &[String]) {
+        let Some(typed) = typed_activation(lines) else {
+            return;
+        };
+        self.runtime.post(Command::Terminal(TerminalCommand::Write {
+            terminal: self.terminal.clone(),
+            bytes: typed.into_bytes(),
+            by: WriteBy::AppOnUntouchedPrompt,
+        }));
     }
-    drop(writer.send(PtyInput::Bytes(typed.into_bytes())));
 }
 
 struct ActivationJob {
@@ -115,8 +124,7 @@ struct ActivationJob {
     shared: Vec<SharedLocatorManifest>,
     cache: Arc<ToolchainCache>,
     choices: ToolchainChoices,
-    writer: Sender<PtyInput>,
-    first_input: FirstInput,
+    typist: Typist,
     activations: ActivationCache,
     key: ActivationKey,
     typed_from_cache: bool,
@@ -155,7 +163,7 @@ impl ActivationJob {
         }
         self.activations.put(self.key.clone(), lines.clone());
         if !self.typed_from_cache {
-            type_once(&self.writer, &self.first_input, &lines);
+            self.typist.type_once(&lines);
         }
     }
 }
@@ -165,7 +173,7 @@ impl EnvironmentShell {
         &self,
         group: &TerminalGroup,
     ) -> MenuEntry {
-        let global = self.settings.toolchain_activation;
+        let global = self.runtime.settings.toolchain_activation;
         let options = GroupActivation::ALL
             .into_iter()
             .map(|activation| {
@@ -185,15 +193,16 @@ impl EnvironmentShell {
         activation: GroupActivation,
         cx: &mut Context<Self>,
     ) {
-        let Some(group) = self
-            .envs
-            .get_mut(&self.active)
-            .and_then(|live| live.data.groups.iter_mut().find(|group| group.id == id))
-        else {
-            return;
-        };
-        group.activation = activation;
-        self.store();
+        let env = self.active.clone();
+        self.edit_environment(
+            &env,
+            GroupEdit::SetActivation {
+                group: id,
+                activation,
+            },
+            cx,
+        );
+        self.save_view();
         cx.notify();
     }
 
@@ -201,8 +210,6 @@ impl EnvironmentShell {
         &self,
         env: &EnvironmentName,
         id: TerminalId,
-        writer: Sender<PtyInput>,
-        first_input: FirstInput,
         site: ShellSite,
     ) {
         if site.is_wsl() {
@@ -216,7 +223,7 @@ impl EnvironmentShell {
         };
         if !group
             .activation
-            .resolve(self.settings.toolchain_activation)
+            .resolve(self.runtime.settings.toolchain_activation)
             .is_on()
         {
             return;
@@ -228,9 +235,13 @@ impl EnvironmentShell {
             return;
         };
         let key = (live.data.host.clone(), group.root.clone());
+        let typist = Typist {
+            runtime: Arc::clone(&self.runtime.client),
+            terminal: terminal_ref(env, id),
+        };
         let cached = self.toolchains.activations.get(&key);
         if let Some(lines) = &cached {
-            type_once(&writer, &first_input, lines);
+            typist.type_once(lines);
         }
         let job = ActivationJob {
             inputs,
@@ -238,8 +249,7 @@ impl EnvironmentShell {
             shared: tools.shared_locators().to_vec(),
             cache: Arc::clone(&self.toolchains.cache),
             choices: self.toolchains.choices.clone(),
-            writer,
-            first_input,
+            typist,
             activations: self.toolchains.activations.clone(),
             key,
             typed_from_cache: cached.is_some(),

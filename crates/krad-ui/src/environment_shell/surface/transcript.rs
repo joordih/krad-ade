@@ -1,25 +1,22 @@
 use gpui_kit::{Context, Task, Window};
-use krad_chat::{
-    claude_conversation_file, read_claude_transcript, read_claude_transcript_tail, SlashCommand,
-    Speaker, TranscriptChunk, TranscriptMark,
-};
+use krad_client::ClientError;
+use krad_domain::SlashCommand;
 use krad_domain::{
-    AgentPreset, AgentState, ChatEntry, ChatEvent, EnvironmentName, ResumeId, TerminalId, ToolUseId,
+    AgentPreset, ChatEntry, ChatEvent, EnvironmentName, ResumeId, Speaker, TerminalId, ToolUseId,
+    TranscriptChunk, TranscriptMark,
 };
-use krad_host::HostLink;
+use krad_protocol::{Answer, ChatCommand, Command, TranscriptAsk, TranscriptRead};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::path::PathBuf;
+use std::time::Duration;
 
 use super::super::ask::{AskQueue, Settled};
-use super::super::chat::{fold_entry, workplace_home, ChatMessage};
+use super::super::chat::{fold_entry, ChatMessage};
 use super::super::EnvironmentShell;
-use super::{anchor, Backend, Origin, SurfaceChat, SurfaceCommand};
+use super::{anchor, Backend, ChatView, SurfaceCommand};
 
 pub(super) const TRANSCRIPT_HARNESS: AgentPreset = AgentPreset::ClaudeCode;
 const TAIL_INTERVAL: Duration = Duration::from_millis(400);
-const FIRST_LOOK_BYTES: u64 = 2 * 1024 * 1024;
-const NO_HOME_TEXT: &str = "Cannot find the home folder Claude Code keeps conversations in";
 const THINKING_TOGGLE: &[u8] = b"\x1bt";
 const INTERRUPT: &[u8] = b"\x1b";
 
@@ -65,91 +62,6 @@ pub(in crate::environment_shell) struct TranscriptView {
     pub(in crate::environment_shell) asks: AskQueue,
 }
 
-pub(super) struct TailJob {
-    pub(super) link: HostLink,
-    pub(super) resume: ResumeId,
-    pub(super) root: Option<PathBuf>,
-    pub(super) home: Option<PathBuf>,
-    pub(super) file: Option<PathBuf>,
-    pub(super) from: u64,
-    pub(super) first_look: bool,
-}
-
-pub(super) struct TailRead {
-    pub(super) resume: ResumeId,
-    pub(super) home: Option<PathBuf>,
-    pub(super) file: Option<PathBuf>,
-    pub(super) chunk: TranscriptChunk,
-    pub(super) started: Option<SystemTime>,
-    pub(super) problem: Option<String>,
-    pub(super) start: u64,
-}
-
-impl TailRead {
-    pub(super) const fn skips_history(&self) -> bool {
-        self.start > 0
-    }
-}
-
-impl TailJob {
-    pub(super) fn run(self) -> TailRead {
-        let mut read = TailRead {
-            resume: self.resume,
-            home: self.home,
-            file: self.file,
-            chunk: TranscriptChunk {
-                next: self.from,
-                ..TranscriptChunk::default()
-            },
-            started: None,
-            problem: None,
-            start: 0,
-        };
-        if read.home.is_none() {
-            match workplace_home(&self.link, self.root.as_deref()) {
-                Ok(Some(home)) => read.home = Some(home),
-                Ok(None) => read.problem = Some(NO_HOME_TEXT.to_owned()),
-                Err(error) => read.problem = Some(error.to_string()),
-            }
-        }
-        if read.file.is_none() {
-            read.file = read
-                .home
-                .as_deref()
-                .and_then(|home| claude_conversation_file(&self.link, home, &read.resume));
-        }
-        let Some(file) = read.file.clone() else {
-            return read;
-        };
-        if self.from == 0 {
-            read.started = started_at(&self.link, &file);
-        }
-        let chunk = if self.first_look {
-            read_claude_transcript_tail(&self.link, &file, FIRST_LOOK_BYTES).map(
-                |(chunk, start)| {
-                    read.start = start;
-                    chunk
-                },
-            )
-        } else {
-            read_claude_transcript(&self.link, &file, self.from)
-        };
-        match chunk {
-            Ok(chunk) => read.chunk = chunk,
-            Err(error) => read.problem = Some(error.to_string()),
-        }
-        read
-    }
-}
-
-pub(super) fn started_at(link: &HostLink, file: &Path) -> Option<SystemTime> {
-    if link.is_local() {
-        let metadata = std::fs::metadata(file).ok()?;
-        return metadata.created().or_else(|_| metadata.modified()).ok();
-    }
-    link.metadata(file).ok()?.modified
-}
-
 fn open_answer() -> ChatMessage {
     ChatMessage {
         speaker: Speaker::Assistant,
@@ -164,19 +76,16 @@ fn open_answer() -> ChatMessage {
     }
 }
 
-pub(super) fn fold_history(chat: &mut SurfaceChat, read: &TailRead, opened: bool) {
+pub(super) fn fold_history(chat: &mut ChatView, read: &TranscriptRead, opened: bool) {
     if opened {
-        chat.origin = Origin::of(&read.chunk.entries, read.started);
+        chat.chat.origin = krad_domain::ChatOrigin::of(&read.chunk.entries, read.started);
     }
     let starts_mid_answer = matches!(read.chunk.entries.first(), Some(ChatEntry::Event(_)));
-    if chat.messages.is_empty() && starts_mid_answer {
-        chat.messages.push(open_answer());
+    if chat.chat.messages.is_empty() && starts_mid_answer {
+        chat.chat.messages.push(open_answer());
     }
     for entry in &read.chunk.entries {
-        if matches!(entry, ChatEntry::User { .. }) {
-            chat.outbox.delivered();
-        }
-        fold_entry(&mut chat.messages, entry);
+        fold_entry(&mut chat.chat.messages, entry);
     }
 }
 
@@ -211,7 +120,7 @@ impl EnvironmentShell {
         };
         live.chats.insert(
             id,
-            SurfaceChat::new(input, input_events, Backend::Transcript(Box::new(view))),
+            ChatView::new(input, input_events, Backend::Transcript(Box::new(view))),
         );
         self.watch_subagents(&env, id, cx);
         cx.notify();
@@ -235,35 +144,6 @@ impl EnvironmentShell {
             self.close_suggest(cx);
         }
         cx.notify();
-    }
-
-    pub(super) fn flush_transcript(&mut self, env: &EnvironmentName, id: TerminalId) {
-        let now = Instant::now();
-        let Some(live) = self.envs.get_mut(env) else {
-            return;
-        };
-        let running = live
-            .sessions
-            .get(&id)
-            .is_some_and(|session| session.state.is_running());
-        let state = live
-            .data
-            .nodes
-            .iter()
-            .find(|node| node.id == id)
-            .map(|node| node.state);
-        let Some(chat) = live.chats.get_mut(&id) else {
-            return;
-        };
-        let working = matches!(
-            state,
-            Some(AgentState::Working | AgentState::WaitingForInput)
-        );
-        chat.outbox.settle(working, now);
-        let free = running && matches!(state, Some(AgentState::Idle | AgentState::Done));
-        if let Some(prompt) = chat.outbox.next_to_send(free, now) {
-            self.submit_text_into(env, id, &prompt.text);
-        }
     }
 
     pub(super) fn command_transcript(
@@ -290,17 +170,27 @@ impl EnvironmentShell {
 
     fn tail_transcript(env: EnvironmentName, id: TerminalId, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| loop {
-            let Ok(Some(job)) = this.update(cx, |shell, _| shell.tail_job(&env, id)) else {
+            let Ok(Some(asked)) = this.update(cx, |shell, cx| {
+                let ask = shell.tail_ask(&env, id)?;
+                let command = Command::Chat(ChatCommand::Transcript {
+                    environment: env.clone(),
+                    ask,
+                });
+                Some(shell.runtime.ask(command, cx))
+            }) else {
                 break;
             };
-            let read = cx
-                .background_executor()
-                .spawn(async move { job.run() })
-                .await;
+            let read = match asked.await {
+                Ok(Answer::Transcript(read)) => read,
+                Err(ClientError::Stopped) => break,
+                Ok(_) | Err(_) => {
+                    cx.background_executor().timer(TAIL_INTERVAL).await;
+                    continue;
+                }
+            };
             if this
                 .update(cx, |shell, cx| {
                     shell.apply_tail(&env, id, &read, cx);
-                    shell.flush_transcript(&env, id);
                 })
                 .is_err()
             {
@@ -310,7 +200,7 @@ impl EnvironmentShell {
         })
     }
 
-    fn tail_job(&mut self, env: &EnvironmentName, id: TerminalId) -> Option<TailJob> {
+    fn tail_ask(&mut self, env: &EnvironmentName, id: TerminalId) -> Option<TranscriptAsk> {
         let live = self.envs.get_mut(env)?;
         let resume = live
             .data
@@ -321,7 +211,7 @@ impl EnvironmentShell {
             .clone()?;
         let root = live.data.group_of(id).map(|group| group.root.clone());
         let chat = live.chats.get_mut(&id)?;
-        let Backend::Transcript(view) = &mut chat.backend else {
+        let Backend::Transcript(view) = &mut chat.chat.backend else {
             return None;
         };
         let transcript = &mut view.transcript;
@@ -330,13 +220,12 @@ impl EnvironmentShell {
             transcript.file = None;
             transcript.read = 0;
             transcript.calls.clear();
-            chat.messages.clear();
+            chat.chat.messages.clear();
             chat.opened_thoughts.clear();
             chat.thread.remeasure();
-            chat.origin = None;
+            chat.chat.origin = None;
         }
-        Some(TailJob {
-            link: live.link.clone(),
+        Some(TranscriptAsk {
             resume,
             root,
             home: transcript.home.clone(),
@@ -350,7 +239,7 @@ impl EnvironmentShell {
         &mut self,
         env: &EnvironmentName,
         id: TerminalId,
-        read: &TailRead,
+        read: &TranscriptRead,
         cx: &mut Context<Self>,
     ) {
         let Some(chat) = self
@@ -360,7 +249,7 @@ impl EnvironmentShell {
         else {
             return;
         };
-        let Backend::Transcript(view) = &mut chat.backend else {
+        let Backend::Transcript(view) = &mut chat.chat.backend else {
             return;
         };
         let transcript = &mut view.transcript;
@@ -368,9 +257,7 @@ impl EnvironmentShell {
             return;
         }
         let live = transcript.read > 0;
-        let mut asks_changed = view.asks.drop_left_callers();
-        asks_changed |= transcript.settle_marked(&read.chunk, &mut view.asks, live);
-        if asks_changed {
+        if transcript.settle_marked(&read.chunk, &mut view.asks, live) {
             cx.notify();
         }
         transcript.home.clone_from(&read.home);
@@ -380,7 +267,7 @@ impl EnvironmentShell {
         if opened {
             transcript.skipped = read.skips_history();
         }
-        chat.problem.clone_from(&read.problem);
+        chat.chat.problem.clone_from(&read.problem);
         if read.chunk.entries.is_empty() {
             return;
         }
@@ -401,26 +288,26 @@ impl EnvironmentShell {
         else {
             return;
         };
-        let Backend::Transcript(view) = &mut chat.backend else {
+        let Backend::Transcript(view) = &mut chat.chat.backend else {
             return;
         };
         let transcript = &mut view.transcript;
         transcript.whole = true;
         transcript.skipped = false;
         transcript.read = 0;
-        chat.messages.clear();
+        chat.chat.messages.clear();
         chat.opened_thoughts.clear();
-        chat.origin = None;
+        chat.chat.origin = None;
         chat.thread.remeasure();
         cx.notify();
     }
 }
 
-impl SurfaceChat {
+impl ChatView {
     pub(super) fn skips_history(&self) -> bool {
-        match &self.backend {
+        match &self.chat.backend {
             Backend::Transcript(view) => view.transcript.skipped,
-            Backend::Structured(structured) => structured.earlier.is_some(),
+            Backend::Structured(structured) => structured.runtime_skips_history(),
         }
     }
 }

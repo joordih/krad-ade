@@ -1,8 +1,7 @@
-use krad_agents::AgentStatus;
-use krad_chat::{ModelOffer, ModelSource};
+use gpui_kit::App;
 use krad_domain::{
-    claude_alias_name, humanize_model_id, AgentPreset, ContextSize, Effort, EffortSnap,
-    EnvironmentName, ModelId, TerminalId,
+    model_label, AgentPreset, AgentStatus, ContextSize, Effort, EffortSnap, EnvironmentName,
+    ModelId, ModelOffer, ModelSource, TerminalId,
 };
 use std::path::Path;
 
@@ -10,7 +9,7 @@ use super::super::model_picker::{ModelChoice, ModelMarks};
 use super::super::EnvironmentShell;
 use super::structured::StructuredChat;
 use super::transcript::TRANSCRIPT_HARNESS;
-use super::{Backend, SurfaceChat};
+use super::{Backend, ChatView};
 
 pub(super) struct ModelPick {
     pub(super) id: ModelId,
@@ -39,13 +38,6 @@ pub(super) struct Facts {
     pub(super) reports_context: bool,
     pub(super) context_window: Option<u64>,
     pub(super) account: Option<String>,
-}
-
-pub(in crate::environment_shell) fn model_label(id: &str) -> String {
-    claude_alias_name(id)
-        .map(str::to_owned)
-        .or_else(|| humanize_model_id(id))
-        .unwrap_or_else(|| id.to_owned())
 }
 
 fn settings_picks(
@@ -160,6 +152,7 @@ impl StructuredChat {
                 self.catalog
                     .as_ref()
                     .map(|catalog| catalog.models.as_slice())
+                    .filter(|models| !models.is_empty())
             })
             .or(offered.fallback);
         let chosen = live
@@ -240,27 +233,43 @@ impl EnvironmentShell {
         env: &EnvironmentName,
         root: Option<&Path>,
         harness: AgentPreset,
+        cx: &App,
     ) -> bool {
         match harness {
-            AgentPreset::Gateway => self.gateway_ready(),
+            AgentPreset::Gateway => self.gateway(cx).ready(),
             AgentPreset::ClaudeCode
             | AgentPreset::Codex
             | AgentPreset::Opencode
             | AgentPreset::Antigravity
-            | AgentPreset::Acp(_) => self.agents_for(env, root).contains(&harness),
+            | AgentPreset::Acp(_) => self.agents_for(env, root, cx).contains(&harness),
             AgentPreset::Shell => false,
         }
     }
 
-    pub(super) fn harness_offers(&self, harness: AgentPreset) -> Option<&[ModelOffer]> {
-        let host = self.active_link().host();
+    pub(super) fn harness_offers<'a>(
+        &'a self,
+        harness: AgentPreset,
+        cx: &'a App,
+    ) -> Option<&'a [ModelOffer]> {
+        let place = self.chat_place();
+        if let Some(runner) = place.runner() {
+            let offers = self
+                .runtime
+                .view
+                .read(cx)
+                .remotes
+                .get(runner)
+                .map_or(&[][..], |remote| remote.offers(&place.environment, harness));
+            return (!offers.is_empty()).then_some(offers);
+        }
+        let host = self.active_host();
         let offers = match harness {
-            AgentPreset::Opencode => self.opencode_models_on(&host),
-            AgentPreset::Gateway => self.gateway_offers(),
+            AgentPreset::Gateway => self.gateway(cx).offers(),
             AgentPreset::ClaudeCode
             | AgentPreset::Codex
+            | AgentPreset::Opencode
             | AgentPreset::Antigravity
-            | AgentPreset::Acp(_) => self.listed_models.of(&host, harness),
+            | AgentPreset::Acp(_) => self.runtime.view.read(cx).models.of(&host, harness),
             AgentPreset::Shell => &[],
         };
         (!offers.is_empty()).then_some(offers)
@@ -268,7 +277,7 @@ impl EnvironmentShell {
 
     fn settings_models(&self, harness: AgentPreset) -> Vec<ModelId> {
         if harness.takes_settings_models() {
-            self.settings.models(harness)
+            self.runtime.settings.models(harness)
         } else {
             Vec::new()
         }
@@ -278,52 +287,63 @@ impl EnvironmentShell {
         &self,
         harness: AgentPreset,
         current: Option<&ModelId>,
+        cx: &App,
     ) -> Vec<ModelChoice> {
-        self.harness_picks(harness, current)
+        self.harness_picks(harness, current, cx)
             .iter()
             .map(ModelChoice::from)
             .collect()
     }
 
-    fn harness_picks(&self, harness: AgentPreset, current: Option<&ModelId>) -> Vec<ModelPick> {
+    fn harness_picks(
+        &self,
+        harness: AgentPreset,
+        current: Option<&ModelId>,
+        cx: &App,
+    ) -> Vec<ModelPick> {
         let current = current.map(ModelId::as_str);
-        match self.harness_offers(harness) {
+        match self.harness_offers(harness, cx) {
             Some(offers) => offer_picks(offers, current, harness),
             None => settings_picks(self.settings_models(harness), current, harness),
         }
     }
 
-    pub(super) fn composer_facts(&self, id: TerminalId, chat: &SurfaceChat) -> Facts {
-        match &chat.backend {
+    pub(super) fn composer_facts(&self, id: TerminalId, chat: &ChatView, cx: &App) -> Facts {
+        match &chat.chat.backend {
             Backend::Transcript(_) => {
                 let status = self
-                    .envs
-                    .get(&self.active)
-                    .and_then(|live| live.statuses.get(&id))
+                    .agent_status(&self.active, id, cx)
                     .cloned()
                     .unwrap_or_default();
                 transcript_facts(&status, self.settings_models(TRANSCRIPT_HARNESS))
             }
             Backend::Structured(structured) => {
                 let harness = structured.harness;
-                let fresh = chat.messages.is_empty() && structured.is_fresh();
+                let fresh = chat.chat.messages.is_empty() && structured.is_fresh();
                 let root = self.active_group().map(|group| group.root.as_path());
                 let others = if fresh {
-                    let available = self.agents_for(&self.active, root);
-                    AgentPreset::chat_harnesses(&self.settings.acp.all_agents())
+                    let here = self
+                        .chat_place()
+                        .local()
+                        .cloned()
+                        .unwrap_or_else(|| self.active.clone());
+                    let available = self.agents_for(&here, root, cx);
+                    let in_cloud = self.cloud_placement_of(&here, id).is_some();
+                    AgentPreset::chat_harnesses(&self.runtime.settings.acp.all_agents())
                         .into_iter()
                         .filter(|other| {
                             other.native_twin() != harness.native_twin()
-                                && other.is_offered(available, self.settings.offered_twin)
-                                && self.chats_on(&self.active, root, *other)
+                                && other.is_offered(available, self.runtime.settings.offered_twin)
+                                && !(in_cloud && other.unavailable_in_cloud().is_some())
+                                && self.chats_on(&here, root, *other, cx)
                         })
-                        .flat_map(|other| self.harness_picks(other, None))
+                        .flat_map(|other| self.harness_picks(other, None, cx))
                         .collect()
                 } else {
                     Vec::new()
                 };
                 let offered = Offered {
-                    fallback: self.harness_offers(harness),
+                    fallback: self.harness_offers(harness, cx),
                     settings: self.settings_models(harness),
                     others,
                 };

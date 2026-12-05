@@ -1,6 +1,6 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, px, rgb, AnyElement, AppContext as _, Context, FontWeight, InteractiveElement,
+    div, px, rgb, AnyElement, App, AppContext as _, Context, FontWeight, InteractiveElement,
     IntoElement, MouseButton, MouseDownEvent, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window,
 };
@@ -169,7 +169,7 @@ impl EnvironmentShell {
             .find(|node| node.id == id)
             .map(|node| self.title_label(id, &node.title))
             .or_else(|| {
-                live.data
+                live.view
                     .side_panel
                     .terminals
                     .iter()
@@ -232,7 +232,7 @@ impl EnvironmentShell {
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
             .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
                 this.set_utility_tab(UtilityTab::Docked(id), cx);
-                this.focus_terminal(id);
+                this.focus_terminal(id, cx);
             }))
             .child(icon(IconName::Terminal, ICON_SM, pal.text_muted))
             .child(div().max_w(px(TAB_LABEL_MAX_W)).truncate().child(title))
@@ -361,7 +361,7 @@ impl EnvironmentShell {
             return div().into_any_element();
         };
         let session = live.sessions.get(&id);
-        let mono = mono_family(&self.settings.terminal_font);
+        let mono = mono_family(&self.runtime.settings.terminal_font);
         let colors = terminal_colors(cx);
         let (origin_x, origin_y) = self.window_origin();
         let top = origin_y + self.canvas_px.1 + WINDOW_INSET;
@@ -381,7 +381,7 @@ impl EnvironmentShell {
                 MouseButton::Left,
                 cx.listener(move |this: &mut Self, _: &MouseDownEvent, window, cx| {
                     this.focus_pane(window, cx);
-                    this.focus_terminal(id);
+                    this.focus_terminal(id, cx);
                     cx.notify();
                 }),
             )
@@ -391,7 +391,7 @@ impl EnvironmentShell {
                 self.terminal_images(id),
                 BodyLook {
                     geometry,
-                    ligatures: self.settings.terminal_font.ligatures,
+                    ligatures: self.runtime.settings.terminal_font.ligatures,
                     zoom: UNZOOMED,
                     text_zoom: zoom,
                     focused: live.focused == Some(id),
@@ -404,12 +404,16 @@ impl EnvironmentShell {
             .into_any_element()
     }
 
-    pub(in crate::environment_shell) fn sync_activity_grid(&mut self, window: &mut Window) {
+    pub(in crate::environment_shell) fn sync_activity_grid(
+        &mut self,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         if !self.activity.is_visible() {
             return;
         }
         if self.utility_tab() == UtilityTab::Terminals {
-            self.start_system_terminals();
+            self.start_system_terminals(cx);
         }
         let Some(id) = self.activity_terminal() else {
             return;
@@ -421,13 +425,11 @@ impl EnvironmentShell {
         let width = self.content_row_width(window) - if listed { TERMINAL_LIST_W } else { 0.0 };
         let height = self.activity_log.height;
         let env = self.active.clone();
-        if let Some(session) = self
-            .envs
-            .get_mut(&env)
-            .and_then(|live| live.sessions.get_mut(&id))
-        {
-            session.resize_grid(body_grid(width, height, TAB_STRIP_H, cell_width, zoom));
-        }
+        self.resize_terminal(
+            &env,
+            id,
+            body_grid(width, height, TAB_STRIP_H, cell_width, zoom),
+        );
     }
 }
 

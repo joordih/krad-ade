@@ -4,6 +4,7 @@ use gpui_kit::{
     ParentElement, Styled, Window,
 };
 use krad_domain::{relative_age, ChatDigest, DigestAuthor, DigestId, MemoryOwner, ToastKind};
+use krad_protocol::KraddieCommand;
 use std::time::SystemTime;
 
 use super::super::super::EnvironmentShell;
@@ -231,13 +232,18 @@ impl EnvironmentShell {
             return;
         };
         let text = edit.text.read(cx).value().to_string();
-        let edited = self
-            .kraddies
-            .memory
-            .book_mut(&edit.owner)
-            .edit(edit.digest, &text);
+        let edited = self.edit_kraddie_book(cx, |book| {
+            book.digests.book_mut(&edit.owner).edit(edit.digest, &text)
+        });
         match edited {
-            Ok(()) => self.save_digests(&edit.owner, cx),
+            Ok(()) => self.tell_kraddies(
+                KraddieCommand::ReviseDigest {
+                    owner: edit.owner.clone(),
+                    digest: edit.digest,
+                    text,
+                },
+                cx,
+            ),
             Err(error) => {
                 self.toast(ToastKind::Error, &error.to_string(), cx);
                 self.kraddies.memory.editing = Some(edit);
@@ -252,9 +258,14 @@ impl EnvironmentShell {
         digest: DigestId,
         cx: &mut Context<Self>,
     ) {
-        if self.kraddies.memory.book_mut(owner).remove(digest).is_ok() {
-            tracing::info!(%owner, digest = digest.0, "chat digest forgotten");
-            self.save_digests(owner, cx);
+        let forgotten =
+            self.edit_kraddie_book(cx, |book| book.digests.book_mut(owner).remove(digest));
+        if forgotten.is_ok() {
+            let command = KraddieCommand::ForgetDigest {
+                owner: owner.clone(),
+                digest,
+            };
+            self.tell_kraddies(command, cx);
         }
         cx.notify();
     }

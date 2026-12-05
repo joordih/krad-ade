@@ -1,8 +1,21 @@
+mod catalog;
+mod folders;
+mod library;
+mod offered;
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fmt;
 
+pub use catalog::{shared_skill_message, Catalog, SlashCommand};
+pub use folders::{AGENTS_DIR, CLAUDE_DIR, SKILLS_DIR, SKILL_FILE};
+pub use library::{
+    enabled_count, LibraryFilter, LibrarySkill, SkillHarness, SkillPlace, SkillScope,
+};
+pub use offered::{search_skills, Skill, SkillSource};
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum SkillKind {
     Skill,
@@ -34,7 +47,16 @@ impl fmt::Display for SkillKind {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CommandOffer {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+}
+
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SkillKey {
     pub kind: SkillKind,
     pub name: String,
@@ -51,6 +73,7 @@ impl SkillKey {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SkillSettings {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub disabled: BTreeSet<SkillKey>,

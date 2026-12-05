@@ -96,14 +96,14 @@ impl EnvironmentShell {
     ) -> AnyElement {
         let pal = palette(cx);
         let harnesses = self
-            .variant_harnesses()
+            .variant_harnesses(cx)
             .into_iter()
             .enumerate()
             .map(|(at, preset)| {
                 let (mark, _) = harness_icon(preset, pal);
                 segment(
                     (HARNESS_PREFIX, index * HARNESS_STRIDE + at),
-                    self.settings.acp.harness_name(preset),
+                    self.runtime.settings.acp.harness_name(preset),
                     Some(mark),
                     row.harness == preset,
                     SegmentSize::Compact,

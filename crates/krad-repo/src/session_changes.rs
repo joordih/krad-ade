@@ -62,11 +62,20 @@ fn on_host(host: &HostLink, repo: &Path, printed: &str) -> PathBuf {
     }
 }
 
+fn copy_index(host: &HostLink, index: &Path, scratch: &Path) -> Result<(), RepoError> {
+    let modified = host.metadata(index)?.modified;
+    host.write(scratch, &host.read_all(index)?)?;
+    if let Some(modified) = modified {
+        host.set_modified(scratch, modified)?;
+    }
+    Ok(())
+}
+
 /// # Errors
 ///
 /// Returns [`RepoError::Git`] when git cannot record the working tree, as
-/// outside a repository, and [`RepoError::Io`] when the scratch index cannot
-/// be written or removed.
+/// outside a repository, and [`RepoError::Io`] or [`RepoError::Host`] when the
+/// scratch index cannot be copied, stamped or removed.
 #[must_use = "the tree is the only handle on the snapshot"]
 pub fn snapshot_tree(host: &HostLink, repo: &Path) -> Result<GitObjectId, RepoError> {
     let printed = String::from_utf8_lossy(&run_git(host, repo, &GIT_PATH_ARGS)?)
@@ -77,7 +86,7 @@ pub fn snapshot_tree(host: &HostLink, repo: &Path) -> Result<GitObjectId, RepoEr
     let scratch_printed = format!("{printed}.{SCRATCH_SUFFIX}-{}-{serial}", std::process::id());
     let scratch = on_host(host, repo, &scratch_printed);
     if host.exists(&index) {
-        host.write(&scratch, &host.read_all(&index)?)?;
+        copy_index(host, &index, &scratch)?;
     }
     let env = [(INDEX_FILE_VAR.to_owned(), OsString::from(&scratch_printed))];
     let tree = run_git_within(host, repo, &ADD_ALL_ARGS, &env, SNAPSHOT_WAIT)

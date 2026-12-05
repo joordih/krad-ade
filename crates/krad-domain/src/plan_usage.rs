@@ -3,6 +3,7 @@ mod reset;
 mod resume;
 mod schedule;
 
+use crate::agent::AgentPreset;
 use crate::warn_percent::{lenient_warn_percent, WarnPercent};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::time::{Duration, SystemTime};
@@ -18,14 +19,27 @@ const FIVE_HOURS: Duration = Duration::from_hours(5);
 const WEEK: Duration = Duration::from_hours(168);
 const DEFAULT_PLAN_WARNING: WarnPercent = WarnPercent::known(80);
 pub const UNTIMED_ALERT_LASTS: Duration = Duration::from_mins(30);
+pub const PLAN_USAGE_HARNESSES: [AgentPreset; 4] = [
+    AgentPreset::ClaudeCode,
+    AgentPreset::Codex,
+    AgentPreset::Opencode,
+    AgentPreset::Antigravity,
+];
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[must_use]
+pub fn tracks_plan_usage(harness: AgentPreset) -> bool {
+    PLAN_USAGE_HARNESSES.contains(&harness)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
 pub enum WindowSpan {
     FiveHours,
     Weekly,
     Monthly,
     Rolling,
-    Lasting(Duration),
+    Lasting(#[cfg_attr(feature = "ts", ts(as = "crate::ts_shapes::SerdeDuration"))] Duration),
     Named(String),
 }
 
@@ -51,7 +65,8 @@ impl WindowSpan {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct UsageWindow {
     pub span: WindowSpan,
     pub scope: Option<String>,
@@ -60,16 +75,20 @@ pub struct UsageWindow {
     pub limited: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
 pub enum LimitStatus {
     Warning,
     Reached,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LimitAlert {
     pub status: LimitStatus,
     pub resets_at: Option<ResetTime>,
+    #[cfg_attr(feature = "ts", ts(as = "crate::ts_shapes::SerdeSystemTime"))]
     pub heard_at: SystemTime,
 }
 
@@ -85,7 +104,8 @@ impl LimitAlert {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PlanUsage {
     pub plan: Option<String>,
     pub windows: Vec<UsageWindow>,
@@ -135,6 +155,7 @@ impl PlanUsage {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum UsageIndicator {
     #[default]
     Shown,
@@ -152,6 +173,7 @@ fn lenient_plan_warning<'de, D: Deserializer<'de>>(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PlanUsageSettings {
     #[serde(default)]
     pub indicator: UsageIndicator,
@@ -193,6 +215,7 @@ impl PlanUsageSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::AgentPreset;
 
     fn window(span: WindowSpan, used: u16) -> UsageWindow {
         UsageWindow {
@@ -202,6 +225,19 @@ mod tests {
             resets_at: None,
             limited: false,
         }
+    }
+
+    #[test]
+    fn an_acp_antigravity_preset_tracks_the_plan_usage_of_the_harness_it_adapts() {
+        let acp = "antigravity".parse().map(AgentPreset::Acp);
+        assert_eq!(
+            acp.map(AgentPreset::adapted_harness),
+            Ok(AgentPreset::Antigravity)
+        );
+        assert!(
+            acp.is_ok_and(|preset| tracks_plan_usage(preset.adapted_harness())),
+            "an ACP chat over Antigravity resumes and reads the native plan"
+        );
     }
 
     #[test]

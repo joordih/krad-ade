@@ -4,14 +4,13 @@ use gpui_kit::{
     div, px, rgb, AnyElement, Context, IntoElement, ParentElement, StatefulInteractiveElement,
     Styled, Window,
 };
-use krad_chat::AskKind;
-use krad_domain::{TerminalId, ToolKind};
+use krad_domain::{AskKind, TerminalId, ToolKind};
 use std::borrow::Cow;
 
 use super::super::surface::{names_its_tool, tool_request};
 use super::super::EnvironmentShell;
 use super::view::owned_id;
-use super::{subject, tray_button, AskQueue, Choice};
+use super::{tray_button, AskQueue, Choice};
 use crate::components::{icon, IconName};
 use crate::theme::{palette, ICON_SM, LINE_XS, SPACE_1, SPACE_1_5, TEXT_XS};
 
@@ -84,12 +83,12 @@ impl Phrase {
             } => Self::tool(tool, *tool_kind, summary),
             AskKind::AcpPermission { tool, .. } => Self::tool(&tool.name, tool.kind, &tool.summary),
             AskKind::Questions(_) => Self {
-                request: Cow::Owned(subject(kind)),
+                request: Cow::Owned(kind.subject()),
                 code: None,
                 mark: NO_MARK,
             },
             AskKind::Plan { .. } => {
-                let heading = subject(kind);
+                let heading = kind.subject();
                 let request = if heading.is_empty() {
                     Cow::Borrowed(PLAN_REQUEST)
                 } else {
@@ -130,7 +129,7 @@ pub(in crate::environment_shell) struct WorkerAsk {
 impl WorkerAsk {
     fn of(worker: TerminalId, queue: &AskQueue) -> Option<Self> {
         let waiting = queue.front()?;
-        let kind = &waiting.ask.kind;
+        let kind = &waiting.kind;
         let mut choices: Vec<CardChoice> = match kind {
             AskKind::Permission { .. } | AskKind::AcpPermission { .. } => {
                 Choice::of_waiting(waiting)
@@ -246,15 +245,14 @@ impl EnvironmentShell {
 mod tests {
     use super::super::{AskReply, Waiting};
     use super::*;
-    use krad_chat::{Question, ToolAsk};
-    use krad_domain::{AcpPermissionKind, AcpPermissionOption, AcpPermissionOptionId, ToolCall};
+    use krad_domain::{
+        AcpPermissionKind, AcpPermissionOption, AcpPermissionOptionId, Question, ToolCall,
+    };
 
     const WORKER: TerminalId = TerminalId(7);
 
     fn waiting(kind: AskKind) -> Waiting {
-        let mut ask = ToolAsk::held(String::new(), <_>::default(), Vec::new());
-        ask.kind = kind;
-        Waiting::held(ask, AskReply::Keys, String::new(), None)
+        Waiting::held(kind, false, AskReply::Keys, String::new(), None)
     }
 
     fn front(kinds: impl IntoIterator<Item = AskKind>) -> Option<WorkerAsk> {

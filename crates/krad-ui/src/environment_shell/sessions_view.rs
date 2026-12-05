@@ -4,13 +4,14 @@ use gpui_kit::{
     MouseDownEvent, ParentElement, SharedString, StatefulInteractiveElement, Styled,
 };
 use krad_domain::{
-    AgentPreset, AgentState, EnvironmentView, GroupId, Session, SessionAttention, SessionId,
-    SessionSpec, SidebarDensity, TerminalId,
+    AgentPreset, AgentState, EnvironmentView, GroupId, Session, SessionAttention, SessionEdit,
+    SessionId, SessionSpec, SidebarDensity, TerminalId,
 };
 
 use std::borrow::Cow;
 use std::rc::Rc;
 
+use super::cloud::{cloud_marker, CloudBadge};
 use super::session_look::session_icon;
 use super::spending::spend_caption;
 use super::terminal_status::CardStatus;
@@ -94,9 +95,13 @@ impl EnvironmentShell {
                     frame: self.kraddies_frame(),
                     active: live.data.active_session == Some(session.id),
                     harness: Self::harness_of(live, session)
-                        .map(|harness| self.settings.acp.harness_name(harness)),
+                        .map(|harness| self.runtime.settings.acp.harness_name(harness)),
                     spent: spend_caption(&live.data.session_spend(session)),
-                    density: self.settings.sidebar.density,
+                    density: self.runtime.settings.sidebar.density,
+                    cloud: session.cloud.as_ref().map(|placement| {
+                        let waiting = status == CardStatus::Agent(AgentState::WaitingForInput);
+                        self.cloud_badge(placement.runner, waiting, cx)
+                    }),
                 };
                 Self::session_row(&row, cx)
             })
@@ -180,6 +185,7 @@ impl EnvironmentShell {
                 None => element.child(icon(glyph, ICON_SM, tone)),
             })
             .child(Self::session_title(row, &tabs, cx))
+            .children(row.cloud.clone().map(|badge| cloud_marker(raw, badge, cx)))
             .child(Self::session_hover_tools(row, tabs, reveal.clone(), cx))
             .child(Self::session_attention_toggle(row, reveal, cx))
             .when(unread, |element| {
@@ -307,33 +313,36 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) {
         let env = self.active.clone();
-        let view = self.settings.sidebar.reachable_view(view);
+        let view = self.runtime.settings.sidebar.reachable_view(view);
         if let Some(live) = self.envs.get_mut(&env) {
-            live.data.view = view;
+            live.view.view = view;
         }
         cx.notify();
-        self.store();
+        self.save_view();
     }
 
-    fn with_sessions(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut LiveEnv)) {
+    fn with_sessions(&mut self, cx: &mut Context<Self>, edit: SessionEdit) {
         let env = self.active.clone();
+        let shown = matches!(edit, SessionEdit::Select { .. } | SessionEdit::Open { .. });
+        let edited = self.edit_environment(&env, edit, cx);
         if let Some(live) = self.envs.get_mut(&env) {
-            edit(live);
+            if shown && edited.applied() {
+                live.view.view = EnvironmentView::Sessions;
+            }
             show_current_session(live);
         }
         cx.notify();
-        self.store();
+        self.save_view();
     }
 
     fn select_session(&mut self, id: SessionId, cx: &mut Context<Self>) {
         self.leave_main_overlays();
-        self.with_sessions(cx, |live| {
-            live.data.show_session(id);
-        });
+        self.with_sessions(cx, SessionEdit::Select { session: id });
     }
 
     pub(super) fn leave_main_overlays(&mut self) {
         self.drop_settings();
+        self.leave_hosted_chat();
         let env = self.active.clone();
         let extension = self
             .envs
@@ -351,16 +360,23 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) {
         self.leave_main_overlays();
-        self.with_sessions(cx, |live| {
-            let id = live.data.new_session(group, spec);
-            live.data.show_session(id);
-        });
+        let env = self.active.clone();
+        let Some(session) = self.envs.get(&env).map(|live| live.data.next_session_id()) else {
+            return;
+        };
+        let opened = SessionEdit::Open {
+            session,
+            group,
+            name: spec.name,
+            shown: true,
+        };
+        self.with_sessions(cx, opened);
         self.capture_session_baseline(cx);
     }
 
     pub(super) fn close_session(&mut self, id: SessionId, cx: &mut Context<Self>) {
         let env = self.active.clone();
-        self.archive_session(&env, id);
+        self.archive_session(&env, id, cx);
         let workers = self
             .envs
             .get(&env)
@@ -373,9 +389,7 @@ impl EnvironmentShell {
         for terminal in workers.into_iter().chain(held) {
             self.close_terminal_in(&env, terminal, cx);
         }
-        self.with_sessions(cx, |live| {
-            live.data.close_session(id);
-        });
+        self.with_sessions(cx, SessionEdit::Close { session: id });
     }
 }
 
@@ -388,6 +402,7 @@ struct SessionRow<'a> {
     harness: Option<Cow<'static, str>>,
     spent: Option<String>,
     density: SidebarDensity,
+    cloud: Option<CloudBadge>,
 }
 
 pub(super) fn show_current_session(live: &mut LiveEnv) {

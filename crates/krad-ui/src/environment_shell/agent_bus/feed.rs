@@ -1,9 +1,8 @@
-use krad_agents::{
-    AgentInfo, AgentKey, ErrorCode, Request, Response, StateReason, TerminalState, Timestamp,
-};
-use krad_domain::{AgentState, AttentionKind, EnvironmentName, NodeKind, TerminalId, TerminalNode};
+use krad_domain::agents_api::{ErrorCode, Response};
+use krad_domain::{AgentInfo, EnvironmentName, NodeKind, TerminalNode, TerminalState};
 
 use super::super::live_env::LiveEnv;
+use super::super::live_terminal::LiveTerminal;
 use super::super::EnvironmentShell;
 
 const STREAMED_BY_THE_BUS: &str =
@@ -19,22 +18,8 @@ pub(super) const fn lists_as_agent(node: &TerminalNode) -> bool {
     node.file.is_none() && matches!(node.kind, NodeKind::Terminal | NodeKind::Chat)
 }
 
-fn client_refusal() -> Response {
+pub(super) fn client_refusal() -> Response {
     Response::error(ErrorCode::Forbidden, CLIENTS_ONLY_READ)
-}
-
-pub(super) fn client_answer(shell: &EnvironmentShell, request: &Request) -> Response {
-    match request {
-        Request::List => Response::Agents(shell.every_agent_info()),
-        Request::ListAll => Response::Agents(
-            shell
-                .envs
-                .keys()
-                .flat_map(|name| shell.all_agent_infos(name.as_str(), None))
-                .collect(),
-        ),
-        _ => client_refusal(),
-    }
 }
 
 impl EnvironmentShell {
@@ -45,8 +30,8 @@ impl EnvironmentShell {
         node: &TerminalNode,
     ) -> AgentInfo {
         let session = live.sessions.get(&node.id);
-        let chat = self.chat_presence(env, node.id).is_some();
-        let alive = chat || session.is_some_and(|session| session.state.is_running());
+        let chat = self.runs_chat(env, node.id);
+        let alive = chat || session.is_some_and(LiveTerminal::is_running);
         AgentInfo {
             environment: Some(env.as_str().to_owned()),
             terminal: node.id.as_u64(),
@@ -59,72 +44,7 @@ impl EnvironmentShell {
             },
             harness: session.and_then(|session| session.harness).or(node.harness),
             is_self: false,
-        }
-    }
-
-    fn every_agent_info(&self) -> Vec<AgentInfo> {
-        self.envs
-            .iter()
-            .flat_map(|(env, live)| {
-                live.data
-                    .nodes
-                    .iter()
-                    .filter(|node| lists_as_agent(node))
-                    .map(move |node| self.agent_info(env, live, node))
-            })
-            .collect()
-    }
-
-    pub(in crate::environment_shell) fn publish_agent(
-        &self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        hint: Option<StateReason>,
-    ) {
-        let Some(bus) = &self.agent_bus else {
-            return;
-        };
-        let seen = self.envs.get(env).and_then(|live| {
-            let node = live.data.nodes.iter().find(|node| node.id == id)?;
-            lists_as_agent(node).then(|| self.agent_info(env, live, node))
-        });
-        let hint = hint.or_else(|| self.waiting_reason(env, id, seen.as_ref()));
-        bus.endpoint().feed.observe(
-            AgentKey::new(env.as_str(), id.as_u64()),
-            seen,
-            hint,
-            Timestamp::now(),
-        );
-    }
-
-    pub(in crate::environment_shell) fn reconcile_agent_feed(&self) {
-        let Some(bus) = &self.agent_bus else {
-            return;
-        };
-        let environments: Vec<String> = self
-            .envs
-            .keys()
-            .map(|name| name.as_str().to_owned())
-            .collect();
-        bus.endpoint()
-            .feed
-            .reconcile(&environments, self.every_agent_info(), Timestamp::now());
-    }
-
-    fn waiting_reason(
-        &self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        seen: Option<&AgentInfo>,
-    ) -> Option<StateReason> {
-        let waiting = TerminalState::Running(AgentState::WaitingForInput);
-        if seen.is_none_or(|agent| agent.state != waiting) {
-            return None;
-        }
-        match self.front_ask(env, id)?.kind {
-            AttentionKind::Permission => Some(StateReason::PermissionPending),
-            AttentionKind::Ask => Some(StateReason::AskPending),
-            AttentionKind::Error | AttentionKind::Finished => None,
+            program: krad_domain::AgentProgress::default(),
         }
     }
 }
@@ -132,6 +52,7 @@ impl EnvironmentShell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use krad_domain::{AgentState, TerminalId};
 
     fn node(kind: NodeKind) -> TerminalNode {
         TerminalNode {
@@ -149,6 +70,7 @@ mod tests {
             usage: krad_domain::ChatUsage::default(),
             checkpoints: krad_domain::ChatCheckpoints::default(),
             choice: krad_domain::ChatChoice::default(),
+            cloud: None,
         }
     }
 

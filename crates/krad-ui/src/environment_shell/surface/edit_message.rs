@@ -4,15 +4,14 @@ use gpui_kit::{
     ParentElement, PromptButton, PromptLevel, StatefulInteractiveElement, Styled, Subscription,
     Window,
 };
-use krad_chat::{RewindScope, Speaker};
-use krad_domain::{Mention, Prompt, TerminalId};
+use krad_domain::{Mention, Prompt, RewindScope, Speaker, TerminalId};
 
 use super::super::chat::ChatMessage;
 use super::super::EnvironmentShell;
 use super::files_restore::FilesRewind;
 use super::mentions::sent_mentions;
 use super::message_actions::action_button;
-use super::SurfaceChat;
+use super::ChatView;
 use crate::components::{Button, ButtonVariant, IconName};
 use crate::theme::{
     level_fill, Palette, SurfaceLevel, RADIUS_LG, SPACE_1, SPACE_2, SPACE_3, TEXT_SM,
@@ -56,17 +55,18 @@ pub(super) fn changed_files_after(messages: &[ChatMessage], index: usize) -> boo
         .any(|tool| !tool.edits.is_empty())
 }
 
-impl SurfaceChat {
+impl ChatView {
     pub(super) fn takes_edits(&self) -> bool {
         self.editing.is_none()
-            && self.outbox.messages.is_empty()
+            && self.pending_len() == 0
             && self
+                .chat
                 .structured()
                 .is_some_and(|structured| structured.is_free() && !structured.is_rewinding())
     }
 
     pub(super) fn offers_edit(&self, index: usize) -> bool {
-        editable(&self.messages, index, self.takes_edits())
+        editable(&self.chat.messages, index, self.takes_edits())
     }
 }
 
@@ -97,16 +97,15 @@ impl EnvironmentShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let env = self.active.clone();
+        let place = self.chat_place();
         let Some(chat) = self
-            .envs
-            .get(&env)
+            .live(&place)
             .and_then(|live| live.chats.get(&id))
             .filter(|chat| chat.offers_edit(index))
         else {
             return;
         };
-        let Some(message) = chat.messages.get(index) else {
+        let Some(message) = chat.chat.messages.get(index) else {
             return;
         };
         let (text, mentions) = (message.text.clone(), message.mentions.clone());
@@ -127,8 +126,7 @@ impl EnvironmentShell {
         );
         input.update(cx, |field, cx| field.focus(window, cx));
         if let Some(chat) = self
-            .envs
-            .get_mut(&env)
+            .live_mut(&place)
             .and_then(|live| live.chats.get_mut(&id))
         {
             chat.editing = Some(MessageEditor {
@@ -143,10 +141,9 @@ impl EnvironmentShell {
     }
 
     fn cancel_edit(&mut self, id: TerminalId, cx: &mut Context<Self>) {
-        let env = self.active.clone();
+        let place = self.chat_place();
         if let Some(chat) = self
-            .envs
-            .get_mut(&env)
+            .live_mut(&place)
             .and_then(|live| live.chats.get_mut(&id))
         {
             chat.editing = None;
@@ -156,15 +153,16 @@ impl EnvironmentShell {
     }
 
     fn send_edit(&mut self, id: TerminalId, window: &mut Window, cx: &mut Context<Self>) {
-        let env = self.active.clone();
-        let Some(chat) = self.envs.get(&env).and_then(|live| live.chats.get(&id)) else {
+        let place = self.chat_place();
+        let Some(chat) = self.live(&place).and_then(|live| live.chats.get(&id)) else {
             return;
         };
         let Some(editor) = &chat.editing else {
             return;
         };
-        let free = chat.outbox.messages.is_empty()
+        let free = chat.pending_len() == 0
             && chat
+                .chat
                 .structured()
                 .is_some_and(|structured| structured.is_free() && !structured.is_rewinding());
         let text = editor.input.read(cx).value().trim().to_owned();
@@ -172,29 +170,33 @@ impl EnvironmentShell {
             return;
         }
         let index = editor.index;
-        let harness = chat.harness();
-        let asks_files = harness.restores_files() && changed_files_after(&chat.messages, index);
+        let harness = chat.chat.harness();
+        let asks_files =
+            harness.restores_files() && changed_files_after(&chat.chat.messages, index);
         let point = chat
+            .chat
             .messages
             .get(index)
             .and_then(|message| message.rewind.clone());
         let mentions = editor.mentions.clone();
         let text = self.skill_message(harness, text);
         let prompt = Prompt::new(&text, mentions);
+        let local = place.local().cloned();
         let checkpoint = point
             .filter(|_| harness.checkpoints_files())
-            .and_then(|point| self.turn_checkpoint(&env, id, &point));
-        if let Some(checkpoint) = checkpoint {
+            .zip(local.as_ref())
+            .and_then(|(point, local)| self.turn_checkpoint(local, id, &point));
+        if let (Some(checkpoint), Some(local)) = (checkpoint, &local) {
             let rewind = FilesRewind {
                 index,
                 prompt,
                 checkpoint,
             };
-            self.rewind_with_files(&env, id, rewind, window, cx);
+            self.rewind_with_files(local, id, rewind, window, cx);
             return cx.notify();
         }
         if !asks_files {
-            self.start_rewind(&env, id, index, prompt, RewindScope::Conversation, cx);
+            self.start_rewind(&place, id, index, prompt, RewindScope::Conversation);
             return cx.notify();
         }
         let answer = window.prompt(
@@ -215,7 +217,7 @@ impl EnvironmentShell {
                 _ => return,
             };
             this.update(cx, |shell, cx| {
-                shell.start_rewind(&env, id, index, prompt, scope, cx);
+                shell.start_rewind(&place, id, index, prompt, scope);
                 cx.notify();
             })
             .unwrap_or_default();
@@ -225,12 +227,13 @@ impl EnvironmentShell {
 
     pub(super) fn message_editor(
         id: TerminalId,
-        chat: &SurfaceChat,
+        chat: &ChatView,
         pal: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let editor = chat.editing.as_ref()?;
         let rewinding = chat
+            .chat
             .structured()
             .is_some_and(super::structured::StructuredChat::is_rewinding);
         let raw = id.as_u64();
@@ -279,14 +282,14 @@ impl EnvironmentShell {
                                 .disabled(rewinding),
                         ),
                 )
-                .children(sent_mentions(&editor.mentions, pal, cx))
+                .children(sent_mentions(&editor.mentions, &chat.images, pal, cx))
                 .children(buttons)
                 .into_any_element(),
         )
     }
 }
 
-pub(super) fn is_edited(chat: &SurfaceChat, index: usize) -> bool {
+pub(super) fn is_edited(chat: &ChatView, index: usize) -> bool {
     chat.editing
         .as_ref()
         .is_some_and(|editor| editor.index == index)
@@ -296,8 +299,7 @@ pub(super) fn is_edited(chat: &SurfaceChat, index: usize) -> bool {
 mod tests {
     use super::super::super::chat::AnswerPart;
     use super::*;
-    use krad_chat::ToolCall;
-    use krad_domain::{FileEdit, RewindPoint};
+    use krad_domain::{FileEdit, RewindPoint, ToolCall};
 
     fn message(speaker: Speaker, rewind: Option<RewindPoint>) -> ChatMessage {
         ChatMessage {

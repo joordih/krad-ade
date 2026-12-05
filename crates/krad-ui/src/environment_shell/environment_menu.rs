@@ -1,6 +1,5 @@
 use gpui_kit::Context;
-use krad_domain::{EnvironmentData, GroupId, TerminalGroup, WorktreeOrigin};
-use krad_repo::Worktree;
+use krad_domain::{EnvironmentData, GroupId, TerminalGroup, Worktree, WorktreeOrigin};
 use std::path::{Path, PathBuf};
 
 use super::context_menu::{MenuAction, MenuCreate, MenuEntry, MenuPlacement};
@@ -63,6 +62,7 @@ impl EnvironmentShell {
 
     fn environment_submenu(&self) -> MenuEntry {
         let mut entries: Vec<MenuEntry> = self
+            .runtime
             .order
             .iter()
             .map(|name| {

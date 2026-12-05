@@ -1,6 +1,7 @@
 use chrono::{DateTime, Local};
 use gpui_kit::{div, px, rgb, AnyElement, Context, IntoElement, ParentElement, Styled};
 use krad_domain::{TerminalId, RESUME_PROMPT};
+use krad_protocol::ChatCommand;
 use std::time::SystemTime;
 
 use super::super::EnvironmentShell;
@@ -32,6 +33,11 @@ fn wait_text(resume_at: SystemTime) -> String {
 }
 
 impl EnvironmentShell {
+    pub(super) fn cancel_quota_wait(&mut self, id: TerminalId) {
+        let place = self.chat_place();
+        self.post_runtime_chat(&place, id, |chat| ChatCommand::CancelQuotaWait { chat });
+    }
+
     pub(super) fn quota_wait_row(
         id: TerminalId,
         resume_at: SystemTime,
@@ -52,9 +58,8 @@ impl EnvironmentShell {
                     .label(CANCEL_LABEL)
                     .small()
                     .variant(ButtonVariant::Ghost)
-                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
-                        let env = this.active.clone();
-                        this.cancel_quota_wait(&env, id, cx);
+                    .on_click(cx.listener(move |this: &mut Self, _, _, _| {
+                        this.cancel_quota_wait(id);
                     })),
             )
             .into_any_element()

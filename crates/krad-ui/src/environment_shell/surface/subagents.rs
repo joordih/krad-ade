@@ -1,24 +1,21 @@
-use gpui_kit::{Context, ScrollHandle, Task};
-use krad_chat::{
-    antigravity_subagent_file, antigravity_subagents, claude_conversation_file, claude_subagents,
-    engine_subagents, read_antigravity_subagent, read_engine_subagent, read_subagent_meta,
-    read_subagent_record, SubagentFiles, SubagentMeta, TranscriptChunk,
-};
+use gpui_kit::{App, Context, ScrollHandle, Task};
+use krad_client::ClientError;
 use krad_domain::{
-    AgentPreset, ChatEntry, ChatEvent, EnvironmentName, ResumeId, TerminalId, ToolKind, ToolUseId,
+    AgentPreset, ChatEntry, ChatEvent, EnvironmentName, SubagentMeta, TerminalId, ToolKind,
+    ToolUseId,
 };
-use krad_host::HostLink;
-use krad_store::gateway_sessions_dir;
+use krad_protocol::{
+    Answer, ChatCommand, Command, KnownRecord, SubagentsAsk, SubagentsFrom, SubagentsRead,
+};
 use std::collections::HashMap;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
-use super::super::chat::{fold_entry, workplace_home, AnswerPart, ChatMessage};
+use super::super::chat::{fold_entry, AnswerPart, ChatMessage};
 use super::super::EnvironmentShell;
 use super::anchor::follows_tail;
 use super::view::at_bottom;
-use super::SurfaceChat;
+use super::{Chat, ChatView};
 
 const SUBAGENT_POLL: Duration = Duration::from_secs(1);
 
@@ -72,158 +69,10 @@ pub(super) struct Subagents {
     watch: Option<Task<()>>,
 }
 
-enum SubagentSource {
-    Claude {
-        link: HostLink,
-        root: Option<PathBuf>,
-        home: Option<PathBuf>,
-        conversation: Option<PathBuf>,
-    },
-    Gateway {
-        sessions: PathBuf,
-        cwd: PathBuf,
-    },
-    Antigravity {
-        link: HostLink,
-        root: Option<PathBuf>,
-        home: Option<PathBuf>,
-    },
-}
-
-struct SubagentJob {
-    resume: ResumeId,
-    source: SubagentSource,
-    known: Vec<(PathBuf, u64, bool)>,
-}
-
-struct SubagentUpdate {
-    meta: SubagentMeta,
-    record: PathBuf,
-    chunk: TranscriptChunk,
-}
-
-struct SubagentRead {
-    home: Option<PathBuf>,
-    conversation: Option<PathBuf>,
-    updates: Vec<SubagentUpdate>,
-}
-
 enum Look {
     Gone,
     Idle,
-    Read(SubagentJob),
-}
-
-fn antigravity_updates(
-    link: &HostLink,
-    home: &Path,
-    parent: &ResumeId,
-    known: &[(PathBuf, u64, bool)],
-) -> Vec<SubagentUpdate> {
-    let found = antigravity_subagents(link, home, parent).unwrap_or_else(|error| {
-        tracing::debug!(%error, "agy's subagents are unreadable");
-        Vec::new()
-    });
-    found
-        .into_iter()
-        .filter_map(|subagent| {
-            let record = antigravity_subagent_file(home, &subagent);
-            let (from, done) = known
-                .iter()
-                .find(|(seen, _, _)| *seen == record)
-                .map_or((0, false), |(_, read, done)| (*read, *done));
-            if done {
-                return None;
-            }
-            let chunk = read_antigravity_subagent(link, &record, from).ok()?;
-            Some(SubagentUpdate {
-                meta: subagent.meta,
-                record,
-                chunk,
-            })
-        })
-        .collect()
-}
-
-fn updates(
-    files: Vec<SubagentFiles>,
-    known: &[(PathBuf, u64, bool)],
-    link: &HostLink,
-    read: impl Fn(&Path, u64) -> io::Result<TranscriptChunk>,
-) -> Vec<SubagentUpdate> {
-    files
-        .into_iter()
-        .filter_map(|files| {
-            let (from, done) = known
-                .iter()
-                .find(|(record, _, _)| *record == files.record)
-                .map_or((0, false), |(_, read, done)| (*read, *done));
-            if done {
-                return None;
-            }
-            let meta = read_subagent_meta(link, &files.meta).ok()?;
-            let chunk = read(&files.record, from).ok()?;
-            Some(SubagentUpdate {
-                meta,
-                record: files.record,
-                chunk,
-            })
-        })
-        .collect()
-}
-
-impl SubagentJob {
-    fn run(self) -> SubagentRead {
-        let (link, root, home, conversation) = match self.source {
-            SubagentSource::Gateway { sessions, cwd } => {
-                return SubagentRead {
-                    home: None,
-                    conversation: None,
-                    updates: updates(
-                        engine_subagents(&sessions, &self.resume),
-                        &self.known,
-                        &HostLink::Local,
-                        |record, from| read_engine_subagent(record, &cwd, from),
-                    ),
-                };
-            }
-            SubagentSource::Antigravity { link, root, home } => {
-                let home = home.or_else(|| workplace_home(&link, root.as_deref()).ok().flatten());
-                let updates = home.as_deref().map_or_default(|home| {
-                    antigravity_updates(&link, home, &self.resume, &self.known)
-                });
-                return SubagentRead {
-                    home,
-                    conversation: None,
-                    updates,
-                };
-            }
-            SubagentSource::Claude {
-                link,
-                root,
-                home,
-                conversation,
-            } => (link, root, home, conversation),
-        };
-        let home = home.or_else(|| workplace_home(&link, root.as_deref()).ok().flatten());
-        let conversation = conversation.or_else(|| {
-            home.as_deref()
-                .and_then(|home| claude_conversation_file(&link, home, &self.resume))
-        });
-        let updates = conversation.as_deref().map_or_default(|conversation| {
-            updates(
-                claude_subagents(&link, conversation),
-                &self.known,
-                &link,
-                |record, from| read_subagent_record(&link, record, from),
-            )
-        });
-        SubagentRead {
-            home,
-            conversation,
-            updates,
-        }
-    }
+    Read(SubagentsAsk),
 }
 
 fn agent_calls(messages: &[ChatMessage]) -> impl Iterator<Item = &ToolUseId> {
@@ -247,18 +96,27 @@ impl EnvironmentShell {
             let env = env.clone();
             async move |this, cx| loop {
                 cx.background_executor().timer(SUBAGENT_POLL).await;
-                let Ok(look) = this.update(cx, |shell, _| shell.subagent_look(&env, id)) else {
+                let Ok(look) = this.update(cx, |shell, cx| shell.subagent_look(&env, id, cx))
+                else {
                     break;
                 };
-                let job = match look {
+                let ask = match look {
                     Look::Gone => break,
                     Look::Idle => continue,
-                    Look::Read(job) => job,
+                    Look::Read(ask) => ask,
                 };
-                let read = cx
-                    .background_executor()
-                    .spawn(async move { job.run() })
-                    .await;
+                let command = Command::Chat(ChatCommand::Subagents {
+                    environment: env.clone(),
+                    ask,
+                });
+                let Ok(asked) = this.update(cx, |shell, cx| shell.runtime.ask(command, cx)) else {
+                    break;
+                };
+                let read = match asked.await {
+                    Ok(Answer::Subagents(read)) => *read,
+                    Err(ClientError::Stopped) => break,
+                    Ok(_) | Err(_) => continue,
+                };
                 if this
                     .update(cx, |shell, cx| shell.apply_subagents(&env, id, read, cx))
                     .is_err()
@@ -272,19 +130,19 @@ impl EnvironmentShell {
             .get_mut(env)
             .and_then(|live| live.chats.get_mut(&id))
         {
-            chat.subagents.watch = Some(watch);
+            chat.chat.subagents.watch = Some(watch);
         }
     }
 
-    fn subagent_look(&self, env: &EnvironmentName, id: TerminalId) -> Look {
+    fn subagent_look(&self, env: &EnvironmentName, id: TerminalId, cx: &App) -> Look {
         let Some(live) = self.envs.get(env) else {
             return Look::Gone;
         };
         let Some(chat) = live.chats.get(&id) else {
             return Look::Gone;
         };
-        let subagents = &chat.subagents;
-        let following = agent_calls(&chat.messages).any(|call| {
+        let subagents = &chat.chat.subagents;
+        let following = agent_calls(&chat.chat.messages).any(|call| {
             subagents
                 .runs
                 .get(call)
@@ -299,39 +157,32 @@ impl EnvironmentShell {
         let (true, Some(resume)) = (following, resume) else {
             return Look::Idle;
         };
-        let source = match chat.harness().history_harness() {
-            AgentPreset::Gateway => {
-                let Some(sessions) = gateway_sessions_dir() else {
-                    return Look::Idle;
-                };
-                SubagentSource::Gateway {
-                    sessions,
-                    cwd: self.chat_folder(env, id),
-                }
-            }
-            AgentPreset::ClaudeCode => SubagentSource::Claude {
-                link: live.link.clone(),
+        let from = match chat.chat.harness() {
+            AgentPreset::Gateway => SubagentsFrom::Gateway {
+                cwd: self.chat_folder(env, id, cx),
+            },
+            AgentPreset::ClaudeCode => SubagentsFrom::Claude {
                 root: live.data.group_of(id).map(|group| group.root.clone()),
                 home: subagents.home.clone(),
                 conversation: subagents.conversation.clone(),
             },
-            AgentPreset::Antigravity => SubagentSource::Antigravity {
-                link: live.link.clone(),
-                root: live.data.group_of(id).map(|group| group.root.clone()),
-                home: subagents.home.clone(),
-            },
-            AgentPreset::Codex
+            AgentPreset::Antigravity
+            | AgentPreset::Codex
             | AgentPreset::Opencode
             | AgentPreset::Shell
             | AgentPreset::Acp(_) => return Look::Idle,
         };
-        Look::Read(SubagentJob {
+        Look::Read(SubagentsAsk {
             resume,
-            source,
+            from,
             known: subagents
                 .runs
                 .values()
-                .map(|run| (run.record.clone(), run.read, run.meta.finished))
+                .map(|run| KnownRecord {
+                    record: run.record.clone(),
+                    read: run.read,
+                    finished: run.meta.finished,
+                })
                 .collect(),
         })
     }
@@ -340,7 +191,7 @@ impl EnvironmentShell {
         &mut self,
         env: &EnvironmentName,
         id: TerminalId,
-        read: SubagentRead,
+        read: SubagentsRead,
         cx: &mut Context<Self>,
     ) {
         let Some(chat) = self
@@ -350,8 +201,8 @@ impl EnvironmentShell {
         else {
             return;
         };
-        let SurfaceChat {
-            subagents,
+        let ChatView {
+            chat: Chat { subagents, .. },
             thread,
             anchor,
             ..
@@ -415,18 +266,17 @@ impl EnvironmentShell {
         step: impl FnOnce(&mut Vec<ToolUseId>),
         cx: &mut Context<Self>,
     ) {
-        let env = self.active.clone();
+        let place = self.chat_place();
         let Some(chat) = self
-            .envs
-            .get_mut(&env)
+            .live_mut(&place)
             .and_then(|live| live.chats.get_mut(&id))
         else {
             return;
         };
-        step(&mut chat.subagents.trail);
+        step(&mut chat.chat.subagents.trail);
         chat.opened_thoughts.clear();
         chat.thread.remeasure();
-        chat.subagents.scroll.scroll_to_bottom();
+        chat.chat.subagents.scroll.scroll_to_bottom();
         cx.notify();
     }
 }
@@ -434,7 +284,7 @@ impl EnvironmentShell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use krad_chat::{Speaker, ToolCall};
+    use krad_domain::{Speaker, ToolCall};
 
     fn agent_call(id: &str, name: &str) -> ChatEntry {
         ChatEntry::Event(ChatEvent::Tool(ToolCall {

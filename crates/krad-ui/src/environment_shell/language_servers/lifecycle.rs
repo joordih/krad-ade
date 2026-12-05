@@ -1,9 +1,9 @@
 use futures::StreamExt as _;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::{AppContext as _, Context, Entity};
-use krad_domain::{Host, ServerLaunch};
+use krad_domain::{Host, HostPlatform, ServerLaunch};
+use krad_extensions::host::HostLink;
 use krad_extensions::{launch_with, merged_settings, ServerConfig};
-use krad_host::{HostLink, HostPlatform};
 use krad_lsp::lsp_types::ServerCapabilities;
 use krad_lsp::{uri_path, LanguageServer, LspError, ServerEvent, ServerSettings};
 use std::path::PathBuf;
@@ -19,12 +19,10 @@ impl EnvironmentShell {
         if host.is_local() {
             return Some((HostLink::Local, None));
         }
-        let link = self
-            .envs
-            .values()
-            .find(|live| live.data.host == *host)?
-            .link
-            .clone();
+        if !self.envs.values().any(|live| live.data.host == *host) {
+            return None;
+        }
+        let link = self.link_for(host);
         let platform = match &link {
             HostLink::Local => None,
             HostLink::Remote(ssh) => ssh.platform(),
@@ -40,7 +38,7 @@ impl EnvironmentShell {
         let Some(tools) = servers.tools.clone() else {
             return;
         };
-        let chosen = self.settings.server_runtimes.clone();
+        let chosen = self.runtime.settings.server_runtimes.clone();
         let plan = key.plan.clone();
         let Some(root) = self.server_directory(&key) else {
             return;
@@ -91,7 +89,7 @@ impl EnvironmentShell {
             return;
         };
         self.set_slot(key.clone(), ServerSlot::Installing, cx);
-        let chosen = self.settings.server_runtimes.clone();
+        let chosen = self.runtime.settings.server_runtimes.clone();
         let plan = key.plan.clone();
         let (Some(root), Some((link, platform))) =
             (self.server_directory(&key), self.server_link(&key.host))

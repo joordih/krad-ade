@@ -66,7 +66,7 @@ fn render_event(event: &AgentEvent) -> String {
     let change = match (event.kind, event.previous) {
         (AgentChangeKind::Opened, _) | (_, None) => format!("opened as {}", event.state),
         (AgentChangeKind::Closed, Some(previous)) => format!("closed (was {previous})"),
-        (AgentChangeKind::StateChanged, Some(previous)) => {
+        (AgentChangeKind::StateChanged | AgentChangeKind::Unknown, Some(previous)) => {
             format!("{previous} -> {}", event.state)
         }
     };
@@ -110,6 +110,7 @@ mod tests {
             state,
             coarse_state: state.into(),
             reason: StateReason::inferred(previous, state),
+            program: krad_domain::AgentProgress::default(),
         }
     }
 
@@ -160,6 +161,7 @@ mod tests {
                 state: TerminalState::Running(AgentState::Idle),
                 harness: Some(AgentPreset::Codex),
                 is_self: false,
+                program: krad_domain::AgentProgress::default(),
             }],
         };
         assert_eq!(

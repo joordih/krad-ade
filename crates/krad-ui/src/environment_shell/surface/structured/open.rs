@@ -1,85 +1,147 @@
-use gpui_kit::{AppContext as _, Context, Task, Window};
-use krad_chat::{
-    new_session_id, read_claude_transcript_before, read_codex_transcript, read_engine_transcript,
-    read_opencode_transcript, LiveSession,
-};
+use gpui_kit::{App, Context, Window};
 use krad_domain::{
-    AgentPreset, ChatChoice, ChatEntry, EnvironmentName, NodeKind, ResumeId, TerminalId,
-    TerminalNode, DEFAULT_CHAT_HARNESS,
+    new_session_id, AcpWanted, AgentPreset, ChatChoice, EnvironmentName, LiveSession, NodeKind,
+    PermissionMode, Prompt, RuntimeId, TerminalId, DEFAULT_CHAT_HARNESS,
 };
-use krad_store::{acp_transcript_file, gateway_sessions_dir, read_acp_transcript};
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::time::SystemTime;
+use krad_protocol::{ChatCommand, ChatMirror, ChatOpen, ChatState};
 
-use super::super::super::chat::{fold_entry, last_permission_mode};
-use super::super::super::chat_search::read_antigravity_history;
-use super::super::super::opencode::OpencodeLink;
+use super::super::super::session_templates::ChatChoices;
 use super::super::super::EnvironmentShell;
-use super::super::transcript::{fold_history, started_at, TailJob, TailRead};
-use super::super::{Backend, Origin, SurfaceChat};
-use super::{structured_chat, structured_mut, StructuredChat};
+use super::super::{Backend, ChatPlace, ChatView};
+use super::hosted::{mirrored_structured, mirrored_summary};
 
-pub(in crate::environment_shell::surface) struct Earlier {
-    file: PathBuf,
-    end: u64,
+#[derive(Debug, Default)]
+pub(in crate::environment_shell) struct ChatSeed {
+    pub(in crate::environment_shell) session: Option<LiveSession>,
+    pub(in crate::environment_shell) prompts: Vec<Prompt>,
+    pub(in crate::environment_shell) mode: Option<PermissionMode>,
+    pub(in crate::environment_shell) choices: ChatChoices,
 }
 
-impl Earlier {
-    fn of(read: &TailRead) -> Option<Self> {
-        let file = read.file.clone().filter(|_| read.skips_history())?;
-        Some(Self {
-            file,
-            end: read.start,
-        })
+impl From<LiveSession> for ChatSeed {
+    fn from(session: LiveSession) -> Self {
+        Self {
+            session: Some(session),
+            ..Self::default()
+        }
     }
 }
 
-fn prepend_history(chat: &mut SurfaceChat, entries: &[ChatEntry], started: Option<SystemTime>) {
-    let mut messages = Vec::new();
-    for entry in entries {
-        fold_entry(&mut messages, entry);
-    }
-    if let Some(last) = messages.last_mut() {
-        last.running = false;
-    }
-    messages.append(&mut chat.messages);
-    chat.messages = messages;
-    chat.origin = Origin::of(entries, started);
-    chat.opened_thoughts.clear();
-    chat.editing = None;
-    chat.thread.remeasure();
-}
-
-pub(in crate::environment_shell) fn restored_chats(
-    nodes: &[TerminalNode],
-) -> HashMap<TerminalId, LiveSession> {
-    nodes
-        .iter()
-        .filter(|node| node.kind == NodeKind::Chat)
-        .map(|node| {
-            let session = node
-                .resume
-                .clone()
-                .map_or_else(|| LiveSession::Start(new_session_id()), LiveSession::Resume);
-            (node.id, session)
-        })
-        .collect()
-}
-
-const CONNECTING_TEXT: &str = "Connecting to";
-
-const fn reads_history_on_host(harness: AgentPreset) -> bool {
-    matches!(
-        harness,
-        AgentPreset::ClaudeCode
-            | AgentPreset::Codex
-            | AgentPreset::Opencode
-            | AgentPreset::Antigravity
-    )
+fn opening_state(start: &ChatOpen, prompts: &[Prompt]) -> ChatState {
+    let mut state = ChatState::new(start.harness);
+    state.chosen_model.clone_from(&start.model);
+    state.effort = start.effort;
+    state.permission_mode = start.permission_mode;
+    state.resume = start.session.history().cloned();
+    state.queued = prompts.to_vec();
+    state
 }
 
 impl EnvironmentShell {
+    fn chat_harness(&self, env: &EnvironmentName, id: TerminalId) -> Option<AgentPreset> {
+        let node = self
+            .envs
+            .get(env)?
+            .data
+            .nodes
+            .iter()
+            .find(|node| node.id == id && node.kind == NodeKind::Chat)?;
+        Some(
+            node.harness
+                .filter(|preset| preset.has_structured_chat())
+                .unwrap_or(DEFAULT_CHAT_HARNESS),
+        )
+    }
+
+    fn node_session(&self, env: &EnvironmentName, id: TerminalId) -> LiveSession {
+        self.envs
+            .get(env)
+            .and_then(|live| live.data.nodes.iter().find(|node| node.id == id))
+            .and_then(|node| node.resume.clone())
+            .map_or_else(|| LiveSession::Start(new_session_id()), LiveSession::Resume)
+    }
+
+    pub(in crate::environment_shell) fn open_chat(
+        &mut self,
+        env: &EnvironmentName,
+        id: TerminalId,
+        seed: ChatSeed,
+        cx: &mut App,
+    ) {
+        let place = ChatPlace::here(env);
+        if self.runtime.chats.contains(&place.chat(id)) {
+            if let Some(mode) = seed.mode {
+                let chat = place.chat(id);
+                self.post_chat(&place, ChatCommand::SetPermissionMode { chat, mode });
+            }
+            for prompt in seed.prompts {
+                self.send_prompt(&place, id, prompt);
+            }
+            return;
+        }
+        let Some(harness) = self.chat_harness(env, id) else {
+            return;
+        };
+        let ChatSeed {
+            session,
+            prompts,
+            mode,
+            choices,
+        } = seed;
+        let session = session.unwrap_or_else(|| self.node_session(env, id));
+        let explicit = ChatChoice {
+            model: choices.model,
+            effort: choices.effort,
+            mode,
+            agent_mode: None,
+        };
+        let choice = self.restored_choice(env, id, harness, explicit, cx);
+        self.keep_choice(env, id, choice.clone(), cx);
+        let acp = AcpWanted {
+            mode: choice.agent_mode,
+            effort: choice.effort,
+            ..AcpWanted::default()
+        };
+        let start = ChatOpen {
+            harness,
+            model: choice.model,
+            effort: choice.effort,
+            permission_mode: choice.mode,
+            mcp_servers: choices.mcp_servers,
+            acp,
+            session,
+            messages: Vec::new(),
+            notices: Vec::new(),
+        };
+        let mirror = ChatMirror::new(opening_state(&start, &prompts));
+        let chat = place.chat(id);
+        self.runtime
+            .edit_chats(cx, |chats| chats.opening(chat.clone(), mirror));
+        self.post_chat(
+            &place,
+            ChatCommand::Open {
+                chat,
+                start: Box::new(start),
+            },
+        );
+        for prompt in prompts {
+            let chat = place.chat(id);
+            self.post_chat(&place, ChatCommand::Send { chat, prompt });
+        }
+        tracing::debug!(terminal = id.as_u64(), "chat opened in the runtime");
+    }
+
+    pub(in crate::environment_shell) fn open_restored_chats(
+        &mut self,
+        env: &EnvironmentName,
+        ids: impl IntoIterator<Item = TerminalId>,
+        cx: &mut App,
+    ) {
+        for id in ids {
+            self.open_chat(env, id, ChatSeed::default(), cx);
+        }
+    }
+
     pub(in crate::environment_shell) fn ensure_structured_chats(
         &mut self,
         window: &mut Window,
@@ -87,10 +149,9 @@ impl EnvironmentShell {
     ) {
         let background: Vec<EnvironmentName> = self
             .envs
-            .iter()
-            .filter(|(_, live)| !live.pending_chats.is_empty())
-            .map(|(name, _)| name.clone())
-            .filter(|name| self.runs_in_background(name))
+            .keys()
+            .filter(|name| self.runs_in_background(name, cx))
+            .cloned()
             .collect();
         let active = self.active.clone();
         for env in std::iter::once(active).chain(background) {
@@ -104,406 +165,84 @@ impl EnvironmentShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(live) = self.envs.get_mut(env) else {
+        let Some(live) = self.envs.get(env) else {
             return;
         };
-        if live.pending_chats.is_empty() {
-            return;
-        }
-        let nodes = &mut live.data.nodes;
-        let pending: Vec<(TerminalId, LiveSession, AgentPreset)> = live
-            .pending_chats
-            .drain()
-            .filter_map(|(id, session)| {
-                let node = nodes.iter_mut().find(|node| node.id == id)?;
-                node.harness = node.harness.map(AgentPreset::chat_harness);
-                let harness = node
-                    .harness
-                    .filter(|preset| preset.has_structured_chat())
-                    .unwrap_or(DEFAULT_CHAT_HARNESS);
-                Some((id, session, harness))
-            })
+        let place = ChatPlace::here(env);
+        let unseen: Vec<TerminalId> = live
+            .data
+            .nodes
+            .iter()
+            .filter(|node| node.kind == NodeKind::Chat && !live.chats.contains_key(&node.id))
+            .map(|node| node.id)
+            .filter(|id| self.runtime.chats.contains(&place.chat(*id)))
             .collect();
-        for (id, session, harness) in pending {
-            let (input, events) = Self::chat_input(id, window, cx);
-            let history = session.history().cloned();
-            let mut structured = StructuredChat::new(session, harness);
-            let live = self.envs.get_mut(env);
-            let (waiting, mode, choices) = live.map_or_else(Default::default, |live| {
-                (
-                    live.waiting_prompts.remove(&id).unwrap_or_default(),
-                    live.waiting_modes.remove(&id),
-                    live.waiting_choices.remove(&id).unwrap_or_default(),
-                )
-            });
-            let choice = self.restored_choice(
-                env,
-                id,
-                harness,
-                history.is_some(),
-                ChatChoice {
-                    model: choices.model,
-                    effort: choices.effort,
-                    mode,
-                    agent_mode: None,
-                },
-            );
-            self.keep_choice(env, id, choice.clone());
-            structured.permission_mode = choice.mode;
-            structured.agent_mode.clone_from(&choice.agent_mode);
-            structured.chosen_model = choice.model;
-            structured.mcp_servers = choices.mcp_servers;
-            structured.effort = choice.effort;
-            structured.transcript = self.acp_transcript(env, id, harness);
-            let mut chat =
-                SurfaceChat::new(input, events, Backend::Structured(Box::new(structured)));
-            let prompted = !waiting.is_empty();
-            for prompt in waiting {
-                chat.outbox.push(prompt);
-            }
-            if let Some(live) = self.envs.get_mut(env) {
-                live.chats.insert(id, chat);
-            }
-            self.watch_subagents(env, id, cx);
-            if let AgentPreset::Acp(agent) = harness {
-                self.seed_acp_chats();
-                self.list_acp_models(agent, cx);
-            }
-            if history.is_none() {
-                self.list_offered_acp_models(cx);
-            }
-            if let Some(resume) = history {
-                if self.reads_history_now(env, harness) {
-                    self.load_history(env.clone(), id, harness, resume, cx);
-                } else {
-                    self.note_history_waits_for_host(env, id);
-                }
-            }
-            if prompted {
-                self.flush_structured(env, id, cx);
-            }
+        for id in unseen {
+            self.attach_chat_view(&place, id, window, cx);
         }
     }
 
-    fn reads_history_now(&self, env: &EnvironmentName, harness: AgentPreset) -> bool {
-        !reads_history_on_host(harness.history_harness()) || self.host_agents_known(env)
-    }
-
-    fn note_history_waits_for_host(&mut self, env: &EnvironmentName, id: TerminalId) {
-        let Some(destination) = self.envs.get(env).map(|live| live.data.host.to_string()) else {
+    fn attach_chat_view(
+        &mut self,
+        place: &ChatPlace,
+        id: TerminalId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mirror) = self.runtime.chats.get(&place.chat(id)).cloned() else {
             return;
         };
-        if let Some(chat) = structured_chat(self, env, id) {
-            chat.problem = Some(format!("{CONNECTING_TEXT} {destination}"));
+        let fresh = mirror.state.resume.is_none();
+        let (input, events) = Self::chat_input(id, window, cx);
+        let structured = mirrored_structured(&mirror);
+        let harness = structured.harness;
+        let chat = ChatView::new(input, events, Backend::Structured(Box::new(structured)));
+        let Some(live) = self.live_mut(place) else {
+            return;
+        };
+        live.chats.insert(id, chat);
+        let env = place.environment.clone();
+        self.watch_subagents(&env, id, cx);
+        if let AgentPreset::Acp(agent) = harness {
+            self.seed_acp_chats(cx);
+            self.list_acp_models(agent, cx);
         }
-    }
-
-    pub(in crate::environment_shell) fn load_missing_histories(
-        &mut self,
-        env: &EnvironmentName,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(live) = self.envs.get_mut(env) else {
-            return;
-        };
-        let missing: Vec<(TerminalId, AgentPreset, ResumeId)> = live
-            .chats
-            .iter_mut()
-            .filter(|(_, chat)| chat.messages.is_empty())
-            .filter_map(|(id, chat)| {
-                let Backend::Structured(structured) = &chat.backend else {
-                    return None;
-                };
-                let resume = structured.session.history()?.clone();
-                let harness = structured.harness;
-                chat.problem = None;
-                Some((*id, harness, resume))
-            })
-            .collect();
-        for (id, harness, resume) in missing {
-            self.load_history(env.clone(), id, harness, resume, cx);
+        if fresh && place.local().is_some() {
+            self.list_offered_acp_models(cx);
         }
-    }
-
-    fn load_history(
-        &mut self,
-        env: EnvironmentName,
-        id: TerminalId,
-        harness: AgentPreset,
-        resume: ResumeId,
-        cx: &mut Context<Self>,
-    ) {
-        match harness.history_harness() {
-            AgentPreset::ClaudeCode => self.load_structured_history(env, id, resume, cx),
-            AgentPreset::Opencode => self.load_opencode_history(env, id, resume, cx),
-            AgentPreset::Codex => self.load_codex_history(env, id, resume, cx),
-            AgentPreset::Gateway => self.load_gateway_history(env, id, resume, cx),
-            AgentPreset::Antigravity => self.load_antigravity_history(env, id, resume, cx),
-            AgentPreset::Acp(_) => Self::load_acp_history(env, id, cx),
-            AgentPreset::Shell => {}
-        }
-    }
-
-    pub(super) fn note_chat_resume(
-        &mut self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        resume: ResumeId,
-    ) {
-        let Some(node) = self
-            .envs
-            .get_mut(env)
-            .and_then(|live| live.data.nodes.iter_mut().find(|node| node.id == id))
-        else {
-            return;
-        };
-        if node.resume.as_ref() == Some(&resume) {
-            return;
-        }
-        node.resume = Some(resume);
-        self.store();
-    }
-
-    fn load_opencode_history(
-        &mut self,
-        env: EnvironmentName,
-        id: TerminalId,
-        resume: ResumeId,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(OpencodeLink::Failed(error)) = self.opencode_link_of(&env) {
-            let error = error.clone();
-            if let Some(chat) = structured_chat(self, &env, id) {
-                chat.problem = Some(error);
-            }
-            return;
-        }
-        let Some(server) = self.opencode_server_of(&env).cloned() else {
-            self.start_host_opencode_for(&env, id, cx);
-            self.opencode.waiting_histories.push((env, id, resume));
-            return;
-        };
-        let read = cx.background_spawn(async move {
-            read_opencode_transcript(&server, &resume).map_err(|error| error.to_string())
-        });
-        Self::show_history_when_read(env, id, read, cx);
-    }
-
-    fn load_codex_history(
-        &mut self,
-        env: EnvironmentName,
-        id: TerminalId,
-        resume: ResumeId,
-        cx: &mut Context<Self>,
-    ) {
-        let root = self
-            .envs
-            .get(&env)
-            .and_then(|live| live.data.group_of(id))
-            .map(|group| group.root.clone());
-        let (runner, cwd) =
-            match self.harness_runner(&self.env_link(&env), AgentPreset::Codex, root.as_deref()) {
-                Ok(found) => found,
-                Err(error) => {
-                    if let Some(chat) = structured_chat(self, &env, id) {
-                        chat.problem = Some(error.to_string());
-                    }
-                    return;
-                }
-            };
-        let read = cx.background_spawn(async move {
-            read_codex_transcript(&runner, &cwd, &resume).map_err(|error| error.to_string())
-        });
-        Self::show_history_when_read(env, id, read, cx);
-    }
-
-    fn load_gateway_history(
-        &mut self,
-        env: EnvironmentName,
-        id: TerminalId,
-        resume: ResumeId,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(sessions) = gateway_sessions_dir() else {
-            return;
-        };
-        let cwd = self.chat_folder(&env, id);
-        let read = cx.background_spawn(async move {
-            read_engine_transcript(&sessions, &cwd, &resume).map_err(|error| error.to_string())
-        });
-        Self::show_history_when_read(env, id, read, cx);
-    }
-
-    fn load_antigravity_history(
-        &mut self,
-        env: EnvironmentName,
-        id: TerminalId,
-        resume: ResumeId,
-        cx: &mut Context<Self>,
-    ) {
-        let link = self.env_link(&env);
-        let root = self
-            .envs
-            .get(&env)
-            .and_then(|live| live.data.group_of(id))
-            .map(|group| group.root.clone());
-        let kept = acp_transcript_file(&env, id);
-        let read = cx.background_spawn(async move {
-            read_antigravity_history(&link, root.as_deref(), &resume, kept.as_deref())
-        });
-        Self::show_history_when_read(env, id, read, cx);
-    }
-
-    fn load_acp_history(env: EnvironmentName, id: TerminalId, cx: &mut Context<Self>) {
-        let Some(file) = acp_transcript_file(&env, id) else {
-            return;
-        };
-        let read = cx.background_spawn(async move {
-            read_acp_transcript(&file).map_err(|error| error.to_string())
-        });
-        Self::show_history_when_read(env, id, read, cx);
-    }
-
-    fn show_history_when_read(
-        env: EnvironmentName,
-        id: TerminalId,
-        read: Task<Result<Vec<ChatEntry>, String>>,
-        cx: &mut Context<Self>,
-    ) {
-        cx.spawn(async move |this, cx| {
-            let read = read.await;
-            this.update(cx, |shell, cx| {
-                let Some(chat) =
-                    structured_chat(shell, &env, id).filter(|chat| chat.messages.is_empty())
-                else {
-                    return;
-                };
-                match read {
-                    Ok(entries) => {
-                        prepend_history(chat, &entries, None);
-                        if let Backend::Structured(structured) = &mut chat.backend {
-                            structured.permission_mode = last_permission_mode(&entries);
-                        }
-                        chat.thread.scroll_to_end();
-                    }
-                    Err(error) => chat.problem = Some(error),
-                }
-                cx.notify();
-            })
-            .unwrap_or_default();
-        })
-        .detach();
-    }
-
-    pub(in crate::environment_shell) fn load_waiting_histories(&mut self, cx: &mut Context<Self>) {
-        for (env, id, resume) in std::mem::take(&mut self.opencode.waiting_histories) {
-            self.load_opencode_history(env, id, resume, cx);
-        }
-    }
-
-    fn load_structured_history(
-        &mut self,
-        env: EnvironmentName,
-        id: TerminalId,
-        resume: ResumeId,
-        cx: &mut Context<Self>,
-    ) {
-        let root = self
-            .envs
-            .get(&env)
-            .and_then(|live| live.data.group_of(id))
-            .map(|group| group.root.clone());
-        let job = TailJob {
-            link: self.env_link(&env),
-            resume,
-            root,
-            home: None,
-            file: None,
-            from: 0,
-            first_look: true,
-        };
-        let read = cx.background_spawn(async move { job.run() });
-        cx.spawn(async move |this, cx| {
-            let read = read.await;
-            this.update(cx, |shell, cx| {
-                if let Some(chat) = shell
-                    .envs
-                    .get_mut(&env)
-                    .and_then(|live| live.chats.get_mut(&id))
-                    .filter(|chat| chat.messages.is_empty())
-                {
-                    chat.problem.clone_from(&read.problem);
-                    fold_history(chat, &read, !read.skips_history());
-                    if let Backend::Structured(structured) = &mut chat.backend {
-                        structured.earlier = Earlier::of(&read);
-                        structured.permission_mode = last_permission_mode(&read.chunk.entries);
-                    }
-                    chat.thread.scroll_to_end();
-                }
-                cx.notify();
-            })
-            .unwrap_or_default();
-        })
-        .detach();
-    }
-
-    pub(in crate::environment_shell::surface) fn show_earlier_structured(
-        &mut self,
-        id: TerminalId,
-        cx: &mut Context<Self>,
-    ) {
-        let env = self.active.clone();
-        let Some(earlier) = structured_mut(self, &env, id).and_then(|chat| chat.earlier.take())
-        else {
-            return;
-        };
-        let link = self.env_link(&env);
-        let read = cx.background_spawn(async move {
-            let entries = read_claude_transcript_before(&link, &earlier.file, earlier.end);
-            (entries, started_at(&link, &earlier.file))
-        });
-        cx.spawn(async move |this, cx| {
-            let (entries, started) = read.await;
-            this.update(cx, |shell, cx| {
-                let Some(chat) = structured_chat(shell, &env, id) else {
-                    return;
-                };
-                match entries {
-                    Ok(entries) => prepend_history(chat, &entries, started),
-                    Err(error) => chat.problem = Some(error.to_string()),
-                }
-                cx.notify();
-            })
-            .unwrap_or_default();
-        })
-        .detach();
-        cx.notify();
+        let summary = mirrored_summary(place, id, mirror);
+        self.runtime_chats_replaced(RuntimeId::Local, vec![summary]);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::reads_history_on_host;
-    use krad_domain::AgentPreset;
+    use super::*;
+    use krad_domain::{Effort, ModelId, ResumeId};
 
     #[test]
-    fn only_harnesses_that_keep_history_on_the_host_wait_for_it() {
-        assert!(reads_history_on_host(AgentPreset::ClaudeCode));
-        assert!(reads_history_on_host(AgentPreset::Codex));
-        assert!(reads_history_on_host(AgentPreset::Opencode));
-        assert!(reads_history_on_host(AgentPreset::Antigravity));
-        assert!(!reads_history_on_host(AgentPreset::Gateway));
-    }
-
-    #[test]
-    fn antigravity_s_acp_agent_waits_for_its_history_on_the_host_and_other_acp_agents_do_not() {
-        let waits = |id: &str| {
-            id.parse()
-                .map(AgentPreset::Acp)
-                .map(|harness| reads_history_on_host(harness.history_harness()))
+    fn an_opening_chat_reads_as_its_choices_with_its_first_prompts_queued() {
+        let resume: ResumeId = "4f2c0b7c-a91e"
+            .parse()
+            .unwrap_or_else(|_| unreachable!("a valid resume id"));
+        let start = ChatOpen {
+            harness: AgentPreset::ClaudeCode,
+            model: ModelId::parse("opus"),
+            effort: Some(Effort::High),
+            permission_mode: Some(PermissionMode::Plan),
+            mcp_servers: None,
+            acp: AcpWanted::default(),
+            session: LiveSession::Resume(resume.clone()),
+            messages: Vec::new(),
+            notices: Vec::new(),
         };
-        assert_eq!(waits("antigravity"), Ok(true));
-        assert_eq!(waits("gemini-cli"), Ok(false));
-        assert_eq!(waits("my-agent"), Ok(false));
+        let state = opening_state(&start, &[Prompt::from("Fix the race")]);
+        assert_eq!(state.harness, AgentPreset::ClaudeCode);
+        assert_eq!(state.chosen_model, ModelId::parse("opus"));
+        assert_eq!(state.effort, Some(Effort::High));
+        assert_eq!(state.permission_mode, Some(PermissionMode::Plan));
+        assert_eq!(state.resume, Some(resume));
+        assert_eq!(state.queued, [Prompt::from("Fix the race")]);
+        assert!(!state.working);
     }
 }

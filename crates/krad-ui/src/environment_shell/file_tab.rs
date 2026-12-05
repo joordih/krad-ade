@@ -1,12 +1,13 @@
 mod agent_buffers;
 mod disk;
 mod editor_area;
+pub(super) mod editor_marks;
+mod git_marks;
 mod image_view;
 mod line_numbers;
 mod minimap;
 mod problem_lens;
 pub(super) mod problem_list;
-mod problem_marks;
 mod problem_underlines;
 
 use gpui_kit::component::input::{EditorState, InputEvent};
@@ -14,13 +15,12 @@ use gpui_kit::{
     div, px, rgb, AnyElement, AppContext as _, Context, Entity, Image, InteractiveElement,
     IntoElement, ParentElement, Styled, Subscription, Window,
 };
-use krad_domain::{EnvironmentName, FileOpening, FileView, TerminalId, TextScale};
-use krad_host::HostLink;
+use krad_domain::{EnvironmentName, FileOpening, FileView, NodeEdit, TerminalId, TextScale};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use super::disk_text::{read_file, ReadError, ReadFile};
+use super::disk_text::{read_ask, read_of, ReadError, ReadFile};
 use super::language_servers::Document;
 use super::{EnvironmentShell, LiveEnv};
 use crate::actions::FILE_TAB_KEY_CONTEXT;
@@ -28,6 +28,7 @@ use crate::components::{Button, ButtonVariant, EmptyState, IconName};
 use crate::highlight::Syntax;
 use crate::language::editor_id;
 use crate::theme::{palette, LINE_SM, SPACE_1, SPACE_2, TEXT_SM};
+use editor_marks::EditorMarks;
 use image_view::{image_format, image_view};
 use minimap::{new_minimap, Minimap};
 use problem_list::ProblemList;
@@ -60,6 +61,7 @@ pub(super) struct FileEditor {
     pub(super) state: Option<Entity<EditorState>>,
     minimap: Option<Entity<Minimap>>,
     pub(super) problems: Option<Entity<ProblemList>>,
+    pub(super) marks: EditorMarks,
     load: Load,
     dirty: bool,
     edits: EditCount,
@@ -76,6 +78,7 @@ impl FileEditor {
             state: None,
             minimap: None,
             problems: None,
+            marks: EditorMarks::default(),
             load: Load::Pending,
             dirty: false,
             edits: EditCount::default(),
@@ -142,16 +145,27 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) {
         let env = self.active.clone();
+        let Some(group) = self.envs.get(&env).map(|live| live.selected_group) else {
+            return;
+        };
+        let opened = NodeEdit::OpenFile {
+            group,
+            path: path.to_path_buf(),
+            view: FileView::Edit,
+            opening,
+        };
+        let Some(id) = self.edit_environment(&env, opened, cx).opened() else {
+            return;
+        };
         let Some(live) = self.envs.get_mut(&env) else {
             return;
         };
-        let id = live.data.open_file(live.selected_group, path, opening);
         live.focused = Some(id);
         if let Some(editor) = live.editors.get_mut(&id) {
             editor.focus_pending = true;
         }
         cx.notify();
-        self.store();
+        self.save_view();
     }
 
     pub(super) fn shown_file_path(&self) -> Option<PathBuf> {
@@ -162,15 +176,14 @@ impl EnvironmentShell {
     }
 
     pub(super) fn pin_file_tab(&mut self, id: TerminalId, cx: &mut Context<Self>) {
-        if let Some(live) = self.envs.get_mut(&self.active) {
-            live.data.pin_file(id);
-        }
+        let env = self.active.clone();
+        self.edit_environment(&env, NodeEdit::PinFile { terminal: id }, cx);
         cx.notify();
-        self.store();
+        self.save_view();
     }
 
     pub(super) fn show_file_tab(&mut self, id: TerminalId, cx: &mut Context<Self>) {
-        self.focus_terminal(id);
+        self.focus_terminal(id, cx);
         if let Some(editor) = self
             .envs
             .get_mut(&self.active)
@@ -195,13 +208,17 @@ impl EnvironmentShell {
             .collect();
         live.editors.retain(|id, _| files.contains(id));
         self.close_unseen_documents();
+        let shown = self.envs.get(&env).and_then(|live| {
+            live.shown_file()
+                .map(|(id, path)| (id, path, live.data.host.clone()))
+        });
+        let Some((id, path, host)) = shown else {
+            return;
+        };
+        let link = self.link_for(&host);
         let Some(live) = self.envs.get_mut(&env) else {
             return;
         };
-        let Some((id, path)) = live.shown_file() else {
-            return;
-        };
-        let link = live.link.clone();
         let editor = live
             .editors
             .entry(id)
@@ -214,7 +231,7 @@ impl EnvironmentShell {
                 editor.load = Load::Reading;
                 match image_format(&path) {
                     Some(format) => Self::read_image_into_tab(link, env, id, path, format, cx),
-                    None => Self::read_into_tab(link, env, id, path, cx),
+                    None => self.read_into_tab(env, id, path, cx),
                 }
                 return;
             }
@@ -245,7 +262,7 @@ impl EnvironmentShell {
         };
         if matches!(editor.load, Load::Ready) && editor.disk == DiskWatch::Idle {
             editor.disk = DiskWatch::Checking;
-            Self::check_disk(link, env, id, path, cx);
+            Self::check_disk(env, id, path, cx);
         }
     }
 
@@ -254,15 +271,15 @@ impl EnvironmentShell {
     }
 
     fn read_into_tab(
-        link: HostLink,
+        &self,
         env: EnvironmentName,
         id: TerminalId,
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        let reading = cx.background_spawn(async move { read_file(&link, &path) });
+        let reading = self.ask_file(&env, read_ask(path), Some, cx);
         cx.spawn(async move |this, cx| {
-            let read = reading.await;
+            let read = read_of(reading.await);
             this.update(cx, |shell, cx| {
                 if let Some(editor) = shell.editor_mut(&env, id) {
                     editor.load = match read {
@@ -317,6 +334,7 @@ impl EnvironmentShell {
                 state.set_value(file.text, window, cx);
                 state.set_scroll_offset(scroll, cx);
             });
+            self.load_change_marks(env, id, cx);
             return;
         }
         let shown_minimap = new_minimap(&file.text, syntax, cx);
@@ -348,13 +366,16 @@ impl EnvironmentShell {
             },
         );
         let path = editor.path.clone();
+        let marks = EditorMarks::new(&state, cx);
         if let Some(editor) = self.editor_mut(env, id) {
             editor.state = Some(state.clone());
             editor.minimap = Some(shown_minimap);
             editor.problems = Some(cx.new(|_| ProblemList::default()));
+            editor.marks = marks;
             editor.changes = Some(changes);
         }
         self.attach_language_server(id, &path, &state, cx);
+        self.load_change_marks(env, id, cx);
     }
 
     fn mark_edited(&mut self, env: &EnvironmentName, id: TerminalId, cx: &mut Context<Self>) {
@@ -366,8 +387,8 @@ impl EnvironmentShell {
         }
         let pinned = live.data.open_file_of(id).is_some_and(|file| file.pinned);
         if !pinned {
-            live.data.pin_file(id);
-            self.store();
+            self.edit_environment(env, NodeEdit::PinFile { terminal: id }, cx);
+            self.save_view();
         }
         cx.notify();
     }
@@ -393,7 +414,7 @@ impl EnvironmentShell {
         let Some(state) = &editor.state else {
             return div().flex_1().into_any_element();
         };
-        let editor_settings = self.settings.editor;
+        let editor_settings = self.runtime.settings.editor;
         let scale = live
             .data
             .nodes

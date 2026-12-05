@@ -1,9 +1,13 @@
+mod detection;
 mod stored;
+
+pub use detection::{agent_programs, presets_found};
 
 use crate::acp::{acp_adapted_harness, acp_history_kept_with, AcpAgent, AcpAgentId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum AgentState {
     Idle,
     Working,
@@ -62,6 +66,13 @@ pub enum ModelDelivery {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(
+        type = "\"Shell\" | \"ClaudeCode\" | \"Codex\" | \"Opencode\" | \"Antigravity\" | \"Gateway\" | `Acp:${string}`"
+    )
+)]
 pub enum AgentPreset {
     #[default]
     Shell,
@@ -74,6 +85,8 @@ pub enum AgentPreset {
 }
 
 pub const ACP_AGENT_LABEL: &str = "ACP agent";
+const GATEWAY_NOT_IN_CLOUD: &str =
+    "Gateway chats run inside the app, so cloud sessions cannot keep them going";
 
 impl AgentPreset {
     pub const NATIVE: [Self; 6] = [
@@ -163,6 +176,19 @@ impl AgentPreset {
             Self::Opencode => Some(ModelDelivery::AttachedSession),
             Self::Antigravity => Some(ModelDelivery::Flag(ANTIGRAVITY_MODEL_FLAG)),
             Self::Shell | Self::Gateway | Self::Acp(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn unavailable_in_cloud(self) -> Option<&'static str> {
+        match self {
+            Self::Gateway => Some(GATEWAY_NOT_IN_CLOUD),
+            Self::Shell
+            | Self::ClaudeCode
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::Acp(_) => None,
         }
     }
 
@@ -289,6 +315,15 @@ mod tests {
             assert_eq!(state.label().parse(), Ok(state));
         }
         assert_eq!("exited".parse::<AgentState>(), Err(UnknownAgentState));
+    }
+
+    #[test]
+    fn only_gateway_chats_cannot_run_in_a_cloud_session() {
+        let unavailable: Vec<AgentPreset> = AgentPreset::NATIVE
+            .into_iter()
+            .filter(|preset| preset.unavailable_in_cloud().is_some())
+            .collect();
+        assert_eq!(unavailable, [AgentPreset::Gateway]);
     }
 
     #[test]

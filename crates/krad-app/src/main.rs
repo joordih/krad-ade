@@ -1,35 +1,103 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(unix)]
+mod awake;
+mod desktop_runtime;
 mod logging;
 #[cfg(windows)]
 mod rounded_corners;
+#[cfg(unix)]
+mod tailnet;
+#[cfg(unix)]
+mod web_access;
 
 use gpui_kit::component::command::CommandState;
 use gpui_kit::component::TitleBar;
-use gpui_kit::{application, init, open_window, AppContext, WindowDecorations, WindowOptions};
-use krad_store::{config_dir, read_layout_snapshot, read_settings, read_user_themes, APP_NAME};
+use gpui_kit::{application, init, open_window, App, AppContext, WindowDecorations, WindowOptions};
+use krad_client::InProcess;
+use krad_runtime::{Clock, RuntimeHandle};
+use krad_store::{config_dir, APP_NAME};
 use krad_ui::{
     active_appearance, apply_editor_font, apply_interface_font, apply_settings_theme,
     apply_window_material, apply_window_tint, http_client, initial_window_bounds,
-    install_app_menus, install_theme_library, key_bindings, login_shell_env, match_window_frame,
+    install_app_menus, install_theme_library, key_bindings, local_moment, match_window_frame,
     register_fonts, title_bar_options, window_background, AppAssets, Appearance, EnvironmentShell,
-    HostTools,
+    WebAccessHost,
 };
+use std::io;
+use std::path::Path;
+use std::sync::Arc;
 
 const APP_TITLE: &str = "Krad ADE";
 const APP_IDENTIFIER: &str = "com.joordih.krad-ade";
+#[cfg(unix)]
+fn host_web_access(config: &Path, runtime: &RuntimeHandle) -> Option<Arc<dyn WebAccessHost>> {
+    let root = web_access::web_access_folder(config);
+    match web_access::AppWebAccess::new(runtime.clone(), root) {
+        Ok(web) => {
+            web.restore();
+            Some(Arc::new(web))
+        }
+        Err(error) => {
+            tracing::warn!(%error, "web access is unavailable");
+            None
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn host_web_access(_config: &Path, _runtime: &RuntimeHandle) -> Option<Arc<dyn WebAccessHost>> {
+    None
+}
+
+struct Opened {
+    lock: desktop_runtime::RuntimeLock,
+    started: desktop_runtime::Started,
+    web_access: Option<Arc<dyn WebAccessHost>>,
+}
+
+fn open_runtime() -> io::Result<Opened> {
+    let config = desktop_runtime::config_folder()?;
+    let lock = desktop_runtime::lock_runtime(&config)?;
+    let started = desktop_runtime::start_desktop_runtime(Clock::new(local_moment))?;
+    let web_access = host_web_access(&config, &started.runtime);
+    Ok(Opened {
+        lock,
+        started,
+        web_access,
+    })
+}
 
 fn main() {
     let log_guard = logging::start(config_dir().as_deref());
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "krad-ade starting");
-    for (name, value) in login_shell_env() {
-        std::env::set_var(name, value);
+    #[cfg(unix)]
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.first().map(String::as_str) == Some(web_access::WEB_ACCESS_VERB) {
+            let code = web_access::run_web_access_verb(&args[1..]);
+            drop(log_guard);
+            std::process::exit(code);
+        }
     }
-    let seed = read_layout_snapshot();
-    let mut settings = read_settings();
-    settings.migrate_themes();
-    let user_themes = read_user_themes();
-    let host_tools = HostTools::discover();
+    let Opened {
+        lock,
+        started,
+        web_access,
+    } = match open_runtime() {
+        Ok(opened) => opened,
+        Err(error) => {
+            tracing::error!(%error, "this computer's runtime could not be opened");
+            std::process::exit(1);
+        }
+    };
+    let desktop_runtime::Started {
+        layout,
+        settings,
+        user_themes,
+        host_tools,
+        runtime,
+    } = started;
     application()
         .with_assets(AppAssets)
         .with_http_client(http_client())
@@ -45,6 +113,7 @@ fn main() {
             apply_interface_font(&settings.interface_font, cx);
             let dark_frame = active_appearance(cx) == Appearance::Dark;
             cx.bind_keys(key_bindings());
+            bind_keymap(cx);
             install_app_menus(cx);
             let mut titlebar = title_bar_options();
             titlebar.title = Some(APP_TITLE.into());
@@ -57,7 +126,16 @@ fn main() {
                 ..TitleBar::window_options()
             };
             match open_window(options, cx, |window, cx| {
-                let view = cx.new(|cx| EnvironmentShell::with_seed(cx, seed, settings, host_tools));
+                let view = cx.new(|cx| {
+                    EnvironmentShell::with_seed(
+                        cx,
+                        layout,
+                        settings,
+                        host_tools,
+                        InProcess::new(runtime),
+                        web_access,
+                    )
+                });
                 let palette = cx.new(|cx| CommandState::new(window, cx));
                 let weak = view.downgrade();
                 let veto = view.downgrade();
@@ -85,5 +163,17 @@ fn main() {
                 }
             }
         });
+    drop(lock);
     drop(log_guard);
+}
+
+fn bind_keymap(cx: &mut App) {
+    match krad_store::read_keymap() {
+        Ok(keymap) => {
+            for problem in krad_ui::bind_user_keys(&keymap, cx) {
+                tracing::warn!(%problem, "a keymap.json binding was skipped");
+            }
+        }
+        Err(error) => tracing::warn!(%error, "keymap.json was not loaded"),
+    }
 }

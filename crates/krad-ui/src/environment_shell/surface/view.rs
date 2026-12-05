@@ -2,17 +2,18 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     div, px, relative, rgb, AnyElement, Context, ElementId, ExternalPaths, FontWeight,
-    InteractiveElement, IntoElement, ListState, ParentElement, ScrollHandle, ScrollWheelEvent,
+    InteractiveElement, IntoElement, ListState, ParentElement, ScrollHandle,
     StatefulInteractiveElement, Styled,
 };
 use krad_domain::{AgentState, TerminalId};
 
 use super::super::ask::{tray, tray_button};
-use super::super::rubber_band::{band_watch, BandKey, ScrollEdges};
+use super::super::live_terminal::LiveTerminal;
+use super::super::overscroll::overscroll;
 use super::super::sidebar::PanelReveal;
 use super::super::EnvironmentShell;
 use super::dot_field::dot_field;
-use super::SurfaceChat;
+use super::ChatView;
 use crate::components::{icon, tooltip_view, IconName};
 use crate::theme::{floating_shadow, palette, Palette, ICON, LINE_XS, SPACE_2, SPACE_3, TEXT_XS};
 
@@ -24,6 +25,7 @@ const DOWN_BUTTON_OFFSET: f32 = 12.0;
 const BOTTOM_SLACK: f32 = 24.0;
 
 const DOWN_PREFIX: &str = "surface-down";
+const BOUNCE_PREFIX: &str = "surface-bounce";
 const OPEN_TERMINAL_PREFIX: &str = "surface-open-terminal";
 const TOOLTIP_DOWN: &str = "Jump to the latest";
 const WAITING_TEXT: &str = "is asking you something in the terminal.";
@@ -58,13 +60,13 @@ impl EnvironmentShell {
         &mut self,
         now: std::time::Instant,
     ) -> bool {
-        let Some(live) = self.envs.get(&self.active) else {
+        let Some(live) = self.live(&self.chat_place()) else {
             return false;
         };
         let started: Vec<(TerminalId, bool)> = live
             .chats
             .iter()
-            .map(|(id, chat)| (*id, !chat.messages.is_empty()))
+            .map(|(id, chat)| (*id, !chat.chat.messages.is_empty()))
             .collect();
         let mut moving = false;
         for (id, started) in started {
@@ -81,10 +83,10 @@ impl EnvironmentShell {
     }
 
     pub(super) fn agent_now(&self, id: TerminalId) -> AgentNow {
-        let Some(live) = self.envs.get(&self.active) else {
+        let Some(live) = self.live(&self.chat_place()) else {
             return AgentNow::Exited;
         };
-        if let Some(structured) = live.chats.get(&id).and_then(SurfaceChat::structured) {
+        if let Some(structured) = live.chats.get(&id).and_then(|view| view.chat.structured()) {
             return if !structured.asks.is_empty() {
                 AgentNow::Waiting
             } else if structured.working {
@@ -93,10 +95,7 @@ impl EnvironmentShell {
                 AgentNow::Idle
             };
         }
-        let running = live
-            .sessions
-            .get(&id)
-            .is_some_and(|session| session.state.is_running());
+        let running = live.sessions.get(&id).is_some_and(LiveTerminal::is_running);
         if !running {
             return AgentNow::Exited;
         }
@@ -116,16 +115,15 @@ impl EnvironmentShell {
     pub(in crate::environment_shell) fn surface_chat_body(
         &self,
         id: TerminalId,
-        chat: &SurfaceChat,
+        chat: &ChatView,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if let Some(tool) = chat.subagents.trail.last() {
+        if let Some(tool) = chat.chat.subagents.trail.last() {
             let started = self.turn_started(id, chat);
             return Self::subagent_view(id, tool, chat, started, &self.copy_feedback, cx);
         }
         let scale = self
-            .envs
-            .get(&self.active)
+            .live(&self.chat_place())
             .and_then(|live| live.data.nodes.iter().find(|node| node.id == id))
             .map_or(krad_domain::TextScale::DEFAULT, |node| {
                 node.text_scale.as_f32()
@@ -135,7 +133,7 @@ impl EnvironmentShell {
         }
         let now = self.agent_now(id);
         if now != AgentNow::Working {
-            chat.working_since.set(None);
+            chat.chat.working_since.set(None);
         }
         let following = following(&chat.thread);
         let landed = self
@@ -169,7 +167,7 @@ impl EnvironmentShell {
             .flex_1()
             .min_h_0()
             .font_family(cx.theme().font_family.clone())
-            .when(chat.structured().is_some(), |view| {
+            .when(chat.chat.structured().is_some(), |view| {
                 view.on_drop(
                     cx.listener(move |this: &mut Self, dropped: &ExternalPaths, _, cx| {
                         this.attach_paths(id, dropped.paths(), cx);
@@ -184,7 +182,7 @@ impl EnvironmentShell {
                     .flex_1()
                     .min_h_0()
                     .opacity(landed)
-                    .child(self.bouncing_thread(id, chat, now, cx))
+                    .child(Self::bouncing_thread(id, chat, now, cx))
                     .children(self.timeline_strip(id, chat, cx))
                     .when(!following, |area| area.child(Self::jump_down(id, cx))),
             )
@@ -198,21 +196,14 @@ impl EnvironmentShell {
                             div()
                                 .relative()
                                 .w_full()
-                                .children(
-                                    self.ask_tray(id, cx)
-                                        .or_else(|| self.acp_sign_in_tray(id, chat, cx))
-                                        .or_else(|| self.mcp_tray(id, chat, cx))
-                                        .or_else(|| self.agent_notice(id, chat, cx))
-                                        .or_else(|| Self::checklist_tray(id, chat, cx))
-                                        .map(|tray| {
-                                            div()
-                                                .absolute()
-                                                .left(px(TRAY_INSET))
-                                                .right(px(TRAY_INSET))
-                                                .bottom(relative(1.0))
-                                                .child(tray)
-                                        }),
-                                )
+                                .children(self.composer_tray(id, chat, cx).map(|tray| {
+                                    div()
+                                        .absolute()
+                                        .left(px(TRAY_INSET))
+                                        .right(px(TRAY_INSET))
+                                        .bottom(relative(1.0))
+                                        .child(tray)
+                                }))
                                 .child(self.surface_composer(id, chat, cx)),
                         ),
                 ),
@@ -221,41 +212,49 @@ impl EnvironmentShell {
             .into_any_element()
     }
 
-    fn bouncing_thread(
+    fn composer_tray(
         &self,
         id: TerminalId,
-        chat: &SurfaceChat,
+        chat: &ChatView,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        self.ask_tray(id, cx)
+            .or_else(|| self.acp_sign_in_tray(id, chat, cx))
+            .or_else(|| self.cloud_chat_tray(id, chat.chat.harness(), cx))
+            .or_else(|| self.mcp_tray(id, chat, cx))
+            .or_else(|| self.agent_notice(id, chat, cx))
+            .or_else(|| Self::checklist_tray(id, chat, cx))
+    }
+
+    fn bouncing_thread(
+        id: TerminalId,
+        chat: &ChatView,
         now: AgentNow,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let bounce = chat.thread.clone();
-        let edges = move || ScrollEdges {
-            offset: -bounce.scroll_px_offset_for_scrollbar().y.as_f32(),
-            max: bounce.max_offset_for_scrollbar().y.as_f32(),
-        };
-        div()
-            .relative()
-            .size_full()
-            .top(px(self.gestures.bands.offset(BandKey::Chat(id))))
-            .on_scroll_wheel(
-                cx.listener(move |this: &mut Self, _: &ScrollWheelEvent, _, _| {
-                    this.scrolled_by_hand(id);
-                }),
-            )
-            .child(Self::surface_thread(id, chat, now, cx))
-            .child(band_watch(BandKey::Chat(id), edges, cx))
-            .into_any_element()
+        let shell = cx.entity().downgrade();
+        overscroll(
+            (BOUNCE_PREFIX, id.as_u64()),
+            &chat.thread,
+            Self::surface_thread(id, chat, now, cx),
+        )
+        .on_scroll(move |_, cx| {
+            shell
+                .update(cx, |this, _| this.scrolled_by_hand(id))
+                .unwrap_or_default();
+        })
+        .into_any_element()
     }
 
     fn agent_notice(
         &self,
         id: TerminalId,
-        chat: &SurfaceChat,
+        chat: &ChatView,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let now = self.agent_now(id);
-        let terminal_backed = chat.structured().is_none();
-        let waits_unseen = now == AgentNow::Waiting && chat.asks().is_empty();
+        let terminal_backed = chat.chat.structured().is_none();
+        let waits_unseen = now == AgentNow::Waiting && chat.chat.asks().is_empty();
         if !terminal_backed {
             return None;
         }
@@ -263,7 +262,7 @@ impl EnvironmentShell {
             AgentNow::Waiting if waits_unseen => {
                 format!(
                     "{} {WAITING_TEXT}",
-                    self.settings.acp.harness_name(chat.harness())
+                    self.runtime.settings.acp.harness_name(chat.chat.harness())
                 )
             }
             AgentNow::Exited => EXITED_TEXT.to_owned(),

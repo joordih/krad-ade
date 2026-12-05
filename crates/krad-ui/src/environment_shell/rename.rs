@@ -1,5 +1,5 @@
 use gpui_kit::Context;
-use krad_domain::{EnvironmentName, GroupId, TerminalId};
+use krad_domain::{EnvironmentName, GroupId, NodeField, TerminalId};
 
 use super::EnvironmentShell;
 
@@ -142,24 +142,16 @@ impl EnvironmentShell {
         match draft.target {
             RenameTarget::Terminal(id) => {
                 let env = self.active.clone();
-                if let Some(node) = self
-                    .envs
-                    .get_mut(&env)
-                    .and_then(|live| live.data.nodes.iter_mut().find(|node| node.id == id))
-                {
-                    title.clone_into(&mut node.title);
-                }
+                self.set_node(&env, id, NodeField::Title(title.to_owned()), cx);
             }
             RenameTarget::Environment(name) => {
-                if let Some(live) = self.envs.get_mut(&name) {
-                    live.data.title = Some(title.to_owned());
-                }
+                self.retitle_environment(&name, Some(title.to_owned()), cx);
             }
             RenameTarget::Worktree(group) => {
                 self.create_worktree(group, title, cx);
                 return;
             }
         }
-        self.store();
+        self.save_view();
     }
 }

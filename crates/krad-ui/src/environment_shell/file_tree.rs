@@ -6,8 +6,7 @@ mod rows;
 mod upload;
 mod workspace_reload;
 
-use krad_domain::LanguageCatalog;
-use krad_repo::{ChangeKind, DirEntry, EntryKind};
+use krad_domain::{ChangeKind, DirEntry, EntryKind, LanguageCatalog};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

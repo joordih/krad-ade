@@ -1,8 +1,8 @@
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 pub const MAX_COMPASS_CHARS: usize = 20_000;
 pub const COMPASS_FILE: &str = "compass.md";
-pub const LEGACY_COMPASS_FILE: &str = "soul.md";
 pub const DEFAULT_COMPASS: &str = "# Compass\n\nPoint me the right way. A few lines go a long way:\n\n- what matters most in this project\n- what I should leave alone\n- how you like to hear back from me\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,8 +19,17 @@ impl fmt::Display for CompassTooLong {
 
 impl std::error::Error for CompassTooLong {}
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(as = "String"))]
+#[serde(try_from = "String", into = "String")]
 pub struct KraddieCompass(String);
+
+impl From<KraddieCompass> for String {
+    fn from(compass: KraddieCompass) -> Self {
+        compass.0
+    }
+}
 
 impl Default for KraddieCompass {
     fn default() -> Self {

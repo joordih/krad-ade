@@ -5,6 +5,7 @@ mod answer_blocks;
 mod bookmarks;
 mod bus;
 mod chat_menu;
+mod chat_model;
 mod checklist;
 mod choice;
 mod composer;
@@ -15,12 +16,15 @@ mod edit_message;
 mod facts;
 mod files_restore;
 mod glide;
+mod hosted_places;
 mod mentions;
 mod message_actions;
 mod origin;
-mod outbox;
+mod place;
 mod prose_views;
+mod queued;
 mod quota_wait;
+mod shown_images;
 mod status_line;
 mod structured;
 mod subagent_card;
@@ -35,41 +39,37 @@ mod view;
 
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::{
-    px, AppContext as _, Context, Entity, FollowMode, ListAlignment, ListState, SharedString,
+    px, App, AppContext as _, Context, Entity, FollowMode, ListAlignment, ListState, SharedString,
     Subscription, Window,
 };
 use krad_domain::{
-    AgentPreset, Effort, EnvironmentName, Mention, ModelId, Prompt, TerminalId, COMPOSER_MIN_ROWS,
-    DEFAULT_CHAT_HARNESS,
+    AgentPreset, Effort, IndexEntry, Mention, ModelId, NodeField, Prompt, TerminalId,
+    COMPOSER_MIN_ROWS, DEFAULT_CHAT_HARNESS,
 };
-use krad_repo::IndexEntry;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use super::ask::AskQueue;
-use super::chat::ChatMessage;
 use super::EnvironmentShell;
 use anchor::Anchor;
+pub(super) use chat_model::Chat;
 use checklist::ChecklistView;
 pub(super) use composer::EffortPopover;
 use edit_message::MessageEditor;
 use glide::Glide;
 pub(super) use origin::age_label;
-use origin::Origin;
-use outbox::Outbox;
-use subagents::Subagents;
+use shown_images::ShownImages;
 use timeline::Timeline;
-use transcript::{TranscriptView, TRANSCRIPT_HARNESS};
+use transcript::TranscriptView;
 
-pub(super) use acp::{app_kept_adapter_present, AcpChoice, AcpSeed, KeptAdapterView};
+pub(super) use acp::{AcpChoice, AcpSeed, KeptAdapterView};
 pub(super) use answer::{names_its_tool, tool_question, tool_request};
-pub(super) use bus::ChatPresence;
 pub(super) use chat_menu::ChatCopy;
 pub(super) use edit_diff::edit_diffs;
+pub(super) use hosted_places::HostedPlaces;
+pub(super) use place::ChatPlace;
 pub(super) use status_line::elapsed_label;
-pub(super) use structured::read_acp_secrets;
-pub(super) use structured::restored_chats;
+pub(super) use structured::ChatSeed;
 pub(super) use structured::StructuredChat;
 
 const INPUT_PLACEHOLDER: &str = "Ask anything…  @ for files, / for skills";
@@ -102,9 +102,8 @@ pub(super) enum Backend {
     Structured(Box<StructuredChat>),
 }
 
-pub(super) struct SurfaceChat {
-    pub(super) messages: Vec<ChatMessage>,
-    pub(super) origin: Option<Origin>,
+pub(super) struct ChatView {
+    pub(super) chat: Chat,
     pub(super) input: Entity<TextareaState>,
     composer_rows: u16,
     _input_events: Subscription,
@@ -123,30 +122,15 @@ pub(super) struct SurfaceChat {
     landing: Cell<Option<f32>>,
     timeline: RefCell<Timeline>,
     glide: Option<Glide>,
-    pub(super) working_since: Cell<Option<Instant>>,
-    outbox: Outbox,
-    pub(super) problem: Option<String>,
-    pub(super) backend: Backend,
-    subagents: Subagents,
     checklist_view: ChecklistView,
     editing: Option<MessageEditor>,
-    files_undo: Option<files_restore::FilesUndo>,
+    pub(super) images: ShownImages,
 }
 
-impl SurfaceChat {
-    pub(super) fn takes_bus_notice(&self) -> bool {
-        self.structured()
-            .is_some_and(|structured| structured.takes_bus_notice(&self.outbox))
-    }
-
-    pub(super) fn queue_bus_notice(&mut self, notice: String) {
-        self.outbox.push(Prompt::from(notice));
-    }
-
+impl ChatView {
     fn new(input: Entity<TextareaState>, input_events: Subscription, backend: Backend) -> Self {
         Self {
-            messages: Vec::new(),
-            origin: None,
+            chat: Chat::new(backend),
             input,
             composer_rows: COMPOSER_MIN_ROWS,
             _input_events: input_events,
@@ -165,49 +149,9 @@ impl SurfaceChat {
             landing: Cell::new(None),
             timeline: RefCell::default(),
             glide: None,
-            working_since: Cell::new(None),
-            outbox: Outbox::default(),
-            problem: None,
-            backend,
-            subagents: Subagents::default(),
             checklist_view: ChecklistView::default(),
             editing: None,
-            files_undo: None,
-        }
-    }
-
-    pub(super) const fn harness(&self) -> AgentPreset {
-        match &self.backend {
-            Backend::Structured(structured) => structured.harness,
-            Backend::Transcript(_) => TRANSCRIPT_HARNESS,
-        }
-    }
-
-    pub(super) const fn structured(&self) -> Option<&StructuredChat> {
-        match &self.backend {
-            Backend::Structured(structured) => Some(structured),
-            Backend::Transcript(_) => None,
-        }
-    }
-
-    pub(super) const fn asks(&self) -> &AskQueue {
-        match &self.backend {
-            Backend::Structured(structured) => &structured.asks,
-            Backend::Transcript(view) => &view.asks,
-        }
-    }
-
-    pub(super) fn asks_mut(&mut self) -> &mut AskQueue {
-        match &mut self.backend {
-            Backend::Structured(structured) => &mut structured.asks,
-            Backend::Transcript(view) => &mut view.asks,
-        }
-    }
-
-    pub(super) fn structured_mut(&mut self) -> Option<&mut StructuredChat> {
-        match &mut self.backend {
-            Backend::Structured(structured) => Some(structured),
-            Backend::Transcript(_) => None,
+            images: ShownImages::Here,
         }
     }
 }
@@ -245,12 +189,11 @@ impl EnvironmentShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let env = self.active.clone();
+        let place = self.chat_place();
         let blocked = self
-            .envs
-            .get(&env)
+            .live(&place)
             .and_then(|live| live.chats.get(&id))
-            .is_some_and(|chat| chat.asks().blocks_typing());
+            .is_some_and(|chat| chat.chat.asks().blocks_typing());
         if blocked {
             return;
         }
@@ -259,8 +202,7 @@ impl EnvironmentShell {
         };
         let text = input.read(cx).value().trim().to_owned();
         let attached = self
-            .envs
-            .get(&env)
+            .live(&place)
             .and_then(|live| live.chats.get(&id))
             .is_some_and(|chat| !chat.attached.is_empty());
         if text.is_empty() && !attached {
@@ -268,128 +210,111 @@ impl EnvironmentShell {
         }
         input.update(cx, |input, cx| input.set_value("", window, cx));
         let harness = self
-            .envs
-            .get(&env)
+            .live(&place)
             .and_then(|live| live.chats.get(&id))
-            .map_or(DEFAULT_CHAT_HARNESS, SurfaceChat::harness);
+            .map_or(DEFAULT_CHAT_HARNESS, |view| view.chat.harness());
         if harness.chats_through_gateway() {
             self.recheck_failed_gateway(cx);
         }
         let text = self.skill_message(harness, text);
-        let text = self.with_kraddie_packs(&env, id, text);
-        if let Some(chat) = self
-            .envs
-            .get_mut(&env)
-            .and_then(|live| live.chats.get_mut(&id))
-        {
-            chat.mentions.clear();
-            let prompt = Prompt::new(&text, std::mem::take(&mut chat.attached));
-            chat.outbox.push(prompt);
-            chat.pins_latest = true;
-            chat.start_glide(Instant::now());
+        if let Some(prompt) = self.first_message_to_cloud(id, &text) {
+            if let Some(chat) = self
+                .live_mut(&place)
+                .and_then(|live| live.chats.get_mut(&id))
+            {
+                chat.show_queued(prompt);
+            }
+            return cx.notify();
         }
-        self.flush_outbox(&env, id, cx);
+        let text = match place.local().cloned() {
+            Some(local) => self.with_kraddie_packs(&local, id, text, cx),
+            None => text,
+        };
+        let Some(chat) = self
+            .live_mut(&place)
+            .and_then(|live| live.chats.get_mut(&id))
+        else {
+            return;
+        };
+        chat.mentions.clear();
+        let prompt = Prompt::new(&text, std::mem::take(&mut chat.attached));
+        chat.pins_latest = true;
+        chat.start_glide(Instant::now());
+        let structured = chat.chat.structured().is_some();
+        if structured {
+            chat.show_queued(prompt.clone());
+        }
+        match (structured, place.local().cloned()) {
+            (true, _) => self.send_prompt(&place, id, prompt),
+            (false, Some(local)) => self.submit_text_into(&local, id, &prompt.text),
+            (false, None) => {}
+        }
         cx.notify();
     }
 
-    pub(super) fn flush_noticed_chats(&mut self, cx: &mut Context<Self>) {
-        let noticed: Vec<(EnvironmentName, TerminalId)> = self
-            .envs
-            .iter_mut()
-            .flat_map(|(env, live)| {
-                std::mem::take(&mut live.noticed_chats)
-                    .into_iter()
-                    .map(move |id| (env.clone(), id))
-            })
-            .collect();
-        for (env, id) in noticed {
-            self.flush_outbox(&env, id, cx);
-        }
-    }
-
-    fn flush_outbox(&mut self, env: &EnvironmentName, id: TerminalId, cx: &mut Context<Self>) {
-        let structured = self
-            .envs
-            .get(env)
-            .and_then(|live| live.chats.get(&id))
-            .is_some_and(|chat| chat.structured().is_some());
-        if structured {
-            self.flush_structured(env, id, cx);
-        } else {
-            self.flush_transcript(env, id);
-        }
-    }
-
     pub(super) fn show_earlier(&mut self, id: TerminalId, cx: &mut Context<Self>) {
+        let place = self.chat_place();
+        if self.show_earlier_in_runtime(&place, id, cx) {
+            return cx.notify();
+        }
         let structured = self
-            .envs
-            .get(&self.active)
+            .live(&self.chat_place())
             .and_then(|live| live.chats.get(&id))
-            .is_some_and(|chat| chat.structured().is_some());
-        if structured {
-            self.show_earlier_structured(id, cx);
-        } else {
+            .is_some_and(|chat| chat.chat.structured().is_some());
+        if !structured {
             self.show_whole_transcript(id, cx);
         }
     }
 
     pub(super) fn cancel_queued(&mut self, id: TerminalId, index: usize, cx: &mut Context<Self>) {
-        let env = self.active.clone();
-        if let Some(chat) = self
-            .envs
-            .get_mut(&env)
-            .and_then(|live| live.chats.get_mut(&id))
-        {
-            chat.outbox.cancel(index);
-        }
+        let place = self.chat_place();
+        self.unqueue_in_runtime(&place, id, index);
         cx.notify();
     }
 
     fn harness_change(
         &mut self,
-        env: &EnvironmentName,
+        place: &ChatPlace,
         id: TerminalId,
         command: &SurfaceCommand,
+        cx: &mut App,
     ) -> HarnessChange {
         let SurfaceCommand::Model(harness, _) = command else {
             return HarnessChange::Kept;
         };
-        let Some(live) = self.envs.get_mut(env) else {
+        let Some(live) = self.live_mut(place) else {
             return HarnessChange::Kept;
         };
-        let Some(SurfaceChat {
+        let Some(Chat {
             backend: Backend::Structured(structured),
             messages,
             ..
-        }) = live.chats.get_mut(&id)
+        }) = live.chats.get_mut(&id).map(|view| &mut view.chat)
         else {
             return HarnessChange::Kept;
         };
         if *harness == structured.harness {
             return HarnessChange::Kept;
         }
+        let Some(local) = place.local().cloned() else {
+            return HarnessChange::Refused;
+        };
         if !messages.is_empty() || !structured.is_fresh() {
             return HarnessChange::Refused;
         }
-        let transcript = self.acp_transcript(env, id, *harness);
-        let Some(SurfaceChat {
-            backend: Backend::Structured(structured),
-            ..
-        }) = self
-            .envs
-            .get_mut(env)
+        self.close_runtime_chat(place, id, cx);
+        let Some(Backend::Structured(structured)) = self
+            .live_mut(place)
             .and_then(|live| live.chats.get_mut(&id))
+            .map(|view| &mut view.chat.backend)
         else {
             return HarnessChange::Kept;
         };
-        structured.switch_harness(*harness, transcript);
-        let Some(live) = self.envs.get_mut(env) else {
-            return HarnessChange::Kept;
-        };
-        if let Some(node) = live.data.nodes.iter_mut().find(|node| node.id == id) {
-            node.harness = Some(*harness);
-        }
-        self.seed_acp_chats();
+        structured.switch_harness(*harness);
+        let session = structured.session.clone();
+        self.set_node(&local, id, NodeField::Harness(Some(*harness)), cx);
+        self.open_chat(&local, id, ChatSeed::from(session), cx);
+        self.seed_acp_chats(cx);
         HarnessChange::Switched
     }
 
@@ -406,39 +331,36 @@ impl EnvironmentShell {
                 return;
             }
         }
-        let env = self.active.clone();
-        match self.harness_change(&env, id, &command) {
+        let place = self.chat_place();
+        match self.harness_change(&place, id, &command, cx) {
             HarnessChange::Refused => return,
-            HarnessChange::Switched => self.store(),
+            HarnessChange::Switched => self.save_view(),
             HarnessChange::Kept => {}
         }
         let chosen = command.clone();
-        self.run_surface_command(&env, id, command);
-        if matches!(chosen, SurfaceCommand::Model(..)) {
-            self.fit_effort_to_model(&env, id);
+        self.run_surface_command(&place, id, command);
+        if let Some(local) = place.local().cloned() {
+            if matches!(chosen, SurfaceCommand::Model(..)) {
+                self.fit_effort_to_model(&local, id, cx);
+            }
+            self.remember_choice(&local, id, &chosen, cx);
         }
-        self.remember_choice(&env, id, &chosen, cx);
         cx.notify();
     }
 
-    pub(super) fn stop_turn_in(&mut self, env: &EnvironmentName, id: TerminalId) {
-        self.run_surface_command(env, id, SurfaceCommand::Stop);
-    }
-
-    fn run_surface_command(
-        &mut self,
-        env: &EnvironmentName,
-        id: TerminalId,
-        command: SurfaceCommand,
-    ) {
+    fn run_surface_command(&mut self, place: &ChatPlace, id: TerminalId, command: SurfaceCommand) {
+        self.command_runtime_chat(place, id, &command);
         match self
-            .envs
-            .get_mut(env)
+            .live_mut(place)
             .and_then(|live| live.chats.get_mut(&id))
-            .map(|chat| &mut chat.backend)
+            .map(|chat| &mut chat.chat.backend)
         {
             Some(Backend::Structured(structured)) => structured.command(command),
-            Some(Backend::Transcript(_)) | None => self.command_transcript(env, id, &command),
+            Some(Backend::Transcript(_)) | None => {
+                if let Some(local) = place.local().cloned() {
+                    self.command_transcript(&local, id, &command);
+                }
+            }
         }
     }
 }

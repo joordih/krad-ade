@@ -59,9 +59,10 @@ used here (session, group, lead, Worker, Kraddie, keepsake) are defined in
 - **Deadlines.** Each request has a deadline after which the app answers `"TimedOut"`: 10 seconds
   for most requests, 1 minute for worktree, changes, close and variant picks, 1 minute for starting
   a Worker or a variants run, 2 minutes for code intelligence and extension tools. `Wait` and
-  `Check` with a wait last as long as asked, up to 30 minutes, plus one second.
-- **Leaving cancels.** A client that closes its connection while a request waits (a `Wait`, a
-  `Check --wait`) cancels it.
+  `Check` with a wait last as long as asked, up to 30 minutes, plus one second (`Check` is
+  deprecated and now answers at once).
+- **Leaving cancels.** A client that closes its connection while a request waits (a `Wait`)
+  cancels it.
 
 ## The envelope and the handshake
 
@@ -74,6 +75,7 @@ Every request line is an envelope:
 | Field | Meaning |
 |---|---|
 | `api_version` | The API version the client speaks: `1`. A missing field is read as `1`. |
+| `api_revision` | Optional: the [revision](#versions-and-revisions) of v1 the client was written for. A missing field is read as `0`. |
 | `token` | The bus token, from `KRAD_ADE_TOKEN` (or the file `KRAD_ADE_TOKEN_FILE` names) inside the app's terminals, or from `api.json` outside them. |
 | `from` | Who is calling: `"Client"` outside the app, `{"Terminal":{"environment":"main","terminal":4}}` from a terminal. See [callers](#authentication-and-callers). |
 | `request` | One of the [requests](#requests). Requests without fields are a string (`"List"`); the others an object with one key (`{"Wait":{"target":4,"timeout_secs":600}}`). |
@@ -81,12 +83,16 @@ Every request line is an envelope:
 Responses follow the same shape: `{"Agents":[...]}`, `{"Error":{"code":"not_found","message":"..."}}`,
 or a bare string such as `"TimedOut"`.
 
-**Handshake.** `"Hello"` answers the version the app serves, its build and its process id. The bus
-answers it itself, so it works even while the app is busy:
+**Handshake.** `"Hello"` answers the version the app serves, its revision and the oldest client
+revision it accepts, its build and its process id. The bus answers it itself, so it works even while
+the app is busy:
 
 ```json
-{"Hello":{"api_version":1,"build":"0.3.3","pid":48211}}
+{"Hello":{"api_version":1,"revision":1,"build":"0.3.3","pid":48211}}
 ```
+
+`revision` and `min_revision` are left out when they are `0`, which is how an app from before
+revisions answers; `min_revision` is `0` today.
 
 **Order of checks.** The app reads the line (`bad_request` when it is not a valid envelope), checks
 the token (`unauthorized`), then the version: an envelope whose `api_version` is not the one the
@@ -96,7 +102,75 @@ app serves is refused before anything else, `Hello` included:
 {"Error":{"code":"unsupported_api_version","message":"This app serves the agents API v1, not v2"}}
 ```
 
-The `krad` CLI exits with code 6 when that happens.
+The `krad` CLI exits with code 6 when that happens. An envelope whose `api_revision` is below the
+app's `min_revision` is refused the same way.
+
+**Describe** (revision 3). The bus also answers this itself, for any caller: the catalog of every
+request, with who may call it (`everyone`, `terminals`, `leads` or `app_git`), whether only a lead
+may, its deadline, its stability (`stable`, `integration` or `deprecated`), the revision it appeared
+in and an example. `name`, optional, narrows it to one request (case-insensitive); an unknown name
+is `not_found`. The same catalog is published as
+[`sdk/schema/krad-agents-api.catalog.json`](sdk/schema/krad-agents-api.catalog.json).
+
+```json
+{"Describe":{"name":"Wait"}}
+{"Catalog":{"api_version":1,"revision":3,"min_revision":0,"requests":[{"name":"Wait","summary":"Blocks until a terminal stops working and answers its settled state.","callers":"terminals","lead_only":false,"deadline_secs":601,"stability":"stable","since":1,"example":{"Wait":{"target":4,"timeout_secs":600}}}]}}
+```
+
+**Resolve** and **Complete** (revision 4). Any caller may turn what a person typed into targets of
+the kinds asked (`terminal`, `session`, `group`, `kraddie`, `automation`, `environment`): a
+terminal sees its own environment, a program outside the app every environment. Each query is tried
+as an id (a number, or `environment:terminal`), then as a label (a tab title, or a session, group,
+Kraddie or automation name, case-insensitive; a name also matches its id), then as a position
+written `@n` (the nth tab of the caller's session, the nth session of its group); the first step
+that matches anything wins, and more than one match there is `ambiguous`, with its candidates.
+
+```json
+{"Resolve":{"kinds":["terminal"],"queries":["Codex · 7","docs"]}}
+{"Resolved":[{"query":"Codex · 7","status":"resolved","target":{"kind":"terminal","id":7,"label":"Codex · 7","environment":"main","position":2}},{"query":"docs","status":"ambiguous","candidates":[{"kind":"terminal","id":12,"label":"Docs","environment":"main"},{"kind":"terminal","id":15,"label":"docs","environment":"main"}]}]}
+
+{"Complete":{"kinds":["terminal"],"prefix":"Do"}}
+{"Completions":[{"value":"Docs","form":"label","target":{"kind":"terminal","id":12,"label":"Docs","environment":"main"}}]}
+```
+
+A `status` a client does not know reads as not found. Refusals of ambiguous names in other requests
+(an automation two Kraddies share, a group name twice) keep their code and add the optional
+`candidates` list to the error.
+
+**Prompt** (revision 5). An agent in one of the app's terminals or chats asks the user a question
+through whatever client is connected (the app's window, the web client) and waits for the first
+answer, or for how the question ended. `form` is `text` (with an optional `placeholder` and
+`value`), `choice` (`items`, and `allow_other` to accept an answer typed in) or `multi` (`items`);
+agents may not ask for secrets. `timeout_secs` is 300 by default and at most 86400; `when_nobody`
+is `wait` (the default) or `fail`. The answer's `reply` is `text`, `chosen` (an item's `id`),
+`other` or `picked` (the ids); otherwise the question `ended` as `cancelled`, `timeout`,
+`no_client`, `unsupported`, `busy` or `failed`. The first answer wins; the app shows the question
+as an Ask in the attention queue.
+
+```json
+{"Prompt":{"title":"Deploy to staging?","form":"choice","items":[{"id":"yes","title":"Deploy"},{"id":"no","title":"Not now"}],"allow_other":false,"timeout_secs":300,"when_nobody":"wait"}}
+{"Prompted":{"outcome":"answered","reply":{"reply":"chosen","id":"yes"}}}
+```
+
+**AppCommands** and **Do** (revision 6). Every app window declares its app commands (the palette's
+rows, its shortcuts and view toggles, each with a dotted id such as `view.toggle_sidebar`);
+`AppCommands` lists them and `Do` runs one in the window that has focus, as if from its palette,
+with an `origin` (`cli` from `krad do`, `api` by default). The answer is `Performed` once a window
+ran it, `not_found` for an id no window offers and `unavailable` when no window with focus ran it
+within 10 seconds.
+
+```json
+{"Do":{"command":"view.toggle_sidebar","origin":"cli"}}
+{"Performed":{"command":"view.toggle_sidebar"}}
+```
+
+### Versions and revisions
+
+- `api_version` is the major version and is compared exactly.
+- `revision` grows by one with every addition to v1 (a request, a response kind, a field, a code, a
+  state or a reason). Check the app's `revision` from `Hello` before using something newer; each
+  addition below names the revision it appeared in when it is newer than 1.
+- `min_revision` only rises with a new `api_version`, so a v1 client is never refused for being old.
 
 ## Authentication and callers
 
@@ -212,6 +286,8 @@ environment; for a `"Client"`, of every open environment.
 | `state` | `idle`, `working`, `waiting-for-input`, `done`, `exited` or `closed`. See [Agent states](#agent-states). |
 | `harness` | `Shell`, `Claude Code`, `Codex`, `opencode`, `Gateway`, or `acp:<id>` for an ACP agent; `null` when unknown. |
 | `is_self` | `true` on the caller's own terminal. |
+| `blocked_kind` | Since revision 2, optional: `permission`, `question` or `auth` while the agent's program says it is blocked (OSC 7501, see [Agent states](#agent-states)). |
+| `progress` | Since revision 2, optional: 0 to 100, the progress the agent's program reports while working or blocked. |
 
 **`ListAll`**: `List` plus the Workers that were closed, with state `closed`.
 
@@ -237,16 +313,21 @@ environment; for a `"Client"`, of every open environment.
 A lead that reads one of its Workers after the Worker has finished closes it, as `Close` would;
 reading a closed Worker answers `not_found` ("send it a message to reopen it").
 
-**`Check`**: the caller's unread mailbox messages; with `wait_secs`, blocks until one arrives
-(capped at 1800 seconds). A lead's chat has no mailbox and gets `unsupported`.
+**`Check`** (deprecated, removed in v2): agents no longer message each other, so there is no
+mailbox. Every caller still gets an answer in v1, at once, whatever `wait_secs` says: a `Messages`
+list with one deprecation notice and no mail. The notice's `deprecated` field (new and optional)
+names the version that removes `Check`; the `krad` CLI prints its body once to stderr and
+`No new messages` to stdout, and older CLIs print it as a message.
 
 ```json
 {"Check":{"wait_secs":600}}
-{"Messages":[{"id":3,"from":4,"from_title":"Claude Code · 4","body":"API done"}]}
+{"Messages":[{"id":0,"from":0,"from_title":"krad","body":"`krad check` is deprecated and will be removed in the next agents API version: agents no longer message each other; a lead follows its workers with wait and read","deprecated":{"removed_in":2}}]}
 ```
 
 **`Send`** (lead only): types `body` into a Worker as its next message, as the user would. A closed
-Worker reopens with its conversation first.
+Worker reopens with its conversation first. From any other caller it is refused with `forbidden`
+and a message that points at leads and Workers; the `Sent` answer of the old mailbox is no longer
+given and goes away in v2.
 
 ```json
 {"Send":{"to":12,"body":"Add a test for the empty case"}}
@@ -475,6 +556,16 @@ them.
 `coarse_state` folds the six states into four for clients that only care whether an agent is busy,
 needs someone or is gone.
 
+**Where a state comes from.** A program running in an agent's terminal may declare its own status
+with the Program Status Protocol (OSC 7501: `ESC ] 7501 ; state=…:kind=…:progress=…:msg=… ESC \`).
+When it does, its report decides the state: `blocked` reads as `waiting-for-input` (reason
+`permission_pending`, `input_pending` or, since revision 2, `auth_pending`, by its `kind`) and
+`error` as `done` with the reason `program_failed` (revision 2). Without such a report the agent's
+hooks decide, and without hooks the app's output heuristics. A report rules until the program
+clears it, the terminal is reset or the process ends; `done` and `error` last until someone looks at
+the terminal. The app answers `ESC ] 7501 ; ?` with the states and kinds it accepts. The report's
+message is shown in the app, never sent on this API.
+
 ## Subscriptions
 
 ```json
@@ -508,7 +599,8 @@ needs someone or is gone.
 | `at` | RFC 3339 in UTC with milliseconds. |
 | `kind` | `opened` (`previous` is `null`), `state_changed`, or `closed` (`state` is `closed`). |
 | `previous`, `state`, `coarse_state` | The states before and after. |
-| `reason` | Present when known: `turn_started`, `turn_finished`, `ask_pending`, `permission_pending`, `input_pending`, `process_exited`, `user_closed` or `environment_closed`. |
+| `reason` | Present when known: `turn_started`, `turn_finished`, `ask_pending`, `permission_pending`, `input_pending`, `process_exited`, `user_closed` or `environment_closed`; since revision 2 also `auth_pending` and `program_failed`. |
+| `blocked_kind`, `progress` | Since revision 2, optional, as in `List`. |
 
 Only changes of state are events: a new title alone does not make one.
 
@@ -634,18 +726,19 @@ and may change.
 
 | Code | Meaning | CLI exit |
 |---|---|---|
-| `bad_request` | The line or a field is malformed, or a name is ambiguous | 1 |
+| `bad_request` | The line or a field is malformed, or a name is ambiguous (then with `candidates`, and the CLI exits with 8) | 1 |
 | `unavailable` | The app stopped serving, dropped the request or the caller left | 2 |
 | `slow_subscriber` | A subscriber fell 256 lines behind and was dropped | 2 |
 | `not_found` | No such agent, session, Kraddie, automation, run, group, file or memory | 4 |
 | `unauthorized` | Wrong token, or a `Lead` caller without the lead token | 5 |
 | `forbidden` | Not allowed for this caller (not a lead, a client, a path outside the group, memory out of reach for reading) | 5 |
-| `unsupported` | Not possible here (a lead's mailbox, another environment than the one on screen, a caller with no group) | 5 |
+| `unsupported` | Not possible here (another environment than the one on screen, a caller with no group) | 5 |
 | `not_owned` | Not one of the lead's Workers, or a session or run outside its group | 5 |
 | `busy` | Still working; close with `cancel_turn` | 5 |
 | `out_of_reach` | A Kraddie's memory this chat may not read | 5 |
 | `unsupported_api_version` | The app serves another API version | 6 |
 | `failed` | The app tried and could not do it | 7 |
+| `ambiguous` | Revision 4: a query of `Resolve` matched more than one target | 8 |
 | `worktree_not_clean` | A worktree with uncommitted or unmerged work was kept | 7 |
 
 The CLI's exit codes:
@@ -660,6 +753,8 @@ The CLI's exit codes:
 | 5 | Refused for this caller |
 | 6 | The app speaks another API version |
 | 7 | The app could not do it |
+| 8 | The target matches more than one thing; the candidates are printed |
+| 9 | The user cancelled the question (`krad ask-user`) |
 
 ## The krad CLI
 
@@ -674,9 +769,9 @@ instead of text (for `status`, an object with `working`, `waiting_for_input`, `d
 | `krad agents list [--all]` | The same |
 | `krad agents watch [--group G] [--harness H] [--terminal ID]... [--since SEQ --stream ID]` | `SubscribeAgents`; prints the snapshot, whose first line names its seq and stream, then one line per event until interrupted. `--harness` takes `claude`, `codex`, `opencode`, `acp:<id>` or a display name. |
 | `krad status` | `List`, grouped by state; agents of unknown harness are left out |
-| `krad send <id> <message>` | `Send` |
-| `krad check [--wait SECS]` | `Check` |
-| `krad wait <id> [--timeout SECS]` | `Wait`; 600 seconds by default, at most 1800 |
+| `krad send <id> <message>` | `Send`; leads only |
+| `krad check [--wait SECS]` | `Check`; deprecated, removed in v2: prints `No new messages` and the deprecation notice on stderr |
+| `krad wait <target> [--timeout SECS]` | `Wait`; 600 seconds by default, at most 1800. A target that is not a number (a tab title or `@n`) is resolved first with `Resolve`, as for `read`, `send`, `close`, `changes` and `diff` |
 | `krad read <id> [--lines N]` | `Read`; 40 lines by default |
 | `krad spawn --agent <claude\|codex\|opencode\|acp-id> [--worktree NAME] <task>` | `Spawn` |
 | `krad close <id> [--force] [--remove-worktree]` | `Close` an agent; `--force` is `cancel_turn`, `--remove-worktree` is `remove` |
@@ -706,9 +801,16 @@ instead of text (for `status`, an object with `working`, `waiting_for_input`, `d
 | `krad tools`, `krad tool <name> [JSON arguments]` | `Tools`, `ExtensionTool` |
 | `krad api` | `Hello`: the API version the app serves |
 | `krad api info [--show-token]` | `Hello` and the [staleness check](#finding-the-endpoint) |
+| `krad api list [-q]` | `Describe`: every request with its callers and summary; `-q` prints only the names |
+| `krad api describe <request>` | `Describe` of one request: callers, deadline, stability, revision and an example |
+| `krad api call <request> [JSON\|@FILE\|-]` | The request named, with its fields as a JSON object given inline, from a file or from stdin; prints the raw answer line |
 | `krad help [lead]` | The guide |
+| `krad ask-user <question> [--detail TEXT] [--choice ID[=TITLE]]... [--other] [--multi] [--timeout SECS] [--fail-when-nobody] [--json]` | `Prompt`: prints the answer (an item's id, the text, or one picked id per line) and exits 0, or exits 3 timed out, 2 with no client, 5 unsupported, 9 cancelled or 7 failed |
+| `krad commands` | `AppCommands`: each app command's id and title |
+| `krad do <command id>` | `Do`, with origin `cli` |
+| `krad completion bash\|zsh\|fish` | None: prints the shell script that completes verbs, actions and flags, and targets through `Complete` |
+| `krad integration setup\|status\|remove [--agent claude\|codex\|opencode]... [--project] [--dry-run] [--force] [--json]` | None: installs, checks or removes the `krad` skill (`.claude/skills/krad` for Claude Code, `.agents/skills/krad` for Codex and opencode) in your home folder or, with `--project`, the current repository. Each item reads `current`, `outdated`, `missing`, `foreign` or `unreadable`; setup reports `installed`, `updated`, `replaced`, `unchanged` or `skipped` and remove `removed`, `absent` or `skipped`. A `krad` skill it did not install is only replaced with `--force` and never removed. Nothing is installed when the app starts; Settings › Agents runs the same verb on the active environment's host through the runtime (`integration/run`, runtime protocol revision 7). |
 
-`krad pet` still runs `krad kraddie`, from the feature's former name; it is not listed in the help.
 The verbs `hook`, `ask`, `statusline` and `mcp` are run by the harnesses the app configures, not by
 people, and are not listed either.
 
@@ -815,8 +917,8 @@ readline.createInterface({ input: socket }).on("line", (line) => {
 
 - The transport: loopback TCP, one line per request, one line per answer, and the streaming of
   `SubscribeAgents`.
-- The envelope (`api_version`, `token`, `from`, `request`), the `"Client"` and `Terminal` callers,
-  and `Hello`.
+- The envelope (`api_version`, `api_revision`, `token`, `from`, `request`), the `"Client"` and
+  `Terminal` callers, and `Hello` with its `revision` and `min_revision`.
 - The requests and responses in [Agents](#agents), [Messages and screens](#messages-and-screens),
   [Workers](#workers), [Sessions, worktrees, files and changes](#sessions-worktrees-files-and-changes),
   [Kraddies and automations](#kraddies-and-automations), [Memory](#memory), and `RunVariants` and
@@ -827,11 +929,18 @@ readline.createInterface({ input: socket }).on("line", (line) => {
 - The discovery file's fields and its `KRAD_ADE_*` variables.
 - App event records with `api` 1, their kinds and fields, and the webhook headers and signature.
 
+**Deprecated in v1, removed in v2.** `Check`, the `Messages` and `Sent` answers and `krad check`
+(the mailbox is gone; see [Messages and screens](#messages-and-screens)). They keep parsing and
+answering for as long as the app serves v1; the description lists them under `deprecated`.
+
 **How v1 changes.** Only by addition: new requests, new response kinds, new optional fields, new
 error codes, states or reasons. The app ignores fields it does not know in a request, and clients
 should do the same with answers, and treat an unknown response kind or code as a refusal they do not
 understand. A change that would break a v1 client gets a new `api_version`; the app answers only the
-version it serves, and refuses any other with `unsupported_api_version`.
+version it serves, and refuses any other with `unsupported_api_version`. Each addition raises the
+`revision` that `Hello` answers; the machine-readable description carries its revision, and its
+tests fail when it changes without a new one. The `krad` CLI reads a response kind it does not know
+as a failure (exit 7) and an unknown code, reason or coarse state as `unknown`.
 
 **Not stable.** The text of messages and of the CLI's plain output (use `--json`), the display text
 in `next_run`, `last_outcome`, `schedule` and `triggers`, the body of `Variants` answers, and the

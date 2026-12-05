@@ -1,11 +1,12 @@
-use gpui_kit::{AppContext as _, Context};
-use krad_chat::{new_session_id, LiveSession};
-use krad_domain::{review::Issue, ToastKind};
+use gpui_kit::Context;
 use krad_domain::{
-    EnvironmentName, GroupId, Prompt, SessionSpec, SessionTemplate, TemplateLaunch, WorktreeOrigin,
+    new_session_id, review::Issue, EnvironmentName, GroupId, LiveSession, Prompt, SessionEdit,
+    SessionSpec, SessionTemplate, TemplateLaunch, ToastKind, WorktreeOrigin,
 };
-use krad_repo::add_worktree;
 
+use krad_protocol::{Answer, RepoAsk};
+
+use super::super::surface::ChatSeed;
 use super::super::terminal_lifecycle::NodeGroup;
 use super::super::EnvironmentShell;
 use super::ChatChoices;
@@ -34,11 +35,18 @@ impl EnvironmentShell {
         let Some(repo_root) = self.group_repo_root(group) else {
             return self.toast(ToastKind::Warning, NOT_A_REPO_TEXT, cx);
         };
-        let link = self.env_link(&env);
-        let create = cx.background_spawn({
-            let repo_root = repo_root.clone();
-            async move { add_worktree(&link, &repo_root, branch.as_str()) }
-        });
+        let create = self.ask_repo(
+            &env,
+            RepoAsk::AddWorktree {
+                repo: repo_root.clone(),
+                name: branch.as_str().to_owned(),
+            },
+            |answer| match answer {
+                Answer::WorktreeAdded { worktree } => Some(worktree),
+                _ => None,
+            },
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             let created = create.await;
             this.update(cx, |shell, cx| match created {
@@ -74,29 +82,33 @@ impl EnvironmentShell {
         let spec = SessionSpec { name: session_name };
         if *env == self.active {
             self.new_session(group, spec, cx);
-        } else if let Some(live) = self.envs.get_mut(env) {
-            live.data.new_session(group, spec);
+        } else if let Some(session) = self.envs.get(env).map(|live| live.data.next_session_id()) {
+            let opened = SessionEdit::Open {
+                session,
+                group,
+                name: spec.name,
+                shown: true,
+            };
+            self.edit_environment(env, opened, cx);
         }
-        let session = LiveSession::Start(new_session_id());
-        let place = NodeGroup::Exactly(group);
-        let chat = match harness {
-            Some(harness) => self.spawn_chat_as(env, place, harness, session, cx),
-            None => self.spawn_chat_in(env, place, session, cx),
-        };
-        let Some((id, live)) = chat.zip(self.envs.get_mut(env)) else {
-            return;
-        };
-        if let Some(prompt) = prompt {
-            live.waiting_prompts.insert(id, vec![Prompt::from(prompt)]);
-        }
-        live.waiting_choices.insert(
-            id,
-            ChatChoices {
+        let seed = ChatSeed {
+            session: Some(LiveSession::Start(new_session_id())),
+            prompts: prompt.map(Prompt::from).into_iter().collect(),
+            mode: None,
+            choices: ChatChoices {
                 model,
                 mcp_servers,
                 effort: None,
             },
-        );
+        };
+        let place = NodeGroup::Exactly(group);
+        let chat = match harness {
+            Some(harness) => self.spawn_chat_as(env, place, harness, seed, cx),
+            None => self.spawn_chat_in(env, place, seed, cx),
+        };
+        let Some(id) = chat else {
+            return;
+        };
         tracing::info!(terminal = id.as_u64(), "session started from a template");
     }
 }

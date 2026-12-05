@@ -5,7 +5,6 @@ mod design;
 mod file;
 mod heatmap;
 mod history;
-mod legacy;
 mod limiter;
 mod memory;
 mod mind;
@@ -19,26 +18,27 @@ mod trigger;
 
 pub use activity::{KraddieActivity, KraddieDate, KraddieDay, ACTIVITY_KEPT_DAYS};
 pub use automation::{
-    code_host_name, validate_automations, AppTrigger, Automation, AutomationDraft, AutomationError,
+    automation_since, code_host_name, local_stamp, run_stamp, schedule_label, trigger_label,
+    validate_automations, AppTrigger, Automation, AutomationDraft, AutomationError,
     AutomationEvent, AutomationFormatVersion, AutomationId, AutomationKey, AutomationName,
     AutomationNameError, AutomationQuery, AutomationSession, AutomationTemplate, AutomationsFile,
     AutomationsFileError, CatchUp, CodeHostTrigger, CodeHostWake, Conversation, DraftError,
-    TemplateCatalog, TemplateCatalogError, TemplateCategory, TemplateIcon, Trigger, WorkingCopy,
-    AUTOMATIONS_FORMAT_VERSION, MAX_AUTOMATIONS, MAX_INSTRUCTIONS_CHARS, MAX_TRIGGERS, UNTITLED,
+    LocalMoment, LocalOffset, TemplateCatalog, TemplateCatalogError, TemplateCategory,
+    TemplateIcon, Trigger, WorkingCopy, AUTOMATIONS_FORMAT_VERSION, MANUAL_LABEL, MAX_AUTOMATIONS,
+    MAX_INSTRUCTIONS_CHARS, MAX_TRIGGERS, UNTITLED,
 };
 pub use compass::{
-    CompassTooLong, KraddieCompass, COMPASS_FILE, DEFAULT_COMPASS, LEGACY_COMPASS_FILE,
-    MAX_COMPASS_CHARS,
+    CompassTooLong, KraddieCompass, COMPASS_FILE, DEFAULT_COMPASS, MAX_COMPASS_CHARS,
 };
 pub use heatmap::{
     HeatCell, HeatLevel, HeatMap, HeatMetric, HeatWeek, MonthLabel, DAYS_PER_WEEK, HEATMAP_MONTHS,
     HEAT_LEVELS,
 };
-pub use memory::{KraddieMemory, MemoryError, MAX_MEMORY_LINES, MAX_MEMORY_LINE_CHARS};
+pub use memory::{KraddieMemory, MemoryError, MemoryLine, MAX_MEMORY_LINES, MAX_MEMORY_LINE_CHARS};
 pub use mind::{is_quiet_reply, CheckInContext, KraddieMind, QUIET_REPLY};
 pub use rounds::{
-    Hush, KraddieRounds, QuietSpan, RoundsCheck, RoundsMoment, RunSlot, QUIET_FIFTEEN_MINUTES,
-    QUIET_ONE_HOUR, QUIET_THIRTY_MINUTES, QUIET_TWO_HOURS,
+    quiet_since, Hush, KraddieRounds, QuietSpan, RoundsCheck, RoundsMoment, RunSlot,
+    QUIET_FIFTEEN_MINUTES, QUIET_ONE_HOUR, QUIET_THIRTY_MINUTES, QUIET_TWO_HOURS,
 };
 pub use settings::{KraddieSessions, KraddieSettings};
 
@@ -50,7 +50,7 @@ pub use design::{
 };
 pub use file::{
     KraddieFile, KraddieFileError, KraddieFormatVersion, ReadKraddie, KRADDIE_FILE_EXTENSION,
-    KRADDIE_FORMAT_VERSION, LEGACY_KRADDIE_FILE_EXTENSION,
+    KRADDIE_FORMAT_VERSION,
 };
 pub use history::{
     KraddieHistory, KraddieOutcome, KraddieRun, KraddieRunId, KraddieSessionLink,
@@ -71,12 +71,14 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct KraddieWorkspace {
     pub environment: EnvironmentName,
     pub repo: PathBuf,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Kraddie {
     pub name: KraddieName,
     pub design: KraddieDesign,

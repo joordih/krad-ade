@@ -107,7 +107,7 @@ impl EnvironmentShell {
                 name: group.name.clone(),
                 count: (!in_sessions).then_some(tally.total()),
                 branch: git
-                    .filter(|_| self.settings.sidebar.shows(SidebarPart::Branches))
+                    .filter(|_| self.runtime.settings.sidebar.shows(SidebarPart::Branches))
                     .map(branch_caption),
                 branch_control: None,
                 trailing: (tally.waiting > 0).then(|| {
@@ -206,7 +206,7 @@ impl EnvironmentShell {
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this: &mut Self, event: &MouseDownEvent, _, cx| {
-                            let entries = this.group_menu(id);
+                            let entries = this.group_menu(id, cx);
                             this.open_menu_at(event, entries, cx);
                         }),
                     )
@@ -248,7 +248,9 @@ impl EnvironmentShell {
     }
 
     fn group_rows(&self, group: Option<GroupId>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        self.session_rows(group, cx)
+        let mut rows = self.session_rows(group, cx);
+        rows.extend(self.hosted_rows(group, cx));
+        rows
     }
 
     fn worktree_draft_row(draft: String, pal: &Palette) -> AnyElement {
@@ -274,7 +276,7 @@ impl EnvironmentShell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use krad_repo::GitStatus;
+    use krad_domain::{GitStatus, Refs};
     use std::path::PathBuf;
 
     #[test]
@@ -287,7 +289,7 @@ mod tests {
             },
             lines: std::collections::HashMap::new(),
             worktrees: Vec::new(),
-            refs: krad_repo::Refs::default(),
+            refs: Refs::default(),
         };
         assert_eq!(branch_caption(&git), "main");
         git.status.ahead = 2;

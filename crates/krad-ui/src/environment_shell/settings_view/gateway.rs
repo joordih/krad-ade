@@ -13,8 +13,8 @@ use super::sections::{
 };
 use super::{hint, panel_card, EnvironmentShell};
 use crate::components::{Button, ButtonVariant, IconName};
-use crate::environment_shell::gateway::GatewayLink;
 use crate::theme::{palette, SPACE_1, SPACE_2};
+use krad_protocol::GatewayState;
 
 const KEY_PLACEHOLDER: &str = "An API key the gateway accepts";
 const GATEWAY_NAME: &str = "Gateway";
@@ -68,6 +68,7 @@ impl EnvironmentShell {
         cx: &mut Context<Self>,
     ) -> GatewayUi {
         let saved = self
+            .runtime
             .settings
             .gateway
             .url
@@ -103,11 +104,10 @@ impl EnvironmentShell {
             ui.gateway.url_error = read.as_ref().err().copied();
         }
         let url = read.unwrap_or_default();
-        if url == self.settings.gateway.url {
+        if url == self.runtime.settings.gateway.url {
             return cx.notify();
         }
-        self.settings.gateway.url = url;
-        self.save_settings(cx);
+        self.edit_settings(cx, |settings| settings.gateway.url = url);
         self.check_gateway_soon(cx);
     }
 
@@ -118,7 +118,7 @@ impl EnvironmentShell {
         let Some(key) = GatewayKey::parse(&field.read(cx).value()) else {
             return;
         };
-        if self.settings.gateway.url.is_none() {
+        if self.runtime.settings.gateway.url.is_none() {
             return;
         }
         field.update(cx, |field, cx| field.set_value("", window, cx));
@@ -127,21 +127,22 @@ impl EnvironmentShell {
 
     fn gateway_status(&self, cx: &mut Context<Self>) -> AnyElement {
         let pal = palette(cx);
-        let configured = self.settings.gateway.url.is_some();
-        let (mark, connected, state, detail) = match &self.gateway.link {
-            GatewayLink::Unset => (
+        let configured = self.runtime.settings.gateway.url.is_some();
+        let link = self.gateway(cx).state.clone();
+        let (mark, connected, state, detail) = match &link {
+            GatewayState::Unset => (
                 IconName::Key,
                 false,
                 UNSET_TITLE.to_owned(),
                 UNSET_DETAIL.to_owned(),
             ),
-            GatewayLink::Checking => (
+            GatewayState::Checking => (
                 IconName::Loading,
                 false,
                 CHECKING_TITLE.to_owned(),
                 String::new(),
             ),
-            GatewayLink::Ready { place, models, .. } => (
+            GatewayState::Ready { place, models, .. } => (
                 IconName::CheckCircle,
                 true,
                 format!(
@@ -150,7 +151,7 @@ impl EnvironmentShell {
                 ),
                 place_text(*place).to_owned(),
             ),
-            GatewayLink::Failed { error, .. } => (
+            GatewayState::Failed { error, .. } => (
                 IconName::CancelCircle,
                 false,
                 FAILED_TITLE.to_owned(),
@@ -158,12 +159,8 @@ impl EnvironmentShell {
             ),
         };
         let has_key = matches!(
-            self.gateway.link,
-            GatewayLink::Ready { .. }
-                | GatewayLink::Failed {
-                    access: Some(_),
-                    ..
-                }
+            link,
+            GatewayState::Ready { .. } | GatewayState::Failed { has_key: true, .. }
         );
         let mut actions = Vec::new();
         if configured {
@@ -182,7 +179,7 @@ impl EnvironmentShell {
                     .label(FORGET_LABEL)
                     .small()
                     .variant(ButtonVariant::Secondary)
-                    .on_click(cx.listener(|this: &mut Self, _, _, cx| this.forget_gateway_key(cx)))
+                    .on_click(cx.listener(|this: &mut Self, _, _, _| this.forget_gateway_key()))
                     .into_any_element(),
             );
         }
