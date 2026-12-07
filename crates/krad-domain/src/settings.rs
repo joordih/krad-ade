@@ -169,6 +169,22 @@ pub enum CodeTools {
     Off,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "lowercase")]
+pub enum Artifacts {
+    On,
+    #[default]
+    Off,
+}
+
+impl Artifacts {
+    #[must_use]
+    pub const fn is_off(&self) -> bool {
+        matches!(self, Self::Off)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
@@ -234,6 +250,8 @@ pub struct Settings {
     pub code_tools: CodeTools,
     #[serde(default)]
     pub extension_tools: ExtensionTools,
+    #[serde(default, skip_serializing_if = "Artifacts::is_off")]
+    pub artifacts: Artifacts,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub themes: Option<ThemeSelection>,
     #[serde(default, skip_serializing_if = "EnvironmentThemes::is_empty")]

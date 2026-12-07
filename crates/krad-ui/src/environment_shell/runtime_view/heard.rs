@@ -194,6 +194,7 @@ impl EnvironmentShell {
             EventKind::WebhookTested(tested) => self.webhook_tested(tested, cx),
             EventKind::AttentionRaised(notice) => self.attention_raised(notice),
             EventKind::PromptEnded(ended) => self.ask_ended(ended.prompt),
+            EventKind::ArtifactChanged(changed) => self.artifact_changed(&changed, cx),
             EventKind::PerformRequested(requested) => self.perform_requested(&requested, cx),
             EventKind::AgentHooked(heard) => self.hook_heard(heard),
             EventKind::ModelListFailed { error, .. } => self.model_list_failed(&error, cx),

@@ -5,7 +5,8 @@ use krad_runtime::{
     KraddiesSetup, Runtime, RuntimeClock, RuntimeHandle, RuntimeSetup, SettingsSetup,
 };
 use krad_store::{
-    config_dir, open_layout, read_settings, read_user_themes, ChatImages, LayoutFile, Secrets,
+    config_dir, open_layout, read_settings, read_user_themes, ArtifactFiles, ChatImages,
+    LayoutFile, Secrets,
 };
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
@@ -76,6 +77,7 @@ pub(crate) fn start_desktop_runtime(clock: Clock) -> io::Result<Started> {
         kraddies: KraddiesSetup::in_config_folder(clock),
         secrets: Secrets::system(),
         chat_images: ChatImages::in_config_folder(),
+        artifacts: ArtifactFiles::in_config_folder(),
         host_tools: host_tools.clone(),
         own_runner: None,
         startup_problems,

@@ -324,6 +324,7 @@ impl Render for EnvironmentShell {
             .children(self.docs_generate_sheet(cx))
             .children(self.delete_file_dialog(cx))
             .children(self.session_changes_sheet(cx))
+            .children(self.artifact_sheet(cx))
             .children(self.discard_dialog(cx))
             .children(self.cloud_patch_dialog(cx))
             .children(self.lead_ending_dialog(cx))

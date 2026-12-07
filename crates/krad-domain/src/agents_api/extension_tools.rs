@@ -1,3 +1,4 @@
+use super::artifact_tools::ArtifactToolInfo;
 use super::protocol::MemoryTools;
 use crate::CodeTools;
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,8 @@ pub struct ToolCatalog {
     pub extension_tools: Vec<ExtensionToolInfo>,
     #[serde(default)]
     pub memory_tools: MemoryTools,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifact_tools: Vec<ArtifactToolInfo>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -44,7 +44,7 @@ const fn is_kraddie_request(request: &Request) -> bool {
 }
 
 impl Runtime {
-    fn caller_terminal(&self, from: &Caller) -> Option<(EnvironmentName, TerminalId)> {
+    pub(super) fn caller_terminal(&self, from: &Caller) -> Option<(EnvironmentName, TerminalId)> {
         match from {
             Caller::Terminal(handle) => Some((
                 EnvironmentName::new(handle.environment.clone()),

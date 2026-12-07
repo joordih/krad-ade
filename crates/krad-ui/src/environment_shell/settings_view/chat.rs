@@ -1,7 +1,9 @@
 use gpui_kit::{
     div, px, AnyElement, Context, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
 };
-use krad_domain::{ArchiveRetention, CodeTools, ComposerHeight, ExtensionTools, VoiceModel};
+use krad_domain::{
+    ArchiveRetention, Artifacts, CodeTools, ComposerHeight, ExtensionTools, VoiceModel,
+};
 
 use super::super::dialog_parts::{segment, SegmentSize};
 use super::{form_row, panel_card, segmented_track, EnvironmentShell, SWATCH_GAP};
@@ -15,6 +17,10 @@ const CODE_TOOLS_LABEL: &str = "Code tools for agents";
 const BTN_EXTENSION_TOOLS_ON: &str = "extension-tools-on";
 const BTN_EXTENSION_TOOLS_OFF: &str = "extension-tools-off";
 const EXTENSION_TOOLS_LABEL: &str = "Extension tools for agents";
+const BTN_ARTIFACTS_ON: &str = "artifacts-on";
+const BTN_ARTIFACTS_OFF: &str = "artifacts-off";
+const ARTIFACTS_LABEL: &str = "Artifacts";
+const ARTIFACTS_HINT: &str = "Agents the app starts can make documents the chat opens and paints, and update them version by version. Applies to agents started after the change.";
 const EXTENSION_TOOLS_HINT: &str = "Agents the app starts can use the tools that trusted extensions offer, approved by each agent's permission mode. Applies to the next tool list an agent asks for.";
 const COMPOSER_HEIGHT_PREFIX: &str = "composer-height";
 const COMPOSER_HEIGHT_LABEL: &str = "Chat composer height";
@@ -34,6 +40,7 @@ impl EnvironmentShell {
             vec![
                 self.code_tools_row(cx),
                 self.extension_tools_row(cx),
+                self.artifacts_row(cx),
                 self.api_file_row(cx),
             ],
             pal,
@@ -91,6 +98,35 @@ impl EnvironmentShell {
             ))
             .into_any_element();
         form_row(CODE_TOOLS_LABEL, Some(CODE_TOOLS_HINT), segmented, pal)
+    }
+
+    fn artifacts_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let pal = palette(cx);
+        let current = self.runtime.settings.artifacts;
+        let option = |id: &'static str, label: &'static str, choice: Artifacts| {
+            segment(
+                id,
+                label,
+                None,
+                current == choice,
+                SegmentSize::Compact,
+                pal,
+                cx,
+            )
+            .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                this.edit_settings(cx, |settings| settings.artifacts = choice);
+                cx.notify();
+            }))
+        };
+        let segmented = segmented_track(pal)
+            .child(option(BTN_ARTIFACTS_ON, LABEL_CODE_TOOLS_ON, Artifacts::On))
+            .child(option(
+                BTN_ARTIFACTS_OFF,
+                LABEL_CODE_TOOLS_OFF,
+                Artifacts::Off,
+            ))
+            .into_any_element();
+        form_row(ARTIFACTS_LABEL, Some(ARTIFACTS_HINT), segmented, pal)
     }
 
     fn extension_tools_row(&self, cx: &mut Context<Self>) -> AnyElement {

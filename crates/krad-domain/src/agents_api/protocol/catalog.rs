@@ -9,6 +9,7 @@ pub const DESCRIBE_SINCE: ApiRevision = ApiRevision(3);
 pub const TARGETS_SINCE: ApiRevision = ApiRevision(4);
 pub const PROMPT_SINCE: ApiRevision = ApiRevision(5);
 pub const APP_COMMANDS_SINCE: ApiRevision = ApiRevision(6);
+pub const ARTIFACTS_SINCE: ApiRevision = ApiRevision(7);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -69,6 +70,7 @@ impl Request {
             Self::Askpass { .. } => "Askpass",
             Self::Tools => "Tools",
             Self::ExtensionTool { .. } => "ExtensionTool",
+            Self::Artifact { .. } => "Artifact",
             Self::Hello => "Hello",
             Self::Describe { .. } => "Describe",
             Self::Resolve { .. } => "Resolve",
@@ -118,6 +120,7 @@ impl Request {
             Self::Askpass { .. } => "A git credential prompt from the app's own askpass.",
             Self::Tools => "The tools of the app's code tools and trusted extensions.",
             Self::ExtensionTool { .. } => "Runs one tool of a trusted extension.",
+            Self::Artifact { .. } => "Creates, updates or reads one artifact the chat shows.",
             Self::Hello => "The API version, revision, build and process the app serves.",
             Self::Describe { .. } => "This catalog: every request with its callers, deadline, stability and an example.",
             Self::Resolve { .. } => "Turns ids, labels and @positions into targets of the kinds asked, or their candidates when ambiguous.",
@@ -176,6 +179,7 @@ impl Request {
             | Self::Code(_)
             | Self::Tools
             | Self::ExtensionTool { .. }
+            | Self::Artifact { .. }
             | Self::Variants { .. } => Stability::Integration,
             _ => Stability::Stable,
         }
@@ -187,6 +191,7 @@ impl Request {
             Self::Resolve { .. } | Self::Complete { .. } => TARGETS_SINCE,
             Self::Prompt(_) => PROMPT_SINCE,
             Self::AppCommands | Self::Do { .. } => APP_COMMANDS_SINCE,
+            Self::Artifact { .. } => ARTIFACTS_SINCE,
             _ => FIRST,
         }
     }

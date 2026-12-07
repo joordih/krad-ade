@@ -1,3 +1,4 @@
+mod artifact_tools;
 mod code;
 mod deprecated;
 mod error;
@@ -6,6 +7,9 @@ mod handle;
 mod protocol;
 mod sessions;
 
+pub use artifact_tools::{
+    is_artifact_tool, ArtifactToolAnswer, ArtifactToolInfo, ArtifactToolOutcome, ARTIFACT_TOOLS,
+};
 pub use code::{
     parse_target, CodeAnswer, CodeError, CodeLine, CodePosition, CodeRequest, CodeTool,
 };

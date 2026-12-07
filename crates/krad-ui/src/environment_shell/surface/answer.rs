@@ -9,6 +9,7 @@ use gpui_kit::{
 use krad_domain::{TerminalId, ToolCall, ToolKind, ToolUseId};
 use std::borrow::Cow;
 
+use super::super::artifacts::{written_artifact, WrittenArtifact};
 use super::super::ask::ask_line;
 use super::super::chat::{AnswerPart, ChatMessage};
 use super::super::workers::{worker_card_spots, WorkerCard};
@@ -153,11 +154,22 @@ impl EnvironmentShell {
             calls.clear();
         };
         let card_spots = worker_card_spots(message, workers);
+        let mut carded: Vec<WrittenArtifact> = Vec::new();
         for (part_index, part) in message.parts.iter().enumerate() {
             if let AnswerPart::Tool(call) = part {
                 if let Some(card) = card_spots.get(&part_index).copied() {
                     group(&mut calls, false, &mut parts, cx);
                     parts.push(Self::worker_card(id, card, cx));
+                    continue;
+                }
+                let output = call
+                    .id
+                    .as_ref()
+                    .and_then(|tool| message.tool_outputs.get(tool));
+                if let Some(written) = written_artifact(call, output) {
+                    group(&mut calls, false, &mut parts, cx);
+                    carded.push(written.clone());
+                    parts.push(Self::artifact_card(id, Some(call), written, cx));
                     continue;
                 }
                 match call.id.as_ref().filter(|_| call.kind == ToolKind::Subagent) {
@@ -186,6 +198,16 @@ impl EnvironmentShell {
             }
         }
         group(&mut calls, message.running, &mut parts, cx);
+        let heard = chat
+            .written_artifacts
+            .iter()
+            .filter(|_| matches!(answer.place, AnswerPlace::Thread))
+            .filter(|(at, written)| *at == index && !carded.contains(written))
+            .map(|(_, written)| written.clone())
+            .collect::<Vec<_>>();
+        for written in heard {
+            parts.push(Self::artifact_card(id, None, written, cx));
+        }
         parts.extend(message.error.as_deref().map(|error| error_line(error, pal)));
         let said = answer_text(message);
         let group = message_group(id, index);

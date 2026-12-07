@@ -7,6 +7,7 @@ use std::thread;
 
 use crate::adapters::AcpAdapters;
 use crate::app_events::AppEvents;
+use crate::artifacts::Artifacts;
 use crate::attention::Attention;
 use crate::bus::{open, Bus, BusAccess};
 use crate::chats::{Chats, EditorBuffers};
@@ -36,7 +37,7 @@ use crate::typing::Typist;
 use crate::usage::Usage;
 use crate::workers::Workers;
 use krad_protocol::{Problem, Seq};
-use krad_store::{ChatImages, Secrets};
+use krad_store::{ArtifactFiles, ChatImages, Secrets};
 
 use super::session_events::SessionsSeen;
 use super::{antigravity, Runtime, RuntimeSetup};
@@ -55,6 +56,7 @@ struct Owned {
     kraddies: KraddiesSetup,
     secrets: Secrets,
     chat_images: Option<ChatImages>,
+    artifacts: Option<ArtifactFiles>,
     problems: Vec<Problem>,
     clock: RuntimeClock,
 }
@@ -92,6 +94,7 @@ impl Runtime {
             kraddies: setup.kraddies,
             secrets: setup.secrets,
             chat_images: setup.chat_images,
+            artifacts: setup.artifacts,
             problems: setup.startup_problems,
             clock: setup.clock,
         };
@@ -158,6 +161,7 @@ impl Runtime {
             typist: Typist::default(),
             secrets: owned.secrets,
             chat_images: owned.chat_images,
+            artifacts: Artifacts::new(owned.artifacts),
             uploads: Uploads::default(),
             folders: FolderWatches::default(),
             last_archive_sweep: None,

@@ -158,7 +158,8 @@ impl EnvironmentShell {
             | Request::Hook { .. }
             | Request::Wait { .. }
             | Request::Read { .. }
-            | Request::Spawn { .. } => Some(answered_by_runtime()),
+            | Request::Spawn { .. }
+            | Request::Artifact { .. } => Some(answered_by_runtime()),
             Request::Close(_) => Some(Response::error(ErrorCode::Forbidden, ONLY_LEADS_CLOSE)),
             Request::Askpass { .. } => Some(askpass::git_only()),
             Request::Tools => Some(Response::Tools(self.tool_catalog())),

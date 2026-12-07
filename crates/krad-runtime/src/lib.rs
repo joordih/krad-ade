@@ -1,5 +1,6 @@
 mod adapters;
 mod app_events;
+mod artifacts;
 mod attention;
 mod bus;
 mod chats;

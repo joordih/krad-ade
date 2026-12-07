@@ -195,5 +195,9 @@ fn integration() -> Vec<Request> {
             name: "docker.containers".to_owned(),
             arguments: serde_json::json!({}),
         },
+        Request::Artifact {
+            name: "read_artifact".to_owned(),
+            arguments: serde_json::json!({ "artifact_id": "art_1" }),
+        },
     ]
 }

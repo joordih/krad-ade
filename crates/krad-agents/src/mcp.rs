@@ -7,7 +7,8 @@ use crate::code::{CodePosition, CodeRequest, CodeTool};
 use crate::env::bus_env;
 use crate::extension_tools::{is_extension_tool, mcp_schema, ExtensionToolOutcome, ToolCatalog};
 use crate::handle::Caller;
-use crate::protocol::{MemoryTools, Request, Response};
+use crate::protocol::{is_artifact_tool, MemoryTools, Request, Response};
+use artifacts::{artifact_schema, run_artifact};
 use krad_domain::CodeTools;
 use memory::{memory_request, memory_schemas, run_memory};
 
@@ -157,6 +158,7 @@ fn listed_tools(bus: &impl Bus) -> Vec<Value> {
         .flatten();
     code.chain(memory)
         .chain(catalog.extension_tools.iter().map(mcp_schema))
+        .chain(catalog.artifact_tools.iter().map(artifact_schema))
         .collect()
 }
 
@@ -165,6 +167,8 @@ fn call_tool(bus: &impl Bus, params: Value) -> Result<Value, (i64, String)> {
         .map_err(|error| (INVALID_PARAMS, error.to_string()))?;
     let (text, failed) = if is_extension_tool(&params.name) {
         run_extension_tool(bus, params.name, params.arguments)
+    } else if is_artifact_tool(&params.name) {
+        run_artifact(bus, params.name, params.arguments)
     } else if let Some(request) = memory_request(&params.name, params.arguments.clone()) {
         run_memory(bus, request.map_err(|message| (INVALID_PARAMS, message))?)
     } else {
@@ -216,6 +220,7 @@ pub(crate) fn run_mcp() -> i32 {
     EXIT_OK
 }
 
+mod artifacts;
 mod memory;
 #[cfg(test)]
 mod tests;

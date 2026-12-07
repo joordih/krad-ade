@@ -31,7 +31,8 @@
     "target",
     "prompt",
     "client",
-    "integration"
+    "integration",
+    "artifact"
   ],
   "commands": {
     "agent_close_worker": {
@@ -54,6 +55,12 @@
       "area": "agent",
       "environment": "main",
       "lead": 2
+    },
+    "artifact_read": {
+      "area": "artifact",
+      "artifact": "art_3",
+      "verb": "read",
+      "version": 2
     },
     "attention_dismiss": {
       "area": "attention",
@@ -731,6 +738,20 @@
       },
       "seq": 45
     },
+    "artifact_changed": {
+      "feed": "event",
+      "kind": {
+        "artifact": "art_3",
+        "chat": {
+          "environment": "main",
+          "terminal": 4
+        },
+        "title": "Q3 report",
+        "type": "artifact_changed",
+        "version": 2
+      },
+      "seq": 46
+    },
     "attention_left": {
       "feed": "event",
       "kind": {
@@ -1242,6 +1263,33 @@
       "id": 15,
       "type": "answered"
     },
+    "answered_artifact": {
+      "answer": {
+        "artifact": "art_3",
+        "kind": "artifact",
+        "snapshot": {
+          "createSurface": {
+            "components": [
+              {
+                "component": "Text",
+                "id": "root",
+                "text": "Revenue grew 12%"
+              }
+            ],
+            "surfaceId": "art_3"
+          },
+          "version": "1.0"
+        },
+        "title": "Q3 report",
+        "version": 2,
+        "versions": [
+          1,
+          2
+        ]
+      },
+      "id": 20,
+      "type": "answered"
+    },
     "answered_failed": {
       "answer": {
         "code": "failed",
@@ -1321,7 +1369,7 @@
     "hello": {
       "build": "0.3.3",
       "protocol": 1,
-      "revision": 9,
+      "revision": 10,
       "type": "hello"
     },
     "paired_hello": {
@@ -1534,7 +1582,7 @@
     "welcome": {
       "build": "0.3.3",
       "protocol": 1,
-      "revision": 9,
+      "revision": 10,
       "run": 7340116812,
       "type": "welcome"
     }
@@ -1543,7 +1591,7 @@
   "paths": "Paths in commands and events are paths on the environment's host, written with forward slashes; never paths of the client's machine.",
   "protocol_version": 1,
   "resume": "Subscribe without since starts from a Snapshot followed by every later Event. Subscribe with since gets exactly the Events after that Seq when the runtime still keeps them in its ring of recent events, otherwise a Snapshot followed by the later Events. A subscriber that falls behind also gets a fresh Snapshot. Events folded into a Snapshot are never sent again.",
-  "revision": 9,
+  "revision": 10,
   "scopes": [
     "runtime"
   ],

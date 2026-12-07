@@ -12,6 +12,7 @@ use super::backend::{ChatLaunch, Choices, Unready};
 use super::brief::{ChatBrief, ChatRole};
 use super::cloud::{cloud_place, CloudChat};
 use super::{ChatPlace, EditorBuffers};
+use crate::artifacts::Artifacts;
 use crate::bus::BusAccess;
 use crate::cloud_runs::{placement_of, site_of, NodeSite};
 use crate::environments::Environments;
@@ -45,6 +46,7 @@ pub(crate) struct LaunchFacts<'a> {
     pub(crate) buffers: &'a EditorBuffers,
     pub(crate) secrets: &'a krad_store::Secrets,
     pub(crate) runners: &'a Runners,
+    pub(crate) artifacts: &'a Artifacts,
 }
 
 pub(super) struct Resolved {
@@ -171,7 +173,11 @@ impl LaunchFacts<'_> {
         let hint = self
             .bus
             .map(|_| role.hint().replace(CLI_PROGRAM, cli_name(in_wsl)));
-        joined_prompt(hint, memory.map(str::to_owned))
+        let artifacts = self
+            .bus
+            .and_then(|_| self.artifacts.prompt(self.settings))
+            .map(str::to_owned);
+        joined_prompt(joined_prompt(hint, artifacts), memory.map(str::to_owned))
     }
 
     fn program(&self, harness: AgentPreset) -> Result<String, Unready> {

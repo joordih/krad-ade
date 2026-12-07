@@ -7,6 +7,7 @@ use krad_protocol::{
 
 use super::hooking::{agent_of, hook_report};
 use super::{refused, AnswerSink, Runtime, NO_BUS, UNSUPPORTED_COMMAND};
+use crate::artifacts::with_tools;
 use crate::bus::{as_lead, closed_worker_answer, BusNotice};
 use crate::environments::UNKNOWN_ENVIRONMENT;
 use crate::git::answer_git;
@@ -19,6 +20,7 @@ impl Runtime {
             Command::Prompt(command) => self.execute_prompt(command, sink),
             Command::Client(command) => self.execute_client(command),
             Command::Integration(command) => self.execute_integration(command, sink),
+            Command::Artifact(command) => self.execute_artifact(command, sink),
             Command::Runtime(RuntimeCommand::Describe) => {
                 sink.deliver(Answer::Catalog(Box::new(runtime_catalog())));
                 Reply::Accepted
@@ -238,6 +240,7 @@ impl Runtime {
             .and_then(|incoming| self.answer_target_requests(incoming))
             .and_then(|incoming| self.answer_prompt_requests(incoming))
             .and_then(|incoming| self.answer_app_commands(incoming))
+            .and_then(|incoming| self.answer_artifact_requests(incoming))
             .and_then(|incoming| self.answer_kraddie_requests(incoming))
             .and_then(|incoming| self.answer_git_requests(incoming))
             .and_then(|incoming| self.answer_variant_requests(incoming))
@@ -284,7 +287,10 @@ impl Runtime {
             Input::BusRespond {
                 delegation,
                 response,
-            } => bus.respond(delegation, response),
+            } => {
+                let tools = self.artifacts.tools(&self.settings.current);
+                bus.respond(delegation, with_tools(response, tools));
+            }
             Input::BusDropped(delegation) => bus.dropped(delegation),
             Input::Delegate(delegate) => bus.delegate_to(delegate),
             Input::Command { .. }
