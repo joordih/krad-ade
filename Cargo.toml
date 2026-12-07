@@ -19,8 +19,8 @@ globset = "0.4"
 grep-matcher = "0.1"
 grep-regex = "0.1"
 grep-searcher = "0.1"
-gpui-fps = "0.10.0"
-gpui-kit = { version = "0.10.0", features = [
+gpui-fps = "0.12.0"
+gpui-kit = { version = "0.12.0", features = [
   "tree-sitter-astro",
   "tree-sitter-bash",
   "tree-sitter-c",
@@ -175,6 +175,6 @@ gpui-kit = { opt-level = 3 }
 gpui-kit-assets = { opt-level = 3 }
 gpui-pre-macros = { opt-level = 3 }
 gpui-pre-platform = { opt-level = 3 }
-rustybuzz = { opt-level = 3 }
+harfrust = { opt-level = 3 }
 taffy = { opt-level = 3 }
 whisper-rs-sys = { opt-level = 3 }
