@@ -135,7 +135,8 @@ impl EnvironmentShell {
             .cloned()
             .collect();
         for target in answered {
-            cx.dismiss_system_notification(&notification_tag(&target));
+            cx.dismiss_system_notification(&notification_tag(&target))
+                .detach();
             self.attention.delivered.remove(&target);
         }
     }
