@@ -9,6 +9,9 @@ on:
       ref:
         type: string
         default: ""
+      web:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -55,7 +58,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: ${{ matrix.target }}
+      - if: inputs.web
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
       - run: just agents-build ${{ matrix.target }}
+        env:
+          KRAD_WEB_REQUIRED: ${{ inputs.web && '1' || '' }}
       - name: Check the binary is static and runs
         run: |
           binary=target/${{ matrix.target }}/release/krad-ade-agents

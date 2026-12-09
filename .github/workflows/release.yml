@@ -22,6 +22,7 @@ env:
   GGML_F16C: "ON"
   GH_TOKEN: ${{ github.token }}
   KRAD_GITHUB_CLIENT_ID: ${{ secrets.KRAD_GITHUB_CLIENT_ID }}
+  KRAD_WEB_REQUIRED: "1"
 
 concurrency:
   group: release
@@ -109,16 +110,39 @@ jobs:
           git push origin "HEAD:$GITHUB_REF_NAME"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  linux-agents:
+  web:
     needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941
+        with:
+          tool: just
+      - run: just web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+
+  linux-agents:
+    needs: [version, web]
     uses: ./.github/workflows/linux-agents.yml
     with:
       upload: true
       ref: ${{ needs.version.outputs.sha }}
+      web: true
 
   linux:
     name: Linux (${{ matrix.arch }})
-    needs: [version, linux-agents]
+    needs: [version, web, linux-agents]
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -147,6 +171,10 @@ jobs:
           key: ${{ matrix.target }}
       - if: hashFiles('packaging/ghostty-vt/package.sh') != ''
         run: just ghostty-libs ${{ matrix.target }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
       - run: cargo build --release --locked -p krad-app --target ${{ matrix.target }}
       - uses: actions/download-artifact@v4
         with:
@@ -178,7 +206,7 @@ jobs:
           path: krad-ade-*-${{ matrix.arch }}-linux.tar.gz
 
   windows:
-    needs: [version, linux-agents]
+    needs: [version, web, linux-agents]
     runs-on: windows-2022
     defaults:
       run:
@@ -209,6 +237,10 @@ jobs:
         run: just ghostty-libs x86_64-pc-windows-gnu
       - if: hashFiles('packaging/windows/LICENSE-conpty.txt') != ''
         run: just conpty
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
       - run: cargo build --release --locked -p krad-app
       - uses: actions/download-artifact@v4
         with:
@@ -232,7 +264,7 @@ jobs:
 
   macos:
     name: macOS (${{ matrix.arch }})
-    needs: [version, linux-agents]
+    needs: [version, web, linux-agents]
     runs-on: macos-15
     strategy:
       matrix:
@@ -261,6 +293,10 @@ jobs:
           key: ${{ matrix.target }}
       - run: rustup target add ${{ matrix.target }}
       - run: just ghostty-libs ${{ matrix.target }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
       - run: cargo build --release --locked -p krad-app --target ${{ matrix.target }}
       - uses: actions/download-artifact@v4
         with:
