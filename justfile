@@ -31,6 +31,10 @@ ui-coupling:
     @for crate in {{ui_coupled_crates}}; do printf '%-12s %s\n' "$crate" "$(grep -rlw "$crate" {{ui_source}} | wc -l | tr -d ' ')"; done
     @printf '%-12s %s\n' total "$(grep -rlw $(printf ' -e %s' {{ui_coupled_crates}}) {{ui_source}} | wc -l | tr -d ' ')"
 
+web:
+    npm --prefix web ci
+    npm --prefix web run build
+
 ghostty-libs target=`rustc -vV | sed -n 's/^host: //p'`:
     mkdir -p {{ghostty_libs}}
     gh release download {{ghostty_release}} --repo {{ghostty_repo}} --pattern libghostty-vt-{{target}}.tar.gz --output - | tar -xz -C {{ghostty_libs}}

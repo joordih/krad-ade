@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 
 const WEB_DIST: &str = "../../web/dist";
 const OUTPUT: &str = "web_assets.rs";
+const REQUIRED: &str = "KRAD_WEB_REQUIRED";
+const MISSING: &str =
+    "KRAD_WEB_REQUIRED is set but web/dist is missing or empty; run `just web` first";
 
 fn collect(root: &Path, dir: &Path, found: &mut Vec<(String, PathBuf)>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
@@ -31,9 +34,13 @@ fn main() -> io::Result<()> {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
     let dist = manifest.join(WEB_DIST);
     println!("cargo::rerun-if-changed={}", dist.display());
+    println!("cargo::rerun-if-env-changed={REQUIRED}");
     let mut found = Vec::new();
     if dist.is_dir() {
         collect(&dist, &dist, &mut found)?;
+    }
+    if found.is_empty() && env::var_os(REQUIRED).is_some_and(|value| !value.is_empty()) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, MISSING));
     }
     found.sort();
     let mut table = String::from("pub(crate) static WEB_ASSETS: &[(&str, &[u8])] = &[\n");
