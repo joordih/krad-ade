@@ -139,10 +139,10 @@ jobs:
           sudo apt-get install -y libfontconfig-dev libfreetype-dev libwayland-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev \
             libasound2-dev libclang-dev cmake
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941
         with:
           tool: just
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: ${{ matrix.target }}
       - if: hashFiles('packaging/ghostty-vt/package.sh') != ''
@@ -190,7 +190,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.version.outputs.sha }}
-      - uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
         id: msys2
         with:
           msystem: UCRT64
@@ -201,10 +201,10 @@ jobs:
           echo '${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin' >> "$GITHUB_PATH"
           echo 'LIBCLANG_PATH=${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin' >> "$GITHUB_ENV"
       - run: rustup set default-host x86_64-pc-windows-gnu
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941
         with:
           tool: just
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - if: hashFiles('packaging/ghostty-vt/package.sh') != ''
         run: just ghostty-libs x86_64-pc-windows-gnu
       - if: hashFiles('packaging/windows/LICENSE-conpty.txt') != ''
@@ -253,10 +253,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.version.outputs.sha }}
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941
         with:
           tool: just
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: ${{ matrix.target }}
       - run: rustup target add ${{ matrix.target }}
