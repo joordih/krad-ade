@@ -1,4 +1,4 @@
-use super::{quote_for_shell, ShellQuoting};
+use super::{quote_for_shell, CodeToolsServer, ShellQuoting, CLAUDE_MCP_CONFIG_FLAG};
 use super::{
     CLAUDE_NOTIFICATION, CLAUDE_PERMISSION_REQUEST, CLAUDE_POST_TOOL_USE,
     CLAUDE_POST_TOOL_USE_FAILURE, CLAUDE_PRE_TOOL_USE, CLAUDE_QUESTION_TOOL, CLAUDE_SESSION_START,
@@ -110,29 +110,25 @@ pub fn hook_launch_args(
     }
 }
 
-const CODE_TOOLS_SERVER: &str = "krad_code";
-const CODE_TOOLS_VERB: &str = "mcp";
-
 #[must_use]
 pub fn code_tools_launch_args(
     preset: AgentPreset,
     cli: &str,
     quoting: ShellQuoting,
 ) -> Option<String> {
+    let server = CodeToolsServer::new(cli);
     match preset {
         AgentPreset::ClaudeCode => {
-            let config = serde_json::json!({
-                "mcpServers": {CODE_TOOLS_SERVER: {"command": cli, "args": [CODE_TOOLS_VERB]}},
-            })
-            .to_string();
+            let Ok(config) = server.claude_config() else {
+                return None;
+            };
             Some(format!(
-                "--mcp-config {}",
+                "{CLAUDE_MCP_CONFIG_FLAG} {}",
                 quote_for_shell(&config, quoting)
             ))
         }
         AgentPreset::Codex => {
-            let command = format!("mcp_servers.{CODE_TOOLS_SERVER}.command='{cli}'");
-            let args = format!("mcp_servers.{CODE_TOOLS_SERVER}.args=['{CODE_TOOLS_VERB}']");
+            let [command, args] = server.codex_overrides();
             Some(format!(
                 "-c {} -c {}",
                 quote_for_shell(&command, quoting),

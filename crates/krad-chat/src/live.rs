@@ -1,8 +1,8 @@
 mod claude;
 
 use krad_domain::{
-    AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, Effort, GatewayAccess, ModelId,
-    PermissionMode, Prompt, UsageBudget,
+    AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, CodeToolsServer, Effort,
+    GatewayAccess, ModelId, PermissionMode, Prompt, UsageBudget,
 };
 use std::fmt;
 use std::io::{BufRead, BufReader, Read};
@@ -44,6 +44,7 @@ pub struct LiveConfig {
     pub effort: Option<Effort>,
     pub permission_mode: Option<PermissionMode>,
     pub bus_vars: BusVars,
+    pub code_tools: Option<CodeToolsServer>,
     pub usage_budget: Arc<UsageBudget>,
 }
 

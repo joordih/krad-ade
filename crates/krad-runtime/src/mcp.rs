@@ -1,7 +1,7 @@
 use krad_domain::{
     CodeTools, ExtensionTools, McpFileError, McpProjectFile, McpProjectTrust, McpServer,
     McpServerName, McpServerStart, McpServerState, McpSettings, McpTransport, McpValue,
-    McpVariable, Settings, PROJECT_MCP_FILE,
+    McpVariable, Settings, CODE_TOOLS_SERVER, CODE_TOOLS_VERB, PROJECT_MCP_FILE,
 };
 use krad_host::HostLink;
 use krad_store::Secrets;
@@ -11,8 +11,6 @@ use std::path::Path;
 use crate::artifacts::Artifacts;
 use crate::kraddies::Kraddies;
 
-const CODE_TOOLS_SERVER: &str = "krad_code";
-const CODE_TOOLS_VERB: &str = "mcp";
 const SECRET_PROBLEM_SEPARATOR: &str = ": ";
 
 #[derive(Clone, Debug, PartialEq, Eq)]

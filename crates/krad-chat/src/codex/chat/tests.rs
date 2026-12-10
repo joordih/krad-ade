@@ -52,6 +52,21 @@ fn permission_modes_become_approval_policies_and_sandboxes() {
 }
 
 #[test]
+fn the_app_server_gets_the_code_tools_server_and_the_bus_network() {
+    let server = CodeToolsServer::new("krad-ade-agents");
+    assert_eq!(
+        app_server_overrides(Some(&server), true),
+        [
+            "mcp_servers.krad_code.command='krad-ade-agents'".to_owned(),
+            "mcp_servers.krad_code.args=['mcp']".to_owned(),
+            BUS_NETWORK.to_owned(),
+        ]
+    );
+    assert_eq!(app_server_overrides(Some(&server), false).len(), 2);
+    assert_eq!(app_server_overrides(None, false), Vec::<String>::new());
+}
+
+#[test]
 fn a_skill_call_becomes_a_skill_input_followed_by_its_arguments() {
     let skills = HashMap::from([("release".to_owned(), "/s/release/SKILL.md".to_owned())]);
     let called = serde_json::to_value(inputs("/release v2", &skills, &[])).unwrap_or_default();
