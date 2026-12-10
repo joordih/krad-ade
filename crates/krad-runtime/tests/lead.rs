@@ -233,5 +233,7 @@ mod acp_worker;
 mod peer_chat;
 #[path = "lead/worker.rs"]
 mod worker;
+#[path = "lead/worker_choice.rs"]
+mod worker_choice;
 #[path = "lead/worker_commands.rs"]
 mod worker_commands;

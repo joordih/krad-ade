@@ -1,6 +1,6 @@
 use super::api_info::TokenDisplay;
 use super::memory::{chat_request, memory_request, share_request};
-use super::variants::variants_request;
+use super::variants::{variants_request, FLAG_MODEL};
 use super::verb::{AutomationAction, KraddieAction, SessionAction, Verb, CREATE, REMEMBER, RUN};
 use crate::code::{CodeRequest, CodeTool};
 use crate::extension_tools::tool_call_request;
@@ -8,11 +8,12 @@ use crate::protocol::{
     preset_by_bus_name, preset_by_display_name, CloseOrder, CloseTarget, FilePosition, Request,
     WhenWorking, WorktreeFate, MAX_WAIT,
 };
-use krad_domain::{AgentPreset, Switch};
+use krad_domain::{AgentPreset, ModelId, Switch};
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
+const WORD_SEPARATOR: &str = " ";
 const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_mins(10);
 pub(crate) const DEFAULT_READ_LINES: usize = 40;
 const UNKNOWN_AGENT: &str =
@@ -266,19 +267,38 @@ pub(super) fn build_request(verb: Verb, options: &Options) -> Result<Option<Requ
             target: target(options)?,
             lines: options.lines.unwrap_or(DEFAULT_READ_LINES),
         },
-        Verb::Spawn => {
-            let task = options.positional.join(" ");
-            if task.trim().is_empty() {
-                return Err(CliError::SpawnNeedsTask);
-            }
-            Request::Spawn {
-                agent: spawned_agent(options.agent.as_deref())?,
-                worktree: options.worktree.clone(),
-                task,
-            }
-        }
+        Verb::Spawn => spawn_request(options)?,
     };
     Ok(Some(request))
+}
+
+fn spawn_request(options: &Options) -> Result<Request, CliError> {
+    let mut model = None;
+    let mut task: Vec<&str> = Vec::new();
+    let mut words = options.positional.iter();
+    while let Some(word) = words.next() {
+        if word != FLAG_MODEL {
+            task.push(word);
+            continue;
+        }
+        let text = words
+            .next()
+            .ok_or_else(|| CliError::FlagNeedsValue(word.clone()))?;
+        model = Some(ModelId::parse(text).ok_or_else(|| CliError::InvalidValue {
+            what: FLAG_MODEL.to_owned(),
+            text: text.clone(),
+        })?);
+    }
+    let task = task.join(WORD_SEPARATOR);
+    if task.trim().is_empty() {
+        return Err(CliError::SpawnNeedsTask);
+    }
+    Ok(Request::Spawn {
+        agent: spawned_agent(options.agent.as_deref())?,
+        worktree: options.worktree.clone(),
+        task,
+        model,
+    })
 }
 
 fn code_request(options: &Options) -> Result<Request, CliError> {

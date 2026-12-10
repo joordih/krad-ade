@@ -7,10 +7,13 @@ use krad_agents::{
 };
 use krad_chat::new_session_id;
 use krad_domain::{
-    AgentPreset, EnvironmentData, EnvironmentEdit, EnvironmentName, NodeKind, RuntimeState,
-    SessionEdit, SessionLead, Settings, Speaker, TerminalId, WhenWorking,
+    AcpWanted, AgentPreset, EnvironmentData, EnvironmentEdit, EnvironmentName, LiveSession,
+    NodeKind, PermissionMode, RuntimeState, SessionEdit, SessionLead, Settings, Speaker,
+    TerminalId, WhenWorking,
 };
-use krad_protocol::{AgentRef, ChatLaunch, Command, EventKind, Feed, Reply, Scope};
+use krad_protocol::{
+    AgentRef, ChatCommand, ChatLaunch, ChatOpen, Command, EventKind, Feed, Reply, Scope,
+};
 use krad_runtime::{
     BusSetup, EnvironmentsSetup, EventReceiver, Runtime, RuntimeHandle, RuntimeSetup, SettingsSetup,
 };
@@ -121,6 +124,7 @@ fn a_lead_starts_a_worker_and_closes_it() -> TestResult {
         agent: AgentPreset::ClaudeCode,
         worktree: None,
         task: TASK.to_owned(),
+        model: None,
     };
     let Response::Spawned { terminal } = answered(call_from(&runtime, LEAD, spawn)?)? else {
         return Err("the lead's worker did not start".into());
@@ -222,11 +226,12 @@ fn a_chat_that_leads_nothing_spawns_a_worker_the_runtime_starts_itself() -> Test
     Ok(())
 }
 
-fn spawned(runtime: &RuntimeHandle) -> Result<TerminalId, Box<dyn Error>> {
+pub(super) fn spawned(runtime: &RuntimeHandle) -> Result<TerminalId, Box<dyn Error>> {
     let spawn = Request::Spawn {
         agent: AgentPreset::ClaudeCode,
         worktree: None,
         task: TASK.to_owned(),
+        model: None,
     };
     match answered(call_from(runtime, LEAD, spawn)?)? {
         Response::Spawned { terminal } => Ok(TerminalId(terminal)),
@@ -316,6 +321,96 @@ fn a_lead_waits_reads_its_finished_worker_lists_it_closed_and_reopens_it() -> Te
     Ok(())
 }
 
+pub(super) fn open_lead_chat(runtime: &RuntimeHandle, mode: PermissionMode) -> TestResult {
+    let open = Command::Chat(ChatCommand::Open {
+        chat: AgentRef {
+            environment: EnvironmentName::new(ENVIRONMENT.to_owned()),
+            terminal: LEAD,
+        },
+        start: Box::new(ChatOpen {
+            harness: AgentPreset::ClaudeCode,
+            model: None,
+            effort: None,
+            permission_mode: Some(mode),
+            mcp_servers: None,
+            acp: AcpWanted::default(),
+            session: LiveSession::Start(new_session_id()),
+            messages: Vec::new(),
+            notices: Vec::new(),
+        }),
+    });
+    assert_eq!(
+        block_on(runtime.send(runtime.next_request(), open))?,
+        Reply::Accepted
+    );
+    Ok(())
+}
+
+pub(super) fn chat_permission_mode(
+    runtime: &RuntimeHandle,
+    chat: &AgentRef,
+) -> Result<Option<PermissionMode>, Box<dyn Error>> {
+    Ok(block_on(runtime.snapshot(Scope::Runtime))?
+        .chats
+        .into_iter()
+        .find(|summary| summary.tail.chat == *chat)
+        .and_then(|summary| summary.state.permission_mode))
+}
+
+pub(super) fn retire_and_reopen(runtime: &RuntimeHandle, worker: TerminalId) -> TestResult {
+    let waited = answered(call_from(
+        runtime,
+        LEAD,
+        Request::Wait {
+            target: worker.0,
+            timeout_secs: 10,
+        },
+    )?)?;
+    assert!(matches!(waited, Response::Settled { .. }), "{waited:?}");
+    answered(call_from(
+        runtime,
+        LEAD,
+        Request::Read {
+            target: worker.0,
+            lines: 20,
+        },
+    )?)?;
+    let sent = answered(call_from(
+        runtime,
+        LEAD,
+        Request::Send {
+            to: worker.0,
+            body: "Now add a test".to_owned(),
+        },
+    )?)?;
+    assert_eq!(sent, Response::Submitted { terminal: worker.0 });
+    Ok(())
+}
+
+#[test]
+fn a_reopened_worker_starts_in_the_mode_its_lead_chat_has() -> TestResult {
+    let folder =
+        Folder(std::env::temp_dir().join(format!("krad-lead-{}", new_session_id().as_str())));
+    std::fs::create_dir_all(&folder.0)?;
+    let runtime = led_runtime(&folder)?;
+    open_lead_chat(&runtime, PermissionMode::Auto)?;
+    let worker = spawned(&runtime)?;
+    let chat = AgentRef {
+        environment: EnvironmentName::new(ENVIRONMENT.to_owned()),
+        terminal: worker,
+    };
+    assert_eq!(
+        chat_permission_mode(&runtime, &chat)?,
+        Some(PermissionMode::Auto)
+    );
+    retire_and_reopen(&runtime, worker)?;
+    assert_eq!(
+        chat_permission_mode(&runtime, &chat)?,
+        Some(PermissionMode::Auto)
+    );
+    Ok(())
+}
+
 fn git_read(events: &mut EventReceiver, root: &Path) -> TestResult {
     until(
         events,
@@ -349,6 +444,7 @@ fn a_lead_starts_a_worker_in_its_own_worktree_and_removes_it_when_closing() -> T
         agent: AgentPreset::ClaudeCode,
         worktree: Some("race fix".to_owned()),
         task: TASK.to_owned(),
+        model: None,
     };
     let Response::Spawned { terminal } = answered(call_from(&runtime, LEAD, spawn)?)? else {
         return Err("the lead's worker did not start".into());

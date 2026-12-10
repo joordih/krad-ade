@@ -186,10 +186,11 @@ Commands:
   {cli} read <id> [--lines N]
       Show the last lines of terminal <id>'s screen.
       Example: {cli} read 4 --lines {DEFAULT_READ_LINES}
-  {cli} spawn --agent <{agents}> [--worktree <name>] \"<task>\"
+  {cli} spawn --agent <{agents}> [--worktree <name>] [--model <model>] \"<task>\"
       Start a worker agent in a session of its own in your group (or a new
       git worktree of it). Follow it with {cli} wait <id> --timeout {report_wait}
-      and {cli} read <id>.
+      and {cli} read <id>. --model picks its model by the name its harness
+      takes; without it the worker starts on the harness's default model.
       An ACP agent starts by the id Settings shows for it; write acp:<id>
       when the id is also a harness program, as in acp:opencode.
   {cli} status
@@ -274,11 +275,13 @@ Commands:
   {cli} list [--all]
       The agents of the environment: id, title, state and group. With --all,
       also the workers that were closed, as closed.
-  {cli} spawn --agent <{agents}> [--worktree <name>] \"<task>\"
+  {cli} spawn --agent <{agents}> [--worktree <name>] [--model <model>] \"<task>\"
       Start a worker in a session of its own in the group, as a chat, and
       print its id once it has started; if it cannot start, the error says
       why. Use --worktree for workers that edit the same repository in
-      parallel.
+      parallel. Use --model when the user asks for a model, by the name the
+      worker's harness takes (as in opus or sonnet for claude);
+      without it the worker starts on its harness's default model.
   {cli} send <id> \"<instruction>\"
       Send worker <id> an instruction as its next message, as the user would.
       A closed worker reopens with its conversation to take it.
@@ -383,7 +386,7 @@ mod tests {
     fn the_guides_name_every_agent_program_and_the_suggested_waits() {
         let member = guide(CLI_PROGRAM);
         for line in [
-            "krad-ade-agents spawn --agent <claude|codex|opencode|agy|acp-agent-id> [--worktree <name>]",
+            "krad-ade-agents spawn --agent <claude|codex|opencode|agy|acp-agent-id> [--worktree <name>] [--model <model>]",
             "will be removed in the next agents API version (v2).",
             "Example: krad-ade-agents read 4 --lines 40",
             "Follow it with krad-ade-agents wait <id> --timeout 900",
@@ -399,7 +402,7 @@ mod tests {
         }
         let lead = orchestrator_guide(CLI_PROGRAM);
         for line in [
-            "krad-ade-agents spawn --agent <claude|codex|opencode|agy|acp-agent-id> [--worktree <name>]",
+            "krad-ade-agents spawn --agent <claude|codex|opencode|agy|acp-agent-id> [--worktree <name>] [--model <model>]",
             "krad-ade-agents wait <id> --timeout 1500",
             "krad-ade-agents read <id> --lines 80",
             "krad-ade-agents list [--all]",

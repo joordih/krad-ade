@@ -145,6 +145,7 @@ impl EnvironmentData {
                     harness: node.harness?,
                     group: node.group,
                     resume: node.resume.clone()?,
+                    choice: node.choice.clone(),
                 })
             });
         let Some(worker) = self.worker_mut(terminal) else {

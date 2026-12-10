@@ -121,6 +121,7 @@ fn spawn() -> Request {
         agent: AgentPreset::Codex,
         worktree: None,
         task: "Replay-protection tests".to_owned(),
+        model: None,
     }
 }
 

@@ -31,6 +31,7 @@ fn only_a_lead_may_start_or_direct_workers() {
         agent: AgentPreset::Codex,
         worktree: None,
         task: "tests".to_owned(),
+        model: None,
     };
     let send = Request::Send {
         to: 4,
@@ -74,6 +75,7 @@ fn harnesses_and_states_keep_their_strings_on_the_wire() -> Result<(), serde_jso
         agent: AgentPreset::Opencode,
         worktree: None,
         task: "tests".to_owned(),
+        model: None,
     };
     let spawn_line = r#"{"Spawn":{"agent":"opencode","worktree":null,"task":"tests"}}"#;
     assert_eq!(serde_json::to_string(&spawn)?, spawn_line);
@@ -87,6 +89,16 @@ fn harnesses_and_states_keep_their_strings_on_the_wire() -> Result<(), serde_jso
         }
     ));
     assert!(serde_json::from_str::<Request>(&spawn_line.replace("opencode", "zsh")).is_err());
+    let chosen = Request::Spawn {
+        agent: AgentPreset::ClaudeCode,
+        worktree: None,
+        task: "tests".to_owned(),
+        model: krad_domain::ModelId::parse("opus"),
+    };
+    let chosen_line =
+        r#"{"Spawn":{"agent":"claude","worktree":null,"task":"tests","model":"opus"}}"#;
+    assert_eq!(serde_json::to_string(&chosen)?, chosen_line);
+    assert_eq!(serde_json::from_str::<Request>(chosen_line)?, chosen);
     let agent = AgentInfo {
         environment: None,
         terminal: 4,
@@ -133,6 +145,7 @@ fn acp_agents_travel_by_their_id() -> Result<(), serde_json::Error> {
         agent: gemini,
         worktree: None,
         task: "tests".to_owned(),
+        model: None,
     };
     let spawn_line = r#"{"Spawn":{"agent":"acp:gemini","worktree":null,"task":"tests"}}"#;
     assert_eq!(serde_json::to_string(&spawn)?, spawn_line);

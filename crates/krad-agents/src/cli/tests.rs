@@ -3,7 +3,7 @@ mod agents;
 use super::request::{file_location, spawned_agent, CliError};
 use super::*;
 use crate::protocol::{AgentInfo, ApiError, ErrorCode, FilePosition, TerminalState, API_VERSION};
-use krad_domain::AgentState;
+use krad_domain::{AgentState, ModelId};
 use std::path::PathBuf;
 
 fn words(text: &[&str]) -> Vec<String> {
@@ -40,6 +40,7 @@ fn spawn_needs_an_agent_and_a_task() -> Result<(), CliError> {
             agent: AgentPreset::ClaudeCode,
             worktree: None,
             task: "fix it".to_owned(),
+            model: None,
         })
     );
     let acp =
@@ -61,6 +62,37 @@ fn spawn_needs_an_agent_and_a_task() -> Result<(), CliError> {
             Err(CliError::UnknownAgent(name.to_owned()))
         );
     }
+    Ok(())
+}
+
+#[test]
+fn spawn_starts_a_worker_on_the_model_it_names() -> Result<(), CliError> {
+    assert_eq!(
+        request_of(
+            "spawn",
+            &["--agent", "claude", "--model", "opus", "fix", "it"]
+        )?,
+        Some(Request::Spawn {
+            agent: AgentPreset::ClaudeCode,
+            worktree: None,
+            task: "fix it".to_owned(),
+            model: ModelId::parse("opus"),
+        })
+    );
+    assert_eq!(
+        request_of("spawn", &["--agent", "claude", "fix", "it", "--model"]),
+        Err(CliError::FlagNeedsValue("--model".to_owned()))
+    );
+    assert_eq!(
+        request_of(
+            "spawn",
+            &["--agent", "claude", "--model", "bad model!", "fix"]
+        ),
+        Err(CliError::InvalidValue {
+            what: "--model".to_owned(),
+            text: "bad model!".to_owned(),
+        })
+    );
     Ok(())
 }
 
@@ -290,6 +322,7 @@ fn spawn_starts_an_acp_agent_by_its_id_and_list_names_it() -> Result<(), CliErro
             agent: gemini,
             worktree: None,
             task: "write tests".to_owned(),
+            model: None,
         })
     );
     let listed = AgentInfo {

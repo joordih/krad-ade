@@ -6,6 +6,7 @@ use krad_protocol::{AgentAct, AgentCommand, ErrorCode, Reply};
 use super::working::LeadClose;
 use super::{refused, Runtime, UNSUPPORTED_COMMAND};
 use crate::environments::UNKNOWN_ENVIRONMENT;
+use crate::workers::WorkerWish;
 
 const NOT_A_LEAD: &str = "this session has no lead that can start this worker";
 const UNKNOWN_WORKER: &str = "no open worker of this lead with that id";
@@ -44,10 +45,18 @@ impl Runtime {
                 agent,
                 worktree,
                 task,
-            } => match self.start_worker(&handle, (agent, worktree.as_deref(), &task), reply) {
-                Ok(()) => Reply::Accepted,
-                Err(_) => refused(ErrorCode::Forbidden, NOT_A_LEAD),
-            },
+            } => {
+                let wish = WorkerWish {
+                    preset: agent,
+                    worktree: worktree.as_deref(),
+                    task: &task,
+                    model: None,
+                };
+                match self.start_worker(&handle, wish, reply) {
+                    Ok(()) => Reply::Accepted,
+                    Err(_) => refused(ErrorCode::Forbidden, NOT_A_LEAD),
+                }
+            }
             AgentAct::CloseWorker {
                 worker,
                 when_working,

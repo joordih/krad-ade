@@ -72,6 +72,7 @@ fn agents() -> Vec<Request> {
             agent: AgentPreset::Codex,
             worktree: Some("fix-login".to_owned()),
             task: TASK.to_owned(),
+            model: None,
         },
         Request::Close(CloseOrder {
             target: CloseTarget::Agent(WORKER),

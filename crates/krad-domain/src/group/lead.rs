@@ -1,7 +1,7 @@
 use crate::agent::AgentPreset;
 use crate::environment::EnvironmentData;
 use crate::ids::{GroupId, ResumeId, SessionId, TerminalId};
-use crate::model::{lenient_model, ModelId};
+use crate::model::{lenient_model, ChatChoice, ModelId};
 use crate::usage::Spend;
 use serde::{Deserialize, Serialize};
 
@@ -49,6 +49,8 @@ pub struct WorkerReopen {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<GroupId>,
     pub resume: ResumeId,
+    #[serde(default, skip_serializing_if = "ChatChoice::is_empty")]
+    pub choice: ChatChoice,
 }
 
 impl EnvironmentData {

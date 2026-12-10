@@ -41,7 +41,7 @@ use super::extension_tools::{ExtensionToolAnswer, ToolCatalog};
 use super::handle::Caller;
 use crate::harness_names as harness_name;
 use crate::{
-    AgentPreset, AppCommandInfo, CommandOrigin, PermissionMode, PromptAsker, PromptForm,
+    AgentPreset, AppCommandInfo, CommandOrigin, ModelId, PermissionMode, PromptAsker, PromptForm,
     PromptOutcome, PromptSpec, Resolution, Switch, TargetCompletion, TargetKind, ToolDecision,
     ToolUseId, VariantRun, WhenNobody, WinnerOutcome, ASK_WAIT, DEFAULT_PROMPT_TIMEOUT,
     MAX_PROMPT_TIMEOUT,
@@ -113,6 +113,8 @@ pub enum Request {
         agent: AgentPreset,
         worktree: Option<String>,
         task: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<ModelId>,
     },
     Code(CodeRequest),
     Askpass {

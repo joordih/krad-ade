@@ -80,6 +80,7 @@ fn a_worker_a_lead_starts_in_the_runtime_launches_with_the_memory_preamble() -> 
         agent: AgentPreset::ClaudeCode,
         worktree: None,
         task: TASK.to_owned(),
+        model: None,
     };
     let (address, token) = (endpoint.address.to_string(), endpoint.token.clone());
     let spawned = std::thread::spawn(move || call(&address, &token, &caller, spawn))

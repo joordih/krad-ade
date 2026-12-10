@@ -82,6 +82,7 @@ fn a_lead_starts_an_acp_worker_the_runtime_launches_itself() -> TestResult {
         agent: preset,
         worktree: None,
         task: TASK.to_owned(),
+        model: None,
     };
     let Response::Spawned { terminal } = answered(call_from(&runtime, LEAD, spawn)?)? else {
         return Err("the lead's ACP worker did not start".into());
