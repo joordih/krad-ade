@@ -1,29 +1,26 @@
 mod card;
 mod loader;
-mod sheet;
+mod tab;
 mod viewer;
 
-use a2ui_core::ActionPayload;
+use a2ui_core::{ActionPayload, DeleteSurfacePayload, PROTOCOL_VERSION};
 use a2ui_gpui::{A2uiRuntime, SurfaceView};
 use gpui_kit::{Entity, Subscription};
-use krad_domain::{ShownOutput, TerminalId, ToolCall};
-use krad_protocol::ArtifactId;
+use krad_domain::agents_api::{writes_artifacts, ArtifactWriteResult};
+use krad_domain::{
+    ArtifactId, ArtifactTab, EnvironmentName, ShownOutput, TerminalId, TerminalNode, ToolCall,
+};
+use serde::Serialize;
 use serde_json::Value;
-
-use super::surface::ChatPlace;
-
-const WRITE_TOOLS: [&str; 2] = ["create_artifact", "update_artifact"];
-const ARTIFACT_ID_FIELD: &str = "artifact_id";
-const VERSION_FIELD: &str = "version";
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct WrittenArtifact {
+pub(super) struct ArtifactVersion {
     pub(super) artifact: ArtifactId,
     pub(super) version: u64,
 }
 
 pub(super) struct ReadyArtifact {
-    title: String,
     version: u64,
     versions: Vec<u64>,
     surface: Entity<SurfaceView>,
@@ -36,35 +33,151 @@ pub(super) enum ArtifactLoad {
     Failed(String),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct ArtifactKey {
+    environment: EnvironmentName,
+    terminal: TerminalId,
+}
+
+impl ArtifactKey {
+    fn new(environment: &EnvironmentName, terminal: TerminalId) -> Self {
+        Self {
+            environment: environment.clone(),
+            terminal,
+        }
+    }
+}
+
 pub(super) struct ShownArtifact {
-    place: ChatPlace,
     chat: TerminalId,
     artifact: ArtifactId,
     asked: Option<u64>,
+    runtime: Option<Entity<A2uiRuntime>>,
     load: ArtifactLoad,
+}
+
+impl ShownArtifact {
+    fn new(chat: TerminalId, artifact: ArtifactId, asked: Option<u64>) -> Self {
+        Self {
+            chat,
+            artifact,
+            asked,
+            runtime: None,
+            load: ArtifactLoad::Reading,
+        }
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ArtifactTabChanges {
+    adopt: Vec<(ArtifactKey, ArtifactTab)>,
+    drop: Vec<ArtifactKey>,
+}
+
+impl ArtifactTabChanges {
+    fn is_empty(&self) -> bool {
+        self.adopt.is_empty() && self.drop.is_empty()
+    }
 }
 
 #[derive(Default)]
 pub(super) struct ArtifactViewer {
-    runtime: Option<Entity<A2uiRuntime>>,
-    shown: Option<ShownArtifact>,
+    shown: HashMap<ArtifactKey, ShownArtifact>,
 }
 
-fn writes_artifacts(tool: &str) -> bool {
-    WRITE_TOOLS.iter().any(|written| tool.ends_with(written))
+fn display_version(load: &ArtifactLoad, asked: Option<u64>) -> Option<u64> {
+    match load {
+        ArtifactLoad::Ready(ready) => Some(ready.version),
+        ArtifactLoad::Reading => asked,
+        ArtifactLoad::Failed(_) => None,
+    }
+}
+
+fn shows_version(load: &ArtifactLoad, asked: Option<u64>, version: u64) -> bool {
+    display_version(load, asked) == Some(version)
+}
+
+#[derive(Serialize)]
+struct DeleteSurfaceMessage {
+    version: &'static str,
+    #[serde(rename = "deleteSurface")]
+    delete_surface: DeleteSurfacePayload,
+}
+
+fn delete_surface_messages(surface_ids: &[String]) -> Result<Vec<Value>, serde_json::Error> {
+    surface_ids
+        .iter()
+        .map(|surface_id| {
+            serde_json::to_value(DeleteSurfaceMessage {
+                version: PROTOCOL_VERSION,
+                delete_surface: DeleteSurfacePayload {
+                    surface_id: surface_id.clone(),
+                },
+            })
+        })
+        .collect()
+}
+
+fn wants_the_newest(load: &ArtifactLoad) -> bool {
+    match load {
+        ArtifactLoad::Reading => false,
+        ArtifactLoad::Failed(_) => true,
+        ArtifactLoad::Ready(ready) => shows_the_latest(&ready.versions, ready.version),
+    }
+}
+
+fn shows_the_latest(versions: &[u64], version: u64) -> bool {
+    versions.iter().max() == Some(&version)
+}
+
+fn plan_artifact_tabs(
+    environment: &EnvironmentName,
+    nodes: &[TerminalNode],
+    stated: &HashMap<ArtifactKey, ShownArtifact>,
+) -> ArtifactTabChanges {
+    let mut changes = ArtifactTabChanges::default();
+    let mut kept = 0;
+    for node in nodes {
+        let Some(tab) = &node.artifact else {
+            continue;
+        };
+        let key = ArtifactKey::new(environment, node.id);
+        if stated.contains_key(&key) {
+            kept += 1;
+        } else {
+            changes.adopt.push((key, tab.clone()));
+        }
+    }
+    let stated_here = stated
+        .keys()
+        .filter(|key| key.environment == *environment)
+        .count();
+    if kept < stated_here {
+        changes.drop = stated
+            .keys()
+            .filter(|key| {
+                key.environment == *environment
+                    && !nodes
+                        .iter()
+                        .any(|node| node.id == key.terminal && node.artifact.is_some())
+            })
+            .cloned()
+            .collect();
+    }
+    changes
 }
 
 pub(super) fn written_artifact(
     call: &ToolCall,
     output: Option<&ShownOutput>,
-) -> Option<WrittenArtifact> {
+) -> Option<ArtifactVersion> {
     if !writes_artifacts(&call.name) {
         return None;
     }
-    let outcome: Value = serde_json::from_str(output?.text.trim()).ok()?;
-    Some(WrittenArtifact {
-        artifact: ArtifactId::new(outcome.get(ARTIFACT_ID_FIELD)?.as_str()?.to_owned()),
-        version: outcome.get(VERSION_FIELD)?.as_u64()?,
+    let answer: ArtifactWriteResult = serde_json::from_str(output?.text.trim()).ok()?;
+    Some(ArtifactVersion {
+        artifact: answer.artifact_id,
+        version: answer.version,
     })
 }
 

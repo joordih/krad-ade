@@ -50,7 +50,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use super::artifacts::WrittenArtifact;
 use super::EnvironmentShell;
 use anchor::Anchor;
 pub(super) use chat_model::Chat;
@@ -126,7 +125,6 @@ pub(super) struct ChatView {
     checklist_view: ChecklistView,
     editing: Option<MessageEditor>,
     pub(super) images: ShownImages,
-    pub(super) written_artifacts: Vec<(usize, WrittenArtifact)>,
 }
 
 impl ChatView {
@@ -154,7 +152,6 @@ impl ChatView {
             checklist_view: ChecklistView::default(),
             editing: None,
             images: ShownImages::Here,
-            written_artifacts: Vec::new(),
         }
     }
 }

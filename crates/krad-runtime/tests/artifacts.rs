@@ -1,12 +1,20 @@
 use futures::executor::block_on;
 use futures::StreamExt as _;
 use krad_agents::{call, Caller, ErrorCode as BusErrorCode, Request, Response, TerminalHandle};
+use krad_chat::{new_session_id, LiveSession};
 use krad_domain::agents_api::ArtifactToolOutcome;
-use krad_domain::{Artifacts, EnvironmentName, Settings, TerminalId};
-use krad_protocol::{
-    AgentRef, Answer, ArtifactChanged, ArtifactCommand, ArtifactId, Command, EventKind, Feed, Reply,
+use krad_domain::{
+    AgentPreset, Artifacts, ChatMessage, ChatTurn, EnvironmentData, EnvironmentName, RuntimeState,
+    Settings, Speaker, TerminalId, TerminalNode, TurnPrint,
 };
-use krad_runtime::{BusSetup, EventReceiver, Runtime, RuntimeHandle, RuntimeSetup, SettingsSetup};
+use krad_protocol::{
+    AgentRef, Answer, ArtifactChanged, ArtifactCommand, ArtifactId, Command, EventKind, Feed,
+    Reply, Scope,
+};
+use krad_runtime::{
+    BusSetup, ChatBrief, ChatStart, EnvironmentsSetup, EventReceiver, Runtime, RuntimeHandle,
+    RuntimeSetup, SettingsSetup,
+};
 use krad_store::ArtifactFiles;
 use serde_json::{json, Value};
 use std::error::Error;
@@ -19,6 +27,10 @@ const CALLER: u64 = 4;
 const NO_BUS: &str = "the runtime serves no bus";
 const FEED_ENDED: &str = "the feed ended";
 const CATALOG: &str = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
+const PROMPT: &str = "Chart the signups";
+const CHAT_TITLE: &str = "Chat";
+const NO_ENVIRONMENT: &str = "the runtime keeps no such environment";
+const NO_NODE: &str = "the runtime keeps no such node";
 
 struct Scratch(PathBuf);
 
@@ -39,10 +51,48 @@ impl Drop for Scratch {
     }
 }
 
+fn chat_environment() -> Result<EnvironmentData, Box<dyn Error>> {
+    let mut data = EnvironmentData::empty(EnvironmentName::new(ENVIRONMENT.to_owned()));
+    let node: TerminalNode = serde_json::from_value(json!({
+        "id": CALLER,
+        "title": CHAT_TITLE,
+        "state": "Idle",
+        "kind": "Chat"
+    }))?;
+    data.nodes.push(node);
+    Ok(data)
+}
+
+fn chat() -> AgentRef {
+    AgentRef {
+        environment: EnvironmentName::new(ENVIRONMENT.to_owned()),
+        terminal: TerminalId(CALLER),
+    }
+}
+
+fn asking_start() -> ChatStart {
+    ChatStart {
+        harness: AgentPreset::ClaudeCode,
+        brief: ChatBrief::default(),
+        prepared: None,
+        session: LiveSession::Start(new_session_id()),
+        messages: vec![ChatMessage::new(Speaker::User, PROMPT.to_owned())],
+        queued: Vec::new(),
+        notices: Vec::new(),
+    }
+}
+
 fn started(scratch: &Scratch, artifacts: Artifacts) -> Result<RuntimeHandle, Box<dyn Error>> {
     Ok(Runtime::start(RuntimeSetup {
         bus: Some(BusSetup::default()),
         artifacts: Some(ArtifactFiles::new(&scratch.0)),
+        environments: EnvironmentsSetup {
+            state: RuntimeState {
+                environments: vec![chat_environment()?],
+                ..RuntimeState::default()
+            },
+            file: None,
+        },
         settings: SettingsSetup {
             settings: Settings {
                 artifacts,
@@ -99,6 +149,16 @@ fn next_change(events: &mut EventReceiver) -> Result<ArtifactChanged, Box<dyn Er
     }
 }
 
+fn chat_opened(events: &mut EventReceiver) -> Result<(), Box<dyn Error>> {
+    loop {
+        if let Feed::Event(event) = block_on(events.next()).ok_or(FEED_ENDED)? {
+            if matches!(event.kind, EventKind::ChatOpened { .. }) {
+                return Ok(());
+            }
+        }
+    }
+}
+
 #[test]
 fn an_agent_s_artifact_is_kept_announced_and_read_back() -> TestResult {
     let scratch = Scratch::new("create");
@@ -133,6 +193,46 @@ fn an_agent_s_artifact_is_kept_announced_and_read_back() -> TestResult {
         block_on(shown)?,
         Answer::Artifact(shown) if shown.title == "Q1 Sales" && shown.versions == vec![1]
     ));
+    Ok(())
+}
+
+#[test]
+fn a_chat_records_the_artifact_it_wrote_on_the_turn_that_asked() -> TestResult {
+    let scratch = Scratch::new("recorded");
+    let runtime = started(&scratch, Artifacts::On)?;
+    let mut events = runtime.subscribe();
+    runtime.open_chat(chat(), asking_start());
+    chat_opened(&mut events)?;
+    let Response::Artifact(answer) = ask(&runtime, create())? else {
+        return Err("the bus did not answer as an artifact".into());
+    };
+    assert_eq!(answer.outcome, ArtifactToolOutcome::Done);
+    assert_eq!(
+        next_change(&mut events)?.artifact,
+        ArtifactId::new("art_1".to_owned())
+    );
+    let state = block_on(runtime.snapshot(Scope::Runtime))?;
+    let environment = state
+        .environments
+        .iter()
+        .find(|environment| environment.name.as_str() == ENVIRONMENT)
+        .ok_or(NO_ENVIRONMENT)?;
+    let node = environment
+        .nodes
+        .iter()
+        .find(|node| node.id == TerminalId(CALLER))
+        .ok_or(NO_NODE)?;
+    let turn = ChatTurn {
+        turn: TurnPrint::from(PROMPT),
+        repeat: 0,
+    };
+    assert_eq!(
+        node.written_artifacts
+            .on_turn(turn)
+            .map(|written| (written.artifact.as_str(), written.version))
+            .collect::<Vec<_>>(),
+        vec![("art_1", 1)]
+    );
     Ok(())
 }
 

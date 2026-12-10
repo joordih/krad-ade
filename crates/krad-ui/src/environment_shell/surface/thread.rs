@@ -328,11 +328,14 @@ impl EnvironmentShell {
                     Speaker::Assistant => {
                         let workers = self.worker_cards(id);
                         let bookmark = self.bookmark_action(id, index, chat, pal, cx);
+                        let turn = chat.message_turn(index);
                         let answer = ShownAnswer {
                             id,
                             index,
                             message,
                             place: AnswerPlace::Thread,
+                            turn,
+                            written: self.written_artifacts(id),
                         };
                         Self::surface_answer(answer, chat, &workers, bookmark, copies, cx)
                     }

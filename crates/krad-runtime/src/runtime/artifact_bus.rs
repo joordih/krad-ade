@@ -1,4 +1,5 @@
 use krad_agents::{Incoming, Request, Response};
+use krad_domain::{ChatTurn, NodeEdit, NodeField};
 use krad_protocol::{AgentRef, ArtifactChanged, ArtifactCommand, ErrorCode, EventKind, Reply};
 
 use super::working::reply_with;
@@ -36,11 +37,12 @@ impl Runtime {
                 environment,
                 terminal,
             });
+        let turn = chat.as_ref().and_then(|chat| self.chats.current_turn(chat));
         let started = self.jobs.run(move || {
             let outcome = handler.handle_tool_call(&name, arguments);
             let changed = changed_by(&name, &outcome, handler.store().as_ref(), chat);
             reply_with(reply, Response::Artifact(tool_answer(&outcome)));
-            JobDone::Artifact(changed)
+            JobDone::Artifact { changed, turn }
         });
         if let Err(error) = started {
             tracing::warn!(%error, "the artifact job did not start");
@@ -58,7 +60,39 @@ impl Runtime {
         self.answer_in_job(sink, move || shown(store.as_ref(), &artifact, version))
     }
 
-    pub(super) fn artifact_done(&mut self, changed: Option<ArtifactChanged>) {
-        self.outbox.extend(changed.map(EventKind::ArtifactChanged));
+    pub(super) fn artifact_done(
+        &mut self,
+        changed: Option<ArtifactChanged>,
+        turn: Option<ChatTurn>,
+    ) {
+        let Some(changed) = changed else {
+            return;
+        };
+        if let (Some(chat), Some(turn)) = (&changed.chat, turn) {
+            self.record_artifact(chat, &changed, turn);
+        }
+        self.outbox.push(EventKind::ArtifactChanged(changed));
+    }
+
+    fn record_artifact(&mut self, chat: &AgentRef, changed: &ArtifactChanged, turn: ChatTurn) {
+        let Some(mut written) = self
+            .environments
+            .data(&chat.environment)
+            .and_then(|data| data.nodes.iter().find(|node| node.id == chat.terminal))
+            .map(|node| node.written_artifacts.clone())
+        else {
+            return;
+        };
+        written.record(turn, &changed.artifact, changed.version);
+        let edit = NodeEdit::Set {
+            terminal: chat.terminal,
+            field: NodeField::WrittenArtifacts(written),
+        };
+        self.environments.edit(
+            chat.environment.clone(),
+            &edit.into(),
+            None,
+            &mut self.outbox,
+        );
     }
 }

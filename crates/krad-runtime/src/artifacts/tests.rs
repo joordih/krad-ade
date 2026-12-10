@@ -1,5 +1,6 @@
 use super::*;
 use a2ui_llm::InMemoryArtifactStore;
+use krad_domain::agents_api::CREATE_ARTIFACT_TOOL;
 use krad_domain::{EnvironmentName, TerminalId};
 use serde_json::json;
 
@@ -72,9 +73,9 @@ fn artifacts_offer_nothing_until_settings_turn_them_on() {
 #[test]
 fn a_created_artifact_is_announced_with_its_title_and_chat() -> TestResult {
     let (handler, store) = handler()?;
-    let outcome = handler.handle_tool_call(CREATE_TOOL, report());
+    let outcome = handler.handle_tool_call(CREATE_ARTIFACT_TOOL, report());
     assert_eq!(tool_answer(&outcome).outcome, ArtifactToolOutcome::Done);
-    let changed = changed_by(CREATE_TOOL, &outcome, store.as_ref(), Some(chat()));
+    let changed = changed_by(CREATE_ARTIFACT_TOOL, &outcome, store.as_ref(), Some(chat()));
     assert_eq!(
         changed,
         Some(ArtifactChanged {
@@ -90,15 +91,18 @@ fn a_created_artifact_is_announced_with_its_title_and_chat() -> TestResult {
 #[test]
 fn reading_or_failing_announces_nothing_and_a_failure_is_marked() -> TestResult {
     let (handler, store) = handler()?;
-    let created = handler.handle_tool_call(CREATE_TOOL, report());
+    let created = handler.handle_tool_call(CREATE_ARTIFACT_TOOL, report());
     let read = handler.handle_tool_call("read_artifact", json!({ "artifact_id": "art_1" }));
     assert_eq!(
         changed_by("read_artifact", &read, store.as_ref(), None),
         None
     );
-    let broken = handler.handle_tool_call(CREATE_TOOL, json!({ "title": "No messages" }));
+    let broken = handler.handle_tool_call(CREATE_ARTIFACT_TOOL, json!({ "title": "No messages" }));
     assert_eq!(tool_answer(&broken).outcome, ArtifactToolOutcome::Failed);
-    assert_eq!(changed_by(CREATE_TOOL, &broken, store.as_ref(), None), None);
+    assert_eq!(
+        changed_by(CREATE_ARTIFACT_TOOL, &broken, store.as_ref(), None),
+        None
+    );
     assert!(created.is_ok());
     Ok(())
 }
@@ -106,7 +110,7 @@ fn reading_or_failing_announces_nothing_and_a_failure_is_marked() -> TestResult 
 #[test]
 fn an_artifact_is_shown_at_its_latest_or_asked_version_with_every_version() -> TestResult {
     let (handler, store) = handler()?;
-    let outcome = handler.handle_tool_call(CREATE_TOOL, report());
+    let outcome = handler.handle_tool_call(CREATE_ARTIFACT_TOOL, report());
     assert!(outcome.is_ok());
     let artifact = ArtifactId::new("art_1".to_owned());
     assert!(matches!(
@@ -130,7 +134,7 @@ fn an_artifact_is_shown_at_its_latest_or_asked_version_with_every_version() -> T
 fn the_app_s_tool_catalog_carries_the_artifact_tools_and_nothing_else_changes() {
     use krad_domain::agents_api::ToolCatalog;
     let tools = vec![ArtifactToolInfo {
-        name: CREATE_TOOL.to_owned(),
+        name: CREATE_ARTIFACT_TOOL.to_owned(),
         description: "Create".to_owned(),
         input_schema: json!({"type": "object"}),
     }];

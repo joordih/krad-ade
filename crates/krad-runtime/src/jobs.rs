@@ -73,7 +73,10 @@ pub(crate) enum JobDone {
     ChatEarlier(ChatEarlier),
     ChatCheckpoint(ChatCheckpoint),
     ChatImage(ChatImageDone),
-    Artifact(Option<krad_protocol::ArtifactChanged>),
+    Artifact {
+        changed: Option<krad_protocol::ArtifactChanged>,
+        turn: Option<krad_domain::ChatTurn>,
+    },
     FilesIndexed(FilesIndexed),
     GatewayChecked(GatewayRead),
     GatewayForgotten(GatewayForgotten),

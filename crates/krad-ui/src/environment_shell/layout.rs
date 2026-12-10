@@ -214,6 +214,7 @@ impl EnvironmentShell {
         self.sync_extension_fields(window, cx);
         self.sync_extension_events(cx);
         self.sync_extension_tabs(cx);
+        self.sync_artifact_tabs(cx);
         self.sync_extension_popover_focus(window, cx);
     }
 }
@@ -324,7 +325,6 @@ impl Render for EnvironmentShell {
             .children(self.docs_generate_sheet(cx))
             .children(self.delete_file_dialog(cx))
             .children(self.session_changes_sheet(cx))
-            .children(self.artifact_sheet(cx))
             .children(self.discard_dialog(cx))
             .children(self.cloud_patch_dialog(cx))
             .children(self.lead_ending_dialog(cx))

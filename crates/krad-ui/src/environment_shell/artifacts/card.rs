@@ -2,10 +2,10 @@ use gpui_kit::{
     div, px, rgb, AnyElement, Context, ElementId, FontWeight, InteractiveElement, IntoElement,
     ParentElement, SharedString, StatefulInteractiveElement, Styled,
 };
-use krad_domain::{TerminalId, ToolCall};
+use krad_domain::{TerminalId, ToolCall, WrittenArtifacts};
 
 use super::super::EnvironmentShell;
-use super::WrittenArtifact;
+use super::ArtifactVersion;
 use crate::components::{icon, IconName};
 use crate::theme::{
     level_fill, palette, SurfaceLevel, ICON_SM, LINE_SM, RADIUS_MD, SPACE_2, SPACE_3, TEXT_SM,
@@ -18,17 +18,30 @@ const OPEN_HINT: &str = "Open";
 const LABEL_SEPARATOR: &str = " · v";
 
 impl EnvironmentShell {
+    pub(in crate::environment_shell) fn written_artifacts(
+        &self,
+        id: TerminalId,
+    ) -> Option<&WrittenArtifacts> {
+        self.live(&self.chat_place())?
+            .data
+            .nodes
+            .iter()
+            .find(|node| node.id == id)
+            .map(|node| &node.written_artifacts)
+    }
+
     pub(in crate::environment_shell) fn artifact_card(
         id: TerminalId,
         call: Option<&ToolCall>,
-        written: WrittenArtifact,
+        written: ArtifactVersion,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pal = palette(cx);
-        let title = call
+        let summary = call
             .map(|call| call.summary.clone())
-            .filter(|summary| !summary.is_empty())
-            .unwrap_or_else(|| ARTIFACT_LABEL.to_owned());
+            .filter(|summary| !summary.is_empty());
+        let title = summary.clone().unwrap_or_else(|| ARTIFACT_LABEL.to_owned());
+        let tab_title = summary.unwrap_or_else(|| written.artifact.as_str().to_owned());
         let label = format!(
             "{}{LABEL_SEPARATOR}{}",
             written.artifact.as_str(),
@@ -81,7 +94,7 @@ impl EnvironmentShell {
             )
             .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
                 let place = this.chat_place();
-                this.open_artifact(&place, id, &written, cx);
+                this.open_artifact(&place, id, &written, &tab_title, cx);
             }))
             .into_any_element()
     }

@@ -1,10 +1,6 @@
 use gpui_kit::{App, Context, ElementId, IntoElement, StatefulInteractiveElement};
-use krad_domain::{
-    Bookmark, ChatBookmarks, Mention, NodeField, Speaker, TerminalId, TurnPrint, TurnSide,
-};
-use std::collections::HashMap;
+use krad_domain::{Bookmark, ChatBookmarks, ChatTurn, NodeField, Speaker, TerminalId, TurnSide};
 
-use super::super::chat::ChatMessage;
 use super::super::EnvironmentShell;
 use super::message_actions::{tinted_action_button, BookmarkAction};
 use super::ChatView;
@@ -15,49 +11,15 @@ const BOOKMARK_PREFIX: &str = "surface-bookmark";
 const ADD_TOOLTIP: &str = "Bookmark message";
 const REMOVE_TOOLTIP: &str = "Remove bookmark";
 
-fn question_print(question: &ChatMessage) -> Option<TurnPrint> {
-    let text = question.text.trim();
-    let images = question
-        .mentions
-        .iter()
-        .filter_map(|mention| match mention {
-            Mention::Image(image) => Some(image.path.as_os_str().as_encoded_bytes()),
-            Mention::Path(_) => None,
-        });
-    let mut print = TurnPrint::from(text);
-    let mut shown = !text.is_empty();
-    for image in images {
-        print = print.and(image);
-        shown = true;
+pub(super) const fn side_of(speaker: Speaker) -> TurnSide {
+    match speaker {
+        Speaker::User => TurnSide::Question,
+        Speaker::Assistant => TurnSide::Answer,
     }
-    shown.then_some(print)
 }
 
-pub(super) fn bookmarks_of(messages: &[ChatMessage]) -> Vec<Option<Bookmark>> {
-    let mut asked: HashMap<TurnPrint, u32> = HashMap::new();
-    let mut turn: Option<(TurnPrint, u32)> = None;
-    messages
-        .iter()
-        .map(|message| {
-            let side = match message.speaker {
-                Speaker::User => {
-                    turn = question_print(message).map(|print| {
-                        let seen = asked.entry(print).or_default();
-                        let repeat = *seen;
-                        *seen += 1;
-                        (print, repeat)
-                    });
-                    TurnSide::Question
-                }
-                Speaker::Assistant => TurnSide::Answer,
-            };
-            turn.map(|(print, repeat)| Bookmark {
-                turn: print,
-                repeat,
-                side,
-            })
-        })
-        .collect()
+pub(super) fn bookmark_on(turn: Option<ChatTurn>, side: TurnSide) -> Option<Bookmark> {
+    turn.map(|ChatTurn { turn, repeat }| Bookmark { turn, repeat, side })
 }
 
 impl EnvironmentShell {
@@ -123,7 +85,8 @@ impl EnvironmentShell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use krad_domain::{ChatImage, ImageFormat};
+    use crate::environment_shell::chat::ChatMessage;
+    use krad_domain::{chat_turns, ChatImage, ImageFormat, Mention, TurnPrint};
     use std::path::PathBuf;
 
     fn message(speaker: Speaker, text: &str) -> ChatMessage {
@@ -147,6 +110,14 @@ mod tests {
             format: ImageFormat::Png,
         }));
         question
+    }
+
+    fn bookmarks_of(messages: &[ChatMessage]) -> Vec<Option<Bookmark>> {
+        chat_turns(messages)
+            .into_iter()
+            .zip(messages)
+            .map(|(turn, message)| bookmark_on(turn, side_of(message.speaker)))
+            .collect()
     }
 
     #[test]

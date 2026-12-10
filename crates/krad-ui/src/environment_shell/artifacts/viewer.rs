@@ -1,31 +1,51 @@
 use a2ui_core::CreateSurfaceMessage;
 use a2ui_gpui::{A2uiRuntime, SurfaceEvent, SurfaceView};
 use gpui_kit::{AppContext as _, Context, Entity};
-use krad_domain::{Prompt, TerminalId};
+use krad_domain::{ArtifactTab, NodeEdit, Prompt, TerminalId};
 use krad_protocol::{Answer, ArtifactChanged, ArtifactCommand, ArtifactShown, Command};
 
 use super::super::surface::ChatPlace;
 use super::super::EnvironmentShell;
 use super::loader::InlineOnly;
-use super::{action_prompt, ArtifactLoad, ReadyArtifact, ShownArtifact, WrittenArtifact};
+use super::{
+    action_prompt, delete_surface_messages, plan_artifact_tabs, shows_version, wants_the_newest,
+    ArtifactKey, ArtifactLoad, ArtifactVersion, ReadyArtifact, ShownArtifact,
+};
 
 const NO_RENDERER: &str = "The artifact renderer could not start";
 const UNREAD: &str = "The artifact could not be read";
 const NOT_A_SURFACE: &str = "The artifact is not a surface this app can show";
+const RESET_FAILED: &str = "The artifact renderer could not be reset";
+
+fn new_runtime(cx: &mut Context<EnvironmentShell>) -> Option<Entity<A2uiRuntime>> {
+    let loader = InlineOnly::shared()
+        .inspect_err(|error| tracing::warn!(%error, "the artifact loader did not start"))
+        .ok()?;
+    let runtime = A2uiRuntime::with_default_catalogs(loader)
+        .inspect_err(|error| tracing::warn!(%error, "the artifact renderer did not start"))
+        .ok()?;
+    Some(cx.new(|_| runtime))
+}
+
+fn clear_surfaces(runtime: &mut A2uiRuntime, cx: &mut Context<A2uiRuntime>) -> bool {
+    let Ok(messages) = delete_surface_messages(&runtime.surface_ids()) else {
+        return false;
+    };
+    messages.is_empty() || runtime.apply_messages_json(&messages, cx).is_ok()
+}
 
 impl EnvironmentShell {
-    fn artifact_runtime(&mut self, cx: &mut Context<Self>) -> Option<Entity<A2uiRuntime>> {
-        if let Some(runtime) = &self.artifacts.runtime {
-            return Some(runtime.clone());
+    fn tab_runtime(
+        &mut self,
+        key: &ArtifactKey,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<A2uiRuntime>> {
+        if let Some(runtime) = self.artifacts.shown.get(key)?.runtime.clone() {
+            return Some(runtime);
         }
-        let loader = InlineOnly::shared()
-            .inspect_err(|error| tracing::warn!(%error, "the artifact loader did not start"))
-            .ok()?;
-        let runtime = A2uiRuntime::with_default_catalogs(loader)
-            .inspect_err(|error| tracing::warn!(%error, "the artifact renderer did not start"))
-            .ok()?;
-        let runtime = cx.new(|_| runtime);
-        self.artifacts.runtime = Some(runtime.clone());
+        let runtime = new_runtime(cx)?;
+        let shown = self.artifacts.shown.get_mut(key)?;
+        shown.runtime = Some(runtime.clone());
         Some(runtime)
     }
 
@@ -33,31 +53,76 @@ impl EnvironmentShell {
         &mut self,
         place: &ChatPlace,
         chat: TerminalId,
-        written: &WrittenArtifact,
+        written: &ArtifactVersion,
+        title: &str,
         cx: &mut Context<Self>,
     ) {
-        self.artifacts.shown = Some(ShownArtifact {
-            place: place.clone(),
-            chat,
-            artifact: written.artifact.clone(),
-            asked: Some(written.version),
-            load: ArtifactLoad::Reading,
-        });
-        self.read_shown_artifact(cx);
-        cx.notify();
-    }
-
-    pub(super) fn show_artifact_version(&mut self, version: u64, cx: &mut Context<Self>) {
-        let Some(shown) = self.artifacts.shown.as_mut() else {
+        let Some(environment) = place.local().cloned() else {
             return;
         };
-        shown.asked = Some(version);
-        self.read_shown_artifact(cx);
+        let group = self
+            .envs
+            .get(&environment)
+            .and_then(|live| live.data.nodes.iter().find(|node| node.id == chat))
+            .and_then(|node| node.group);
+        let opened = NodeEdit::OpenArtifactTab {
+            group,
+            tab: ArtifactTab {
+                chat,
+                artifact: written.artifact.clone(),
+            },
+            title: title.to_owned(),
+        };
+        let Some(terminal) = self.edit_environment(&environment, opened, cx).opened() else {
+            return;
+        };
+        if let Some(live) = self.envs.get_mut(&environment) {
+            live.focused = Some(terminal);
+        }
+        self.save_view();
+        let key = ArtifactKey::new(&environment, terminal);
+        match self.artifacts.shown.get(&key) {
+            Some(shown) if shows_version(&shown.load, shown.asked, written.version) => {}
+            Some(_) => self.reload_artifact(&key, Some(written.version), cx),
+            None => {
+                self.artifacts.shown.insert(
+                    key.clone(),
+                    ShownArtifact::new(chat, written.artifact.clone(), Some(written.version)),
+                );
+                self.spawn_artifact_read(&key, cx);
+            }
+        }
+        cx.notify();
     }
 
-    pub(super) fn close_artifact(&mut self, cx: &mut Context<Self>) {
-        self.artifacts.shown = None;
-        cx.notify();
+    pub(in crate::environment_shell) fn sync_artifact_tabs(&mut self, cx: &mut Context<Self>) {
+        let mut plans = Vec::new();
+        for (environment, live) in &self.envs {
+            let plan = plan_artifact_tabs(environment, &live.data.nodes, &self.artifacts.shown);
+            if !plan.is_empty() {
+                plans.push(plan);
+            }
+        }
+        for plan in plans {
+            for key in plan.drop {
+                self.artifacts.shown.remove(&key);
+            }
+            for (key, tab) in plan.adopt {
+                self.adopt_artifact_tab(&key, &tab, cx);
+            }
+        }
+        let loaded = &self.envs;
+        self.artifacts
+            .shown
+            .retain(|key, _| loaded.contains_key(&key.environment));
+    }
+
+    fn adopt_artifact_tab(&mut self, key: &ArtifactKey, tab: &ArtifactTab, cx: &mut Context<Self>) {
+        self.artifacts.shown.insert(
+            key.clone(),
+            ShownArtifact::new(tab.chat, tab.artifact.clone(), None),
+        );
+        self.spawn_artifact_read(key, cx);
     }
 
     pub(in crate::environment_shell) fn artifact_changed(
@@ -65,64 +130,85 @@ impl EnvironmentShell {
         changed: &ArtifactChanged,
         cx: &mut Context<Self>,
     ) {
-        self.note_written_artifact(changed);
-        let Some(shown) = self.artifacts.shown.as_mut() else {
-            return;
-        };
-        if shown.artifact != changed.artifact {
-            return;
+        let keys: Vec<ArtifactKey> = self
+            .envs
+            .iter()
+            .flat_map(|(environment, live)| {
+                live.data
+                    .nodes
+                    .iter()
+                    .filter(|node| {
+                        node.artifact
+                            .as_ref()
+                            .is_some_and(|tab| tab.artifact == changed.artifact)
+                    })
+                    .map(move |node| ArtifactKey::new(environment, node.id))
+            })
+            .collect();
+        for key in keys {
+            let latest = self
+                .artifacts
+                .shown
+                .get(&key)
+                .is_some_and(|shown| wants_the_newest(&shown.load));
+            if latest {
+                self.reload_artifact(&key, None, cx);
+            }
         }
-        shown.asked = None;
-        self.read_shown_artifact(cx);
     }
 
-    fn note_written_artifact(&mut self, changed: &ArtifactChanged) {
-        let Some(chat) = &changed.chat else {
+    pub(super) fn show_artifact_version(
+        &mut self,
+        key: &ArtifactKey,
+        version: u64,
+        cx: &mut Context<Self>,
+    ) {
+        self.reload_artifact(key, Some(version), cx);
+    }
+
+    fn reload_artifact(&mut self, key: &ArtifactKey, asked: Option<u64>, cx: &mut Context<Self>) {
+        let Some(shown) = self.artifacts.shown.get_mut(key) else {
             return;
         };
-        let place = ChatPlace::here(&chat.environment);
-        let Some(view) = self
-            .live_mut(&place)
-            .and_then(|live| live.chats.get_mut(&chat.terminal))
+        shown.asked = asked;
+        shown.load = ArtifactLoad::Reading;
+        self.spawn_artifact_read(key, cx);
+        cx.notify();
+    }
+
+    fn spawn_artifact_read(&self, key: &ArtifactKey, cx: &mut Context<Self>) {
+        let Some((artifact, asked)) = self
+            .artifacts
+            .shown
+            .get(key)
+            .map(|shown| (shown.artifact.clone(), shown.asked))
         else {
             return;
         };
-        let at = view.chat.messages.len().saturating_sub(1);
-        let written = WrittenArtifact {
-            artifact: changed.artifact.clone(),
-            version: changed.version,
-        };
-        view.written_artifacts.push((at, written));
-        view.thread.remeasure();
-    }
-
-    fn read_shown_artifact(&mut self, cx: &mut Context<Self>) {
-        let Some(shown) = &self.artifacts.shown else {
-            return;
-        };
         let read = Command::Artifact(ArtifactCommand::Read {
-            artifact: shown.artifact.clone(),
-            version: shown.asked,
+            artifact: artifact.clone(),
+            version: asked,
         });
-        let answer = self.ask_at(&shown.place, read, cx);
-        let artifact = shown.artifact.clone();
+        let place = ChatPlace::here(&key.environment);
+        let answer = self.ask_at(&place, read, cx);
+        let guard = key.clone();
         cx.spawn(async move |this, cx| {
             let answer = answer.await;
             this.update(cx, |shell, cx| {
-                let still_shown = shell
+                let current = shell
                     .artifacts
                     .shown
-                    .as_ref()
-                    .is_some_and(|shown| shown.artifact == artifact);
-                if !still_shown {
+                    .get(&guard)
+                    .is_some_and(|shown| shown.artifact == artifact && shown.asked == asked);
+                if !current {
                     return;
                 }
                 let load = match answer {
-                    Ok(Answer::Artifact(shown)) => shell.paint_artifact(*shown, cx),
+                    Ok(Answer::Artifact(shown)) => shell.paint_artifact(guard.clone(), *shown, cx),
                     Ok(Answer::Failed { message, .. }) => ArtifactLoad::Failed(message),
                     Ok(_) | Err(_) => ArtifactLoad::Failed(UNREAD.to_owned()),
                 };
-                if let Some(shown) = shell.artifacts.shown.as_mut() {
+                if let Some(shown) = shell.artifacts.shown.get_mut(&guard) {
                     shown.load = load;
                 }
                 cx.notify();
@@ -132,14 +218,22 @@ impl EnvironmentShell {
         .detach();
     }
 
-    fn paint_artifact(&mut self, read: ArtifactShown, cx: &mut Context<Self>) -> ArtifactLoad {
-        let Some(runtime) = self.artifact_runtime(cx) else {
+    fn paint_artifact(
+        &mut self,
+        key: ArtifactKey,
+        read: ArtifactShown,
+        cx: &mut Context<Self>,
+    ) -> ArtifactLoad {
+        let Some(runtime) = self.tab_runtime(&key, cx) else {
             return ArtifactLoad::Failed(NO_RENDERER.to_owned());
         };
         let Ok(snapshot) = serde_json::from_value::<CreateSurfaceMessage>(read.snapshot) else {
             return ArtifactLoad::Failed(NOT_A_SURFACE.to_owned());
         };
         let surface_id = snapshot.create_surface.surface_id.clone();
+        if !runtime.update(cx, clear_surfaces) {
+            return ArtifactLoad::Failed(RESET_FAILED.to_owned());
+        }
         let restored = runtime.update(cx, |runtime, cx| runtime.restore_snapshot(&snapshot, cx));
         if let Err(errors) = restored {
             let message = errors
@@ -154,14 +248,14 @@ impl EnvironmentShell {
             let SurfaceEvent::Action(action) = event else {
                 return;
             };
-            let Some(shown) = &shell.artifacts.shown else {
+            let Some(chat) = shell.artifacts.shown.get(&key).map(|shown| shown.chat) else {
                 return;
             };
+            let place = ChatPlace::here(&key.environment);
             let text = action_prompt(&artifact, version, action);
-            shell.send_prompt(&shown.place, shown.chat, Prompt::new(&text, Vec::new()));
+            shell.send_prompt(&place, chat, Prompt::new(&text, Vec::new()));
         });
         ArtifactLoad::Ready(ReadyArtifact {
-            title: read.title,
             version,
             versions: read.versions,
             surface,

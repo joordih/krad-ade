@@ -13,6 +13,7 @@ use crate::cloud::CloudPlacement;
 use crate::group::{OpenFile, SessionLead, SessionLook};
 use crate::ids::{GroupId, ResumeId, SessionId, TerminalId};
 use crate::model::ChatChoice;
+use crate::written_artifacts::WrittenArtifacts;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -39,6 +40,8 @@ pub struct ArchivedChat {
     pub choice: ChatChoice,
     #[serde(default, skip_serializing_if = "ChatBookmarks::is_empty")]
     pub bookmarks: ChatBookmarks,
+    #[serde(default, skip_serializing_if = "WrittenArtifacts::is_empty")]
+    pub written_artifacts: WrittenArtifacts,
     #[serde(default, skip_serializing_if = "ChatCheckpoints::is_empty")]
     pub checkpoints: ChatCheckpoints,
 }
@@ -165,6 +168,7 @@ pub(crate) mod fixtures {
             resume: resume(&format!("resume-{terminal}")),
             choice: ChatChoice::default(),
             bookmarks: ChatBookmarks::default(),
+            written_artifacts: WrittenArtifacts::default(),
             checkpoints: ChatCheckpoints::default(),
         }
     }
@@ -213,7 +217,9 @@ pub(crate) mod fixtures {
                 kind,
                 file: None,
                 extension: None,
+                artifact: None,
                 bookmarks: ChatBookmarks::default(),
+                written_artifacts: WrittenArtifacts::default(),
                 usage: ChatUsage::default(),
                 checkpoints: ChatCheckpoints::default(),
                 choice: ChatChoice::default(),

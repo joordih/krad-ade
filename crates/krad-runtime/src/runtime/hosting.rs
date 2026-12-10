@@ -188,7 +188,7 @@ impl Runtime {
             JobDone::ChatEarlier(earlier) => self.chat_earlier_read(earlier),
             JobDone::ChatCheckpoint(taken) => self.chat_checkpoint_taken(taken),
             JobDone::ChatImage(done) => self.chat_image_done(done),
-            JobDone::Artifact(changed) => self.artifact_done(changed),
+            JobDone::Artifact { changed, turn } => self.artifact_done(changed, turn),
             JobDone::FilesIndexed(indexed) => self.files_indexed(indexed),
             JobDone::GatewayChecked(read) => {
                 self.gateway.checked(read, &mut self.outbox);

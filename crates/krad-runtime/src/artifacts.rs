@@ -3,7 +3,8 @@ use a2ui_llm::{
     ArtifactStore, ArtifactToolDefinitions, CatalogPromptGenerator, ToolHandler, ToolOutcome,
 };
 use krad_domain::agents_api::{
-    ArtifactToolAnswer, ArtifactToolInfo, ArtifactToolOutcome, Response,
+    ArtifactToolAnswer, ArtifactToolInfo, ArtifactToolOutcome, ArtifactWriteResult, Response,
+    ARTIFACT_WRITE_TOOLS,
 };
 use krad_domain::{Artifacts as ArtifactsSwitch, Settings};
 use krad_protocol::{AgentRef, Answer, ArtifactChanged, ArtifactId, ArtifactShown, ErrorCode};
@@ -12,14 +13,10 @@ use serde_json::Value;
 use std::fmt;
 use std::sync::Arc;
 
-const CREATE_TOOL: &str = "create_artifact";
-const UPDATE_TOOL: &str = "update_artifact";
 const NO_ARTIFACT: &str = "No artifact with that id and version";
 const NAME_FIELD: &str = "name";
 const DESCRIPTION_FIELD: &str = "description";
 const SCHEMA_FIELD: &str = "input_schema";
-const ARTIFACT_ID_FIELD: &str = "artifact_id";
-const VERSION_FIELD: &str = "version";
 
 pub(crate) struct Artifacts {
     handler: Option<Arc<ToolHandler>>,
@@ -135,18 +132,20 @@ pub(crate) fn changed_by(
     store: &dyn ArtifactStore,
     chat: Option<AgentRef>,
 ) -> Option<ArtifactChanged> {
-    if tool != CREATE_TOOL && tool != UPDATE_TOOL {
+    if !ARTIFACT_WRITE_TOOLS.contains(&tool) {
         return None;
     }
-    let ToolOutcome::Ok(written) = outcome else {
+    let ToolOutcome::Ok(outcome) = outcome else {
         return None;
     };
-    let artifact_id = written.get(ARTIFACT_ID_FIELD)?.as_str()?;
-    let version = written.get(VERSION_FIELD)?.as_u64()?;
-    let stored = store.get_version(artifact_id, version).ok().flatten()?;
+    let written: ArtifactWriteResult = serde_json::from_value(outcome.clone()).ok()?;
+    let stored = store
+        .get_version(written.artifact_id.as_str(), written.version)
+        .ok()
+        .flatten()?;
     Some(ArtifactChanged {
-        artifact: ArtifactId::new(artifact_id.to_owned()),
-        version,
+        artifact: written.artifact_id,
+        version: written.version,
         title: stored.title,
         chat,
     })

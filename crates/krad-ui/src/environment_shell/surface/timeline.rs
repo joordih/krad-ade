@@ -1,11 +1,11 @@
 use gpui_kit::{px, ListOffset, SharedString};
-use krad_domain::{Bookmark, ChatBookmarks, Speaker};
+use krad_domain::{chat_turns, Bookmark, ChatBookmarks, ChatTurn, Speaker};
 use std::cell::Ref;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use super::super::chat::{AnswerPart, ChatMessage};
-use super::bookmarks::bookmarks_of;
+use super::bookmarks::{bookmark_on, side_of};
 use super::thread::first_message_row;
 use super::ChatView;
 
@@ -41,8 +41,8 @@ pub(super) struct TurnRow<'a> {
 pub(super) struct Timeline {
     print: u64,
     ticks: Rc<[Tick]>,
-    marks_print: u64,
-    marks: Vec<Option<Bookmark>>,
+    turns_print: u64,
+    turns: Vec<Option<ChatTurn>>,
     hover: hover::Hover,
 }
 
@@ -129,18 +129,18 @@ fn messages_print(messages: &[ChatMessage]) -> u64 {
     hasher.finish()
 }
 
-fn timeline_print(chat: &ChatView, marks_print: u64, bookmarks: &ChatBookmarks) -> u64 {
+fn timeline_print(chat: &ChatView, turns_print: u64, bookmarks: &ChatBookmarks) -> u64 {
     let mut hasher = DefaultHasher::new();
     chat.thread.item_count().hash(&mut hasher);
     first_message_row(chat).hash(&mut hasher);
-    marks_print.hash(&mut hasher);
+    turns_print.hash(&mut hasher);
     bookmarks.hash(&mut hasher);
     hasher.finish()
 }
 
-fn chat_ticks(chat: &ChatView, marks: &[Option<Bookmark>], bookmarks: &ChatBookmarks) -> Vec<Tick> {
+fn chat_ticks(chat: &ChatView, turns: &[Option<ChatTurn>], bookmarks: &ChatBookmarks) -> Vec<Tick> {
     let first = first_message_row(chat);
-    let turns = chat
+    let rows = chat
         .chat
         .messages
         .iter()
@@ -149,39 +149,45 @@ fn chat_ticks(chat: &ChatView, marks: &[Option<Bookmark>], bookmarks: &ChatBookm
             row: first + index,
             speaker: message.speaker,
             text: shown_text(message),
-            bookmarked: marks
-                .get(index)
-                .copied()
-                .flatten()
-                .is_some_and(|bookmark| bookmarks.contains(&bookmark)),
+            bookmarked: bookmark_on(
+                turns.get(index).copied().flatten(),
+                side_of(message.speaker),
+            )
+            .is_some_and(|bookmark| bookmarks.contains(&bookmark)),
         });
-    ticks(turns)
+    ticks(rows)
 }
 
 impl ChatView {
-    fn refreshed_marks(&self) -> Ref<'_, Timeline> {
+    fn refreshed_turns(&self) -> Ref<'_, Timeline> {
         let print = messages_print(&self.chat.messages);
-        if self.timeline.borrow().marks_print != print {
+        if self.timeline.borrow().turns_print != print {
             let mut timeline = self.timeline.borrow_mut();
-            timeline.marks = bookmarks_of(&self.chat.messages);
-            timeline.marks_print = print;
+            timeline.turns = chat_turns(&self.chat.messages);
+            timeline.turns_print = print;
         }
         self.timeline.borrow()
     }
 
     fn timeline_ticks(&self, bookmarks: &ChatBookmarks) -> Rc<[Tick]> {
-        let marks_print = self.refreshed_marks().marks_print;
-        let print = timeline_print(self, marks_print, bookmarks);
+        let turns_print = self.refreshed_turns().turns_print;
+        let print = timeline_print(self, turns_print, bookmarks);
         if self.timeline.borrow().print != print {
             let mut timeline = self.timeline.borrow_mut();
-            timeline.ticks = chat_ticks(self, &timeline.marks, bookmarks).into();
+            timeline.ticks = chat_ticks(self, &timeline.turns, bookmarks).into();
             timeline.print = print;
         }
         self.timeline.borrow().ticks.clone()
     }
 
+    pub(super) fn message_turn(&self, index: usize) -> Option<ChatTurn> {
+        self.refreshed_turns().turns.get(index).copied().flatten()
+    }
+
     pub(super) fn message_bookmark(&self, index: usize) -> Option<Bookmark> {
-        self.refreshed_marks().marks.get(index).copied().flatten()
+        let timeline = self.refreshed_turns();
+        let side = side_of(self.chat.messages.get(index)?.speaker);
+        bookmark_on(timeline.turns.get(index).copied().flatten(), side)
     }
 
     fn jump_to_row(&mut self, row: usize) {

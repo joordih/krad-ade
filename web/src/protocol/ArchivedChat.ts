@@ -5,5 +5,6 @@ import type { ChatCheckpoints } from "./ChatCheckpoints";
 import type { ChatChoice } from "./ChatChoice";
 import type { ResumeId } from "./ResumeId";
 import type { TerminalId } from "./TerminalId";
+import type { WrittenArtifacts } from "./WrittenArtifacts";
 
-export type ArchivedChat = { terminal: TerminalId, title: string, harness: AgentPreset, resume: ResumeId, choice?: ChatChoice, bookmarks?: ChatBookmarks, checkpoints?: ChatCheckpoints, };
+export type ArchivedChat = { terminal: TerminalId, title: string, harness: AgentPreset, resume: ResumeId, choice?: ChatChoice, bookmarks?: ChatBookmarks, written_artifacts?: WrittenArtifacts, checkpoints?: ChatCheckpoints, };

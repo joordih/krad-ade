@@ -88,6 +88,7 @@ mod tests {
                 .unwrap_or_else(|_| unreachable!("a valid resume id")),
             choice: ChatChoice::default(),
             bookmarks: ChatBookmarks::default(),
+            written_artifacts: krad_domain::WrittenArtifacts::default(),
             checkpoints: ChatCheckpoints::default(),
         }
     }

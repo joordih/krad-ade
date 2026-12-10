@@ -8,7 +8,9 @@ mod protocol;
 mod sessions;
 
 pub use artifact_tools::{
-    is_artifact_tool, ArtifactToolAnswer, ArtifactToolInfo, ArtifactToolOutcome, ARTIFACT_TOOLS,
+    is_artifact_tool, writes_artifacts, ArtifactToolAnswer, ArtifactToolInfo, ArtifactToolOutcome,
+    ArtifactWriteResult, ARTIFACT_TOOLS, ARTIFACT_WRITE_TOOLS, CREATE_ARTIFACT_TOOL,
+    READ_ARTIFACT_TOOL, UPDATE_ARTIFACT_TOOL,
 };
 pub use code::{
     parse_target, CodeAnswer, CodeError, CodeLine, CodePosition, CodeRequest, CodeTool,

@@ -16,6 +16,7 @@ fn archived_chat(node: &TerminalNode) -> Option<ArchivedChat> {
         resume: node.resume.clone()?,
         choice: node.choice.clone(),
         bookmarks: node.bookmarks.clone(),
+        written_artifacts: node.written_artifacts.clone(),
         checkpoints: node.checkpoints.clone(),
     })
 }
@@ -73,7 +74,7 @@ impl EnvironmentData {
                 NodeKind::File => contents
                     .files
                     .extend(node.file.clone().filter(|file| file.pinned)),
-                NodeKind::Extension => {}
+                NodeKind::Extension | NodeKind::Artifact => {}
             }
         }
         contents

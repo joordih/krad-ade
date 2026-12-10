@@ -6,10 +6,10 @@ use gpui_kit::{
     div, px, rems, rgb, AnyElement, Context, ElementId, Entity, InteractiveElement, IntoElement,
     MouseButton, MouseDownEvent, ParentElement, SharedString, StatefulInteractiveElement, Styled,
 };
-use krad_domain::{TerminalId, ToolCall, ToolKind, ToolUseId};
+use krad_domain::{ChatTurn, TerminalId, ToolCall, ToolKind, ToolUseId, WrittenArtifacts};
 use std::borrow::Cow;
 
-use super::super::artifacts::{written_artifact, WrittenArtifact};
+use super::super::artifacts::{written_artifact, ArtifactVersion};
 use super::super::ask::ask_line;
 use super::super::chat::{AnswerPart, ChatMessage};
 use super::super::workers::{worker_card_spots, WorkerCard};
@@ -106,9 +106,28 @@ pub(super) struct ShownAnswer<'a> {
     pub(super) index: usize,
     pub(super) message: &'a ChatMessage,
     pub(super) place: AnswerPlace<'a>,
+    pub(super) turn: Option<ChatTurn>,
+    pub(super) written: Option<&'a WrittenArtifacts>,
 }
 
 impl ShownAnswer<'_> {
+    fn recorded(&self, carded: &[ArtifactVersion]) -> Vec<ArtifactVersion> {
+        if !matches!(self.place, AnswerPlace::Thread) {
+            return Vec::new();
+        }
+        let (Some(turn), Some(written)) = (self.turn, self.written) else {
+            return Vec::new();
+        };
+        written
+            .on_turn(turn)
+            .map(|record| ArtifactVersion {
+                artifact: record.artifact.clone(),
+                version: record.version,
+            })
+            .filter(|written| !carded.contains(written))
+            .collect()
+    }
+
     fn key(&self, prefix: &str, suffix: &str) -> SharedString {
         let raw = self.id.as_u64();
         let index = self.index;
@@ -154,7 +173,7 @@ impl EnvironmentShell {
             calls.clear();
         };
         let card_spots = worker_card_spots(message, workers);
-        let mut carded: Vec<WrittenArtifact> = Vec::new();
+        let mut carded: Vec<ArtifactVersion> = Vec::new();
         for (part_index, part) in message.parts.iter().enumerate() {
             if let AnswerPart::Tool(call) = part {
                 if let Some(card) = card_spots.get(&part_index).copied() {
@@ -198,14 +217,7 @@ impl EnvironmentShell {
             }
         }
         group(&mut calls, message.running, &mut parts, cx);
-        let heard = chat
-            .written_artifacts
-            .iter()
-            .filter(|_| matches!(answer.place, AnswerPlace::Thread))
-            .filter(|(at, written)| *at == index && !carded.contains(written))
-            .map(|(_, written)| written.clone())
-            .collect::<Vec<_>>();
-        for written in heard {
+        for written in answer.recorded(&carded) {
             parts.push(Self::artifact_card(id, None, written, cx));
         }
         parts.extend(message.error.as_deref().map(|error| error_line(error, pal)));
