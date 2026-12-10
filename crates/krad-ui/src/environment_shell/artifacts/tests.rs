@@ -2,7 +2,7 @@ use super::*;
 use a2ui_core::{
     CreateSurfaceMessage, CreateSurfacePayload, MessageProcessor, StructuredError, PROTOCOL_VERSION,
 };
-use krad_domain::{ArtifactTab, EnvironmentData, EnvironmentName, ToolKind};
+use krad_domain::{ArtifactTab, CloudRunnerId, EnvironmentData, EnvironmentName, ToolKind};
 use serde_json::{json, Map};
 use std::collections::HashMap;
 
@@ -54,31 +54,107 @@ fn reads_failures_and_other_tools_show_no_card() {
 #[test]
 fn the_sync_adopts_tabs_without_state_and_drops_state_without_a_node() {
     let name = EnvironmentName::new("main".to_owned());
+    let place = ChatPlace::here(&name);
     let mut data = EnvironmentData::empty(name.clone());
     let tab = ArtifactTab {
         chat: TerminalId(2),
         artifact: ArtifactId::new("art_4".to_owned()),
     };
     let id = data.open_artifact_tab(None, tab.clone(), "Q3 report");
-    let key = ArtifactKey::new(&name, id);
+    let key = ArtifactKey::new(&place, id);
 
-    let fresh = plan_artifact_tabs(&name, &data.nodes, &stated([]));
+    let fresh = plan_artifact_tabs(&place, &data.nodes, &stated([]));
     assert_eq!(fresh.adopt, vec![(key.clone(), tab)]);
     assert_eq!(fresh.drop, Vec::new());
 
     let state = stated([key.clone()]);
-    let kept = plan_artifact_tabs(&name, &data.nodes, &state);
+    let kept = plan_artifact_tabs(&place, &data.nodes, &state);
     assert_eq!(kept.adopt, Vec::new());
     assert_eq!(kept.drop, Vec::new());
     assert!(kept.is_empty());
 
-    let gone = plan_artifact_tabs(&name, &[], &state);
+    let gone = plan_artifact_tabs(&place, &[], &state);
     assert_eq!(gone.adopt, Vec::new());
     assert_eq!(gone.drop, vec![key.clone()]);
 
     let elsewhere = EnvironmentName::new("other".to_owned());
-    let other = plan_artifact_tabs(&elsewhere, &[], &state);
+    let other = plan_artifact_tabs(&ChatPlace::here(&elsewhere), &[], &state);
     assert_eq!(other.drop, Vec::new());
+}
+
+#[test]
+fn the_same_chat_and_environment_in_two_runtimes_are_different_artifacts() {
+    let name = EnvironmentName::new("main".to_owned());
+    let chat = TerminalId(3);
+    let here = ArtifactKey::new(&ChatPlace::here(&name), chat);
+    let first = ArtifactKey::new(&ChatPlace::hosted(CloudRunnerId(2), name.clone()), chat);
+    let second = ArtifactKey::new(&ChatPlace::hosted(CloudRunnerId(3), name.clone()), chat);
+    assert_ne!(here, first);
+    assert_ne!(first, second);
+    assert_eq!(here.place.local(), Some(&name));
+    assert_eq!(first.place.runner(), Some(CloudRunnerId(2)));
+}
+
+#[test]
+fn a_card_on_a_hosted_chat_keeps_only_what_is_already_on_screen() {
+    let place = ChatPlace::hosted(CloudRunnerId(2), EnvironmentName::new("main".to_owned()));
+    let written = |artifact: &str, version: u64| ArtifactVersion {
+        artifact: ArtifactId::new(artifact.to_owned()),
+        version,
+    };
+    let mut shown = ShownArtifact::new(
+        &place,
+        TerminalId(3),
+        ArtifactId::new("art_4".to_owned()),
+        Some(2),
+    );
+    assert!(already_showing(&shown, &written("art_4", 2)));
+    assert!(!already_showing(&shown, &written("art_4", 3)));
+    assert!(!already_showing(&shown, &written("art_5", 2)));
+    shown.load = ArtifactLoad::Failed(String::new());
+    assert!(!already_showing(&shown, &written("art_4", 2)));
+}
+
+#[test]
+fn a_hosted_change_follows_the_artifact_only_while_it_shows_the_latest() {
+    let place = ChatPlace::hosted(CloudRunnerId(2), EnvironmentName::new("main".to_owned()));
+    let artifact = ArtifactId::new("art_4".to_owned());
+    let mut shown = ShownArtifact::new(&place, TerminalId(3), artifact.clone(), None);
+    assert!(!follows_artifact(&shown, &artifact));
+    shown.load = ArtifactLoad::Failed(String::new());
+    assert!(follows_artifact(&shown, &artifact));
+    assert!(!follows_artifact(
+        &shown,
+        &ArtifactId::new("art_5".to_owned())
+    ));
+}
+
+#[test]
+fn the_state_of_a_hosted_artifact_is_released_with_its_chat() {
+    let here = EnvironmentName::new("main".to_owned());
+    let place = ChatPlace::hosted(CloudRunnerId(2), here.clone());
+    let key = ArtifactKey::new(&place, TerminalId(3));
+    let state = stated([key.clone()]);
+    let loaded = |environment: &EnvironmentName| environment == &here;
+    assert_eq!(stale_artifacts(&state, loaded, Some(&key)), Vec::new());
+    assert_eq!(stale_artifacts(&state, loaded, None), vec![key.clone()]);
+    let other = ArtifactKey::new(&place, TerminalId(4));
+    assert_eq!(
+        stale_artifacts(&state, loaded, Some(&other)),
+        vec![key.clone()]
+    );
+}
+
+#[test]
+fn a_local_artifact_is_released_with_its_environment() {
+    let here = EnvironmentName::new("main".to_owned());
+    let key = ArtifactKey::new(&ChatPlace::here(&here), TerminalId(3));
+    let state = stated([key.clone()]);
+    assert_eq!(
+        stale_artifacts(&state, |environment| environment == &here, None),
+        Vec::new()
+    );
+    assert_eq!(stale_artifacts(&state, |_| false, None), vec![key]);
 }
 
 #[test]
@@ -175,8 +251,12 @@ fn an_action_reaches_the_chat_naming_its_artifact_version_and_context() {
 fn stated(keys: impl IntoIterator<Item = ArtifactKey>) -> HashMap<ArtifactKey, ShownArtifact> {
     keys.into_iter()
         .map(|key| {
-            let shown =
-                ShownArtifact::new(TerminalId(2), ArtifactId::new("art_4".to_owned()), None);
+            let shown = ShownArtifact::new(
+                &key.place,
+                TerminalId(2),
+                ArtifactId::new("art_4".to_owned()),
+                None,
+            );
             (key, shown)
         })
         .collect()

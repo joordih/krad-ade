@@ -1,11 +1,11 @@
 use krad_client::RuntimeClient;
 use krad_domain::{
-    AgentPreset, ChatMessage, CloudRunnerId, EnvironmentName, Prompt, RuntimeId, Speaker,
-    TerminalId,
+    AgentPreset, ArtifactId, ChatMessage, CloudRunnerId, EnvironmentName, Prompt, RuntimeId,
+    Speaker, TerminalId,
 };
 use krad_protocol::{
-    AgentRef, ChatCommand, ChatState, Command, ErrorCode, Event, EventKind, Feed, Problem,
-    ProblemScope, Seq,
+    AgentRef, ArtifactChanged, ChatCommand, ChatState, Command, ErrorCode, Event, EventKind, Feed,
+    Problem, ProblemScope, Seq,
 };
 use std::sync::Arc;
 
@@ -179,7 +179,7 @@ fn a_runner_s_chat_events_reach_the_shell_and_its_answers_reach_the_asker() {
         .any(|heard| matches!(heard, Heard::RemoteReplaced(replaced) if *replaced == runner)));
     assert!(heard.iter().any(|heard| matches!(
         heard,
-        Heard::RemoteChat { runner: from, kind } if *from == runner && **kind == opened
+        Heard::RemoteEvent { runner: from, kind } if *from == runner && **kind == opened
     )));
     let Some(client) = model.remotes.client(runner) else {
         unreachable!("a connected runner yields its client");
@@ -188,6 +188,27 @@ fn a_runner_s_chat_events_reach_the_shell_and_its_answers_reach_the_asker() {
         &client,
         &(Arc::clone(&remote) as Arc<dyn RuntimeClient>)
     ));
+}
+
+#[test]
+fn a_runner_s_artifact_change_reaches_the_shell() {
+    let runner = CloudRunnerId(RUNNER);
+    let mut model = ViewModel::default();
+    let connection = connected(&mut model, RecordedClient::new(Vec::new()));
+    model.fold_remote(runner, connection, Feed::Snapshot(runner_snapshot()));
+    let changed = ArtifactChanged {
+        artifact: ArtifactId::new("art_4".to_owned()),
+        version: 3,
+        title: "Q3 report".to_owned(),
+        chat: Some(chat()),
+    };
+    let artifact_event = EventKind::ArtifactChanged(changed.clone());
+    model.fold_remote(runner, connection, event(12, artifact_event.clone()));
+    let heard = model.take_news().heard;
+    assert!(heard.iter().any(|heard| matches!(
+        heard,
+        Heard::RemoteEvent { runner: from, kind } if *from == runner && **kind == artifact_event
+    )));
 }
 
 #[test]

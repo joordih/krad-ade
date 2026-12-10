@@ -88,7 +88,7 @@ pub(in crate::environment_shell) enum Heard {
         runner: CloudRunnerId,
         failure: HostedFailure,
     },
-    RemoteChat {
+    RemoteEvent {
         runner: CloudRunnerId,
         kind: Box<EventKind>,
     },

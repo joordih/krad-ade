@@ -1,13 +1,16 @@
 use gpui_kit::{div, px, rgb, AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled};
+use krad_domain::TerminalId;
 
+use super::super::super::artifacts::{ArtifactKey, CLOSE_LABEL};
+use super::super::super::surface::{ChatPlace, ChatView};
 use super::super::super::EnvironmentShell;
 use super::HostedChatKey;
 use crate::components::{card, Button, ButtonVariant};
 use crate::theme::{palette, SPACE_2, SPACE_3, TEXT_XS};
 
 const HEADER_H: f32 = 36.0;
+const ARTIFACT_W: f32 = 460.0;
 const CLOSE_ID: &str = "hosted-chat-close";
-const CLOSE_LABEL: &str = "Close";
 const GONE: &str = "This cloud chat is no longer on the runner";
 const ON_RUNNER: &str = "on";
 
@@ -32,7 +35,7 @@ impl EnvironmentShell {
                         .child(GONE)
                         .into_any_element()
                 },
-                |chat| self.surface_chat_body(id, chat, cx),
+                |chat| self.hosted_chat_body(&place, id, chat, cx),
             );
         Some(
             card(pal, cx)
@@ -43,6 +46,47 @@ impl EnvironmentShell {
                 .child(div().flex().flex_col().flex_1().min_h_0().child(body))
                 .into_any_element(),
         )
+    }
+
+    fn hosted_chat_body(
+        &self,
+        place: &ChatPlace,
+        id: TerminalId,
+        chat: &ChatView,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let chat_body = self.surface_chat_body(id, chat, cx);
+        let artifact = ArtifactKey::new(place, id);
+        if !self.artifacts.shown.contains_key(&artifact) {
+            return chat_body;
+        }
+        let pal = palette(cx);
+        div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .child(chat_body),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .w(px(ARTIFACT_W))
+                    .min_h_0()
+                    .border_l_1()
+                    .border_color(pal.divider)
+                    .child(self.hosted_artifact_body(&artifact, cx)),
+            )
+            .into_any_element()
     }
 
     fn hosted_header(&self, key: &HostedChatKey, cx: &mut Context<Self>) -> AnyElement {

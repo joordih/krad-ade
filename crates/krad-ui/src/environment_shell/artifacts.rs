@@ -1,7 +1,10 @@
 mod card;
+mod hosted;
 mod loader;
 mod tab;
 mod viewer;
+
+pub(in crate::environment_shell) use tab::CLOSE_LABEL;
 
 use a2ui_core::{ActionPayload, DeleteSurfacePayload, PROTOCOL_VERSION};
 use a2ui_gpui::{A2uiRuntime, SurfaceView};
@@ -15,6 +18,8 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
+
+use super::surface::ChatPlace;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ArtifactVersion {
@@ -39,20 +44,21 @@ pub(super) enum ArtifactLoad {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ArtifactKey {
-    environment: EnvironmentName,
+    place: ChatPlace,
     terminal: TerminalId,
 }
 
 impl ArtifactKey {
-    fn new(environment: &EnvironmentName, terminal: TerminalId) -> Self {
+    pub(in crate::environment_shell) fn new(place: &ChatPlace, terminal: TerminalId) -> Self {
         Self {
-            environment: environment.clone(),
+            place: place.clone(),
             terminal,
         }
     }
 }
 
 pub(super) struct ShownArtifact {
+    place: ChatPlace,
     chat: TerminalId,
     artifact: ArtifactId,
     asked: Option<u64>,
@@ -62,8 +68,9 @@ pub(super) struct ShownArtifact {
 }
 
 impl ShownArtifact {
-    fn new(chat: TerminalId, artifact: ArtifactId, asked: Option<u64>) -> Self {
+    fn new(place: &ChatPlace, chat: TerminalId, artifact: ArtifactId, asked: Option<u64>) -> Self {
         Self {
+            place: place.clone(),
             chat,
             artifact,
             asked,
@@ -88,7 +95,7 @@ impl ArtifactTabChanges {
 
 #[derive(Default)]
 pub(super) struct ArtifactViewer {
-    shown: HashMap<ArtifactKey, ShownArtifact>,
+    pub(in crate::environment_shell) shown: HashMap<ArtifactKey, ShownArtifact>,
     allowed_hosts: loader::AllowedHosts,
 }
 
@@ -112,6 +119,29 @@ fn display_version(load: &ArtifactLoad, asked: Option<u64>) -> Option<u64> {
 
 fn shows_version(load: &ArtifactLoad, asked: Option<u64>, version: u64) -> bool {
     display_version(load, asked) == Some(version)
+}
+
+fn already_showing(shown: &ShownArtifact, written: &ArtifactVersion) -> bool {
+    shown.artifact == written.artifact && shows_version(&shown.load, shown.asked, written.version)
+}
+
+fn follows_artifact(shown: &ShownArtifact, artifact: &ArtifactId) -> bool {
+    shown.artifact == *artifact && wants_the_newest(&shown.load)
+}
+
+fn stale_artifacts(
+    stated: &HashMap<ArtifactKey, ShownArtifact>,
+    loaded: impl Fn(&EnvironmentName) -> bool,
+    shown_hosted: Option<&ArtifactKey>,
+) -> Vec<ArtifactKey> {
+    stated
+        .keys()
+        .filter(|key| match key.place.local() {
+            Some(environment) => !loaded(environment),
+            None => shown_hosted != Some(*key),
+        })
+        .cloned()
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -152,7 +182,7 @@ fn retitles(node_title: &str, artifact_title: &str) -> bool {
 }
 
 fn plan_artifact_tabs(
-    environment: &EnvironmentName,
+    place: &ChatPlace,
     nodes: &[TerminalNode],
     stated: &HashMap<ArtifactKey, ShownArtifact>,
 ) -> ArtifactTabChanges {
@@ -162,22 +192,19 @@ fn plan_artifact_tabs(
         let Some(tab) = &node.artifact else {
             continue;
         };
-        let key = ArtifactKey::new(environment, node.id);
+        let key = ArtifactKey::new(place, node.id);
         if stated.contains_key(&key) {
             kept += 1;
         } else {
             changes.adopt.push((key, tab.clone()));
         }
     }
-    let stated_here = stated
-        .keys()
-        .filter(|key| key.environment == *environment)
-        .count();
+    let stated_here = stated.keys().filter(|key| key.place == *place).count();
     if kept < stated_here {
         changes.drop = stated
             .keys()
             .filter(|key| {
-                key.environment == *environment
+                key.place == *place
                     && !nodes
                         .iter()
                         .any(|node| node.id == key.terminal && node.artifact.is_some())
