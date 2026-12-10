@@ -1,15 +1,15 @@
 use a2ui_core::CreateSurfaceMessage;
 use a2ui_gpui::{A2uiRuntime, SurfaceEvent, SurfaceView};
-use gpui_kit::{AppContext as _, Context, Entity};
-use krad_domain::{ArtifactTab, NodeEdit, Prompt, TerminalId};
+use gpui_kit::{AppContext as _, Context, Entity, SharedString};
+use krad_domain::{ArtifactTab, NodeEdit, NodeField, Prompt, TerminalId};
 use krad_protocol::{Answer, ArtifactChanged, ArtifactCommand, ArtifactShown, Command};
 
 use super::super::surface::ChatPlace;
 use super::super::EnvironmentShell;
 use super::loader::InlineOnly;
 use super::{
-    action_prompt, delete_surface_messages, plan_artifact_tabs, shows_version, wants_the_newest,
-    ArtifactKey, ArtifactLoad, ArtifactVersion, ReadyArtifact, ShownArtifact,
+    action_prompt, delete_surface_messages, plan_artifact_tabs, retitles, shows_version,
+    wants_the_newest, ArtifactKey, ArtifactLoad, ArtifactVersion, ReadyArtifact, ShownArtifact,
 };
 
 const NO_RENDERER: &str = "The artifact renderer could not start";
@@ -204,7 +204,11 @@ impl EnvironmentShell {
                     return;
                 }
                 let load = match answer {
-                    Ok(Answer::Artifact(shown)) => shell.paint_artifact(guard.clone(), *shown, cx),
+                    Ok(Answer::Artifact(shown)) => {
+                        let shown = *shown;
+                        shell.retitle_artifact_tab(&guard, &shown.title, cx);
+                        shell.paint_artifact(guard.clone(), shown, cx)
+                    }
                     Ok(Answer::Failed { message, .. }) => ArtifactLoad::Failed(message),
                     Ok(_) | Err(_) => ArtifactLoad::Failed(UNREAD.to_owned()),
                 };
@@ -216,6 +220,26 @@ impl EnvironmentShell {
             .unwrap_or_default();
         })
         .detach();
+    }
+
+    fn retitle_artifact_tab(&mut self, key: &ArtifactKey, title: &str, cx: &mut Context<Self>) {
+        let Some(node_title) = self
+            .envs
+            .get(&key.environment)
+            .and_then(|live| live.data.nodes.iter().find(|node| node.id == key.terminal))
+            .map(|node| node.title.clone())
+        else {
+            return;
+        };
+        if !retitles(&node_title, title) {
+            return;
+        }
+        self.set_node(
+            &key.environment,
+            key.terminal,
+            NodeField::Title(title.to_owned()),
+            cx,
+        );
     }
 
     fn paint_artifact(
@@ -256,6 +280,8 @@ impl EnvironmentShell {
             shell.send_prompt(&place, chat, Prompt::new(&text, Vec::new()));
         });
         ArtifactLoad::Ready(ReadyArtifact {
+            title: SharedString::from(read.title),
+            description: read.description.map(SharedString::from),
             version,
             versions: read.versions,
             surface,

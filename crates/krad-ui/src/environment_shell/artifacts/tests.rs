@@ -82,6 +82,13 @@ fn the_sync_adopts_tabs_without_state_and_drops_state_without_a_node() {
 }
 
 #[test]
+fn a_read_retitles_the_tab_only_when_its_title_is_new_and_not_empty() {
+    assert!(retitles("rom_review", "Hola"));
+    assert!(!retitles("Hola", "Hola"));
+    assert!(!retitles("rom_review", ""));
+}
+
+#[test]
 fn only_a_tab_that_shows_the_latest_version_follows_a_new_one() {
     assert!(shows_the_latest(&[1, 3, 2], 3));
     assert!(!shows_the_latest(&[1, 3, 2], 1));

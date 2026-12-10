@@ -5,7 +5,7 @@ mod viewer;
 
 use a2ui_core::{ActionPayload, DeleteSurfacePayload, PROTOCOL_VERSION};
 use a2ui_gpui::{A2uiRuntime, SurfaceView};
-use gpui_kit::{Entity, Subscription};
+use gpui_kit::{Entity, SharedString, Subscription};
 use krad_domain::agents_api::{writes_artifacts, ArtifactWriteResult};
 use krad_domain::{
     ArtifactId, ArtifactTab, EnvironmentName, ShownOutput, TerminalId, TerminalNode, ToolCall,
@@ -21,6 +21,8 @@ pub(super) struct ArtifactVersion {
 }
 
 pub(super) struct ReadyArtifact {
+    title: SharedString,
+    description: Option<SharedString>,
     version: u64,
     versions: Vec<u64>,
     surface: Entity<SurfaceView>,
@@ -128,6 +130,10 @@ fn wants_the_newest(load: &ArtifactLoad) -> bool {
 
 fn shows_the_latest(versions: &[u64], version: u64) -> bool {
     versions.iter().max() == Some(&version)
+}
+
+fn retitles(node_title: &str, artifact_title: &str) -> bool {
+    !artifact_title.is_empty() && artifact_title != node_title
 }
 
 fn plan_artifact_tabs(
