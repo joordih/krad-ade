@@ -7,10 +7,13 @@ use krad_agents::{
 };
 use krad_chat::new_session_id;
 use krad_domain::{
-    AgentPreset, EnvironmentData, EnvironmentEdit, EnvironmentName, NodeKind, RuntimeState,
-    SessionEdit, SessionLead, Settings, Speaker, TerminalId, WhenWorking,
+    AcpWanted, AgentPreset, EnvironmentData, EnvironmentEdit, EnvironmentName, LiveSession,
+    NodeKind, PermissionMode, RuntimeState, SessionEdit, SessionLead, Settings, Speaker,
+    TerminalId, WhenWorking,
 };
-use krad_protocol::{AgentRef, ChatLaunch, Command, EventKind, Feed, Reply, Scope};
+use krad_protocol::{
+    AgentRef, ChatCommand, ChatLaunch, ChatOpen, Command, EventKind, Feed, Reply, Scope,
+};
 use krad_runtime::{
     BusSetup, EnvironmentsSetup, EventReceiver, Runtime, RuntimeHandle, RuntimeSetup, SettingsSetup,
 };
@@ -313,6 +316,91 @@ fn a_lead_waits_reads_its_finished_worker_lists_it_closed_and_reopens_it() -> Te
         .worker(worker)
         .ok_or("the lead forgot its worker")?;
     assert!(record.session.is_some());
+    Ok(())
+}
+
+fn open_lead_chat(runtime: &RuntimeHandle) -> TestResult {
+    let open = Command::Chat(ChatCommand::Open {
+        chat: AgentRef {
+            environment: EnvironmentName::new(ENVIRONMENT.to_owned()),
+            terminal: LEAD,
+        },
+        start: Box::new(ChatOpen {
+            harness: AgentPreset::ClaudeCode,
+            model: None,
+            effort: None,
+            permission_mode: Some(PermissionMode::Auto),
+            mcp_servers: None,
+            acp: AcpWanted::default(),
+            session: LiveSession::Start(new_session_id()),
+            messages: Vec::new(),
+            notices: Vec::new(),
+        }),
+    });
+    assert_eq!(
+        block_on(runtime.send(runtime.next_request(), open))?,
+        Reply::Accepted
+    );
+    Ok(())
+}
+
+fn chat_permission_mode(
+    runtime: &RuntimeHandle,
+    chat: &AgentRef,
+) -> Result<Option<PermissionMode>, Box<dyn Error>> {
+    Ok(block_on(runtime.snapshot(Scope::Runtime))?
+        .chats
+        .into_iter()
+        .find(|summary| summary.tail.chat == *chat)
+        .and_then(|summary| summary.state.permission_mode))
+}
+
+#[test]
+fn a_reopened_worker_starts_in_the_mode_its_lead_chat_has() -> TestResult {
+    let folder =
+        Folder(std::env::temp_dir().join(format!("krad-lead-{}", new_session_id().as_str())));
+    std::fs::create_dir_all(&folder.0)?;
+    let runtime = led_runtime(&folder)?;
+    open_lead_chat(&runtime)?;
+    let worker = spawned(&runtime)?;
+    let chat = AgentRef {
+        environment: EnvironmentName::new(ENVIRONMENT.to_owned()),
+        terminal: worker,
+    };
+    assert_eq!(
+        chat_permission_mode(&runtime, &chat)?,
+        Some(PermissionMode::Auto)
+    );
+    let waited = answered(call_from(
+        &runtime,
+        LEAD,
+        Request::Wait {
+            target: worker.0,
+            timeout_secs: 10,
+        },
+    )?)?;
+    assert!(matches!(waited, Response::Settled { .. }), "{waited:?}");
+    answered(call_from(
+        &runtime,
+        LEAD,
+        Request::Read {
+            target: worker.0,
+            lines: 20,
+        },
+    )?)?;
+    let sent = answered(call_from(
+        &runtime,
+        LEAD,
+        Request::Send {
+            to: worker.0,
+            body: "Now add a test".to_owned(),
+        },
+    )?)?;
+    assert_eq!(sent, Response::Submitted { terminal: worker.0 });
+    assert_eq!(
+        chat_permission_mode(&runtime, &chat)?,
+        Some(PermissionMode::Auto)
+    );
     Ok(())
 }
 

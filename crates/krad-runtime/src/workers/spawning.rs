@@ -52,6 +52,11 @@ fn refused(code: ErrorCode, message: impl Into<String>) -> Response {
     Response::error(code, message)
 }
 
+#[must_use]
+pub(crate) fn lead_terminal(data: &EnvironmentData, lead: SessionId) -> Option<TerminalId> {
+    data.lead(lead).and_then(|led| led.terminal)
+}
+
 fn lead_plan(data: &EnvironmentData, lead: SessionId, task: &str) -> Result<SpawnPlan, Response> {
     let session = data
         .session(lead)
@@ -68,7 +73,7 @@ fn lead_plan(data: &EnvironmentData, lead: SessionId, task: &str) -> Result<Spaw
             task: task.to_owned(),
         },
         brief: chat_worker_brief(task),
-        mode_of: session.lead.as_ref().and_then(|led| led.terminal),
+        mode_of: lead_terminal(data, lead),
         cloud: session.cloud.clone(),
     })
 }
