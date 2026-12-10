@@ -8,11 +8,13 @@ use a2ui_gpui::{A2uiRuntime, SurfaceView};
 use gpui_kit::{Entity, SharedString, Subscription};
 use krad_domain::agents_api::{writes_artifacts, ArtifactWriteResult};
 use krad_domain::{
-    ArtifactId, ArtifactTab, EnvironmentName, ShownOutput, TerminalId, TerminalNode, ToolCall,
+    ArtifactId, ArtifactTab, EnvironmentName, ImageHost, ShownOutput, TerminalId, TerminalNode,
+    ToolCall,
 };
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ArtifactVersion {
@@ -55,6 +57,7 @@ pub(super) struct ShownArtifact {
     artifact: ArtifactId,
     asked: Option<u64>,
     runtime: Option<Entity<A2uiRuntime>>,
+    loader: Option<Arc<loader::ArtifactLoader>>,
     load: ArtifactLoad,
 }
 
@@ -65,6 +68,7 @@ impl ShownArtifact {
             artifact,
             asked,
             runtime: None,
+            loader: None,
             load: ArtifactLoad::Reading,
         }
     }
@@ -85,6 +89,17 @@ impl ArtifactTabChanges {
 #[derive(Default)]
 pub(super) struct ArtifactViewer {
     shown: HashMap<ArtifactKey, ShownArtifact>,
+    allowed_hosts: loader::AllowedHosts,
+}
+
+impl ArtifactViewer {
+    pub(super) fn allowed_hosts(&self) -> loader::AllowedHosts {
+        Arc::clone(&self.allowed_hosts)
+    }
+
+    pub(super) fn sync_hosts(&mut self, hosts: &[ImageHost]) {
+        loader::allow(&self.allowed_hosts, hosts);
+    }
 }
 
 fn display_version(load: &ArtifactLoad, asked: Option<u64>) -> Option<u64> {

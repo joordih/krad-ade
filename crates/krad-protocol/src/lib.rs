@@ -47,7 +47,7 @@ mod variants;
 pub use agents::{AgentAct, AgentCommand};
 pub use answers::{AcpPackageShown, Answer, FoundMentions, WorktreeChecked};
 pub use app_events::{EventsCommand, WebhookTest};
-pub use artifacts::{ArtifactChanged, ArtifactCommand, ArtifactId, ArtifactShown};
+pub use artifacts::{ArtifactChanged, ArtifactCommand, ArtifactId, ArtifactImage, ArtifactShown};
 pub use attention::{AttentionCommand, AttentionNotice, AttentionSnapshot, AttentionWaiting};
 pub use bus::{
     AgentRef, AskId, AskRequest, AskSettlement, BusCommand, BusSnapshot, DelegatedRequest,

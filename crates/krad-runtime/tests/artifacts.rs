@@ -108,12 +108,20 @@ fn started(scratch: &Scratch, artifacts: Artifacts) -> Result<RuntimeHandle, Box
 }
 
 fn started_with(scratch: &Scratch, settings: Settings) -> Result<RuntimeHandle, Box<dyn Error>> {
+    started_in(scratch, settings, chat_environment()?)
+}
+
+fn started_in(
+    scratch: &Scratch,
+    settings: Settings,
+    environment: EnvironmentData,
+) -> Result<RuntimeHandle, Box<dyn Error>> {
     Ok(Runtime::start(RuntimeSetup {
         bus: Some(BusSetup::default()),
         artifacts: Some(ArtifactFiles::new(&scratch.0)),
         environments: EnvironmentsSetup {
             state: RuntimeState {
-                environments: vec![chat_environment()?],
+                environments: vec![environment],
                 ..RuntimeState::default()
             },
             file: None,
@@ -124,6 +132,19 @@ fn started_with(scratch: &Scratch, settings: Settings) -> Result<RuntimeHandle, 
         },
         ..RuntimeSetup::default()
     })?)
+}
+
+fn grouped_environment(root: &Path) -> Result<EnvironmentData, Box<dyn Error>> {
+    let mut data = chat_environment()?;
+    let group = data.add_group(root.to_path_buf(), None);
+    if let Some(node) = data
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == TerminalId(CALLER))
+    {
+        node.group = Some(group);
+    }
+    Ok(data)
 }
 
 struct NoBuffers;
@@ -316,6 +337,7 @@ fn an_agent_s_artifact_is_kept_announced_and_read_back() -> TestResult {
     let read = Command::Artifact(ArtifactCommand::Read {
         artifact: ArtifactId::new("art_1".to_owned()),
         version: None,
+        chat: Some(chat()),
     });
     let (reply, shown) = runtime.send_asking(runtime.next_request(), read);
     assert_eq!(block_on(reply)?, Reply::Accepted);
@@ -379,6 +401,72 @@ fn an_invalid_artifact_is_refused_to_the_agent_with_its_errors() -> TestResult {
     };
     assert_eq!(answer.outcome, ArtifactToolOutcome::Failed);
     assert!(answer.text.contains("\"ok\":false"));
+    Ok(())
+}
+
+fn illustrated_report() -> Request {
+    Request::Artifact {
+        name: "create_artifact".to_owned(),
+        arguments: json!({
+            "title": "Illustrated",
+            "messages": [{
+                "version": "1.0",
+                "createSurface": {
+                    "surfaceId": "illustrated",
+                    "catalogId": CATALOG,
+                    "components": [
+                        { "id": "root", "component": "Column", "children": ["good", "escape", "big"] },
+                        { "id": "good", "component": "Image", "url": "logo.png" },
+                        { "id": "escape", "component": "Image", "url": "../secret.png" },
+                        { "id": "big", "component": "Image", "url": "big.png" }
+                    ]
+                }
+            }]
+        }),
+    }
+}
+
+#[test]
+fn an_artifact_read_carries_the_group_images_it_references_and_skips_escapes_and_oversize(
+) -> TestResult {
+    let scratch = Scratch::new("group-images");
+    let root = scratch.0.clone();
+    std::fs::create_dir_all(&root)?;
+    let logo = b"a small png";
+    std::fs::write(root.join("logo.png"), logo)?;
+    std::fs::write(root.join("big.png"), vec![0_u8; 1024 * 1024 + 1])?;
+    let secret = std::env::temp_dir().join(format!(
+        "krad-runtime-artifact-secret-{}-{}.png",
+        std::process::id(),
+        "artifacts"
+    ));
+    std::fs::write(&secret, b"a secret")?;
+    let runtime = started_in(
+        &scratch,
+        Settings {
+            artifacts: Artifacts::On,
+            ..Settings::default()
+        },
+        grouped_environment(&root)?,
+    )?;
+    let Response::Artifact(answer) = ask(&runtime, illustrated_report())? else {
+        return Err("the bus did not answer as an artifact".into());
+    };
+    assert_eq!(answer.outcome, ArtifactToolOutcome::Done);
+    let read = Command::Artifact(ArtifactCommand::Read {
+        artifact: ArtifactId::new("art_1".to_owned()),
+        version: None,
+        chat: Some(chat()),
+    });
+    let (reply, shown) = runtime.send_asking(runtime.next_request(), read);
+    assert_eq!(block_on(reply)?, Reply::Accepted);
+    let Answer::Artifact(shown) = block_on(shown)? else {
+        return Err("the read did not answer as an artifact".into());
+    };
+    assert_eq!(shown.images.len(), 1);
+    assert_eq!(shown.images[0].path, "logo.png");
+    assert_eq!(shown.images[0].bytes, logo);
+    std::fs::remove_file(&secret)?;
     Ok(())
 }
 

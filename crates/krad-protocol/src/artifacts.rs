@@ -13,10 +13,19 @@ pub enum ArtifactCommand {
         artifact: ArtifactId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         version: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chat: Option<AgentRef>,
     },
     #[cfg_attr(feature = "ts", ts(skip))]
     #[serde(other)]
     Unknown,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ArtifactImage {
+    pub path: String,
+    pub bytes: Vec<u8>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -28,6 +37,8 @@ pub struct ArtifactShown {
     pub description: Option<String>,
     pub version: u64,
     pub versions: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<ArtifactImage>,
     pub snapshot: Value,
 }
 

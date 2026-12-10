@@ -13,6 +13,10 @@ use serde_json::Value;
 use std::fmt;
 use std::sync::Arc;
 
+mod images;
+
+pub(crate) use images::GroupImages;
+
 const NO_ARTIFACT: &str = "No artifact with that id and version";
 const NAME_FIELD: &str = "name";
 const DESCRIPTION_FIELD: &str = "description";
@@ -162,6 +166,7 @@ pub(crate) fn shown(
     store: &dyn ArtifactStore,
     artifact: &ArtifactId,
     version: Option<u64>,
+    group: Option<&GroupImages>,
 ) -> Answer {
     let missing = || Answer::Failed {
         code: ErrorCode::NotFound,
@@ -193,12 +198,14 @@ pub(crate) fn shown(
             }
         }
     };
+    let images = group.map_or_else(Vec::new, |group| group.referenced(&entry.snapshot));
     Answer::Artifact(Box::new(ArtifactShown {
         artifact: artifact.clone(),
         title: entry.title,
         description: entry.description,
         version: entry.version,
         versions,
+        images,
         snapshot,
     }))
 }

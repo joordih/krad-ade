@@ -1,6 +1,7 @@
 use crate::acp::AcpSettings;
 use crate::agent::AgentPreset;
 use crate::archive::ArchiveRetention;
+use crate::artifacts::{lenient_image_hosts, ImageHost};
 use crate::attention::AttentionSettings;
 use crate::backdrop_image::BackdropImage;
 use crate::beta::BetaSettings;
@@ -252,6 +253,12 @@ pub struct Settings {
     pub extension_tools: ExtensionTools,
     #[serde(default, skip_serializing_if = "Artifacts::is_off")]
     pub artifacts: Artifacts,
+    #[serde(
+        default,
+        deserialize_with = "lenient_image_hosts",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub artifact_image_hosts: Vec<ImageHost>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub themes: Option<ThemeSelection>,
     #[serde(default, skip_serializing_if = "EnvironmentThemes::is_empty")]
@@ -775,6 +782,42 @@ mod tests {
                 hue: Some(Hue::Blue),
                 opacity: Some(TintOpacity::new(TintOpacity::MAX)),
             }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn allowed_image_hosts_are_empty_until_added_and_survive_a_restart() -> serde_json::Result<()> {
+        let plain = Settings::default();
+        assert_eq!(plain.artifact_image_hosts, vec![]);
+        assert!(!serde_json::to_string(&plain)?.contains("artifact_image_hosts"));
+        let read: Settings = serde_json::from_str(
+            r#"{"artifact_image_hosts":["cdn.example.com","images.example.com"]}"#,
+        )?;
+        assert_eq!(
+            read.artifact_image_hosts
+                .iter()
+                .map(ImageHost::as_str)
+                .collect::<Vec<_>>(),
+            vec!["cdn.example.com", "images.example.com"]
+        );
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&read)?)?;
+        assert_eq!(back, read);
+        assert!(serde_json::to_string(&read)?.contains("artifact_image_hosts"));
+        Ok(())
+    }
+
+    #[test]
+    fn stored_image_hosts_drop_invalid_and_repeated_names() -> serde_json::Result<()> {
+        let read: Settings = serde_json::from_str(
+            r#"{"artifact_image_hosts":["cdn.example.com","https://evil.example","cdn.example.com","CDN.example.com"]}"#,
+        )?;
+        assert_eq!(
+            read.artifact_image_hosts
+                .iter()
+                .map(ImageHost::as_str)
+                .collect::<Vec<_>>(),
+            vec!["cdn.example.com"]
         );
         Ok(())
     }

@@ -114,14 +114,15 @@ fn an_artifact_is_shown_at_its_latest_or_asked_version_with_every_version() -> T
     assert!(outcome.is_ok());
     let artifact = ArtifactId::new("art_1".to_owned());
     assert!(matches!(
-        shown(store.as_ref(), &artifact, None),
+        shown(store.as_ref(), &artifact, None, None),
         Answer::Artifact(latest)
             if latest.version == 1
                 && latest.versions == vec![1]
+                && latest.images.is_empty()
                 && latest.snapshot["createSurface"]["surfaceId"] == json!("art_1")
     ));
     assert!(matches!(
-        shown(store.as_ref(), &artifact, Some(9)),
+        shown(store.as_ref(), &artifact, Some(9), None),
         Answer::Failed {
             code: ErrorCode::NotFound,
             ..

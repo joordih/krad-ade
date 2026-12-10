@@ -1,12 +1,13 @@
-use a2ui_core::CreateSurfaceMessage;
+use a2ui_core::{CreateSurfaceMessage, ResourceLoader};
 use a2ui_gpui::{A2uiRuntime, SurfaceEvent, SurfaceView};
 use gpui_kit::{AppContext as _, Context, Entity, SharedString};
 use krad_domain::{ArtifactTab, NodeEdit, NodeField, Prompt, TerminalId};
-use krad_protocol::{Answer, ArtifactChanged, ArtifactCommand, ArtifactShown, Command};
+use krad_protocol::{AgentRef, Answer, ArtifactChanged, ArtifactCommand, ArtifactShown, Command};
+use std::sync::Arc;
 
 use super::super::surface::ChatPlace;
 use super::super::EnvironmentShell;
-use super::loader::InlineOnly;
+use super::loader::{AllowedHosts, ArtifactLoader};
 use super::{
     action_prompt, delete_surface_messages, plan_artifact_tabs, retitles, shows_version,
     wants_the_newest, ArtifactKey, ArtifactLoad, ArtifactVersion, ReadyArtifact, ShownArtifact,
@@ -17,14 +18,18 @@ const UNREAD: &str = "The artifact could not be read";
 const NOT_A_SURFACE: &str = "The artifact is not a surface this app can show";
 const RESET_FAILED: &str = "The artifact renderer could not be reset";
 
-fn new_runtime(cx: &mut Context<EnvironmentShell>) -> Option<Entity<A2uiRuntime>> {
-    let loader = InlineOnly::shared()
+fn new_runtime(
+    cx: &mut Context<EnvironmentShell>,
+    allowed: AllowedHosts,
+) -> Option<(Entity<A2uiRuntime>, Arc<ArtifactLoader>)> {
+    let loader = ArtifactLoader::new(allowed)
         .inspect_err(|error| tracing::warn!(%error, "the artifact loader did not start"))
         .ok()?;
-    let runtime = A2uiRuntime::with_default_catalogs(loader)
-        .inspect_err(|error| tracing::warn!(%error, "the artifact renderer did not start"))
-        .ok()?;
-    Some(cx.new(|_| runtime))
+    let runtime =
+        A2uiRuntime::with_default_catalogs(Arc::clone(&loader) as Arc<dyn ResourceLoader>)
+            .inspect_err(|error| tracing::warn!(%error, "the artifact renderer did not start"))
+            .ok()?;
+    Some((cx.new(|_| runtime), loader))
 }
 
 fn clear_surfaces(runtime: &mut A2uiRuntime, cx: &mut Context<A2uiRuntime>) -> bool {
@@ -39,14 +44,18 @@ impl EnvironmentShell {
         &mut self,
         key: &ArtifactKey,
         cx: &mut Context<Self>,
-    ) -> Option<Entity<A2uiRuntime>> {
-        if let Some(runtime) = self.artifacts.shown.get(key)?.runtime.clone() {
-            return Some(runtime);
+    ) -> Option<(Entity<A2uiRuntime>, Arc<ArtifactLoader>)> {
+        if let Some(shown) = self.artifacts.shown.get(key) {
+            if let (Some(runtime), Some(loader)) = (shown.runtime.clone(), shown.loader.clone()) {
+                return Some((runtime, loader));
+            }
         }
-        let runtime = new_runtime(cx)?;
+        let allowed = self.artifacts.allowed_hosts();
+        let (runtime, loader) = new_runtime(cx, allowed)?;
         let shown = self.artifacts.shown.get_mut(key)?;
         shown.runtime = Some(runtime.clone());
-        Some(runtime)
+        shown.loader = Some(Arc::clone(&loader));
+        Some((runtime, loader))
     }
 
     pub(in crate::environment_shell) fn open_artifact(
@@ -177,17 +186,21 @@ impl EnvironmentShell {
     }
 
     fn spawn_artifact_read(&self, key: &ArtifactKey, cx: &mut Context<Self>) {
-        let Some((artifact, asked)) = self
+        let Some((artifact, asked, chat)) = self
             .artifacts
             .shown
             .get(key)
-            .map(|shown| (shown.artifact.clone(), shown.asked))
+            .map(|shown| (shown.artifact.clone(), shown.asked, shown.chat))
         else {
             return;
         };
         let read = Command::Artifact(ArtifactCommand::Read {
             artifact: artifact.clone(),
             version: asked,
+            chat: Some(AgentRef {
+                environment: key.environment.clone(),
+                terminal: chat,
+            }),
         });
         let place = ChatPlace::here(&key.environment);
         let answer = self.ask_at(&place, read, cx);
@@ -248,16 +261,26 @@ impl EnvironmentShell {
         read: ArtifactShown,
         cx: &mut Context<Self>,
     ) -> ArtifactLoad {
-        let Some(runtime) = self.tab_runtime(&key, cx) else {
+        let ArtifactShown {
+            artifact,
+            title,
+            description,
+            version,
+            versions,
+            images,
+            snapshot,
+        } = read;
+        let Some((runtime, loader)) = self.tab_runtime(&key, cx) else {
             return ArtifactLoad::Failed(NO_RENDERER.to_owned());
         };
-        let Ok(snapshot) = serde_json::from_value::<CreateSurfaceMessage>(read.snapshot) else {
+        let Ok(snapshot) = serde_json::from_value::<CreateSurfaceMessage>(snapshot) else {
             return ArtifactLoad::Failed(NOT_A_SURFACE.to_owned());
         };
         let surface_id = snapshot.create_surface.surface_id.clone();
         if !runtime.update(cx, clear_surfaces) {
             return ArtifactLoad::Failed(RESET_FAILED.to_owned());
         }
+        loader.hold(images);
         let restored = runtime.update(cx, |runtime, cx| runtime.restore_snapshot(&snapshot, cx));
         if let Err(errors) = restored {
             let message = errors
@@ -266,8 +289,6 @@ impl EnvironmentShell {
             return ArtifactLoad::Failed(message);
         }
         let surface = cx.new(|cx| SurfaceView::new(runtime, surface_id, cx));
-        let version = read.version;
-        let artifact = read.artifact.clone();
         let actions = cx.subscribe(&surface, move |shell, _, event, _| {
             let SurfaceEvent::Action(action) = event else {
                 return;
@@ -280,10 +301,10 @@ impl EnvironmentShell {
             shell.send_prompt(&place, chat, Prompt::new(&text, Vec::new()));
         });
         ArtifactLoad::Ready(ReadyArtifact {
-            title: SharedString::from(read.title),
-            description: read.description.map(SharedString::from),
+            title: SharedString::from(title),
+            description: description.map(SharedString::from),
             version,
-            versions: read.versions,
+            versions,
             surface,
             _actions: actions,
         })

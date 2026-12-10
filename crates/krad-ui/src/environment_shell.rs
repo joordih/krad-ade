@@ -260,6 +260,8 @@ impl EnvironmentShell {
         runtime: InProcess,
         web_access: Option<Arc<dyn WebAccessHost>>,
     ) -> Self {
+        let mut artifacts = artifacts::ArtifactViewer::default();
+        artifacts.sync_hosts(&settings.artifact_image_hosts);
         Self {
             focus: cx.focus_handle(),
             file_tree_focus: cx.focus_handle(),
@@ -307,7 +309,7 @@ impl EnvironmentShell {
             git_requests: git_actions::GitRequests::default(),
             pending_discard: None,
             session_changes: session_changes::SessionChangesUi::default(),
-            artifacts: artifacts::ArtifactViewer::default(),
+            artifacts,
             gestures: gestures::Gestures::default(),
             history: side_panel::CommitHistory::default(),
             activity_log: activity::ActivityLog::default(),

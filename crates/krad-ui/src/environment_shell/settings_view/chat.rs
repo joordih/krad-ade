@@ -1,13 +1,18 @@
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    div, px, AnyElement, Context, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
+    div, px, AnyElement, AppContext as _, Context, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, Window,
 };
 use krad_domain::{
-    ArchiveRetention, Artifacts, CodeTools, ComposerHeight, ExtensionTools, VoiceModel,
+    ArchiveRetention, Artifacts, CodeTools, ComposerHeight, ExtensionTools, ImageHost, ToastKind,
+    VoiceModel,
 };
 
 use super::super::dialog_parts::{segment, SegmentSize};
+use super::sections::{empty_row, settings_section};
 use super::{form_row, panel_card, segmented_track, EnvironmentShell, SWATCH_GAP};
-use crate::theme::palette;
+use crate::components::{Button, ButtonVariant, IconName};
+use crate::theme::{palette, SPACE_2};
 
 const BTN_CODE_TOOLS_ON: &str = "code-tools-on";
 const BTN_CODE_TOOLS_OFF: &str = "code-tools-off";
@@ -32,9 +37,124 @@ const VOICE_MODEL_PREFIX: &str = "voice-model";
 const VOICE_MODEL_LABEL: &str = "Dictation model";
 const VOICE_MODEL_HINT: &str = "Whisper runs on this computer and is downloaded the first time you dictate: Small (190 MB) is quick, Large v3 Turbo (574 MB) is the most accurate in most languages but slower without a GPU.";
 const CODE_TOOLS_HINT: &str = "Agents the app starts can ask the editor's language servers for diagnostics, definitions, references and renames. Applies to agents started after the change.";
+const HOSTS_TITLE: &str = "Artifact image hosts";
+const HOSTS_HINT: &str = "Remote sites whose images an artifact may load. Group images load from the group folder without the network. Each host is a bare lowercase name such as cdn.example.com, with no scheme, path or port.";
+const HOSTS_EMPTY: &str = "No image hosts are allowed.";
+const HOST_PLACEHOLDER: &str = "cdn.example.com";
+const ADD_HOST_LABEL: &str = "Add";
+const REMOVE_HOST_LABEL: &str = "Remove";
+const BTN_ADD_HOST: &str = "artifact-host-add";
+const REMOVE_HOST_PREFIX: &str = "artifact-host-remove";
+
+pub(in crate::environment_shell) struct ArtifactsUi {
+    host: gpui_kit::Entity<InputState>,
+}
+
+fn element_index(index: usize) -> u64 {
+    u64::try_from(index).unwrap_or(u64::MAX)
+}
 
 impl EnvironmentShell {
-    pub(super) fn chat_pane(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::environment_shell) fn artifacts_ui(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ArtifactsUi {
+        ArtifactsUi {
+            host: cx.new(|cx| InputState::new(window, cx).placeholder(HOST_PLACEHOLDER)),
+        }
+    }
+
+    fn add_artifact_host(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let host = match ImageHost::parse(text) {
+            Ok(host) => host,
+            Err(error) => {
+                self.toast(ToastKind::Error, &error.to_string(), cx);
+                return false;
+            }
+        };
+        if self.runtime.settings.artifact_image_hosts.contains(&host) {
+            return false;
+        }
+        self.edit_settings(cx, |settings| {
+            settings.artifact_image_hosts.push(host);
+        });
+        cx.notify();
+        true
+    }
+
+    fn remove_artifact_host(&mut self, host: &ImageHost, cx: &mut Context<Self>) {
+        self.edit_settings(cx, |settings| {
+            settings.artifact_image_hosts.retain(|kept| kept != host);
+        });
+        cx.notify();
+    }
+
+    fn artifact_host_row(
+        index: usize,
+        host: &ImageHost,
+        pal: &crate::theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let removed = host.clone();
+        let controls = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .child(
+                Button::new((REMOVE_HOST_PREFIX, element_index(index)))
+                    .label(REMOVE_HOST_LABEL)
+                    .small()
+                    .variant(ButtonVariant::Secondary)
+                    .on_click(cx.listener(move |this: &mut Self, _, _, cx| {
+                        this.remove_artifact_host(&removed, cx);
+                    })),
+            )
+            .into_any_element();
+        form_row(host.as_str(), None, controls, pal)
+    }
+
+    fn artifact_hosts_card(&self, ui: &ArtifactsUi, cx: &mut Context<Self>) -> AnyElement {
+        let pal = palette(cx);
+        let rows: Vec<AnyElement> = if self.runtime.settings.artifact_image_hosts.is_empty() {
+            vec![empty_row(HOSTS_EMPTY, pal)]
+        } else {
+            self.runtime
+                .settings
+                .artifact_image_hosts
+                .iter()
+                .enumerate()
+                .map(|(index, host)| Self::artifact_host_row(index, host, pal, cx))
+                .collect()
+        };
+        let host = ui.host.clone();
+        let add = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(SPACE_2))
+            .child(div().flex_1().min_w_0().child(Input::new(&ui.host)))
+            .child(
+                Button::new(BTN_ADD_HOST)
+                    .label(ADD_HOST_LABEL)
+                    .icon(IconName::Add)
+                    .small()
+                    .variant(ButtonVariant::Secondary)
+                    .on_click(cx.listener(move |this: &mut Self, _, window, cx| {
+                        let text = host.read(cx).value().to_string();
+                        if this.add_artifact_host(&text, cx) {
+                            host.update(cx, |host, cx| host.set_value("", window, cx));
+                        }
+                    })),
+            )
+            .into_any_element();
+        settings_section(
+            HOSTS_TITLE,
+            Some(HOSTS_HINT),
+            std::iter::once(panel_card(rows, pal)).chain([add]),
+            pal,
+        )
+    }
+    pub(super) fn chat_pane(&self, ui: &ArtifactsUi, cx: &mut Context<Self>) -> AnyElement {
         let pal = palette(cx);
         let tools_card = panel_card(
             vec![
@@ -61,6 +181,7 @@ impl EnvironmentShell {
             .flex_col()
             .gap(px(SWATCH_GAP))
             .child(tools_card)
+            .child(self.artifact_hosts_card(ui, cx))
             .child(composer_card)
             .child(spending_card)
             .child(plan_usage_card)
