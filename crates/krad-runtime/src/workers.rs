@@ -16,7 +16,9 @@ mod spawning;
 pub use closing::{closed_target, refusal_error};
 pub use removal::removal_outcome;
 pub(crate) use removal::{remove_settled, LeadRemovals, Removal, WORKTREE_IN_USE};
-pub(crate) use spawning::{plan_worker, PendingWorker, SpawnPlan, WorkerAsker, WorkerOrder};
+pub(crate) use spawning::{
+    lead_terminal, plan_worker, PendingWorker, SpawnPlan, WorkerAsker, WorkerOrder,
+};
 
 const WORKER_FAILED: &str = "The worker could not start";
 const WORKER_CLOSED_EARLY: &str = "The worker was closed before it started";

@@ -2,15 +2,15 @@ use futures::channel::oneshot;
 use krad_agents::{Caller, Incoming, Request, Response, TerminalState};
 use krad_chat::LiveSession;
 use krad_domain::{
-    conversation_lines, AgentState, CloseSubject, EnvironmentName, NodeEdit, NodeField, NodePlace,
-    Prompt, ResumeId, SessionId, TerminalId, WhenWorking, WorkerSpawn,
+    conversation_lines, worker_mode, AgentState, CloseSubject, EnvironmentName, NodeEdit,
+    NodeField, NodePlace, Prompt, ResumeId, SessionId, TerminalId, WhenWorking, WorkerSpawn,
 };
 use krad_protocol::AgentRef;
 
 use super::Runtime;
 use crate::bus::closed_worker_infos;
 use crate::chats::{runs_in_runtime, ChatBrief, ChatRole, ChatStart};
-use crate::workers::worker_node;
+use crate::workers::{lead_terminal, worker_node};
 
 fn reply_with(reply: oneshot::Sender<Response>, response: Response) {
     if reply.send(response).is_err() {
@@ -197,6 +197,8 @@ impl Runtime {
         let (Some(reopen), task) = (worker.reopen.clone(), worker.task.clone()) else {
             return false;
         };
+        let mode = lead_terminal(data, lead)
+            .and_then(|terminal| self.chats.permission_mode(&agent(environment, terminal)));
         let local = data
             .session(lead)
             .is_some_and(|session| session.cloud.is_none());
@@ -232,6 +234,7 @@ impl Runtime {
         let start = ChatStart {
             harness: reopen.harness,
             brief: ChatBrief {
+                permission_mode: worker_mode(mode, reopen.harness),
                 role: ChatRole::Agent,
                 ..ChatBrief::default()
             },
