@@ -1,7 +1,7 @@
 {
   "title": "Krad ADE agents API",
   "api_version": 1,
-  "revision": 6,
+  "revision": 7,
   "min_revision": 0,
   "catalog": "krad-agents-api.catalog.json: every request with its callers, deadline, stability, the revision it appeared in and an example; the Describe request (revision 3) answers the same catalog at run time",
   "versioning": "api_version is the major version, compared exactly. revision grows with every additive change within it: Hello answers the app's revision and min_revision (left out when 0), a client may name its own as api_revision in the envelope, a missing one reads as 0, and the app refuses only a client revision below min_revision, with unsupported_api_version. min_revision rises only with a new api_version. Check the app's revision before using a newer request or field; read unknown response kinds, codes, reasons and coarse states as a refusal or value you do not understand.",
@@ -84,7 +84,7 @@
   },
   "responses": {
     "hello": {
-      "Hello": { "api_version": 1, "revision": 6, "build": "0.3.3", "pid": 48211 }
+      "Hello": { "api_version": 1, "revision": 7, "build": "0.3.3", "pid": 48211 }
     },
     "agents": {
       "Agents": [

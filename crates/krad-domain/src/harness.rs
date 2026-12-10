@@ -1,9 +1,11 @@
 mod capabilities;
+mod code_tools;
 mod health;
 mod hooks;
 mod inherited_env;
 mod stand_in;
 pub use capabilities::*;
+pub use code_tools::*;
 pub use health::*;
 pub use hooks::*;
 pub use inherited_env::INHERITED_SESSION_VARS;

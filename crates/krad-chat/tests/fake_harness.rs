@@ -34,6 +34,7 @@ fn config(runner: Runner) -> LiveConfig {
         effort: None,
         permission_mode: None,
         bus_vars: BusVars::default(),
+        code_tools: None,
         usage_budget: std::sync::Arc::default(),
     }
 }

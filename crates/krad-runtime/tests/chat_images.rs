@@ -170,6 +170,7 @@ fn forgetting_an_archive_removes_its_chats_images_under_the_runtime_s_root() -> 
             resume: new_session_id(),
             choice: ChatChoice::default(),
             bookmarks: ChatBookmarks::default(),
+            written_artifacts: krad_domain::WrittenArtifacts::default(),
             checkpoints: ChatCheckpoints::default(),
         },
     });

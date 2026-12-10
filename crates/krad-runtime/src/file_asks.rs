@@ -1,4 +1,4 @@
-mod containment;
+pub(crate) mod containment;
 mod notes;
 mod reads;
 mod uploads;

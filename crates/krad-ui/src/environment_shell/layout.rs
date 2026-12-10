@@ -214,6 +214,7 @@ impl EnvironmentShell {
         self.sync_extension_fields(window, cx);
         self.sync_extension_events(cx);
         self.sync_extension_tabs(cx);
+        self.sync_artifact_tabs(cx);
         self.sync_extension_popover_focus(window, cx);
     }
 }

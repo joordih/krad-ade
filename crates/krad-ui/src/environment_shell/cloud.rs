@@ -30,7 +30,7 @@ use super::EnvironmentShell;
 #[derive(Default)]
 pub(super) struct CloudRunners {
     asking: Option<krad_protocol::CloudDraftId>,
-    shown: Option<hosted::HostedChatKey>,
+    pub(in crate::environment_shell) shown: Option<hosted::HostedChatKey>,
 }
 
 impl EnvironmentShell {

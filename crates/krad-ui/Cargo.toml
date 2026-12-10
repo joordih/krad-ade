@@ -6,6 +6,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+a2ui-core.workspace = true
+a2ui-gpui.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 futures.workspace = true
 gpui-fps.workspace = true
@@ -30,6 +32,8 @@ ratex-layout.workspace = true
 ratex-parser.workspace = true
 ratex-svg.workspace = true
 ratex-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 ureq.workspace = true
 

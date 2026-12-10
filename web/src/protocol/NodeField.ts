@@ -8,5 +8,6 @@ import type { CloudProcess } from "./CloudProcess";
 import type { NodeKind } from "./NodeKind";
 import type { ResumeId } from "./ResumeId";
 import type { TextScale } from "./TextScale";
+import type { WrittenArtifacts } from "./WrittenArtifacts";
 
-export type NodeField = { "field": "state", "value": AgentState } | { "field": "title", "value": string } | { "field": "kind", "value": NodeKind } | { "field": "harness", "value": AgentPreset | null } | { "field": "resume", "value": ResumeId | null } | { "field": "text_scale", "value": TextScale } | { "field": "bookmarks", "value": ChatBookmarks } | { "field": "choice", "value": ChatChoice } | { "field": "checkpoints", "value": ChatCheckpoints } | { "field": "cloud", "value": CloudProcess | null };
+export type NodeField = { "field": "state", "value": AgentState } | { "field": "title", "value": string } | { "field": "kind", "value": NodeKind } | { "field": "harness", "value": AgentPreset | null } | { "field": "resume", "value": ResumeId | null } | { "field": "text_scale", "value": TextScale } | { "field": "bookmarks", "value": ChatBookmarks } | { "field": "written_artifacts", "value": WrittenArtifacts } | { "field": "choice", "value": ChatChoice } | { "field": "checkpoints", "value": ChatCheckpoints } | { "field": "cloud", "value": CloudProcess | null };

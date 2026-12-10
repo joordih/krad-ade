@@ -68,7 +68,7 @@ pub(super) fn render(verb: Verb, request: &Request, response: &Response) -> Stri
         Response::Submitted { terminal } => format!("Typed the message into terminal {terminal}"),
         Response::Code(answer) => answer.render(),
         Response::Tools(catalog) => render_catalog(catalog),
-        Response::ExtensionTool(answer) => answer.text.clone(),
+        Response::ExtensionTool(_) | Response::Artifact(_) => tool_text(response),
         Response::Hello(info) => format!("Agents API {} (build {})", info.api_version, info.build),
         Response::Sessions(sessions) if sessions.is_empty() => NO_SESSIONS.to_owned(),
         Response::Sessions(sessions) => lines(sessions.iter().map(render_session)),
@@ -136,6 +136,14 @@ pub(super) fn render(verb: Verb, request: &Request, response: &Response) -> Stri
         Response::Catalog(catalog) => {
             super::api_calls::render_catalog(request, catalog, super::request::Listing::Full)
         }
+    }
+}
+
+fn tool_text(response: &Response) -> String {
+    match response {
+        Response::ExtensionTool(answer) => answer.text.clone(),
+        Response::Artifact(answer) => answer.text.clone(),
+        _ => String::new(),
     }
 }
 

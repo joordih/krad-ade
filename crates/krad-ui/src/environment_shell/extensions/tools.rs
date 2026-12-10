@@ -105,6 +105,7 @@ impl EnvironmentShell {
             } else {
                 MemoryTools::Off
             },
+            artifact_tools: Vec::new(),
         }
     }
 

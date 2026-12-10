@@ -1,7 +1,11 @@
 use super::*;
 use crate::live::BusVars;
-use krad_domain::{Effort, PermissionMode, ResumeId};
+use krad_domain::{CodeToolsServer, Effort, PermissionMode, ResumeId};
+use std::error::Error;
 use std::path::PathBuf;
+
+const NO_MCP_CONFIG_FLAG: &str = "a configured chat flags its MCP config";
+const NO_MCP_CONFIG_VALUE: &str = "the flag carries the config as its value";
 
 fn model(name: &str) -> Option<krad_domain::ModelId> {
     krad_domain::ModelId::parse(name)
@@ -16,6 +20,7 @@ fn live_config() -> LiveConfig {
         effort: None,
         permission_mode: None,
         bus_vars: BusVars::default(),
+        code_tools: None,
         usage_budget: std::sync::Arc::default(),
     }
 }
@@ -85,6 +90,29 @@ fn a_live_claude_asks_approvals_and_takes_its_prompt_and_effort_last() {
         ]
         .map(str::to_owned)
     ));
+}
+
+#[test]
+fn a_live_claude_takes_the_code_tools_server_only_when_the_config_has_it(
+) -> Result<(), Box<dyn Error>> {
+    let without = live_chat_command(&live_config(), &LiveSession::Start(session_id()));
+    assert!(!without.contains(&CLAUDE_MCP_CONFIG_FLAG.to_owned()));
+
+    let server = CodeToolsServer::new("krad-ade-agents");
+    let with = live_chat_command(
+        &LiveConfig {
+            code_tools: Some(server.clone()),
+            ..live_config()
+        },
+        &LiveSession::Start(session_id()),
+    );
+    let flag = with
+        .iter()
+        .position(|arg| arg == CLAUDE_MCP_CONFIG_FLAG)
+        .ok_or(NO_MCP_CONFIG_FLAG)?;
+    let config = with.get(flag + 1).ok_or(NO_MCP_CONFIG_VALUE)?;
+    assert_eq!(config, &server.claude_config()?);
+    Ok(())
 }
 
 #[test]

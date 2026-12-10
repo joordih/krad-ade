@@ -6,6 +6,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+a2ui-core.workspace = true
+a2ui-llm.workspace = true
 futures.workspace = true
 krad-agents.workspace = true
 krad-chat.workspace = true

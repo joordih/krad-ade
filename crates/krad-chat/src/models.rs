@@ -28,6 +28,7 @@ pub fn claude_models(runner: &Runner, cwd: &Path) -> Result<Vec<ModelOffer>, Cha
         effort: None,
         permission_mode: None,
         bus_vars: BusVars::default(),
+        code_tools: None,
         usage_budget: Arc::default(),
     };
     let (sender, receiver) = channel();

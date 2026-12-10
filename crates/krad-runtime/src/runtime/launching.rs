@@ -3,8 +3,8 @@ use krad_chat::{
     new_opencode_session_id, prepare_opencode_session, watch_opencode_session, OpencodeServer,
 };
 use krad_domain::{
-    attach_line, parse_wsl_path, AgentPreset, AgentState, CodeTools, EnvironmentName,
-    ExtensionTools, Host, LaunchIntent, ModelId, ResumeId,
+    attach_line, parse_wsl_path, AgentPreset, AgentState, EnvironmentName, Host, LaunchIntent,
+    ModelId, ResumeId,
 };
 use krad_host::HostLink;
 use krad_protocol::{
@@ -301,9 +301,7 @@ impl Runtime {
             } else {
                 AgentRole::Member
             },
-            tools_offered: settings.code_tools == CodeTools::On
-                || settings.extension_tools == ExtensionTools::On
-                || self.kraddies.offers_memory_tools(),
+            tools_offered: crate::mcp::tools_offered(settings, &self.kraddies, &self.artifacts),
         };
         let agent = context.line(&waiting.intent);
         let harness = waiting.intent.harness();

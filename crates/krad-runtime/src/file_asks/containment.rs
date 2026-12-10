@@ -6,7 +6,7 @@ const OUTSIDE_ROOT: &str = "The file is not inside the caller's group folder";
 const UNRESOLVED_ROOT: &str = "The caller's group folder could not be read";
 
 #[tracing::instrument(skip_all)]
-pub(super) fn contained(link: &HostLink, root: &Path, path: &Path) -> Answer {
+pub(crate) fn contained(link: &HostLink, root: &Path, path: &Path) -> Answer {
     let Ok(real_root) = link.canonicalize(root) else {
         return Answer::failed(ErrorCode::NotFound, UNRESOLVED_ROOT);
     };

@@ -1,4 +1,4 @@
-use krad_domain::{ChatEvent, Effort, PermissionMode, Prompt, ResumeId};
+use krad_domain::{ChatEvent, CodeToolsServer, Effort, PermissionMode, Prompt, ResumeId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::borrow::Cow;
@@ -284,6 +284,20 @@ struct Worker<S> {
     changes: HashMap<String, Vec<krad_domain::ToolCall>>,
 }
 
+pub(crate) fn app_server_overrides(
+    code_tools: Option<&CodeToolsServer>,
+    network: bool,
+) -> Vec<String> {
+    let mut overrides: Vec<String> = code_tools
+        .into_iter()
+        .flat_map(CodeToolsServer::codex_overrides)
+        .collect();
+    if network {
+        overrides.push(BUS_NETWORK.to_owned());
+    }
+    overrides
+}
+
 pub(crate) fn spawn_codex(
     config: LiveConfig,
     session: &LiveSession,
@@ -329,11 +343,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 }
             }
         });
-        let overrides: Vec<String> = self
-            .network
-            .then(|| BUS_NETWORK.to_owned())
-            .into_iter()
-            .collect();
+        let overrides = app_server_overrides(self.config.code_tools.as_ref(), self.network);
         AppServer::start(
             &self.config.runner,
             &self.config.cwd,

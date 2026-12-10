@@ -175,6 +175,7 @@ fn extension_tool_requests_and_answers_roundtrip() -> Result<(), serde_json::Err
             effect: ExtensionToolEffect::Destructive,
         }],
         memory_tools: crate::protocol::MemoryTools::On,
+        artifact_tools: Vec::new(),
     });
     let line = serde_json::to_string(&catalog)?;
     assert_eq!(serde_json::from_str::<Response>(&line)?, catalog);

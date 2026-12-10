@@ -1,3 +1,4 @@
+mod artifact_tab;
 mod closing;
 mod diff_comment;
 mod extension_tab;
@@ -12,9 +13,11 @@ mod session_changes;
 mod session_chat;
 mod session_look;
 mod session_memory;
+mod tab;
 mod tab_closing;
 mod worker;
 mod worker_mode;
+pub use artifact_tab::*;
 pub use closing::*;
 pub use diff_comment::*;
 pub use extension_tab::*;

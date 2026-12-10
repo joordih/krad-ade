@@ -1,4 +1,4 @@
-use krad_domain::{AgentPreset, ModelDelivery};
+use krad_domain::{AgentPreset, ModelDelivery, CLAUDE_MCP_CONFIG_FLAG};
 
 use crate::live::{LiveConfig, LiveSession};
 use crate::rewind::ResumeCut;
@@ -50,6 +50,12 @@ pub(crate) fn live_chat_command(config: &LiveConfig, session: &LiveSession) -> V
         CLAUDE_PERMISSION_PROMPT_TOOL.to_owned(),
         CLAUDE_STDIO_PROMPT_TOOL.to_owned(),
     ]);
+    if let Some(code_tools) = &config.code_tools {
+        match code_tools.claude_config() {
+            Ok(config) => args.extend([CLAUDE_MCP_CONFIG_FLAG.to_owned(), config]),
+            Err(error) => tracing::warn!(%error, "skipping the code tools MCP config"),
+        }
+    }
     if let (Some(prompt), Some(flag)) = (&config.system_prompt, claude.system_prompt_flag()) {
         args.extend([flag.to_owned(), prompt.clone()]);
     }

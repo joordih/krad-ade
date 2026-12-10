@@ -123,6 +123,7 @@ pub enum Answer {
         format: ImageFormat,
         bytes: Vec<u8>,
     },
+    Artifact(Box<crate::artifacts::ArtifactShown>),
     Stat {
         stat: Option<FileStat>,
     },

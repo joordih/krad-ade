@@ -52,7 +52,7 @@ impl EnvironmentShell {
             SettingsPane::Appearance => self.appearance_pane(cx),
             SettingsPane::Terminal => self.terminal_pane(cx),
             SettingsPane::Editor => self.editor_pane(cx),
-            SettingsPane::Chat => self.chat_pane(cx),
+            SettingsPane::Chat => self.chat_pane(&ui.artifacts, cx),
             SettingsPane::Worktrees => self.worktrees_pane(&ui.worktrees, cx),
             SettingsPane::Harnesses => self.harnesses_pane(cx),
             SettingsPane::Integrations => self.integrations_pane(ui, cx),

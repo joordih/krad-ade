@@ -574,6 +574,9 @@ impl EnvironmentShell {
         if node.is_some_and(|node| node.kind == krad_domain::NodeKind::Extension) {
             return self.extension_tab_body(id, cx);
         }
+        if node.is_some_and(|node| node.kind == krad_domain::NodeKind::Artifact) {
+            return self.artifact_tab_body(&live.data.name, id, cx);
+        }
         match node
             .and_then(|node| node.file.as_ref())
             .map(|file| &file.view)

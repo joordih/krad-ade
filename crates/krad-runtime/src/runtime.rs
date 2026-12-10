@@ -38,6 +38,7 @@ mod agent_commands;
 mod agent_states;
 mod antigravity;
 mod archive_files;
+mod artifact_bus;
 mod batches;
 mod bus_git;
 mod chat_images;
@@ -155,6 +156,7 @@ pub struct Runtime {
     typist: Typist,
     secrets: Secrets,
     chat_images: Option<ChatImages>,
+    artifacts: crate::artifacts::Artifacts,
     uploads: Uploads,
     folders: FolderWatches,
     last_archive_sweep: Option<Instant>,

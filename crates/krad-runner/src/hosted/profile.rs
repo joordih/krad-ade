@@ -5,7 +5,8 @@ use krad_runtime::{
     OwnRunner, RuntimeClock, RuntimeSetup, SettingsSetup,
 };
 use krad_store::{
-    open_layout_in, read_settings_in, settings_file_in, ChatImages, LayoutFile, Secrets,
+    open_layout_in, read_settings_in, settings_file_in, ArtifactFiles, ChatImages, LayoutFile,
+    Secrets,
 };
 use std::path::{Path, PathBuf};
 
@@ -68,6 +69,7 @@ impl RunnerProfile {
             },
             kraddies: KraddiesSetup::default(),
             secrets: self.secrets,
+            artifacts: Some(ArtifactFiles::new(&dir)),
             chat_images: Some(ChatImages::new(dir)),
             host_tools: HostTools::default(),
             own_runner,

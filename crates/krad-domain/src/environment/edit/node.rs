@@ -4,10 +4,11 @@ use crate::bookmark::ChatBookmarks;
 use crate::checkpoint::ChatCheckpoints;
 use crate::cloud::{CloudPlacement, CloudProcess};
 use crate::environment::{EnvironmentData, NodeKind, TerminalNode};
-use crate::group::{ExtensionTab, FileOpening, FileView, WorkerSpawn};
+use crate::group::{ArtifactTab, ExtensionTab, FileOpening, FileView, WorkerSpawn};
 use crate::ids::{GroupId, ResumeId, SessionId, TerminalId};
 use crate::model::ChatChoice;
 use crate::text_scale::TextScale;
+use crate::written_artifacts::WrittenArtifacts;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -32,6 +33,11 @@ pub enum NodeEdit {
     OpenExtensionTab {
         group: Option<GroupId>,
         tab: ExtensionTab,
+        title: String,
+    },
+    OpenArtifactTab {
+        group: Option<GroupId>,
+        tab: ArtifactTab,
         title: String,
     },
     Close {
@@ -92,6 +98,7 @@ pub enum NodeField {
     Resume(Option<ResumeId>),
     TextScale(TextScale),
     Bookmarks(ChatBookmarks),
+    WrittenArtifacts(WrittenArtifacts),
     Choice(ChatChoice),
     Checkpoints(ChatCheckpoints),
     Cloud(Option<CloudProcess>),
@@ -107,6 +114,7 @@ impl NodeField {
             Self::Resume(resume) => node.resume.clone_from(resume),
             Self::TextScale(scale) => node.text_scale = *scale,
             Self::Bookmarks(bookmarks) => node.bookmarks.clone_from(bookmarks),
+            Self::WrittenArtifacts(written) => node.written_artifacts.clone_from(written),
             Self::Choice(choice) => node.choice.clone_from(choice),
             Self::Checkpoints(checkpoints) => node.checkpoints.clone_from(checkpoints),
             Self::Cloud(cloud) => node.cloud.clone_from(cloud),
@@ -137,6 +145,9 @@ impl NodeEdit {
             }
             Self::OpenExtensionTab { group, tab, title } => {
                 Edited::Opened(data.open_extension_tab(*group, tab.clone(), title))
+            }
+            Self::OpenArtifactTab { group, tab, title } => {
+                Edited::Opened(data.open_artifact_tab(*group, tab.clone(), title))
             }
             Self::Close { terminal } => {
                 let known = data.nodes.iter().any(|node| node.id == *terminal);

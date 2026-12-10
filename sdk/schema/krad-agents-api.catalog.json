@@ -1,6 +1,6 @@
 {
   "api_version": 1,
-  "revision": 6,
+  "revision": 7,
   "min_revision": 0,
   "requests": [
     {
@@ -657,6 +657,23 @@
         "ExtensionTool": {
           "name": "docker.containers",
           "arguments": {}
+        }
+      }
+    },
+    {
+      "name": "Artifact",
+      "summary": "Creates, updates or reads one artifact the chat shows.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "integration",
+      "since": 7,
+      "example": {
+        "Artifact": {
+          "name": "read_artifact",
+          "arguments": {
+            "artifact_id": "art_1"
+          }
         }
       }
     }

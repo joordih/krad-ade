@@ -186,6 +186,8 @@ impl EnvironmentShell {
                         index,
                         message,
                         place: AnswerPlace::Subagent(tool),
+                        turn: None,
+                        written: None,
                     };
                     Self::surface_answer(answer, chat, &[], None, copies, cx)
                 }

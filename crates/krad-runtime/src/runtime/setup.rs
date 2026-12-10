@@ -1,5 +1,5 @@
 use krad_protocol::Problem;
-use krad_store::{ChatImages, Secrets};
+use krad_store::{ArtifactFiles, ChatImages, Secrets};
 
 use crate::app_events::EventsSetup;
 use crate::bus::BusSetup;
@@ -19,6 +19,7 @@ pub struct RuntimeSetup {
     pub kraddies: KraddiesSetup,
     pub secrets: Secrets,
     pub chat_images: Option<ChatImages>,
+    pub artifacts: Option<ArtifactFiles>,
     pub host_tools: HostTools,
     pub own_runner: Option<OwnRunner>,
     pub startup_problems: Vec<Problem>,
@@ -35,6 +36,7 @@ impl Default for RuntimeSetup {
             kraddies: KraddiesSetup::default(),
             secrets: Secrets::in_memory(),
             chat_images: None,
+            artifacts: None,
             host_tools: HostTools::default(),
             own_runner: None,
             startup_problems: Vec::new(),

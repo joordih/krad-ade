@@ -44,6 +44,7 @@ impl Runtime {
                 buffers: &self.buffers,
                 secrets: &self.secrets,
                 runners: &self.runners,
+                artifacts: &self.artifacts,
             },
         };
         let done = act(&mut self.chats, &mut work);

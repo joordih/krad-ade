@@ -35,6 +35,7 @@ pub use watch::{
 };
 pub use workspace::{ChangeSet, ChangedFile, FilePosition, SessionInfo, WorktreeInfo};
 
+use super::artifact_tools::ArtifactToolAnswer;
 use super::code::{CodeAnswer, CodeRequest};
 use super::deprecated::{only_leads_send, Deprecation};
 use super::extension_tools::{ExtensionToolAnswer, ToolCatalog};
@@ -120,6 +121,10 @@ pub enum Request {
     },
     Tools,
     ExtensionTool {
+        name: String,
+        arguments: Value,
+    },
+    Artifact {
         name: String,
         arguments: Value,
     },
@@ -240,6 +245,7 @@ impl Request {
             | Self::Hook { .. }
             | Self::Status(_)
             | Self::Tools
+            | Self::Artifact { .. }
             | Self::Hello
             | Self::Describe { .. }
             | Self::AppCommands
@@ -373,6 +379,7 @@ pub enum Response {
     Code(CodeAnswer),
     Tools(ToolCatalog),
     ExtensionTool(ExtensionToolAnswer),
+    Artifact(ArtifactToolAnswer),
     Answered(Option<PromptAnswer>),
     Hello(ApiInfo),
     Catalog(Box<ApiCatalog>),

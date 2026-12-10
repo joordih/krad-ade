@@ -22,8 +22,9 @@ mod workers;
 
 use krad_chat::LiveSession;
 use krad_domain::{
-    AcpAuthMethodId, AgentPreset, AttentionKind, ChatMessage, CloudPlacement, CloudRunnerId,
-    GitObjectId, Host, McpProjectTrust, ModelOffer, Prompt, RewindPoint, UsageReport,
+    chat_turns, AcpAuthMethodId, AgentPreset, AttentionKind, ChatMessage, ChatTurn, CloudPlacement,
+    CloudRunnerId, GitObjectId, Host, McpProjectTrust, ModelOffer, Prompt, RewindPoint,
+    UsageReport,
 };
 use krad_host::HostLink;
 use krad_protocol::{AgentRef, ChatCommand, ErrorCode, EventKind, Reply, UsageNews};
@@ -222,6 +223,15 @@ impl Chats {
 
     pub(crate) fn messages(&self, id: &AgentRef) -> Option<Vec<ChatMessage>> {
         self.open.get(id).map(|chat| chat.messages.clone())
+    }
+
+    pub(crate) fn current_turn(&self, id: &AgentRef) -> Option<ChatTurn> {
+        let chat = self.open.get(id)?;
+        chat_turns(&chat.messages)
+            .into_iter()
+            .rev()
+            .flatten()
+            .next()
     }
 
     pub(crate) fn close(&mut self, id: &AgentRef, outbox: &mut Vec<EventKind>) {

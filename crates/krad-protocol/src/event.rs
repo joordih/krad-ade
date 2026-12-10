@@ -126,6 +126,7 @@ pub enum EventKind {
     TerminalProgramStatus(TerminalProgramStatus),
     PromptRaised(Box<PendingPrompt>),
     PromptEnded(PromptEnded),
+    ArtifactChanged(crate::artifacts::ArtifactChanged),
     PerformRequested(PerformRequested),
     HostChanged {
         environment: EnvironmentName,

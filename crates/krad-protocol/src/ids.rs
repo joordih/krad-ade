@@ -16,7 +16,7 @@ impl ProtocolVersion {
 pub struct ProtocolRevision(pub u32);
 
 impl ProtocolRevision {
-    pub const CURRENT: Self = Self(9);
+    pub const CURRENT: Self = Self(10);
     pub const MIN: Self = Self(0);
 
     #[must_use]

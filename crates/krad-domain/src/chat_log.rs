@@ -3,6 +3,7 @@ mod fold;
 mod lines;
 mod origin;
 mod shown_output;
+mod turn;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -17,6 +18,7 @@ pub use fold::{fold_entry, fold_prompt, last_permission_mode};
 pub use lines::conversation_lines;
 pub use origin::{ChatOpener, ChatOrigin};
 pub use shown_output::ShownOutput;
+pub use turn::{chat_turns, ChatTurn};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

@@ -66,7 +66,8 @@ impl EnvironmentShell {
             | Request::Prompt(_)
             | Request::AppCommands
             | Request::Do { .. }
-            | Request::PickVariant { .. } => super::answered_by_runtime(),
+            | Request::PickVariant { .. }
+            | Request::Artifact { .. } => super::answered_by_runtime(),
             request @ (Request::Hello
             | Request::Sessions
             | Request::CreateSession { .. }

@@ -1,6 +1,6 @@
 use krad_agents::{Caller, TerminalHandle, CLI_PROGRAM};
 use krad_chat::{BusVars, ChatBackend, EngineConfig, LiveConfig, Runner};
-use krad_domain::{parse_wsl_path, AgentPreset, Settings, UsageBudget};
+use krad_domain::{parse_wsl_path, AgentPreset, CodeToolsServer, Settings, UsageBudget};
 use krad_host::HostLink;
 use krad_protocol::{AgentRef, RemoteBusInfo};
 use krad_store::gateway_sessions_dir;
@@ -12,6 +12,7 @@ use super::backend::{ChatLaunch, Choices, Unready};
 use super::brief::{ChatBrief, ChatRole};
 use super::cloud::{cloud_place, CloudChat};
 use super::{ChatPlace, EditorBuffers};
+use crate::artifacts::Artifacts;
 use crate::bus::BusAccess;
 use crate::cloud_runs::{placement_of, site_of, NodeSite};
 use crate::environments::Environments;
@@ -19,6 +20,7 @@ use crate::harness_sites::{launch_program, HarnessHere, NotHere, NO_PROGRAM_TEXT
 use crate::hosts::{remote_caller_vars, Hosts, Reach};
 use crate::kraddies::Kraddies;
 use crate::launches::{cli_name, local_caller_vars, AgentRole};
+use crate::mcp::tools_offered;
 use crate::models::Models;
 use crate::runners::Runners;
 
@@ -45,6 +47,7 @@ pub(crate) struct LaunchFacts<'a> {
     pub(crate) buffers: &'a EditorBuffers,
     pub(crate) secrets: &'a krad_store::Secrets,
     pub(crate) runners: &'a Runners,
+    pub(crate) artifacts: &'a Artifacts,
 }
 
 pub(super) struct Resolved {
@@ -113,12 +116,6 @@ impl LaunchFacts<'_> {
         })
     }
 
-    pub(super) fn tools_offered(&self) -> bool {
-        self.settings.code_tools == krad_domain::CodeTools::On
-            || self.settings.extension_tools == krad_domain::ExtensionTools::On
-            || self.kraddies.offers_memory_tools()
-    }
-
     fn site(&self, chat: &AgentRef, place: &ChatPlace) -> Result<Site<'_>, Unready> {
         let remote = match self.hosts.reach(&chat.environment, &place.host) {
             Reach::Ready(remote) => remote,
@@ -171,7 +168,11 @@ impl LaunchFacts<'_> {
         let hint = self
             .bus
             .map(|_| role.hint().replace(CLI_PROGRAM, cli_name(in_wsl)));
-        joined_prompt(hint, memory.map(str::to_owned))
+        let artifacts = self
+            .bus
+            .and_then(|_| self.artifacts.prompt(self.settings))
+            .map(str::to_owned);
+        joined_prompt(joined_prompt(hint, artifacts), memory.map(str::to_owned))
     }
 
     fn program(&self, harness: AgentPreset) -> Result<String, Unready> {
@@ -223,6 +224,24 @@ impl LaunchFacts<'_> {
         self.runner(chat, harness, place).ok()
     }
 
+    fn code_tools(
+        &self,
+        harness: AgentPreset,
+        runner: &Runner,
+        bus_vars: &[(String, String)],
+    ) -> Option<CodeToolsServer> {
+        if !matches!(harness, AgentPreset::ClaudeCode | AgentPreset::Codex) {
+            return None;
+        }
+        if !tools_offered(self.settings, self.kraddies, self.artifacts) {
+            return None;
+        }
+        if bus_vars.is_empty() {
+            return None;
+        }
+        Some(CodeToolsServer::new(cli_name(runner.in_wsl())))
+    }
+
     fn live_config(
         &self,
         (chat, harness, place, cloud): (&AgentRef, AgentPreset, &ChatPlace, Option<&CloudChat>),
@@ -234,6 +253,7 @@ impl LaunchFacts<'_> {
             None => self.env_live(chat, (harness, place), brief)?,
         };
         let offered = self.offered(harness, place, choices);
+        let code_tools = self.code_tools(harness, &runner, &bus_vars);
         let config = LiveConfig {
             runner,
             model: offered.model(),
@@ -242,6 +262,7 @@ impl LaunchFacts<'_> {
             effort: choices.effort,
             permission_mode: choices.permission_mode,
             bus_vars: BusVars(bus_vars),
+            code_tools,
             usage_budget: Arc::clone(self.usage_budget),
         };
         Ok((config, offered))

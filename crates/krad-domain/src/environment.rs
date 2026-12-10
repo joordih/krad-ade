@@ -12,6 +12,7 @@ use crate::text_scale::TextScale;
 use crate::usage::{ChatUsage, RetiredSpend};
 use crate::variants::VariantRuns;
 use crate::view::EnvironmentView;
+use crate::written_artifacts::WrittenArtifacts;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashMap;
 
@@ -47,8 +48,12 @@ pub struct TerminalNode {
     pub file: Option<crate::group::OpenFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extension: Option<crate::group::ExtensionTab>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<crate::group::ArtifactTab>,
     #[serde(default, skip_serializing_if = "ChatBookmarks::is_empty")]
     pub bookmarks: ChatBookmarks,
+    #[serde(default, skip_serializing_if = "WrittenArtifacts::is_empty")]
+    pub written_artifacts: WrittenArtifacts,
     #[serde(default, skip_serializing_if = "ChatUsage::is_empty")]
     pub usage: ChatUsage,
     #[serde(default, skip_serializing_if = "ChatCheckpoints::is_empty")]
@@ -67,6 +72,7 @@ pub enum NodeKind {
     Chat,
     File,
     Extension,
+    Artifact,
 }
 
 impl NodeKind {
@@ -202,7 +208,9 @@ pub(crate) fn seed_terminals() -> (Vec<TerminalNode>, u64) {
             kind: NodeKind::default(),
             file: None,
             extension: None,
+            artifact: None,
             bookmarks: ChatBookmarks::default(),
+            written_artifacts: WrittenArtifacts::default(),
             usage: ChatUsage::default(),
             checkpoints: ChatCheckpoints::default(),
             choice: ChatChoice::default(),
@@ -254,6 +262,44 @@ mod tests {
         };
         let back: TerminalNode = serde_json::from_value(serde_json::to_value(&node)?)?;
         assert_eq!(back.choice, node.choice);
+        Ok(())
+    }
+
+    #[test]
+    fn a_node_written_before_artifacts_loads_without_any() -> serde_json::Result<()> {
+        let older = serde_json::json!({
+            "id": 8,
+            "title": "Chat",
+            "state": "Idle",
+            "kind": "Chat"
+        });
+        let node: TerminalNode = serde_json::from_value(older)?;
+        assert!(node.written_artifacts.is_empty());
+        assert!(serde_json::to_value(&node)?
+            .get("written_artifacts")
+            .is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_chat_keeps_the_artifacts_it_wrote_across_a_restart() -> serde_json::Result<()> {
+        let (mut nodes, _) = seed_terminals();
+        let mut node = nodes.remove(0);
+        let turn = crate::ChatTurn {
+            turn: crate::TurnPrint::from("Chart the signups"),
+            repeat: 2,
+        };
+        node.written_artifacts
+            .record(turn, &crate::ArtifactId::new("art_9".to_owned()), 4);
+        let back: TerminalNode = serde_json::from_str(&serde_json::to_string(&node)?)?;
+        assert_eq!(back.written_artifacts, node.written_artifacts);
+        assert_eq!(
+            back.written_artifacts
+                .on_turn(turn)
+                .map(|written| written.version)
+                .collect::<Vec<_>>(),
+            vec![4]
+        );
         Ok(())
     }
 

@@ -484,6 +484,7 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
     case "runner_returned":
     case "runner_news":
     case "cloud_news":
+    case "artifact_changed":
       return view;
     default:
       return assertNever(kind);

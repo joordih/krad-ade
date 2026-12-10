@@ -10,6 +10,9 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/joordih/krad-ade"
 
 [workspace.dependencies]
+a2ui-core = { git = "https://github.com/joordih/atria", rev = "42a544a874914e5e257a8525b1d66f91841668ee" }
+a2ui-gpui = { git = "https://github.com/joordih/atria", rev = "42a544a874914e5e257a8525b1d66f91841668ee", default-features = false }
+a2ui-llm = { git = "https://github.com/joordih/atria", rev = "42a544a874914e5e257a8525b1d66f91841668ee" }
 base64 = "0.22"
 block2 = "0.6"
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }

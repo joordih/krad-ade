@@ -1,8 +1,5 @@
-use crate::agent::AgentState;
-use crate::environment::{EnvironmentData, NodeKind, TerminalNode};
+use crate::environment::{EnvironmentData, NodeKind};
 use crate::ids::{GroupId, TerminalId};
-use crate::text_scale::TextScale;
-use crate::view::EnvironmentView;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,40 +42,14 @@ impl EnvironmentData {
         tab: ExtensionTab,
         title: &str,
     ) -> TerminalId {
-        let session = self.session_for(group);
-        self.active_session = Some(session);
-        self.view = EnvironmentView::Sessions;
-        if let Some(id) = self
-            .nodes
-            .iter()
-            .find(|node| node.extension.as_ref() == Some(&tab))
-            .map(|node| node.id)
-        {
-            self.reveal_terminal(id);
-            return id;
-        }
-        let id = TerminalId(self.next_id);
-        self.next_id += 1;
-        self.nodes.push(TerminalNode {
-            id,
-            title: title.to_owned(),
-            state: AgentState::Idle,
-            harness: None,
-            resume: None,
+        self.open_node_tab(
             group,
-            text_scale: TextScale::default(),
-            kind: NodeKind::Extension,
-            file: None,
-            extension: Some(tab),
-            bookmarks: crate::bookmark::ChatBookmarks::default(),
-            usage: crate::usage::ChatUsage::default(),
-            checkpoints: crate::checkpoint::ChatCheckpoints::default(),
-            choice: crate::model::ChatChoice::default(),
-            cloud: None,
-        });
-        self.place_terminal(id, None);
-        self.reveal_terminal(id);
-        id
+            title,
+            NodeKind::Extension,
+            tab,
+            |node, tab| node.extension.as_ref() == Some(tab),
+            |node, tab| node.extension = Some(tab),
+        )
     }
 }
 

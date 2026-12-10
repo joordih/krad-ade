@@ -75,6 +75,7 @@ pub(super) struct SettingsUi {
     search: search::SearchUi,
     skills: skills::SkillsUi,
     worktrees: worktrees::WorktreesUi,
+    artifacts: chat::ArtifactsUi,
     gitlab: GitlabUi,
     github: GithubUi,
     gateway: GatewayUi,
@@ -209,6 +210,7 @@ impl EnvironmentShell {
         let search = Self::settings_search_ui(window, cx);
         let skills = Self::skills_ui(window, cx);
         let worktrees = self.worktrees_ui(window, cx);
+        let artifacts = Self::artifacts_ui(window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         self.settings_ui = Some(SettingsUi {
@@ -216,6 +218,7 @@ impl EnvironmentShell {
             search,
             skills,
             worktrees,
+            artifacts,
             gitlab,
             github,
             gateway,

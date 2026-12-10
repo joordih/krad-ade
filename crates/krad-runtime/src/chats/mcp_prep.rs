@@ -112,14 +112,16 @@ pub(super) fn ready_mcp(chat: &mut Chat, work: &ChatWork<'_>) -> Option<McpLaunc
 
 fn launch(chat: &mut Chat, project: Vec<McpServer>, work: &ChatWork<'_>) {
     chat.mcp = McpPrep::Launching;
-    let tools = work
-        .facts
-        .tools_offered()
-        .then(|| {
-            work.facts
-                .bus_vars(&chat.id, &chat.place, in_wsl(&chat.place))
-        })
-        .and_then(code_tools_server);
+    let tools = crate::mcp::tools_offered(
+        work.facts.settings,
+        work.facts.kraddies,
+        work.facts.artifacts,
+    )
+    .then(|| {
+        work.facts
+            .bus_vars(&chat.id, &chat.place, in_wsl(&chat.place))
+    })
+    .and_then(code_tools_server);
     let project = project.into_iter().chain(tools).collect();
     let servers = mcp_servers(
         &work.facts.settings.mcp,

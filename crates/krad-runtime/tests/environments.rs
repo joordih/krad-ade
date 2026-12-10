@@ -366,6 +366,7 @@ fn old_archived(id: u64, days_old: u64) -> Result<ArchivedSession, Box<dyn Error
             resume: "resume".parse::<ResumeId>().map_err(|_| "bad resume id")?,
             choice: ChatChoice::default(),
             bookmarks: ChatBookmarks::default(),
+            written_artifacts: krad_domain::WrittenArtifacts::default(),
             checkpoints: ChatCheckpoints::default(),
         }],
         shells: Vec::new(),

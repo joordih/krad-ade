@@ -32,6 +32,12 @@ impl Bus for FakeBus {
                     outcome: ExtensionToolOutcome::Done,
                 }))
             }
+            Request::Artifact { name, .. } => {
+                Ok(Response::Artifact(crate::protocol::ArtifactToolAnswer {
+                    text: format!("{{\"ok\":true,\"tool\":\"{name}\"}}"),
+                    outcome: crate::protocol::ArtifactToolOutcome::Done,
+                }))
+            }
             Request::MemorySearch { query, .. } => Ok(Response::MemoryHits(vec![MemoryHitInfo {
                 id: "chats/digest/1".to_owned(),
                 title: Some("Login".to_owned()),
@@ -62,6 +68,23 @@ fn docker_catalog(code_tools: CodeTools) -> ToolCatalog {
             effect: ExtensionToolEffect::Destructive,
         }],
         memory_tools: crate::protocol::MemoryTools::Off,
+        artifact_tools: Vec::new(),
+    }
+}
+
+fn artifact_catalog() -> ToolCatalog {
+    ToolCatalog {
+        code_tools: CodeTools::Off,
+        extension_tools: Vec::new(),
+        memory_tools: crate::protocol::MemoryTools::Off,
+        artifact_tools: crate::protocol::ARTIFACT_TOOLS
+            .iter()
+            .map(|name| crate::protocol::ArtifactToolInfo {
+                name: (*name).to_owned(),
+                description: format!("{name} an artifact"),
+                input_schema: json!({"type": "object"}),
+            })
+            .collect(),
     }
 }
 
@@ -284,4 +307,43 @@ fn a_memory_search_without_words_is_refused_before_the_bus() {
     .unwrap_or_default();
     assert_eq!(refused["error"]["code"], json!(INVALID_PARAMS));
     assert!(bus.asked.borrow().is_empty());
+}
+
+#[test]
+fn artifact_tools_the_app_offers_are_listed_and_only_reading_is_read_only() {
+    let bus = FakeBus::new(Some(artifact_catalog()));
+    let listed = ask(&bus, "tools/list", &json!({})).unwrap_or_default();
+    assert_eq!(
+        listed_names(&listed),
+        crate::protocol::ARTIFACT_TOOLS.map(str::to_owned).to_vec()
+    );
+    let read_only: Vec<bool> = listed["result"]["tools"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|tool| tool["annotations"]["readOnlyHint"] == json!(true))
+        .collect();
+    assert_eq!(read_only, vec![false, false, true]);
+}
+
+#[test]
+fn an_artifact_call_reaches_the_app_with_its_arguments() {
+    let bus = FakeBus::new(Some(artifact_catalog()));
+    let arguments = json!({"title": "Report", "messages": []});
+    let called = ask(
+        &bus,
+        "tools/call",
+        &json!({"name": "create_artifact", "arguments": arguments}),
+    )
+    .unwrap_or_default();
+    assert_eq!(called["result"]["isError"], json!(false));
+    assert_eq!(
+        called["result"]["content"][0]["text"],
+        json!("{\"ok\":true,\"tool\":\"create_artifact\"}")
+    );
+    assert!(bus.asked.borrow().contains(&Request::Artifact {
+        name: "create_artifact".to_owned(),
+        arguments,
+    }));
 }

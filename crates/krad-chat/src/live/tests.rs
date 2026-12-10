@@ -93,6 +93,7 @@ fn a_live_config_never_prints_the_bus_token() {
         effort: None,
         permission_mode: None,
         bus_vars: BusVars(vec![("KRAD_ADE_TOKEN".to_owned(), token.to_owned())]),
+        code_tools: None,
         usage_budget: std::sync::Arc::default(),
     };
     let printed = format!("{config:?}");

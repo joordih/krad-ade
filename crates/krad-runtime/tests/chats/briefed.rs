@@ -24,6 +24,7 @@ const NOT_ON_PATH: &str = "is not on PATH";
 const GATEWAY_UNREACHED: &str = "The Gateway is not reachable yet";
 const ARGV_HARNESS: &str = "tests/fixtures/fake-harness/claude-argv";
 const ARGV_FILE_VAR: &str = "KRAD_TEST_ARGV_FILE";
+const CHAT_LAUNCH_MARKER: &str = "--input-format stream-json";
 const MEMBER_HINT: &str = "You run inside Krad ADE";
 const LEAD_HINT: &str = "You lead this Krad ADE session";
 const PROJECT_SERVERS: &str =
@@ -249,8 +250,11 @@ fn a_chat_made_lead_restarts_with_the_lead_hint_on_its_next_message() -> TestRes
     assert_eq!(runtime.send_now(send(&id))?, Reply::Accepted);
     feed.until_chat(&id, |mirror| !mirror.state.working && answers(mirror) == 2)?;
     let started = std::fs::read_to_string(&argv)?;
-    let runs: Vec<&str> = started.lines().collect();
-    assert_eq!(runs.len(), 2);
+    let runs: Vec<&str> = started
+        .lines()
+        .filter(|run| run.contains(CHAT_LAUNCH_MARKER))
+        .collect();
+    assert_eq!(runs.len(), 2, "{started}");
     assert!(runs[0].contains(MEMBER_HINT) && !runs[0].contains(LEAD_HINT));
     assert!(runs[1].contains(LEAD_HINT));
     Ok(())

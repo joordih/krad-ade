@@ -1,5 +1,5 @@
 use krad_agents::{Caller, TerminalHandle};
-use krad_domain::{CloudPlacement, CodeTools, ExtensionTools};
+use krad_domain::CloudPlacement;
 use krad_protocol::{EventKind, LaunchedAs, TerminalLaunched};
 use krad_session::{default_shell, PtyError};
 use std::io;
@@ -83,9 +83,7 @@ impl Runtime {
             } else {
                 AgentRole::Member
             },
-            tools_offered: settings.code_tools == CodeTools::On
-                || settings.extension_tools == ExtensionTools::On
-                || self.kraddies.offers_memory_tools(),
+            tools_offered: crate::mcp::tools_offered(settings, &self.kraddies, &self.artifacts),
         };
         context.line(&waiting.intent)
     }

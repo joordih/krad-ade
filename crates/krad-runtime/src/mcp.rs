@@ -1,14 +1,16 @@
 use krad_domain::{
-    McpFileError, McpProjectFile, McpProjectTrust, McpServer, McpServerName, McpServerStart,
-    McpServerState, McpSettings, McpTransport, McpValue, McpVariable, PROJECT_MCP_FILE,
+    CodeTools, ExtensionTools, McpFileError, McpProjectFile, McpProjectTrust, McpServer,
+    McpServerName, McpServerStart, McpServerState, McpSettings, McpTransport, McpValue,
+    McpVariable, Settings, CODE_TOOLS_SERVER, CODE_TOOLS_VERB, PROJECT_MCP_FILE,
 };
 use krad_host::HostLink;
 use krad_store::Secrets;
 use std::collections::HashMap;
 use std::path::Path;
 
-const CODE_TOOLS_SERVER: &str = "krad_code";
-const CODE_TOOLS_VERB: &str = "mcp";
+use crate::artifacts::Artifacts;
+use crate::kraddies::Kraddies;
+
 const SECRET_PROBLEM_SEPARATOR: &str = ": ";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,6 +109,18 @@ pub fn with_secrets(servers: Vec<McpServer>, stored: &Secrets) -> McpLaunch {
         launch.starts.push(McpServerStart { server, secrets });
     }
     launch
+}
+
+#[must_use]
+pub(crate) fn tools_offered(
+    settings: &Settings,
+    kraddies: &Kraddies,
+    artifacts: &Artifacts,
+) -> bool {
+    settings.code_tools == CodeTools::On
+        || settings.extension_tools == ExtensionTools::On
+        || kraddies.offers_memory_tools()
+        || artifacts.offered(settings)
 }
 
 #[must_use]

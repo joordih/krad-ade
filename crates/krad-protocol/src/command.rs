@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agents::AgentCommand;
 use crate::app_events::EventsCommand;
+use crate::artifacts::ArtifactCommand;
 use crate::attention::AttentionCommand;
 use crate::bus::BusCommand;
 use crate::chats::ChatCommand;
@@ -64,6 +65,7 @@ pub enum Command {
     Prompt(PromptCommand),
     Client(ClientCommand),
     Integration(IntegrationCommand),
+    Artifact(ArtifactCommand),
     #[cfg_attr(feature = "ts", ts(skip))]
     #[serde(other)]
     Unknown,

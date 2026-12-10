@@ -369,12 +369,15 @@ impl ViewModel {
             }
             Feed::Event(event) => {
                 let shown = event.kind.chat().is_some()
-                    || matches!(event.kind, EventKind::ChatImageAttached { .. });
-                let chat = shown.then(|| Heard::RemoteChat {
+                    || matches!(
+                        event.kind,
+                        EventKind::ChatImageAttached { .. } | EventKind::ArtifactChanged(_)
+                    );
+                let forwarded = shown.then(|| Heard::RemoteEvent {
                     runner,
                     kind: Box::new(event.kind.clone()),
                 });
-                (remote.fold(event), chat)
+                (remote.fold(event), forwarded)
             }
         };
         if let Some(heard) = heard {

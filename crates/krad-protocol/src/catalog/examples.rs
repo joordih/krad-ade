@@ -115,6 +115,10 @@ pub(crate) fn messages() -> Vec<(&'static str, Value)> {
             json!({ "type": "answered", "id": 18, "answer": { "kind": "file_text", "text": "fn main() {}\n", "len": 13, "truncated": false, "modified": { "secs_since_epoch": 1_700_000_000, "nanos_since_epoch": 0 } } }),
         ),
         (
+            "answered_artifact",
+            json!({ "type": "answered", "id": 20, "answer": { "kind": "artifact", "artifact": "art_3", "title": "Q3 report", "version": 2, "versions": [1, 2], "snapshot": { "version": "1.0", "createSurface": { "surfaceId": "art_3", "components": [{ "id": "root", "component": "Text", "text": "Revenue grew 12%" }] } } } }),
+        ),
+        (
             "answered_unreadable",
             json!({ "type": "answered", "id": 19, "answer": { "kind": "unreadable", "unreadable": { "reason": "too_large", "len": 9_000_000, "limit": 2_097_152 } } }),
         ),
@@ -301,6 +305,10 @@ fn conversation_commands() -> Vec<(&'static str, Value)> {
             json!({ "area": "chat", "verb": "forget_transcript", "chat": chat() }),
         ),
         (
+            "artifact_read",
+            json!({ "area": "artifact", "verb": "read", "artifact": "art_3", "version": 2 }),
+        ),
+        (
             "chat_read_image",
             json!({ "area": "chat", "verb": "read_image", "image": { "path": "/home/dev/.config/krad-ade/chat-images/6d61696e/3/1.png", "format": "png" } }),
         ),
@@ -443,6 +451,10 @@ pub(crate) fn events() -> Vec<(&'static str, Value)> {
         (
             "terminal_program_status",
             json!({ "feed": "event", "seq": 45, "kind": { "type": "terminal_program_status", "terminal": chat(), "records": [{ "state": "blocked", "kind": "permission", "progress": 40, "app": "terraform", "message": "Apply 3 changes?" }, { "id": "eu-west", "state": "working" }] } }),
+        ),
+        (
+            "artifact_changed",
+            json!({ "feed": "event", "seq": 46, "kind": { "type": "artifact_changed", "artifact": "art_3", "version": 2, "title": "Q3 report", "chat": chat() } }),
         ),
         (
             "attention_left",
