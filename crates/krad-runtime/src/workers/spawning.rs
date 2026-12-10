@@ -2,7 +2,8 @@ use futures::channel::oneshot;
 use krad_agents::{ErrorCode, Response};
 use krad_domain::{
     chat_worker_brief, parse_wsl_path, worker_brief, AcpSettings, AgentPreset, CloudPlacement,
-    EnvironmentData, GroupId, NodeKind, PermissionMode, SessionId, TerminalId, WorkerSpawn,
+    EnvironmentData, GroupId, ModelId, NodeKind, PermissionMode, SessionId, TerminalId,
+    WorkerSpawn,
 };
 
 use super::runs_as_worker;
@@ -28,6 +29,7 @@ pub(crate) struct PendingWorker {
     pub(crate) preset: AgentPreset,
     pub(crate) brief: String,
     pub(crate) mode: Option<PermissionMode>,
+    pub(crate) model: Option<ModelId>,
     pub(crate) cloud: Option<CloudPlacement>,
     pub(crate) reply: oneshot::Sender<Response>,
 }
@@ -41,11 +43,17 @@ pub(crate) struct SpawnPlan {
     pub(crate) cloud: Option<CloudPlacement>,
 }
 
-pub(crate) struct WorkerOrder<'a> {
-    pub(crate) asker: WorkerAsker,
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WorkerWish<'a> {
     pub(crate) preset: AgentPreset,
     pub(crate) worktree: Option<&'a str>,
     pub(crate) task: &'a str,
+    pub(crate) model: Option<&'a ModelId>,
+}
+
+pub(crate) struct WorkerOrder<'a> {
+    pub(crate) asker: WorkerAsker,
+    pub(crate) wish: WorkerWish<'a>,
 }
 
 fn refused(code: ErrorCode, message: impl Into<String>) -> Response {
@@ -117,7 +125,8 @@ pub(crate) fn plan_worker(
     acp: &AcpSettings,
     order: &WorkerOrder<'_>,
 ) -> Result<SpawnPlan, Response> {
-    if let Some(agent) = order
+    let wish = order.wish;
+    if let Some(agent) = wish
         .preset
         .acp_agent()
         .filter(|agent| acp.agent(*agent).is_none())
@@ -127,14 +136,14 @@ pub(crate) fn plan_worker(
             format!("{agent} {UNKNOWN_ACP_AGENT}"),
         ));
     }
-    if !runs_as_worker(order.preset) {
+    if !runs_as_worker(wish.preset) {
         return Err(refused(ErrorCode::Unsupported, NOT_A_WORKER));
     }
     let plan = match order.asker {
-        WorkerAsker::Lead(lead) => lead_plan(data, lead, order.task)?,
-        WorkerAsker::Caller(caller) => caller_plan(data, caller, order.task)?,
+        WorkerAsker::Lead(lead) => lead_plan(data, lead, wish.task)?,
+        WorkerAsker::Caller(caller) => caller_plan(data, caller, wish.task)?,
     };
-    if plan.cloud.is_some() && order.worktree.is_some() {
+    if plan.cloud.is_some() && wish.worktree.is_some() {
         return Err(refused(ErrorCode::Unsupported, CLOUD_WORKTREE));
     }
     Ok(plan)

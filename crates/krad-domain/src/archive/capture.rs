@@ -98,6 +98,7 @@ impl EnvironmentData {
                 harness: chat.harness,
                 group: node.group,
                 resume: chat.resume.clone(),
+                choice: chat.choice.clone(),
             });
             workers.push(chat);
         }

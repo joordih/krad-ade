@@ -29,12 +29,19 @@ fn grouped() -> Result<(EnvironmentData, SessionId), Box<dyn std::error::Error>>
     Ok((data, session))
 }
 
+fn wish(preset: AgentPreset, worktree: Option<&str>) -> WorkerWish<'_> {
+    WorkerWish {
+        preset,
+        worktree,
+        task: TASK,
+        model: None,
+    }
+}
+
 fn order(asker: WorkerAsker, worktree: Option<&str>) -> WorkerOrder<'_> {
     WorkerOrder {
         asker,
-        preset: AgentPreset::ClaudeCode,
-        worktree,
-        task: TASK,
+        wish: wish(AgentPreset::ClaudeCode, worktree),
     }
 }
 
@@ -116,16 +123,16 @@ fn spawns_the_runtime_cannot_carry_are_answered_with_their_reason() -> TestResul
         Some(ErrorCode::Unsupported)
     );
     let shell = WorkerOrder {
-        preset: AgentPreset::Shell,
-        ..order(WorkerAsker::Caller(SHELL), None)
+        asker: WorkerAsker::Caller(SHELL),
+        wish: wish(AgentPreset::Shell, None),
     };
     assert_eq!(
         refused_code(plan_worker(&data, &acp, &shell)),
         Some(ErrorCode::Unsupported)
     );
     let unknown = WorkerOrder {
-        preset: AgentPreset::Acp("nobody".parse::<AcpAgentId>()?),
-        ..order(WorkerAsker::Caller(SHELL), None)
+        asker: WorkerAsker::Caller(SHELL),
+        wish: wish(AgentPreset::Acp("nobody".parse::<AcpAgentId>()?), None),
     };
     assert_eq!(
         refused_code(plan_worker(&data, &acp, &unknown)),

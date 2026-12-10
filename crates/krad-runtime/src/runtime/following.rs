@@ -197,8 +197,11 @@ impl Runtime {
         let (Some(reopen), task) = (worker.reopen.clone(), worker.task.clone()) else {
             return false;
         };
-        let mode = lead_terminal(data, lead)
-            .and_then(|terminal| self.chats.permission_mode(&agent(environment, terminal)));
+        let mode = reopen.choice.mode.or_else(|| {
+            let lead_mode = lead_terminal(data, lead)
+                .and_then(|terminal| self.chats.permission_mode(&agent(environment, terminal)));
+            worker_mode(lead_mode, reopen.harness)
+        });
         let local = data
             .session(lead)
             .is_some_and(|session| session.cloud.is_none());
@@ -212,8 +215,10 @@ impl Runtime {
         };
         let session = data.next_session_id();
         let label = self.settings.current.acp.harness_name(reopen.harness);
+        let mut node = worker_node(terminal, &label, reopen.harness, Some(group));
+        node.choice = reopen.choice.clone();
         let opened = NodeEdit::Open {
-            node: Box::new(worker_node(terminal, &label, reopen.harness, Some(group))),
+            node: Box::new(node),
             place: NodePlace::Worker {
                 session,
                 spawn: WorkerSpawn {
@@ -234,7 +239,9 @@ impl Runtime {
         let start = ChatStart {
             harness: reopen.harness,
             brief: ChatBrief {
-                permission_mode: worker_mode(mode, reopen.harness),
+                model: reopen.choice.model,
+                effort: reopen.choice.effort,
+                permission_mode: mode,
                 role: ChatRole::Agent,
                 ..ChatBrief::default()
             },

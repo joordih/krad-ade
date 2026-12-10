@@ -1,12 +1,13 @@
 use gpui_kit::{App, Context};
 use krad_domain::{
-    new_session_id, AgentPreset, AgentState, CloudPlacement, EnvironmentName, GroupId, LiveSession,
-    NodeEdit, NodeKind, NodePlace, PermissionMode, Prompt, SessionEdit, SessionSpec, TerminalId,
+    new_session_id, AgentPreset, AgentState, ChatChoice, CloudPlacement, EnvironmentName, GroupId,
+    LiveSession, NodeEdit, NodeKind, NodePlace, Prompt, SessionEdit, SessionSpec, TerminalId,
     TerminalNode, TextScale, WorkerSpawn, DEFAULT_CHAT_HARNESS,
 };
 use krad_session::wsl_shell;
 use std::path::PathBuf;
 
+use super::session_templates::ChatChoices;
 use super::sessions::Launch;
 use super::sessions_view::{session_terminals, show_current_session};
 use super::surface::{ChatPlace, ChatSeed};
@@ -27,7 +28,7 @@ pub(super) struct WorkerChat {
     pub(super) spawn: WorkerSpawn,
     pub(super) session: LiveSession,
     pub(super) prompts: Vec<Prompt>,
-    pub(super) mode: Option<PermissionMode>,
+    pub(super) choice: ChatChoice,
     pub(super) cloud: Option<CloudPlacement>,
 }
 
@@ -251,7 +252,7 @@ impl EnvironmentShell {
             spawn,
             session,
             prompts,
-            mode,
+            choice,
             cloud,
         } = chat;
         let spec = NodeSpec {
@@ -276,8 +277,12 @@ impl EnvironmentShell {
         let seed = ChatSeed {
             session: Some(session),
             prompts,
-            mode,
-            ..ChatSeed::default()
+            mode: choice.mode,
+            choices: ChatChoices {
+                model: choice.model,
+                effort: choice.effort,
+                mcp_servers: None,
+            },
         };
         self.open_chat(env, id, seed, cx);
         self.settle_new_node(cx);

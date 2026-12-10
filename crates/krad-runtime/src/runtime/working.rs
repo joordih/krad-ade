@@ -5,8 +5,8 @@ use krad_agents::{
 };
 use krad_chat::{new_session_id, LiveSession};
 use krad_domain::{
-    worker_mode, AgentPreset, AgentState, ClosePlan, CloseRefusal, CloseSubject, EnvironmentName,
-    GroupId, NodeEdit, NodePlace, Prompt, SessionEdit, SessionId, TerminalId, WhenWorking,
+    worker_mode, AgentState, ClosePlan, CloseRefusal, CloseSubject, EnvironmentName, GroupId,
+    NodeEdit, NodePlace, Prompt, SessionEdit, SessionId, TerminalId, WhenWorking,
 };
 use krad_protocol::AgentRef;
 
@@ -15,7 +15,7 @@ use crate::chats::{ChatBrief, ChatRole, ChatStart};
 use crate::environments::UNKNOWN_ENVIRONMENT;
 use crate::workers::{
     closed_target, plan_worker, refusal_error, worker_node, PendingWorker, SpawnPlan, WorkerAsker,
-    WorkerOrder,
+    WorkerOrder, WorkerWish,
 };
 
 pub(super) enum LeadClose {
@@ -50,6 +50,7 @@ impl Runtime {
                 agent,
                 worktree,
                 task,
+                model,
             },
         ) = (&incoming.from, &incoming.request)
         {
@@ -57,8 +58,13 @@ impl Runtime {
                 environment: EnvironmentName::new(caller.environment.clone()),
                 terminal: TerminalId(caller.terminal),
             };
-            let order = (*agent, worktree.as_deref(), task.as_str());
-            self.spawn_for_caller(&caller, order, incoming.reply);
+            let wish = WorkerWish {
+                preset: *agent,
+                worktree: worktree.as_deref(),
+                task,
+                model: model.as_ref(),
+            };
+            self.spawn_for_caller(&caller, wish, incoming.reply);
             return None;
         }
         let Caller::Lead(lead) = &incoming.from else {
@@ -70,9 +76,17 @@ impl Runtime {
                 agent,
                 worktree,
                 task,
+                model,
             } => {
-                let (agent, worktree, task) = (*agent, worktree.clone(), task.clone());
-                self.spawn_worker(&lead, (agent, worktree.as_deref(), &task), incoming)
+                let (agent, worktree, task, model) =
+                    (*agent, worktree.clone(), task.clone(), model.clone());
+                let wish = WorkerWish {
+                    preset: agent,
+                    worktree: worktree.as_deref(),
+                    task: &task,
+                    model: model.as_ref(),
+                };
+                self.spawn_worker(&lead, wish, incoming)
             }
             Request::Close(order) => {
                 let order = *order;
@@ -118,10 +132,10 @@ impl Runtime {
     fn spawn_worker(
         &mut self,
         lead: &LeadHandle,
-        worker: (AgentPreset, Option<&str>, &str),
+        wish: WorkerWish<'_>,
         incoming: Incoming,
     ) -> Option<Incoming> {
-        if let Err(refused) = self.start_worker(lead, worker, incoming.reply) {
+        if let Err(refused) = self.start_worker(lead, wish, incoming.reply) {
             reply_with(refused.reply, refused.response);
         }
         None
@@ -130,15 +144,13 @@ impl Runtime {
     pub(super) fn start_worker(
         &mut self,
         lead: &LeadHandle,
-        (preset, worktree, task): (AgentPreset, Option<&str>, &str),
+        wish: WorkerWish<'_>,
         reply: oneshot::Sender<Response>,
     ) -> Result<(), SpawnRefused> {
         let environment = EnvironmentName::new(lead.environment.clone());
         let order = WorkerOrder {
             asker: WorkerAsker::Lead(SessionId(lead.session)),
-            preset,
-            worktree,
-            task,
+            wish,
         };
         self.spawn_ordered(&environment, &order, reply)
     }
@@ -146,14 +158,12 @@ impl Runtime {
     pub(super) fn spawn_for_caller(
         &mut self,
         caller: &AgentRef,
-        (preset, worktree, task): (AgentPreset, Option<&str>, &str),
+        wish: WorkerWish<'_>,
         reply: oneshot::Sender<Response>,
     ) {
         let order = WorkerOrder {
             asker: WorkerAsker::Caller(caller.terminal),
-            preset,
-            worktree,
-            task,
+            wish,
         };
         if let Err(refused) = self.spawn_ordered(&caller.environment, &order, reply) {
             reply_with(refused.reply, refused.response);
@@ -185,13 +195,14 @@ impl Runtime {
             mode_of.and_then(|terminal| self.chats.permission_mode(&agent(environment, terminal)));
         let pending = PendingWorker {
             spawn,
-            preset: order.preset,
+            preset: order.wish.preset,
             brief,
             mode,
+            model: order.wish.model.cloned(),
             cloud,
             reply,
         };
-        match order.worktree {
+        match order.wish.worktree {
             Some(name) => self.spawn_in_worktree(environment, group, name, pending),
             None => self.open_worker(environment, pending, group),
         }
@@ -216,13 +227,15 @@ impl Runtime {
             preset,
             brief,
             mode,
+            model,
             cloud,
             reply,
         } = pending;
         let id = TerminalId(data.next_id);
         let opened_session = data.next_session_id();
         let label = self.settings.current.acp.harness_name(preset);
-        let node = worker_node(id, &label, preset, Some(group));
+        let mut node = worker_node(id, &label, preset, Some(group));
+        node.choice.model.clone_from(&model);
         let opened = NodeEdit::Open {
             node: Box::new(node),
             place: NodePlace::Worker {
@@ -237,7 +250,7 @@ impl Runtime {
         let start = ChatStart {
             harness: preset,
             brief: ChatBrief {
-                model: None,
+                model,
                 effort: None,
                 permission_mode: worker_mode(mode, preset),
                 mcp_servers: None,

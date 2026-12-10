@@ -17,7 +17,7 @@ pub use closing::{closed_target, refusal_error};
 pub use removal::removal_outcome;
 pub(crate) use removal::{remove_settled, LeadRemovals, Removal, WORKTREE_IN_USE};
 pub(crate) use spawning::{
-    lead_terminal, plan_worker, PendingWorker, SpawnPlan, WorkerAsker, WorkerOrder,
+    lead_terminal, plan_worker, PendingWorker, SpawnPlan, WorkerAsker, WorkerOrder, WorkerWish,
 };
 
 const WORKER_FAILED: &str = "The worker could not start";

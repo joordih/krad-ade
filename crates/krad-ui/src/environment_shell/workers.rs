@@ -44,7 +44,7 @@ impl EnvironmentShell {
             },
             session: LiveSession::Resume(reopen.resume.clone()),
             prompts: Vec::new(),
-            mode: None,
+            choice: reopen.choice,
             cloud,
         };
         if self.open_worker_chat(env, terminal, chat, cx).is_none() {
