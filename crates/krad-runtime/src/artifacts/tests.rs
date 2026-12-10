@@ -64,9 +64,9 @@ fn artifacts_offer_nothing_until_settings_turn_them_on() {
             .map(str::to_owned)
             .to_vec()
     );
-    assert!(artifacts
-        .prompt(&on)
-        .is_some_and(|prompt| !prompt.is_empty()));
+    let prompt = artifacts.prompt(&on).unwrap_or_default();
+    assert!(prompt.starts_with(KRAD_ARTIFACTS_GUIDANCE));
+    assert!(prompt.len() > KRAD_ARTIFACTS_GUIDANCE.len());
     assert_eq!(Artifacts::new(None).tools(&on), Vec::new());
 }
 

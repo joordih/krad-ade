@@ -9,6 +9,7 @@ while IFS= read -r line; do
         *'"method":"initialize"'*)
             answer "$id" '{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}' ;;
         *'"method":"session/new"'*)
+            if [ -n "$KRAD_TEST_ARGV_FILE" ]; then printf '%s\n' "$line" >> "$KRAD_TEST_ARGV_FILE"; fi
             answer "$id" '{"sessionId":"sess_fake","modes":{"currentModeId":"ask","availableModes":[{"id":"ask","name":"Ask"},{"id":"code","name":"Code"}]}}' ;;
         *'"method":"session/set_mode"'*)
             mode="code"

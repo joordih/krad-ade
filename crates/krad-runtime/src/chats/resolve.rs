@@ -115,12 +115,6 @@ impl LaunchFacts<'_> {
         })
     }
 
-    pub(super) fn tools_offered(&self) -> bool {
-        self.settings.code_tools == krad_domain::CodeTools::On
-            || self.settings.extension_tools == krad_domain::ExtensionTools::On
-            || self.kraddies.offers_memory_tools()
-    }
-
     fn site(&self, chat: &AgentRef, place: &ChatPlace) -> Result<Site<'_>, Unready> {
         let remote = match self.hosts.reach(&chat.environment, &place.host) {
             Reach::Ready(remote) => remote,

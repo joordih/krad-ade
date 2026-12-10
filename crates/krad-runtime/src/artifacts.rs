@@ -17,6 +17,8 @@ const NO_ARTIFACT: &str = "No artifact with that id and version";
 const NAME_FIELD: &str = "name";
 const DESCRIPTION_FIELD: &str = "description";
 const SCHEMA_FIELD: &str = "input_schema";
+const PROMPT_SEPARATOR: &str = "\n\n";
+const KRAD_ARTIFACTS_GUIDANCE: &str = "Each artifact you create or update appears in the chat as a card under your message, and the user clicks the card to open it in a tab of the session, where every version can be shown. There is no command to open an artifact, and no need to export it to HTML or to files. To change an artifact, call update_artifact with the next version; to read it back, call read_artifact.";
 
 pub(crate) struct Artifacts {
     handler: Option<Arc<ToolHandler>>,
@@ -66,10 +68,11 @@ impl Artifacts {
             }
         };
         let tools = tool_infos(&ArtifactToolDefinitions::claude_tools(&catalogs));
-        let prompt = CatalogPromptGenerator::build_system_prompt(
+        let catalog_prompt = CatalogPromptGenerator::build_system_prompt(
             &catalogs,
             &[BASIC_CATALOG_ID, REPORT_CATALOG_ID],
         );
+        let prompt = format!("{KRAD_ARTIFACTS_GUIDANCE}{PROMPT_SEPARATOR}{catalog_prompt}");
         let store: Arc<dyn ArtifactStore> = Arc::new(files);
         Self {
             handler: Some(Arc::new(ToolHandler::new(
@@ -87,6 +90,10 @@ impl Artifacts {
             .as_ref()
             .filter(|_| settings.artifacts == ArtifactsSwitch::On)
             .map(Arc::clone)
+    }
+
+    pub(crate) fn offered(&self, settings: &Settings) -> bool {
+        self.handler(settings).is_some()
     }
 
     pub(crate) fn tools(&self, settings: &Settings) -> Vec<ArtifactToolInfo> {
