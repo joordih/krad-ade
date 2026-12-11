@@ -182,6 +182,7 @@ mod tests {
                 "opencode",
                 "gemini-cli",
                 "antigravity",
+                "command-code",
                 "gemini"
             ]
         );

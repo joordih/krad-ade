@@ -58,6 +58,8 @@ const CLAUDE_MODEL_FLAG: &str = "--model";
 const CODEX_MODEL_FLAG: &str = "-m";
 const ANTIGRAVITY_MODEL_FLAG: &str = "--model";
 const ANTIGRAVITY_EFFORT_FLAG: &str = "--effort";
+const COMMAND_CODE_MODEL_FLAG: &str = "--model";
+const COMMAND_CODE_EFFORT_FLAG: &str = "--effort";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelDelivery {
@@ -70,7 +72,7 @@ pub enum ModelDelivery {
     feature = "ts",
     derive(ts_rs::TS),
     ts(
-        type = "\"Shell\" | \"ClaudeCode\" | \"Codex\" | \"Opencode\" | \"Antigravity\" | \"Gateway\" | `Acp:${string}`"
+        type = "\"Shell\" | \"ClaudeCode\" | \"Codex\" | \"Opencode\" | \"Antigravity\" | \"CommandCode\" | \"Gateway\" | `Acp:${string}`"
     )
 )]
 pub enum AgentPreset {
@@ -80,6 +82,7 @@ pub enum AgentPreset {
     Codex,
     Opencode,
     Antigravity,
+    CommandCode,
     Gateway,
     Acp(AcpAgentId),
 }
@@ -89,12 +92,13 @@ const GATEWAY_NOT_IN_CLOUD: &str =
     "Gateway chats run inside the app, so cloud sessions cannot keep them going";
 
 impl AgentPreset {
-    pub const NATIVE: [Self; 6] = [
+    pub const NATIVE: [Self; 7] = [
         Self::Shell,
         Self::ClaudeCode,
         Self::Codex,
         Self::Opencode,
         Self::Antigravity,
+        Self::CommandCode,
         Self::Gateway,
     ];
 
@@ -113,6 +117,7 @@ impl AgentPreset {
             | Self::Codex
             | Self::Opencode
             | Self::Antigravity
+            | Self::CommandCode
             | Self::Gateway => None,
         }
     }
@@ -139,6 +144,7 @@ impl AgentPreset {
             Self::Codex => "Codex",
             Self::Opencode => "opencode",
             Self::Antigravity => "Antigravity",
+            Self::CommandCode => "Command Code",
             Self::Gateway => "Gateway",
             Self::Acp(_) => ACP_AGENT_LABEL,
         }
@@ -152,6 +158,7 @@ impl AgentPreset {
             Self::Codex => Some("codex"),
             Self::Opencode => Some("opencode"),
             Self::Antigravity => Some("agy"),
+            Self::CommandCode => Some("cmd"),
         }
     }
 
@@ -163,6 +170,7 @@ impl AgentPreset {
             | Self::Codex
             | Self::Opencode
             | Self::Antigravity
+            | Self::CommandCode
             | Self::Gateway
             | Self::Acp(_) => None,
         }
@@ -175,6 +183,7 @@ impl AgentPreset {
             Self::Codex => Some(ModelDelivery::Flag(CODEX_MODEL_FLAG)),
             Self::Opencode => Some(ModelDelivery::AttachedSession),
             Self::Antigravity => Some(ModelDelivery::Flag(ANTIGRAVITY_MODEL_FLAG)),
+            Self::CommandCode => Some(ModelDelivery::Flag(COMMAND_CODE_MODEL_FLAG)),
             Self::Shell | Self::Gateway | Self::Acp(_) => None,
         }
     }
@@ -188,6 +197,7 @@ impl AgentPreset {
             | Self::Codex
             | Self::Opencode
             | Self::Antigravity
+            | Self::CommandCode
             | Self::Acp(_) => None,
         }
     }
@@ -196,6 +206,7 @@ impl AgentPreset {
     pub const fn effort_flag(self) -> Option<&'static str> {
         match self {
             Self::Antigravity => Some(ANTIGRAVITY_EFFORT_FLAG),
+            Self::CommandCode => Some(COMMAND_CODE_EFFORT_FLAG),
             Self::Shell
             | Self::ClaudeCode
             | Self::Codex
@@ -208,9 +219,12 @@ impl AgentPreset {
     #[must_use]
     pub const fn is_agent(self) -> bool {
         match self {
-            Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Antigravity | Self::Acp(_) => {
-                true
-            }
+            Self::ClaudeCode
+            | Self::Codex
+            | Self::Opencode
+            | Self::Antigravity
+            | Self::CommandCode
+            | Self::Acp(_) => true,
             Self::Shell | Self::Gateway => false,
         }
     }

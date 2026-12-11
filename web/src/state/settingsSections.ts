@@ -99,7 +99,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     title: "Harnesses & Models",
     description: "Default harness, harness commands, and per-harness models.",
     icon: "layers-01",
-    settings: ["Default harness", "Harness commands", "Harness models", "Agent CLIs", "Claude Code", "Codex", "opencode", "Antigravity"],
+    settings: ["Default harness", "Harness commands", "Harness models", "Agent CLIs", "Claude Code", "Codex", "opencode", "Antigravity", "Command Code"],
   },
   {
     id: "gateway",

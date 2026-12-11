@@ -18,7 +18,7 @@ const PROMPT_PLACEHOLDER: &str = "The task every variant works on";
 const MODEL_PLACEHOLDER: &str = "Model (optional)";
 const INSTRUCTION_PLACEHOLDER: &str = "Extra instruction for this variant (optional)";
 const NO_AGENTS_TEXT: &str =
-    "Install Claude Code, Codex, opencode, Antigravity or an ACP agent to run variants";
+    "Install Claude Code, Codex, opencode, Antigravity, Command Code or an ACP agent to run variants";
 const TEST_TASK_NAME: &str = "test";
 const INVALID_MODEL_TEXT: &str = "That model name has characters a model id cannot have";
 

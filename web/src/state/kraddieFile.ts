@@ -18,7 +18,7 @@ export const KRADDIE_FORMAT = 2;
 export const KRADDIE_EXTENSION = ".kraddie";
 
 const BODY_STYLES = new Set(["kraken", "blob", "bot", "ghost"]);
-const AGENTS = new Set(["ClaudeCode", "Codex", "Opencode", "Antigravity", "Gateway"]);
+const AGENTS = new Set(["ClaudeCode", "Codex", "Opencode", "Antigravity", "CommandCode", "Gateway"]);
 
 export function kraddieFileText(kraddie: Kraddie, automations: readonly Automation[]): string {
   const file: KraddieFile = { format: KRADDIE_FORMAT, kraddie, automations: [...automations] };

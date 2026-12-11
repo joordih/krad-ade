@@ -57,6 +57,35 @@ fn codex_says_whether_it_is_logged_in() {
 }
 
 #[test]
+fn command_code_says_whether_it_is_authenticated() {
+    assert_eq!(
+        command_code_sign_in("✔ Authentication verified\n✔ Authenticated as alice\n"),
+        SignIn::SignedIn
+    );
+    assert_eq!(
+        command_code_sign_in("✖ Not authenticated\n\nRun cmd login to authenticate.\n"),
+        SignIn::SignedOut
+    );
+    assert_eq!(
+        command_code_sign_in("error: unknown command"),
+        SignIn::Unknown
+    );
+    let (health, asked) = health_with(
+        AgentPreset::CommandCode,
+        "1.96.1\n",
+        Some("✔ Authenticated as alice\n"),
+    );
+    assert_eq!(asked, Some(SignInProbe::CommandCodeStatus));
+    assert_eq!(
+        health,
+        HarnessHealth::Found {
+            version: Some(HarnessVersion::new(1, 96, 1)),
+            sign_in: SignIn::SignedIn,
+        }
+    );
+}
+
+#[test]
 fn opencode_counts_its_connections() {
     assert_eq!(opencode_json_sign_in(OPENCODE_JSON), SignIn::SignedIn);
     assert_eq!(opencode_json_sign_in("[]"), SignIn::SignedOut);

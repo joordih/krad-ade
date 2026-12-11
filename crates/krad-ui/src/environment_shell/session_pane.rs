@@ -231,7 +231,7 @@ fn leading_program(live: &LiveEnv, id: TerminalId) -> Option<&ProgramRecord> {
         .and_then(|records| leading_record(records))
 }
 
-fn with_program_marks(
+fn with_program_progress(
     tab: Stateful<Div>,
     record: Option<&ProgramRecord>,
     pal: &Palette,
@@ -239,7 +239,6 @@ fn with_program_marks(
     let progress = record
         .and_then(|record| record.progress)
         .map(|progress| format!("{}{PROGRESS_SUFFIX}", progress.percent()));
-    let hint = record.and_then(program_hint);
     tab.when_some(progress, |tab, progress| {
         tab.child(
             div()
@@ -248,9 +247,6 @@ fn with_program_marks(
                 .text_color(rgb(pal.text_muted))
                 .child(progress),
         )
-    })
-    .when_some(hint, |tab, hint| {
-        tab.tooltip(move |_, cx| tooltip_view(hint.clone().into(), cx))
     })
 }
 
@@ -501,18 +497,36 @@ impl EnvironmentShell {
                             .bg(rgb(pal.text_default)),
                     )
                 })
-                .map(|tab| with_program_marks(tab, program, pal))
+                .map(|tab| with_program_progress(tab, program, pal))
                 .children(
                     tab_marks(on_chat, in_cloud)
                         .map(|glyph| icon(glyph, STATUS_ICON, pal.text_muted)),
                 )
-                .when_some(peek, |tab, fallback| Self::with_peek(tab, id, fallback, cx))
+                .map(|tab| Self::with_tab_tooltip(tab, id, peek, program, cx))
                 .child(Self::close_tab_button(id, TabTrailing::of(shown), cx))
                 .when(working, |tab| {
                     tab.child(working_sweep(id, sweep_color(preset, pal)))
                 })
                 .into_any_element(),
         )
+    }
+
+    fn with_tab_tooltip(
+        tab: Stateful<Div>,
+        id: TerminalId,
+        peek: Option<SharedString>,
+        program: Option<&ProgramRecord>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let hint = program.and_then(program_hint);
+        if let Some(fallback) = peek {
+            let fallback = hint.map_or(fallback, SharedString::from);
+            return Self::with_peek(tab, id, fallback, cx);
+        }
+        let Some(hint) = hint else {
+            return tab;
+        };
+        tab.tooltip(move |_, cx| tooltip_view(hint.clone().into(), cx))
     }
 
     fn with_peek(

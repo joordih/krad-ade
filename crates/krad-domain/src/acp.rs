@@ -73,6 +73,7 @@ enum Upkeep {
 pub enum AcpMark {
     Gemini,
     Antigravity,
+    CommandCode,
 }
 
 struct BuiltInAcpAgent {
@@ -114,11 +115,15 @@ const GEMINI_CLI: NpmPackage = NpmPackage {
     name: "@google/gemini-cli",
     bin: "gemini",
 };
+const COMMAND_CODE_CLI: NpmPackage = NpmPackage {
+    name: "command-code",
+    bin: "cmd",
+};
 const OPENCODE_INSTALL: &str = "curl -fsSL https://opencode.ai/install | bash";
 const ANTIGRAVITY_INSTALL: &str = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
 const CLAUDE_CODE_ACP_ID: &str = "claude-code-acp";
 
-const BUILT_IN_ACP_AGENTS: [BuiltInAcpAgent; 5] = [
+const BUILT_IN_ACP_AGENTS: [BuiltInAcpAgent; 6] = [
     BuiltInAcpAgent {
         id: CLAUDE_CODE_ACP_ID,
         name: "Claude Code",
@@ -183,6 +188,19 @@ const BUILT_IN_ACP_AGENTS: [BuiltInAcpAgent; 5] = [
         adapts: Some(AgentPreset::Antigravity),
         history_with: Some(AgentPreset::Antigravity),
         mark: Some(AcpMark::Antigravity),
+    },
+    BuiltInAcpAgent {
+        id: "command-code",
+        name: "Command Code",
+        program: COMMAND_CODE_CLI.bin,
+        args: &["acp"],
+        terminal: "cmd",
+        package: AcpPackage::Npm(COMMAND_CODE_CLI),
+        upkeep: Upkeep::ByUser,
+        stands_for: None,
+        adapts: Some(AgentPreset::CommandCode),
+        history_with: Some(AgentPreset::CommandCode),
+        mark: Some(AcpMark::CommandCode),
     },
 ];
 
@@ -332,6 +350,13 @@ mod tests {
                     Some("agy"),
                     "Antigravity (ACP)".to_owned()
                 ),
+                (
+                    "command-code",
+                    "cmd",
+                    vec!["acp"],
+                    Some("cmd"),
+                    "Command Code (ACP)".to_owned()
+                ),
             ]
         );
         assert!(agents.iter().all(AcpAgent::is_built_in));
@@ -347,6 +372,7 @@ mod tests {
                 Some("curl -fsSL https://opencode.ai/install | bash".to_owned()),
                 Some("npm i -g @google/gemini-cli".to_owned()),
                 Some("curl -fsSL https://antigravity.google/cli/install.sh | bash".to_owned()),
+                Some("npm i -g command-code".to_owned()),
             ]
         );
     }
@@ -366,6 +392,7 @@ mod tests {
                 ("opencode", None),
                 ("gemini-cli", Some(AcpMark::Gemini)),
                 ("antigravity", Some(AcpMark::Antigravity)),
+                ("command-code", Some(AcpMark::CommandCode)),
             ]
         );
     }
@@ -393,6 +420,7 @@ mod tests {
                 ("opencode", None),
                 ("gemini-cli", None),
                 ("antigravity", None),
+                ("command-code", None),
             ]
         );
         let claude = agents
@@ -417,6 +445,7 @@ mod tests {
                 ("opencode", None),
                 ("gemini-cli", None),
                 ("antigravity", None),
+                ("command-code", None),
             ]
         );
         let claude = acp_stand_in_of(AgentPreset::ClaudeCode).and_then(AgentPreset::acp_agent);
@@ -439,6 +468,7 @@ mod tests {
                 ("opencode", None),
                 ("gemini-cli", None),
                 ("antigravity", Some(AgentPreset::Antigravity)),
+                ("command-code", Some(AgentPreset::CommandCode)),
             ]
         );
         let custom = "my-agent".parse().ok().and_then(acp_history_kept_with);

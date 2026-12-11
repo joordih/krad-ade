@@ -241,6 +241,7 @@ impl EnvironmentShell {
             | AgentPreset::Codex
             | AgentPreset::Opencode
             | AgentPreset::Antigravity
+            | AgentPreset::CommandCode
             | AgentPreset::Acp(_) => self.agents_for(env, root, cx).contains(&harness),
             AgentPreset::Shell => false,
         }
@@ -269,6 +270,7 @@ impl EnvironmentShell {
             | AgentPreset::Codex
             | AgentPreset::Opencode
             | AgentPreset::Antigravity
+            | AgentPreset::CommandCode
             | AgentPreset::Acp(_) => self.runtime.view.read(cx).models.of(&host, harness),
             AgentPreset::Shell => &[],
         };

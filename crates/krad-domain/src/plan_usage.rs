@@ -19,11 +19,12 @@ const FIVE_HOURS: Duration = Duration::from_hours(5);
 const WEEK: Duration = Duration::from_hours(168);
 const DEFAULT_PLAN_WARNING: WarnPercent = WarnPercent::known(80);
 pub const UNTIMED_ALERT_LASTS: Duration = Duration::from_mins(30);
-pub const PLAN_USAGE_HARNESSES: [AgentPreset; 4] = [
+pub const PLAN_USAGE_HARNESSES: [AgentPreset; 5] = [
     AgentPreset::ClaudeCode,
     AgentPreset::Codex,
     AgentPreset::Opencode,
     AgentPreset::Antigravity,
+    AgentPreset::CommandCode,
 ];
 
 #[must_use]

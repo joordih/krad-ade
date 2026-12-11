@@ -4,6 +4,7 @@ mod checklist;
 mod cloud;
 mod codex;
 mod command;
+mod command_code;
 mod control;
 mod conversation_copy;
 mod edits;
@@ -41,6 +42,7 @@ pub use antigravity::{
 };
 pub use cloud::{stop_cloud_process, AttachRefusal, CloudRun};
 pub use codex::{codex_models, read_codex_transcript, read_codex_usage, CodexError};
+pub use command_code::read_command_code_usage;
 pub use control::{
     AcpEvent, AskAnswer, AskKind, Catalog, CommandOffer, LiveEvent, ModelOffer, ModelSource,
     PickedAnswer, Question, QuestionOption, SourceRank, ToolAsk,

@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(spoken_list(&["A"]), "A");
         assert_eq!(
             SurfaceLock::ChatUnsupported.hint(),
-            "Chat surface is for Claude Code, Codex, opencode and Antigravity only"
+            "Chat surface is for Claude Code, Codex, opencode, Antigravity and Command Code only"
         );
     }
 

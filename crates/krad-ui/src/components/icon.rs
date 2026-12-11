@@ -119,6 +119,7 @@ icons! {
     Cloud => "cloud",
     BrandAntigravity => "brand-antigravity",
     BrandClaude => "brand-claude",
+    BrandCommandCode => "brand-command-code",
     BrandGemini => "brand-gemini",
     BrandOpenai => "brand-openai",
     BrandOpencode => "brand-opencode",
@@ -138,11 +139,13 @@ pub(crate) fn harness_icon(preset: AgentPreset, pal: &Palette) -> (IconName, u32
         AgentPreset::Codex => (IconName::BrandOpenai, pal.text_strong),
         AgentPreset::Opencode => (IconName::BrandOpencode, pal.text_strong),
         AgentPreset::Antigravity => (IconName::BrandAntigravity, ANTIGRAVITY_BRAND),
+        AgentPreset::CommandCode => (IconName::BrandCommandCode, pal.text_strong),
         AgentPreset::Gateway => (IconName::Flow, pal.accent),
         AgentPreset::Shell => (IconName::Terminal, pal.text_subtle),
         AgentPreset::Acp(id) => match acp_mark(id) {
             Some(AcpMark::Gemini) => (IconName::BrandGemini, GEMINI_BRAND),
             Some(AcpMark::Antigravity) => (IconName::BrandAntigravity, ANTIGRAVITY_BRAND),
+            Some(AcpMark::CommandCode) => (IconName::BrandCommandCode, pal.text_strong),
             None => (IconName::Plug, pal.text_strong),
         },
     }

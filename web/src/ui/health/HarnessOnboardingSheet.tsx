@@ -5,7 +5,7 @@ import { HealthRows } from "./HealthRows";
 const TITLE = "Set up a coding agent";
 const SUBTITLE = "None of the agents the app runs is ready on this computer yet.";
 const INTRO =
-  "Krad ADE runs Claude Code, Codex, opencode and Antigravity in chats and terminals. Fix one of them below, then check again. The same checks stay in Settings, under Harnesses.";
+  "Krad ADE runs Claude Code, Codex, opencode, Antigravity and Command Code in chats and terminals. Fix one of them below, then check again. The same checks stay in Settings, under Harnesses.";
 const CHECK_AGAIN = "Check again";
 const NOT_NOW = "Not now";
 const CLOSE = "Close";

@@ -1,11 +1,12 @@
 use krad_chat::{
-    read_antigravity_usage, read_claude_usage, read_codex_usage, read_opencode_usage,
-    OpencodeServer, Runner,
+    read_antigravity_usage, read_claude_usage, read_codex_usage, read_command_code_usage,
+    read_opencode_usage, OpencodeServer, Runner,
 };
 use krad_domain::{
     AgentPreset, AgentStatus, Host, PlanUsage, UsageBudget, UsageCadence, UsageFailure,
     UsageWindow, WindowSpan,
 };
+use krad_host::HostLink;
 use krad_protocol::UsageNote;
 use std::fmt;
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ pub enum UsageSource {
     Codex(Runner, PathBuf),
     Opencode(Arc<OpencodeServer>),
     Antigravity(Runner, PathBuf),
+    CommandCode(HostLink, Option<PathBuf>),
 }
 
 impl fmt::Debug for UsageSource {
@@ -39,6 +41,10 @@ impl fmt::Debug for UsageSource {
                 .field(runner)
                 .field(cwd)
                 .finish(),
+            Self::CommandCode(link, _) => formatter
+                .debug_tuple("CommandCode")
+                .field(&link.host())
+                .finish(),
         }
     }
 }
@@ -47,7 +53,9 @@ impl UsageSource {
     pub(super) fn claims(&self, budget: &UsageBudget, now: Instant) -> bool {
         match self {
             Self::Claude(..) => budget.try_spend(now, UsageCadence::of(AgentPreset::ClaudeCode)),
-            Self::Codex(..) | Self::Opencode(_) | Self::Antigravity(..) => true,
+            Self::Codex(..) | Self::Opencode(_) | Self::Antigravity(..) | Self::CommandCode(..) => {
+                true
+            }
         }
     }
 
@@ -57,6 +65,7 @@ impl UsageSource {
             Self::Codex(runner, cwd) => read_codex_usage(&runner, &cwd),
             Self::Opencode(server) => read_opencode_usage(&server),
             Self::Antigravity(runner, cwd) => read_antigravity_usage(&runner, &cwd),
+            Self::CommandCode(link, home) => read_command_code_usage(&link, home.as_deref()),
         }
     }
 }

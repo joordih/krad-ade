@@ -47,6 +47,7 @@ export const CHECKED_HARNESSES: readonly AgentPreset[] = [
   "Codex",
   "Opencode",
   "Antigravity",
+  "CommandCode",
 ];
 
 const SETUPS: Partial<Record<AgentPreset, HealthSetup>> = {
@@ -73,6 +74,12 @@ const SETUPS: Partial<Record<AgentPreset, HealthSetup>> = {
     install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
     update: "agy update",
     signIn: "agy acp --login",
+  },
+  CommandCode: {
+    minimum: { major: 1, minor: 0, patch: 0 },
+    install: "npm i -g command-code@latest",
+    update: "cmd update",
+    signIn: "cmd login",
   },
 };
 

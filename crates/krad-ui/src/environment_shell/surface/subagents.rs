@@ -167,6 +167,7 @@ impl EnvironmentShell {
                 conversation: subagents.conversation.clone(),
             },
             AgentPreset::Antigravity
+            | AgentPreset::CommandCode
             | AgentPreset::Codex
             | AgentPreset::Opencode
             | AgentPreset::Shell

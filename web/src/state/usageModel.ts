@@ -43,6 +43,7 @@ export const PLAN_USAGE_HARNESSES: readonly AgentPreset[] = [
   "Codex",
   "Opencode",
   "Antigravity",
+  "CommandCode",
 ];
 
 const FULL_PERCENT = 100;
