@@ -9,15 +9,17 @@ const CLAUDE_CODE: &str = "ClaudeCode";
 const CODEX: &str = "Codex";
 const OPENCODE: &str = "Opencode";
 const ANTIGRAVITY: &str = "Antigravity";
+const COMMAND_CODE: &str = "CommandCode";
 const GATEWAY: &str = "Gateway";
 const EXPECTED: &str = "a harness name";
 
-const NATIVE_NAMES: [(AgentPreset, &str); 6] = [
+const NATIVE_NAMES: [(AgentPreset, &str); 7] = [
     (AgentPreset::Shell, SHELL),
     (AgentPreset::ClaudeCode, CLAUDE_CODE),
     (AgentPreset::Codex, CODEX),
     (AgentPreset::Opencode, OPENCODE),
     (AgentPreset::Antigravity, ANTIGRAVITY),
+    (AgentPreset::CommandCode, COMMAND_CODE),
     (AgentPreset::Gateway, GATEWAY),
 ];
 
@@ -30,6 +32,7 @@ impl fmt::Display for AgentPreset {
             Self::Codex => CODEX,
             Self::Opencode => OPENCODE,
             Self::Antigravity => ANTIGRAVITY,
+            Self::CommandCode => COMMAND_CODE,
             Self::Gateway => GATEWAY,
         };
         formatter.write_str(name)
@@ -61,7 +64,15 @@ impl Visitor<'_> for PresetVisitor {
             .ok_or_else(|| {
                 E::unknown_variant(
                     text,
-                    &[SHELL, CLAUDE_CODE, CODEX, OPENCODE, ANTIGRAVITY, GATEWAY],
+                    &[
+                        SHELL,
+                        CLAUDE_CODE,
+                        CODEX,
+                        OPENCODE,
+                        ANTIGRAVITY,
+                        COMMAND_CODE,
+                        GATEWAY,
+                    ],
                 )
             })
     }
@@ -87,6 +98,7 @@ mod tests {
             (AgentPreset::Codex, r#""Codex""#),
             (AgentPreset::Opencode, r#""Opencode""#),
             (AgentPreset::Antigravity, r#""Antigravity""#),
+            (AgentPreset::CommandCode, r#""CommandCode""#),
             (AgentPreset::Gateway, r#""Gateway""#),
         ] {
             assert_eq!(serde_json::to_string(&preset)?, stored);

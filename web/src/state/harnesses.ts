@@ -21,7 +21,7 @@ export type HarnessChoice = {
   icon: string;
 };
 
-type AcpMark = "gemini" | "antigravity";
+type AcpMark = "gemini" | "antigravity" | "command-code";
 
 type BuiltInAcp = {
   id: string;
@@ -40,6 +40,7 @@ export const NATIVE_HARNESSES: readonly AgentPreset[] = [
   "Codex",
   "Opencode",
   "Antigravity",
+  "CommandCode",
   "Gateway",
 ];
 
@@ -54,6 +55,7 @@ const BUILT_IN_ACP: readonly BuiltInAcp[] = [
   { id: "opencode", name: "opencode", adapts: "Opencode" },
   { id: "gemini-cli", name: "Gemini CLI", mark: "gemini" },
   { id: "antigravity", name: "Antigravity", adapts: "Antigravity", historyWith: "Antigravity", mark: "antigravity" },
+  { id: "command-code", name: "Command Code", adapts: "CommandCode", historyWith: "CommandCode", mark: "command-code" },
 ];
 
 const NATIVE_LABEL: Record<NativeHarness, string> = {
@@ -62,6 +64,7 @@ const NATIVE_LABEL: Record<NativeHarness, string> = {
   Codex: "Codex",
   Opencode: "opencode",
   Antigravity: "Antigravity",
+  CommandCode: "Command Code",
   Gateway: "Gateway",
 };
 
@@ -71,6 +74,7 @@ const NATIVE_ICON: Record<NativeHarness, string> = {
   Codex: "brand-openai",
   Opencode: "brand-opencode",
   Antigravity: "brand-antigravity",
+  CommandCode: "brand-command-code",
   Gateway: "flow-connection",
 };
 
@@ -80,17 +84,20 @@ const NATIVE_TONE: Record<NativeHarness, HarnessTone> = {
   Codex: "strong",
   Opencode: "strong",
   Antigravity: "antigravity",
+  CommandCode: "strong",
   Gateway: "accent",
 };
 
 const MARK_ICON: Record<AcpMark, string> = {
   gemini: "brand-gemini",
   antigravity: "brand-antigravity",
+  "command-code": "brand-command-code",
 };
 
 const MARK_TONE: Record<AcpMark, HarnessTone> = {
   gemini: "gemini",
   antigravity: "antigravity",
+  "command-code": "strong",
 };
 
 const ACP_ICON = "plug-socket";
@@ -114,7 +121,7 @@ function builtInAcp(preset: AgentPreset): BuiltInAcp | undefined {
 }
 
 export function isChatHarness(preset: AgentPreset): boolean {
-  return preset !== "Shell" && preset !== "Antigravity";
+  return preset !== "Shell" && preset !== "Antigravity" && preset !== "CommandCode";
 }
 
 export function readsSharedSkills(preset: AgentPreset | undefined): boolean {

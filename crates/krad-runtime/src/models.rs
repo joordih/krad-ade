@@ -27,6 +27,7 @@ impl Listing {
             AgentPreset::Antigravity => Some(Self::Antigravity),
             AgentPreset::Shell
             | AgentPreset::Opencode
+            | AgentPreset::CommandCode
             | AgentPreset::Gateway
             | AgentPreset::Acp(_) => None,
         }

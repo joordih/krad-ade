@@ -54,7 +54,9 @@ impl AgentPreset {
     pub const fn restores_files(self) -> bool {
         match self {
             Self::ClaudeCode | Self::Opencode | Self::Gateway => true,
-            Self::Shell | Self::Codex | Self::Antigravity | Self::Acp(_) => false,
+            Self::Shell | Self::Codex | Self::Antigravity | Self::CommandCode | Self::Acp(_) => {
+                false
+            }
         }
     }
 
@@ -62,7 +64,7 @@ impl AgentPreset {
     pub const fn rewinds(self) -> bool {
         match self {
             Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Gateway => true,
-            Self::Shell | Self::Antigravity | Self::Acp(_) => false,
+            Self::Shell | Self::Antigravity | Self::CommandCode | Self::Acp(_) => false,
         }
     }
 
@@ -74,6 +76,7 @@ impl AgentPreset {
             | Self::Codex
             | Self::Opencode
             | Self::Antigravity
+            | Self::CommandCode
             | Self::Gateway
             | Self::Acp(_) => false,
         }
@@ -92,9 +95,10 @@ mod tests {
                 AgentPreset::ClaudeCode => (true, true, true),
                 AgentPreset::Opencode | AgentPreset::Gateway => (true, true, false),
                 AgentPreset::Codex => (true, false, false),
-                AgentPreset::Shell | AgentPreset::Antigravity | AgentPreset::Acp(_) => {
-                    (false, false, false)
-                }
+                AgentPreset::Shell
+                | AgentPreset::Antigravity
+                | AgentPreset::CommandCode
+                | AgentPreset::Acp(_) => (false, false, false),
             };
             assert_eq!(preset.rewinds(), rewinds, "{preset:?}");
             assert_eq!(preset.restores_files(), restores, "{preset:?}");

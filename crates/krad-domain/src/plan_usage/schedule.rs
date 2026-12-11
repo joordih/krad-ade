@@ -23,6 +23,7 @@ impl UsageCadence {
             AgentPreset::Codex
             | AgentPreset::Opencode
             | AgentPreset::Antigravity
+            | AgentPreset::CommandCode
             | AgentPreset::Gateway
             | AgentPreset::Shell
             | AgentPreset::Acp(_) => Self::Standard,

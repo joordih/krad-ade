@@ -101,6 +101,7 @@ export function harnessLabel(harness: string): string {
     Codex: "Codex",
     Opencode: "opencode",
     Antigravity: "Antigravity",
+    CommandCode: "Command Code",
     Gateway: "Gateway",
     Shell: "Shell",
   };

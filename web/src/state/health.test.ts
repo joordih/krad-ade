@@ -51,11 +51,12 @@ describe("health versions", () => {
   });
 
   it("knows the minimum and commands of each checked harness", () => {
-    expect(CHECKED_HARNESSES).toEqual(["ClaudeCode", "Codex", "Opencode", "Antigravity"]);
+    expect(CHECKED_HARNESSES).toEqual(["ClaudeCode", "Codex", "Opencode", "Antigravity", "CommandCode"]);
     expect(setupOf("ClaudeCode")?.minimum).toEqual({ major: 2, minor: 1, patch: 41 });
     expect(setupOf("Codex")?.install).toBe("npm install -g @openai/codex");
     expect(setupOf("Opencode")?.signIn).toBe("opencode auth login");
     expect(setupOf("Antigravity")?.update).toBe("agy update");
+    expect(setupOf("CommandCode")?.signIn).toBe("cmd login");
     expect(setupOf("Shell")).toBeUndefined();
   });
 });
@@ -153,7 +154,7 @@ describe("health state", () => {
   it("hydrates a snapshot and replaces repeated keys", () => {
     const done = checked(found(2, 1, 319, "signed_in"));
     expect(healthFromSnapshot({ checks: [done, done] })).toEqual([done]);
-    expect(healthRows([done], THIS_COMPUTER)).toHaveLength(4);
+    expect(healthRows([done], THIS_COMPUTER)).toHaveLength(5);
   });
 
   it("builds rows for every checked harness with its line", () => {

@@ -98,6 +98,8 @@ const CLAUDE_FORK_FLAG: &str = "--fork-session";
 const OPENCODE_PROMPT_FLAG: &str = "--prompt";
 const ANTIGRAVITY_PROMPT_FLAG: &str = "--prompt-interactive";
 const ANTIGRAVITY_RESUME_FLAG: &str = "--conversation";
+const COMMAND_CODE_RESUME_FLAG: &str = "--resume";
+const COMMAND_CODE_FORK_FLAG: &str = "--fork-session";
 const OPENCODE_SERVER_FLAG: &str = "--server";
 const OPENCODE_SESSION_FLAG: &str = "--session";
 const POSIX_QUOTE_ESCAPE: &str = r"'\''";
@@ -112,7 +114,7 @@ impl AgentPreset {
     #[must_use]
     pub const fn prompt_delivery(self) -> PromptDelivery {
         match self {
-            Self::ClaudeCode | Self::Codex => PromptDelivery::Argument,
+            Self::ClaudeCode | Self::Codex | Self::CommandCode => PromptDelivery::Argument,
             Self::Opencode => PromptDelivery::Flag(OPENCODE_PROMPT_FLAG),
             Self::Antigravity => PromptDelivery::Flag(ANTIGRAVITY_PROMPT_FLAG),
             Self::Shell | Self::Gateway | Self::Acp(_) => PromptDelivery::AfterStart,
@@ -125,7 +127,9 @@ impl AgentPreset {
             Self::ClaudeCode => claude_signal(event, tool),
             Self::Codex => (event == CODEX_TURN_COMPLETE).then_some(HookSignal::Finished),
             Self::Opencode => opencode_signal(event),
-            Self::Shell | Self::Antigravity | Self::Gateway | Self::Acp(_) => None,
+            Self::Shell | Self::Antigravity | Self::CommandCode | Self::Gateway | Self::Acp(_) => {
+                None
+            }
         }
     }
 }
@@ -153,6 +157,7 @@ impl AgentPreset {
             Self::ClaudeCode => Some(CLAUDE_RESUME_FLAG),
             Self::Codex => Some(CODEX_RESUME_COMMAND),
             Self::Antigravity => Some(ANTIGRAVITY_RESUME_FLAG),
+            Self::CommandCode => Some(COMMAND_CODE_RESUME_FLAG),
             Self::Shell | Self::Opencode | Self::Gateway | Self::Acp(_) => None,
         }
     }
@@ -165,6 +170,7 @@ impl AgentPreset {
             | Self::Codex
             | Self::Opencode
             | Self::Antigravity
+            | Self::CommandCode
             | Self::Gateway
             | Self::Acp(_) => None,
         }
@@ -174,6 +180,7 @@ impl AgentPreset {
     pub const fn fork_flag(self) -> Option<&'static str> {
         match self {
             Self::ClaudeCode => Some(CLAUDE_FORK_FLAG),
+            Self::CommandCode => Some(COMMAND_CODE_FORK_FLAG),
             Self::Shell
             | Self::Codex
             | Self::Opencode

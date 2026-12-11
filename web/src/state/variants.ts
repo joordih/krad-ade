@@ -56,7 +56,7 @@ export const PROMPT_PLACEHOLDER = "The task every variant works on";
 export const MODEL_PLACEHOLDER = "Model (optional)";
 export const INSTRUCTION_PLACEHOLDER = "Extra instruction for this variant (optional)";
 export const NO_AGENTS_TEXT =
-  "Install Claude Code, Codex, opencode, Antigravity or an ACP agent to run variants";
+  "Install Claude Code, Codex, opencode, Antigravity, Command Code or an ACP agent to run variants";
 export const INVALID_MODEL_TEXT = "That model name has characters a model id cannot have";
 export const EMPTY_PROMPT_TEXT = "Write the task every variant works on";
 export const TOO_FEW_TEXT = "Compare at least 2 variants";

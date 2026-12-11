@@ -104,7 +104,7 @@ impl SettingsPane {
                 "The tools agents get, the chat composer, what agents may spend and plan usage."
             }
             Self::Harnesses => {
-                "Whether Claude Code, Codex, opencode and Antigravity are installed, current and signed in."
+                "Whether Claude Code, Codex, opencode, Antigravity and Command Code are installed, current and signed in."
             }
             Self::Gateway => {
                 "Chat with the models of a gateway you run, through the app's own agent."
@@ -205,6 +205,7 @@ impl SettingsPane {
                 "Codex",
                 "opencode",
                 "Antigravity",
+                "Command Code",
                 "Sign in",
             ],
             Self::Gateway => &["Connection", "Address", "Key", "Models"],

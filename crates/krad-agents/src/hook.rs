@@ -36,6 +36,7 @@ pub fn run_hook(harness: AgentPreset, args: &[String]) -> i32 {
         AgentPreset::Opencode => opencode_request(args),
         AgentPreset::Shell
         | AgentPreset::Antigravity
+        | AgentPreset::CommandCode
         | AgentPreset::Gateway
         | AgentPreset::Acp(_) => None,
     };

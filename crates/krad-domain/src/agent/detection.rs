@@ -62,6 +62,7 @@ mod tests {
                 "agy",
                 "claude",
                 "claude-agent-acp",
+                "cmd",
                 "codex",
                 "codex-acp",
                 "gemini",

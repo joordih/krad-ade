@@ -15,8 +15,11 @@ const CODEX_STATUS_ARGS: &[&str] = &["login", "status"];
 const OPENCODE_JSON_ARGS: &[&str] = &["auth", "list", "--format", "json"];
 const OPENCODE_TEXT_ARGS: &[&str] = &["auth", "list"];
 const ANTIGRAVITY_MODELS_ARGS: &[&str] = &["models"];
+const COMMAND_CODE_STATUS_ARGS: &[&str] = &["status"];
 const ANTIGRAVITY_SIGNED_OUT_WORDS: [&str; 5] =
     ["log in", "login", "sign in", "sign-in", "authenticat"];
+const COMMAND_CODE_SIGNED_OUT: &str = "not authenticated";
+const COMMAND_CODE_SIGNED_IN: &str = "authenticated";
 const OPENCODE_JSON_SINCE: HarnessVersion = HarnessVersion::new(2, 0, 0);
 const CODEX_SIGNED_OUT: &str = "not logged in";
 const CODEX_SIGNED_IN: &str = "logged in";
@@ -42,6 +45,7 @@ enum SignInProbe {
     OpencodeJson,
     OpencodeText,
     AntigravityModels,
+    CommandCodeStatus,
 }
 
 impl SignInProbe {
@@ -53,6 +57,7 @@ impl SignInProbe {
             AgentPreset::Opencode if version >= OPENCODE_JSON_SINCE => Some(Self::OpencodeJson),
             AgentPreset::Opencode => Some(Self::OpencodeText),
             AgentPreset::Antigravity => Some(Self::AntigravityModels),
+            AgentPreset::CommandCode => Some(Self::CommandCodeStatus),
             AgentPreset::Shell | AgentPreset::Gateway | AgentPreset::Acp(_) => None,
         }
     }
@@ -64,6 +69,7 @@ impl SignInProbe {
             Self::OpencodeJson => OPENCODE_JSON_ARGS,
             Self::OpencodeText => OPENCODE_TEXT_ARGS,
             Self::AntigravityModels => ANTIGRAVITY_MODELS_ARGS,
+            Self::CommandCodeStatus => COMMAND_CODE_STATUS_ARGS,
         }
     }
 
@@ -74,6 +80,7 @@ impl SignInProbe {
             Self::OpencodeJson => opencode_json_sign_in(&output.stdout),
             Self::OpencodeText => opencode_text_sign_in(&output.text()),
             Self::AntigravityModels => antigravity_sign_in(output),
+            Self::CommandCodeStatus => command_code_sign_in(&output.text()),
         }
     }
 }
@@ -124,6 +131,17 @@ fn antigravity_sign_in(output: &ProbeOutput) -> SignIn {
         .any(|word| said.contains(word))
     {
         return SignIn::SignedOut;
+    }
+    SignIn::Unknown
+}
+
+fn command_code_sign_in(text: &str) -> SignIn {
+    let said = text.to_lowercase();
+    if said.contains(COMMAND_CODE_SIGNED_OUT) {
+        return SignIn::SignedOut;
+    }
+    if said.contains(COMMAND_CODE_SIGNED_IN) {
+        return SignIn::SignedIn;
     }
     SignIn::Unknown
 }

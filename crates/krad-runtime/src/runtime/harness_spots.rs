@@ -234,6 +234,14 @@ impl Runtime {
             AgentPreset::ClaudeCode => runner_source(sited, broken, UsageSource::Claude),
             AgentPreset::Codex => runner_source(sited, broken, UsageSource::Codex),
             AgentPreset::Antigravity => runner_source(sited, broken, UsageSource::Antigravity),
+            AgentPreset::CommandCode => match sited {
+                Ok(_) => SourceState::Ready(UsageSource::CommandCode(
+                    spotted.link.clone(),
+                    spotted.home(),
+                )),
+                Err(NotHere::Waiting) => SourceState::Waiting(UsageNote::HostNotReady),
+                Err(NotHere::NoProgram) => SourceState::Broken(broken),
+            },
             AgentPreset::Gateway | AgentPreset::Shell | AgentPreset::Acp(_) => {
                 SourceState::Waiting(UsageNote::HostNotReady)
             }

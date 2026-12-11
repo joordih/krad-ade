@@ -30,6 +30,7 @@ describe("harness choices", () => {
       "Codex",
       "opencode",
       "Antigravity",
+      "Command Code",
       "Gateway",
       "My Agent (ACP)",
     ]);
@@ -48,6 +49,7 @@ describe("harness choices", () => {
       "Acp:opencode",
       "Acp:gemini-cli",
       "Acp:antigravity",
+      "Acp:command-code",
       "Acp:my-agent",
     ]);
   });

@@ -16,6 +16,7 @@ const CLAUDE_MINIMUM: HarnessVersion = HarnessVersion::new(2, 1, 41);
 const CODEX_MINIMUM: HarnessVersion = HarnessVersion::new(0, 40, 0);
 const OPENCODE_MINIMUM: HarnessVersion = HarnessVersion::new(1, 0, 0);
 const ANTIGRAVITY_MINIMUM: HarnessVersion = HarnessVersion::new(1, 5, 0);
+const COMMAND_CODE_MINIMUM: HarnessVersion = HarnessVersion::new(1, 0, 0);
 
 const USER_BIN_FOLDERS: [&str; 3] = [".local/bin", ".npm-global/bin", ".bun/bin"];
 const SYSTEM_BIN_FOLDERS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
@@ -23,6 +24,7 @@ const CLAUDE_OWN_FOLDERS: &[&str] = &[".claude/local"];
 const CODEX_OWN_FOLDERS: &[&str] = &[];
 const OPENCODE_OWN_FOLDERS: &[&str] = &[".opencode/bin"];
 const ANTIGRAVITY_OWN_FOLDERS: &[&str] = &["AppData/Local/agy/bin"];
+const COMMAND_CODE_OWN_FOLDERS: &[&str] = &[];
 
 const CLAUDE_SETUP: HarnessSetup = HarnessSetup {
     minimum: CLAUDE_MINIMUM,
@@ -60,11 +62,21 @@ const ANTIGRAVITY_SETUP: HarnessSetup = HarnessSetup {
     windows_install: Some("irm https://antigravity.google/cli/install.ps1 | iex"),
 };
 
-pub const CHECKED_HARNESSES: [AgentPreset; 4] = [
+const COMMAND_CODE_SETUP: HarnessSetup = HarnessSetup {
+    minimum: COMMAND_CODE_MINIMUM,
+    install: "npm i -g command-code@latest",
+    update: "cmd update",
+    sign_in: "cmd login",
+    own_folders: COMMAND_CODE_OWN_FOLDERS,
+    windows_install: None,
+};
+
+pub const CHECKED_HARNESSES: [AgentPreset; 5] = [
     AgentPreset::ClaudeCode,
     AgentPreset::Codex,
     AgentPreset::Opencode,
     AgentPreset::Antigravity,
+    AgentPreset::CommandCode,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -168,6 +180,7 @@ impl AgentPreset {
             Self::Codex => Some(CODEX_SETUP),
             Self::Opencode => Some(OPENCODE_SETUP),
             Self::Antigravity => Some(ANTIGRAVITY_SETUP),
+            Self::CommandCode => Some(COMMAND_CODE_SETUP),
             Self::Shell | Self::Gateway | Self::Acp(_) => None,
         }
     }

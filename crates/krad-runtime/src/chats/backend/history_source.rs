@@ -88,7 +88,9 @@ impl HistorySource {
                 krad_store::acp_transcript_file(&chat.id.environment, chat.id.terminal)
                     .map_or(Self::Unread, Self::Acp)
             }
-            AgentPreset::Antigravity | AgentPreset::Shell => Self::Unread,
+            AgentPreset::Antigravity | AgentPreset::CommandCode | AgentPreset::Shell => {
+                Self::Unread
+            }
         }
     }
 }
