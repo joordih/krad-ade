@@ -1,4 +1,5 @@
-use krad_agents::CLI_PROGRAM;
+use krad_agents::{CLI_NAME, CLI_PROGRAM};
+use krad_chat::Runner;
 use krad_domain::{
     code_tools_launch_args, hook_launch_args, launch_with_prompt, quote_for_shell, resume_line,
     AgentPreset, LaunchIntent, ModelDelivery, Settings, ShellQuoting,
@@ -9,6 +10,7 @@ use krad_session::{clear_screen_prefix, SHELL_QUOTING};
 use crate::bus::BusAccess;
 
 const CLI_WSL_NAME: &str = "krad-ade-agents.exe";
+const CLI_WSL_SHORT_NAME: &str = "krad.exe";
 
 pub const BUS_HINT: &str = "You run inside Krad ADE next to other coding agents. Run 'krad-ade-agents help' to see them, message them and wait for them.";
 pub const LEAD_HINT: &str = "You lead this Krad ADE session: you split the work and start and direct the other coding agents of its group. Run 'krad-ade-agents help lead' first to learn how, and follow it.";
@@ -19,6 +21,14 @@ pub const fn cli_name(in_wsl: bool) -> &'static str {
         CLI_WSL_NAME
     } else {
         CLI_PROGRAM
+    }
+}
+
+pub(crate) const fn trusted_cli_names(runner: &Runner) -> &'static [&'static str] {
+    match runner {
+        Runner::Native(_) => &[CLI_PROGRAM, CLI_NAME],
+        Runner::Wsl { .. } => &[CLI_WSL_NAME, CLI_WSL_SHORT_NAME],
+        Runner::Ssh { .. } | Runner::Cloud(_) => &[CLI_PROGRAM],
     }
 }
 
@@ -136,5 +146,28 @@ impl LineContext<'_> {
             }
         }
         Some(launch_with_prompt(&line, preset, prompt, quoting))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use krad_host::HostLink;
+    use std::path::PathBuf;
+
+    #[test]
+    fn both_names_of_the_cli_are_trusted_only_where_the_app_ships_both() {
+        let native = Runner::Native(PathBuf::from("agy"));
+        let wsl = Runner::Wsl {
+            distro: "Debian".to_owned(),
+            program: "agy".to_owned(),
+        };
+        let ssh = Runner::Ssh {
+            link: HostLink::Local,
+            program: "agy".to_owned(),
+        };
+        assert_eq!(trusted_cli_names(&native), ["krad-ade-agents", "krad"]);
+        assert_eq!(trusted_cli_names(&wsl), ["krad-ade-agents.exe", "krad.exe"]);
+        assert_eq!(trusted_cli_names(&ssh), ["krad-ade-agents"]);
     }
 }

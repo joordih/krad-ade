@@ -78,7 +78,7 @@ mod tests {
     use serde_json::json;
 
     fn trusted() -> Vec<String> {
-        vec!["krad-ade-agents".to_owned()]
+        vec!["krad-ade-agents".to_owned(), "krad".to_owned()]
     }
 
     fn options() -> Vec<PermissionOption> {
@@ -127,6 +127,10 @@ mod tests {
         );
         assert_eq!(
             answer("execute", &json!({"command": "krad-ade-agents wait 48"})),
+            Some("allow".to_owned())
+        );
+        assert_eq!(
+            answer("execute", &json!({"CommandLine": "krad help"})),
             Some("allow".to_owned())
         );
     }
