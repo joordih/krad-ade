@@ -18,6 +18,7 @@ import {
   setEffortCommand,
   setPermissionModeCommand,
   setThinkingCommand,
+  sendNowCommand,
   unqueueCommand,
 } from "../../../state/commands/chat";
 import { hasRemote } from "../../../state/git";
@@ -251,7 +252,13 @@ export function Composer({
       onRemoveImage={(path) => setRemoved((known) => [...known, path])}
     />
   );
-  const queued = <QueuedPrompts queued={state?.queued ?? []} onCancel={(index) => send(unqueueCommand(chat, index))} />;
+  const queued = (
+    <QueuedPrompts
+      queued={state?.queued ?? []}
+      onSendNow={state?.queue_delivery === "anytime" ? (index) => send(sendNowCommand(chat, index)) : undefined}
+      onCancel={(index) => send(unqueueCommand(chat, index))}
+    />
+  );
   const input = (
     <textarea
       ref={field}

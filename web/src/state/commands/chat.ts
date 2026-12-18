@@ -33,6 +33,10 @@ export function unqueueCommand(chat: AgentRef, index: number): ChatAreaCommand {
   return { area: "chat", verb: "unqueue", chat, index };
 }
 
+export function sendNowCommand(chat: AgentRef, index: number): ChatAreaCommand {
+  return { area: "chat", verb: "send_now", chat, index };
+}
+
 export function interruptCommand(chat: AgentRef): ChatAreaCommand {
   return { area: "chat", verb: "interrupt", chat };
 }

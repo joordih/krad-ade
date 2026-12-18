@@ -2,7 +2,7 @@ use krad_chat::{RewindRequest, SlashCommand};
 use krad_domain::{AskAnswer, ChatEntry, Effort, ModelId, PermissionMode, Prompt, RewindScope};
 use krad_protocol::{AgentRef, ChatAskId, ErrorCode, EventKind, Reply};
 
-use super::chat::Rewinding;
+use super::chat::{Batch, Rewinding};
 use super::{ChatWork, Chats, UNKNOWN_CHAT};
 use crate::runtime::refused;
 
@@ -11,6 +11,7 @@ const UNKNOWN_ASK: &str = "no ask with this id";
 const NO_REWIND_POINT: &str = "this message cannot be rewound";
 const NOT_RUNNING: &str = "the chat is not running";
 const BUSY: &str = "the chat is still answering";
+const NOT_NOW: &str = "the chat cannot take a message in the middle of this turn";
 const NOT_QUEUED: &str = "no queued message at this place";
 
 impl Chats {
@@ -30,6 +31,30 @@ impl Chats {
             Some(_) => Reply::Accepted,
             None => refused(ErrorCode::NotFound, NOT_QUEUED),
         }
+    }
+
+    pub(super) fn send_now(
+        &mut self,
+        id: &AgentRef,
+        index: usize,
+        outbox: &mut Vec<EventKind>,
+    ) -> Reply {
+        let Some(chat) = self.open.get_mut(id) else {
+            return refused(ErrorCode::NotFound, UNKNOWN_CHAT);
+        };
+        if !chat.sends_now() {
+            return refused(ErrorCode::Unsupported, NOT_NOW);
+        }
+        let Some(prompt) = chat.outbox.remove(index) else {
+            return refused(ErrorCode::NotFound, NOT_QUEUED);
+        };
+        chat.fold_sent(&prompt, outbox);
+        let batch = Batch {
+            commands: Vec::new(),
+            message: Some(prompt),
+        };
+        super::hand_over(chat, batch);
+        Reply::Accepted
     }
 
     pub(super) fn interrupt(&self, id: &AgentRef) -> Reply {

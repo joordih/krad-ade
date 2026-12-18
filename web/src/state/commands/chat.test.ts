@@ -9,6 +9,7 @@ import {
   mentionsCommand,
   pickModelCommands,
   promptCommand,
+  sendNowCommand,
   readImageCommand,
   rewindCommand,
   setAcpModeCommand,
@@ -29,6 +30,7 @@ describe("chat commands", () => {
 
   it("cancels a chat's wait for its plan limit", () => {
     expect(cancelQuotaWaitCommand(chat)).toEqual({ area: "chat", verb: "cancel_quota_wait", chat });
+    expect(sendNowCommand(chat, 1)).toEqual({ area: "chat", verb: "send_now", chat, index: 1 });
     expect(interruptCommand(chat)).toEqual({ area: "chat", verb: "interrupt", chat });
   });
 

@@ -130,6 +130,11 @@ impl AgentPreset {
     }
 
     #[must_use]
+    pub fn hears_mid_turn(self) -> bool {
+        self.acp_agent().is_some() && self.adapted_harness() == Self::Antigravity
+    }
+
+    #[must_use]
     pub fn history_harness(self) -> Self {
         self.acp_agent()
             .and_then(acp_history_kept_with)

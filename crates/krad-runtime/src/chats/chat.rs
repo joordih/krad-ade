@@ -3,7 +3,7 @@ use krad_domain::{
     fold_entry, fold_prompt, AgentPreset, AskVerdict, ChatEntry, ChatLogChange, ChatMessage,
     ChatOrigin, CommandOffer, GitObjectId, Mention, Prompt, QuotaHold, ResumeId,
 };
-use krad_protocol::{AgentRef, ChatAskId, ChatContext, ChatState, EventKind};
+use krad_protocol::{AgentRef, ChatAskId, ChatContext, ChatState, EventKind, QueueDelivery};
 use krad_store::AcpTranscript;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -181,6 +181,11 @@ impl Chat {
             permission_mode: self.choices.permission_mode,
             context: self.context.clone(),
             queued: self.outbox.iter().cloned().collect(),
+            queue_delivery: if self.sends_now() {
+                QueueDelivery::Anytime
+            } else {
+                QueueDelivery::AfterTurn
+            },
             problem: self.problem.clone().or_else(|| self.connecting_note()),
             notices: self.notices.clone(),
             working_since: self.working_since,
@@ -266,6 +271,15 @@ impl Chat {
 
     pub(super) fn is_free(&self) -> bool {
         !self.working
+            && self.asks.is_empty()
+            && self.rewinding.is_none()
+            && self.checkpointing.is_none()
+    }
+
+    pub(super) fn sends_now(&self) -> bool {
+        self.harness.hears_mid_turn()
+            && self.working
+            && self.live().is_some()
             && self.asks.is_empty()
             && self.rewinding.is_none()
             && self.checkpointing.is_none()

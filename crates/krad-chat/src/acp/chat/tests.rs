@@ -4,6 +4,7 @@ mod live;
 mod models;
 mod planning;
 mod rewinding;
+mod steering;
 
 use krad_domain::{
     AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpPermissionKind,

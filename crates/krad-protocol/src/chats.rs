@@ -78,6 +78,10 @@ pub enum ChatCommand {
         chat: AgentRef,
         index: usize,
     },
+    SendNow {
+        chat: AgentRef,
+        index: usize,
+    },
     ShowEarlier {
         chat: AgentRef,
     },
@@ -176,6 +180,7 @@ impl ChatCommand {
             | Self::Send { chat, .. }
             | Self::Queue { chat, .. }
             | Self::Unqueue { chat, .. }
+            | Self::SendNow { chat, .. }
             | Self::ShowEarlier { chat }
             | Self::Interrupt { chat }
             | Self::CancelQuotaWait { chat }
@@ -262,6 +267,15 @@ pub enum ChatLaunch {
     Starting,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum QueueDelivery {
+    #[default]
+    AfterTurn,
+    Anytime,
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChatState {
@@ -281,6 +295,8 @@ pub struct ChatState {
     pub permission_mode: Option<PermissionMode>,
     pub context: ChatContext,
     pub queued: Vec<Prompt>,
+    #[serde(default)]
+    pub queue_delivery: QueueDelivery,
     pub problem: Option<String>,
     #[serde(default)]
     pub notices: Vec<String>,
@@ -324,6 +340,7 @@ impl ChatState {
                 window: None,
             },
             queued: Vec::new(),
+            queue_delivery: QueueDelivery::AfterTurn,
             problem: None,
             notices: Vec::new(),
             working_since: None,

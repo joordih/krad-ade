@@ -88,7 +88,7 @@ pub(super) struct Worker<S> {
     translator: Translator,
     asks: Asks,
     queue: VecDeque<Queued>,
-    prompting: bool,
+    prompting: usize,
     replaying: bool,
     wanted_model: Option<WantedModel>,
     wanted: AcpWanted,
@@ -145,7 +145,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             translator,
             asks: Asks::default(),
             queue: VecDeque::new(),
-            prompting: false,
+            prompting: 0,
             replaying: false,
             wanted_model,
             wanted,
@@ -446,7 +446,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
 
     fn interrupt(&mut self) {
         self.drop_plan();
-        let Some(session) = self.session.clone().filter(|_| self.prompting) else {
+        let Some(session) = self.session.clone().filter(|_| self.prompting > 0) else {
             return;
         };
         self.connection.cancel(&CancelNotification {
@@ -455,8 +455,15 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         self.asks.cancel_all();
     }
 
+    const fn takes_prompts(&self) -> bool {
+        self.prompting == 0 || self.capabilities.hears_mid_turn()
+    }
+
     fn next_prompt(&mut self) {
-        while !self.prompting && !self.replaying && self.settling == 0 && self.signing_in.is_none()
+        while self.takes_prompts()
+            && !self.replaying
+            && self.settling == 0
+            && self.signing_in.is_none()
         {
             let Some(session) = self.session.clone() else {
                 return;
@@ -472,7 +479,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             match prompt_blocks(&prompt, &self.launch.runner, capabilities) {
                 Ok(blocks) => {
                     self.launch.instructions = None;
-                    self.prompting = true;
+                    self.prompting += 1;
                     if author == Author::User {
                         if let Some(point) = self.point_before_prompt() {
                             self.emit(ChatEvent::Prompted(point));
@@ -536,7 +543,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn prompted(&mut self, outcome: Result<PromptResponse, AcpError>) {
-        self.prompting = false;
+        self.prompting = self.prompting.saturating_sub(1);
+        if self.prompting > 0 {
+            self.overtaken(outcome);
+            return;
+        }
         self.asks.cancel_all();
         self.refresh_terminals();
         for event in self.translator.turn_ended() {
@@ -563,6 +574,19 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Err(error) => self.emit(ChatEvent::Error(error.to_string())),
         }
         self.next_prompt();
+    }
+
+    fn overtaken(&mut self, outcome: Result<PromptResponse, AcpError>) {
+        match outcome {
+            Ok(response) => {
+                if let Some(usage) = response.usage.filter(|_| !self.translator.reports_cost()) {
+                    self.spent(usage);
+                }
+                self.emit(ChatEvent::Done);
+            }
+            Err(AcpError::Gone) => {}
+            Err(error) => self.emit(ChatEvent::Error(error.to_string())),
+        }
     }
 
     fn spent(&mut self, usage: TurnUsage) {

@@ -355,7 +355,8 @@ impl EnvironmentShell {
             }
             ThreadItem::Loading => muted_line(LOADING_TEXT, pal),
             ThreadItem::Pending(index) => {
-                Self::pending_bubble(id, (index, chat.pending(index)?), &chat.images, cx)
+                let queued = (index, chat.pending(index)?);
+                Self::pending_bubble(id, queued, chat.sends_now(), &chat.images, cx)
             }
             ThreadItem::Status => {
                 let activity = self
