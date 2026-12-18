@@ -258,7 +258,7 @@ minisign.
   - [opencode](https://opencode.ai) v2 (`opencode` on `PATH`; 1.x is not supported)
   - [Codex](https://github.com/openai/codex) (`codex` on `PATH`, `codex login`)
   - [Antigravity](https://antigravity.google) (`agy` on `PATH`; its chats run over `agy acp`)
-  - [Command Code](https://commandcode.ai) (`cmd` on `PATH`; its chats run over `cmd acp`)
+  - [Command Code](https://commandcode.ai) (`commandcode` on `PATH`; its chats run over `commandcode acp`)
   - or a Gateway such as [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), set in
     Settings › Gateway
 

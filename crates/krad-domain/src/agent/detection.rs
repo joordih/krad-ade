@@ -44,6 +44,12 @@ mod tests {
     }
 
     #[test]
+    fn the_windows_command_prompt_is_not_taken_for_command_code() {
+        let presets = presets_found(&built_in_acp_agents(), |program| program == "cmd");
+        assert_eq!(presets, [AgentPreset::Shell, AgentPreset::Gateway]);
+    }
+
+    #[test]
     fn acp_agents_are_listed_once_their_program_is_found() {
         let agents = built_in_acp_agents();
         let found = ["claude", "codex-acp", "opencode"];
@@ -62,9 +68,9 @@ mod tests {
                 "agy",
                 "claude",
                 "claude-agent-acp",
-                "cmd",
                 "codex",
                 "codex-acp",
+                "commandcode",
                 "gemini",
                 "opencode"
             ]

@@ -158,7 +158,7 @@ impl AgentPreset {
             Self::Codex => Some("codex"),
             Self::Opencode => Some("opencode"),
             Self::Antigravity => Some("agy"),
-            Self::CommandCode => Some("cmd"),
+            Self::CommandCode => Some("commandcode"),
         }
     }
 
