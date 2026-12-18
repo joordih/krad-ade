@@ -12,7 +12,7 @@ use super::{
     local_home, problem, LaunchFacts, Offered, Resolved, NO_CONFIG_FOLDER_TEXT, NO_PROGRAM_TEXT,
 };
 use crate::adapters::{kept_package, AdapterLaunch};
-use crate::launches::cli_name;
+use crate::launches::trusted_cli_names;
 
 const INSTALLING_TEXT: &str = "Installing";
 const INSTALLING_TAIL: &str = "for its first chat…";
@@ -106,7 +106,10 @@ pub(in crate::chats) fn resolve_acp(
     let trusted_commands = if bus_vars.is_empty() {
         Vec::new()
     } else {
-        vec![cli_name(runner.in_wsl()).to_owned()]
+        trusted_cli_names(&runner)
+            .iter()
+            .map(|&name| name.to_owned())
+            .collect()
     };
     let offered = work.facts.offered(preset, place, choices);
     let config = AcpConfig {
