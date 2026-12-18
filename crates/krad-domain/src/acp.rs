@@ -117,7 +117,7 @@ const GEMINI_CLI: NpmPackage = NpmPackage {
 };
 const COMMAND_CODE_CLI: NpmPackage = NpmPackage {
     name: "command-code",
-    bin: "cmd",
+    bin: "commandcode",
 };
 const OPENCODE_INSTALL: &str = "curl -fsSL https://opencode.ai/install | bash";
 const ANTIGRAVITY_INSTALL: &str = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
@@ -194,7 +194,7 @@ const BUILT_IN_ACP_AGENTS: [BuiltInAcpAgent; 6] = [
         name: "Command Code",
         program: COMMAND_CODE_CLI.bin,
         args: &["acp"],
-        terminal: "cmd",
+        terminal: COMMAND_CODE_CLI.bin,
         package: AcpPackage::Npm(COMMAND_CODE_CLI),
         upkeep: Upkeep::ByUser,
         stands_for: None,
@@ -352,9 +352,9 @@ mod tests {
                 ),
                 (
                     "command-code",
-                    "cmd",
+                    "commandcode",
                     vec!["acp"],
-                    Some("cmd"),
+                    Some("commandcode"),
                     "Command Code (ACP)".to_owned()
                 ),
             ]

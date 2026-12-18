@@ -56,7 +56,7 @@ describe("health versions", () => {
     expect(setupOf("Codex")?.install).toBe("npm install -g @openai/codex");
     expect(setupOf("Opencode")?.signIn).toBe("opencode auth login");
     expect(setupOf("Antigravity")?.update).toBe("agy update");
-    expect(setupOf("CommandCode")?.signIn).toBe("cmd login");
+    expect(setupOf("CommandCode")?.signIn).toBe("commandcode login");
     expect(setupOf("Shell")).toBeUndefined();
   });
 });

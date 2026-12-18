@@ -78,8 +78,8 @@ const SETUPS: Partial<Record<AgentPreset, HealthSetup>> = {
   CommandCode: {
     minimum: { major: 1, minor: 0, patch: 0 },
     install: "npm i -g command-code@latest",
-    update: "cmd update",
-    signIn: "cmd login",
+    update: "commandcode update",
+    signIn: "commandcode login",
   },
 };
 

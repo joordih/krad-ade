@@ -3,7 +3,7 @@ use krad_domain::{AgentPreset, HarnessHealth, SignIn};
 use krad_host::HostLink;
 use std::path::PathBuf;
 
-const PROGRAM: &str = "cmd";
+const PROGRAM: &str = "commandcode";
 const EXTENSIONS: [&str; 3] = ["", ".exe", ".cmd"];
 const HOME_VARS: [&str; 2] = ["HOME", "USERPROFILE"];
 
@@ -15,7 +15,7 @@ fn find(program: &str) -> Option<PathBuf> {
 }
 
 #[test]
-#[ignore = "runs the real cmd CLI"]
+#[ignore = "runs the real commandcode CLI"]
 fn a_live_command_code_reports_its_version_and_sign_in() {
     let Some(program) = find(PROGRAM) else {
         unreachable!("{PROGRAM} must be on PATH to run this test");
@@ -30,7 +30,7 @@ fn a_live_command_code_reports_its_version_and_sign_in() {
         sign_in,
     } = health
     else {
-        unreachable!("cmd reports its version: {health:?}");
+        unreachable!("commandcode reports its version: {health:?}");
     };
     assert_eq!(sign_in, SignIn::SignedIn);
 }
@@ -44,7 +44,7 @@ fn a_live_command_code_reads_its_plan_usage() {
         .map(PathBuf::from);
     let usage = read_command_code_usage(&HostLink::Local, home.as_deref());
     let Ok(usage) = usage else {
-        unreachable!("cmd plan usage reads: {usage:?}");
+        unreachable!("commandcode plan usage reads: {usage:?}");
     };
     assert!(
         !usage.windows.is_empty(),

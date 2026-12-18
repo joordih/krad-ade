@@ -65,8 +65,8 @@ const ANTIGRAVITY_SETUP: HarnessSetup = HarnessSetup {
 const COMMAND_CODE_SETUP: HarnessSetup = HarnessSetup {
     minimum: COMMAND_CODE_MINIMUM,
     install: "npm i -g command-code@latest",
-    update: "cmd update",
-    sign_in: "cmd login",
+    update: "commandcode update",
+    sign_in: "commandcode login",
     own_folders: COMMAND_CODE_OWN_FOLDERS,
     windows_install: None,
 };
