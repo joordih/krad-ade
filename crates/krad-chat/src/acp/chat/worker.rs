@@ -1,4 +1,5 @@
 mod choosing;
+mod planning;
 mod watching;
 
 use krad_domain::{AcpModelId, ChatEvent, ModelId, Prompt, ReportedUsage, ResumeId, UsageReport};
@@ -29,12 +30,13 @@ use crate::acp::prompt::{
 };
 use crate::acp::setup::{AgentCapabilities, AuthMethod, ProtocolVersion};
 use crate::acp::update::{SessionNotification, SessionUpdate};
-use crate::control::{AcpEvent, LiveEvent};
+use crate::control::{AcpEvent, AskKind, LiveEvent};
 use crate::instructions::with_instructions;
 use crate::live::{AcpOrder, LiveSession, Order};
 use crate::refused::ResumeRefused;
 use crate::rewind::RewindError;
 use choosing::{ModelWish, WantedModel};
+use planning::Planning;
 use watching::{Watched, TERMINAL_REFRESH};
 
 const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(10);
@@ -79,6 +81,7 @@ pub(super) struct Worker<S> {
     wanted: AcpWanted,
     in_flight: AcpWanted,
     settling: usize,
+    planning: Planning,
 }
 
 const fn is_replayed(update: &SessionUpdate) -> bool {
@@ -133,6 +136,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             wanted,
             in_flight: AcpWanted::default(),
             settling: 0,
+            planning: Planning::default(),
         }
     }
 
@@ -353,6 +357,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         if self.replaying && is_replayed(&notification.update) {
             return;
         }
+        self.watch_for_plan(&notification.update);
         match notification.update {
             SessionUpdate::CurrentModeUpdate(update) => {
                 if let Some(modes) = self.choices.mode_is(update.current_mode_id) {
@@ -399,6 +404,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.choose_option(option, value);
             }
             Order::Acp(AcpOrder::SignIn(method)) => return self.sign_in(method),
+            Order::Answer(ask, answer) if matches!(ask.kind, AskKind::Plan { .. }) => {
+                self.plan_answered(&answer);
+            }
             Order::Answer(ask, answer) => self.asks.answer(&ask, &answer),
             Order::Rewind(_) => (self.sink)(LiveEvent::Rewound(Err(RewindError::Unsupported))),
             Order::Effort(_) | Order::Mode(_) => {
@@ -409,6 +417,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn interrupt(&mut self) {
+        self.drop_plan();
         let Some(session) = self.session.clone().filter(|_| self.prompting) else {
             return;
         };
@@ -503,6 +512,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         if let Some(usage) = turn_usage.filter(|_| !self.translator.reports_cost()) {
             self.spent(usage);
         }
+        let finished =
+            matches!(&outcome, Ok(response) if response.stop_reason == StopReason::EndTurn);
+        if finished && self.ask_about_plan() {
+            return;
+        }
+        self.planning = Planning::Idle;
         match outcome {
             Ok(response) => match response.stop_reason {
                 StopReason::EndTurn | StopReason::Cancelled => self.emit(ChatEvent::Done),

@@ -60,6 +60,15 @@ impl Asks {
         }
     }
 
+    pub(super) fn plan(&mut self, plan: String) -> ToolAsk {
+        let ask = self.next;
+        self.next += 1;
+        ToolAsk {
+            responder: Responder::Acp { ask },
+            kind: AskKind::Plan { plan },
+        }
+    }
+
     pub(super) fn answer(&mut self, ask: &ToolAsk, answer: &AskAnswer) {
         let Responder::Acp { ask: id } = ask.responder else {
             return;

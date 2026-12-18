@@ -1,4 +1,7 @@
-use krad_domain::{AcpAgentStart, ChatEvent, Prompt};
+use krad_domain::{
+    AcpAgentStart, AcpModeId, AcpModelId, AskAnswer, AskKind, ChatEvent, Effort, PermissionMode,
+    Prompt,
+};
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
@@ -15,6 +18,9 @@ use crate::process::Runner;
 const AGENT_VAR: &str = "KRAD_ACP_LIVE_AGENT";
 const AGENT_ID_VAR: &str = "KRAD_ACP_LIVE_ID";
 const DEFAULT_AGENT: &str = "opencode";
+const ANTIGRAVITY: &str = "agy";
+const ANTIGRAVITY_ID: &str = "antigravity";
+const CHEAP_MODEL: &str = "gemini-4-hydrogen";
 const TURN_WAIT: Duration = Duration::from_mins(3);
 
 struct NoBuffers;
@@ -27,8 +33,7 @@ impl OpenBuffers for NoBuffers {
     fn written(&self, _: &Path, _: &str) {}
 }
 
-fn built_in() -> AcpAgentStart {
-    let id = std::env::var(AGENT_ID_VAR).unwrap_or_else(|_| DEFAULT_AGENT.to_owned());
+fn built_in(id: &str) -> AcpAgentStart {
     let agent = krad_domain::built_in_acp_agents()
         .into_iter()
         .find(|agent| agent.id.as_str() == id)
@@ -60,6 +65,7 @@ fn next_until(
 #[ignore = "runs a real built-in ACP agent and a model turn"]
 fn a_built_in_acp_agent_opens_a_session_switches_mode_and_answers_a_prompt() {
     let program = std::env::var(AGENT_VAR).unwrap_or_else(|_| DEFAULT_AGENT.to_owned());
+    let id = std::env::var(AGENT_ID_VAR).unwrap_or_else(|_| DEFAULT_AGENT.to_owned());
     let cwd = std::env::temp_dir().join(format!("krad-acp-live-{}", std::process::id()));
     std::fs::create_dir_all(&cwd)
         .unwrap_or_else(|error| unreachable!("no scratch folder: {error}"));
@@ -67,7 +73,7 @@ fn a_built_in_acp_agent_opens_a_session_switches_mode_and_answers_a_prompt() {
     let chat = spawn_acp(
         AcpConfig {
             runner: Runner::Native(PathBuf::from(program)),
-            agent: built_in(),
+            agent: built_in(&id),
             cwd,
             mcp: Vec::new(),
             bus_vars: BusVars::default(),
@@ -128,5 +134,69 @@ fn a_built_in_acp_agent_opens_a_session_switches_mode_and_answers_a_prompt() {
         "{turn:?}"
     );
     assert!(answer.to_lowercase().contains("pong"), "{answer}");
+    chat.stop();
+}
+
+fn is_over(event: &LiveEvent) -> bool {
+    matches!(
+        event,
+        LiveEvent::Ask(_) | LiveEvent::Chat(ChatEvent::Done | ChatEvent::Error(_))
+    )
+}
+
+fn proposed(events: &Receiver<LiveEvent>) -> (Box<crate::control::ToolAsk>, String) {
+    match next_until(events, is_over).pop() {
+        Some(LiveEvent::Ask(ask)) => match ask.kind.clone() {
+            AskKind::Plan { plan } => (ask, plan),
+            other => unreachable!("expected a plan, got {other:?}"),
+        },
+        other => unreachable!("expected a plan, got {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "runs the real Antigravity CLI and three model turns"]
+fn antigravity_proposes_a_plan_revises_it_and_carries_it_out_once_approved() {
+    let cwd = std::env::temp_dir().join(format!("krad-agy-live-{}", std::process::id()));
+    std::fs::create_dir_all(&cwd)
+        .unwrap_or_else(|error| unreachable!("no scratch folder: {error}"));
+    let (sender, events) = channel();
+    let chat = spawn_acp(
+        AcpConfig {
+            runner: Runner::Native(PathBuf::from(ANTIGRAVITY)),
+            agent: built_in(ANTIGRAVITY_ID),
+            cwd: cwd.clone(),
+            mcp: Vec::new(),
+            bus_vars: BusVars::default(),
+            buffers: Arc::new(NoBuffers),
+            model: Some(AcpModelId(CHEAP_MODEL.to_owned())),
+            wanted: AcpWanted {
+                mode: Some(AcpModeId("plan".to_owned())),
+                effort: Some(Effort::Low),
+                ..AcpWanted::default()
+            },
+            system_prompt: None,
+            trusted_commands: Vec::new(),
+        },
+        &LiveSession::Start(crate::live::new_session_id()),
+        move |event| drop(sender.send(event)),
+    );
+    chat.order(Order::Send(Prompt::from(
+        "Plan in 3 short steps how to add hello.txt saying hi. Explore nothing.",
+    )));
+    let (ask, plan) = proposed(&events);
+    assert!(plan.contains("hello.txt"), "{plan}");
+    let message = "The file must be called bye.txt. Update the plan.".to_owned();
+    chat.order(Order::Answer(ask, AskAnswer::Deny { message }));
+    let (ask, plan) = proposed(&events);
+    assert!(plan.contains("bye.txt"), "{plan}");
+    let mode = PermissionMode::AcceptEdits;
+    chat.order(Order::Answer(ask, AskAnswer::ApprovePlan { mode }));
+    let turn = next_until(&events, is_over);
+    assert!(
+        matches!(turn.last(), Some(LiveEvent::Chat(ChatEvent::Done))),
+        "{turn:?}"
+    );
+    assert!(cwd.join("bye.txt").exists());
     chat.stop();
 }
