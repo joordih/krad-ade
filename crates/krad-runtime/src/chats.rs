@@ -123,6 +123,10 @@ pub(crate) enum ChatEffect {
         point: RewindPoint,
         checkpoint: GitObjectId,
     },
+    Titled {
+        chat: AgentRef,
+        title: String,
+    },
 }
 
 pub(crate) struct Chats {

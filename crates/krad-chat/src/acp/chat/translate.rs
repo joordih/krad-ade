@@ -184,6 +184,7 @@ impl Translator {
             | SessionUpdate::UserMessageChunk(_)
             | SessionUpdate::CurrentModeUpdate(_)
             | SessionUpdate::ConfigOptionUpdate(_)
+            | SessionUpdate::SessionInfoUpdate(_)
             | SessionUpdate::Unknown => {}
         }
         events

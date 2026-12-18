@@ -2,7 +2,7 @@ use gpui_kit::{App, Context};
 use krad_domain::{
     new_session_id, AgentPreset, AgentState, ChatChoice, CloudPlacement, EnvironmentName, GroupId,
     LiveSession, NodeEdit, NodeKind, NodePlace, Prompt, SessionEdit, SessionSpec, TerminalId,
-    TerminalNode, TextScale, WorkerSpawn, DEFAULT_CHAT_HARNESS,
+    TerminalNode, TextScale, WorkerSpawn, DEFAULT_CHAT_HARNESS, NEW_CHAT_LABEL,
 };
 use krad_session::wsl_shell;
 use std::path::PathBuf;
@@ -13,7 +13,6 @@ use super::sessions_view::{session_terminals, show_current_session};
 use super::surface::{ChatPlace, ChatSeed};
 use super::EnvironmentShell;
 
-const NEW_CHAT_LABEL: &str = "New chat";
 const WSL_LABEL: &str = "WSL";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -341,7 +340,7 @@ impl EnvironmentShell {
         spec: &NodeSpec<'_>,
         after: Option<TerminalId>,
     ) -> Option<(TerminalNode, Option<PathBuf>, Option<TerminalId>)> {
-        let title = format!("{} · {}", spec.label, id.as_u64());
+        let title = TerminalNode::first_title(spec.label, id);
         let live = self.envs.get(env)?;
         let anchor_node = after.and_then(|anchor| {
             live.data

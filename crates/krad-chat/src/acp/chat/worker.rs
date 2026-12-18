@@ -252,7 +252,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn started(&mut self, opened: Opened) {
-        info!(loaded = opened.loaded, "ACP session opened");
+        info!(replays = opened.replays, "ACP session opened");
         if let Ok(resume) = ResumeId::try_from(opened.id.0.clone()) {
             self.emit(ChatEvent::Session(resume));
         } else {
@@ -269,7 +269,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             let skipped = opened.skipped_servers.join(LIST_SEPARATOR);
             self.notice(format!("{SKIPPED_SERVERS_TEXT} {skipped}"));
         }
-        if opened.loaded {
+        if opened.replays {
             self.replaying = true;
             if self.inbound.send(Inbound::Loaded).is_err() {
                 self.replaying = false;
@@ -364,6 +364,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.choices.configure(&update.config_options);
                 self.choices_changed();
             }
+            SessionUpdate::SessionInfoUpdate(update) => {
+                let title = update.title.unwrap_or_default();
+                if !title.trim().is_empty() {
+                    (self.sink)(LiveEvent::Titled(title.trim().to_owned()));
+                }
+            }
             update => {
                 for event in self.translator.translate(update) {
                     (self.sink)(event);
@@ -420,7 +426,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             let Some(prompt) = self.queue.pop_front() else {
                 return;
             };
-            let capabilities = self.capabilities.prompt_capabilities;
+            let capabilities = self.capabilities;
             let prompt = Prompt {
                 text: with_instructions(self.launch.instructions.as_deref(), &prompt.text),
                 mentions: prompt.mentions,

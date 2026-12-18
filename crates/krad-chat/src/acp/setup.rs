@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use super::config::SessionConfigOption;
 use super::ids::{AuthMethodId, ModeId, ModelId, SessionId};
-use super::lenient::readable_items;
+use super::lenient::{offered, readable_items};
 use super::meta::{AgentMeta, SessionMeta};
 
 const REDACTED: &str = "[REDACTED]";
@@ -72,11 +72,19 @@ pub struct McpCapabilities {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionCapabilities {
+    #[serde(deserialize_with = "offered")]
+    pub resume: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AgentCapabilities {
     pub load_session: bool,
     pub prompt_capabilities: PromptCapabilities,
     pub mcp_capabilities: McpCapabilities,
+    pub session_capabilities: SessionCapabilities,
     #[serde(rename = "_meta")]
     pub meta: AgentMeta,
 }
@@ -317,6 +325,18 @@ mod tests {
             value: "secret123".to_owned(),
         };
         assert!(!format!("{variable:?}").contains("secret123"));
+    }
+
+    #[test]
+    fn a_session_capability_is_offered_by_naming_it() {
+        let read = |offered| {
+            serde_json::from_value::<AgentCapabilities>(json!({"sessionCapabilities": offered}))
+                .map(|capabilities| capabilities.session_capabilities.resume)
+                .ok()
+        };
+        assert_eq!(read(json!({"resume": {}, "close": {}})), Some(true));
+        assert_eq!(read(json!({"resume": null})), Some(false));
+        assert_eq!(read(json!({"list": {}})), Some(false));
     }
 
     #[test]

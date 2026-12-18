@@ -12,6 +12,14 @@ where
     Ok(items.map_or_default(keep_readable))
 }
 
+pub(super) fn offered<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let offer = Value::deserialize(deserializer)?;
+    Ok(!matches!(offer, Value::Null | Value::Bool(false)))
+}
+
 pub(super) fn optional_readable_items<'de, D, T>(
     deserializer: D,
 ) -> Result<Option<Vec<T>>, D::Error>

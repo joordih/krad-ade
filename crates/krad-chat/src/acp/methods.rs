@@ -2,6 +2,7 @@ pub(super) const INITIALIZE: &str = "initialize";
 pub(super) const AUTHENTICATE: &str = "authenticate";
 pub(super) const SESSION_NEW: &str = "session/new";
 pub(super) const SESSION_LOAD: &str = "session/load";
+pub(super) const SESSION_RESUME: &str = "session/resume";
 pub(super) const SESSION_PROMPT: &str = "session/prompt";
 pub(super) const SESSION_CANCEL: &str = "session/cancel";
 pub(super) const SESSION_SET_MODE: &str = "session/set_mode";

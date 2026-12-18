@@ -28,6 +28,7 @@ pub enum SessionUpdate {
     CurrentModeUpdate(CurrentModeUpdate),
     ConfigOptionUpdate(ConfigOptionUpdate),
     UsageUpdate(UsageUpdate),
+    SessionInfoUpdate(SessionInfoUpdate),
     #[serde(other)]
     Unknown,
 }
@@ -202,6 +203,12 @@ pub struct ConfigOptionUpdate {
     pub config_options: Vec<SessionConfigOption>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionInfoUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
 const DOLLARS: &str = "USD";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -268,7 +275,7 @@ mod tests {
             "cost": {"amount": 0, "currency": "USD"}
         }));
         let unknown: Result<SessionUpdate, _> =
-            serde_json::from_value(json!({"sessionUpdate": "session_info_update", "title": "x"}));
+            serde_json::from_value(json!({"sessionUpdate": "hologram_update", "title": "x"}));
         assert_eq!(
             usage.ok(),
             Some(SessionUpdate::UsageUpdate(UsageUpdate {

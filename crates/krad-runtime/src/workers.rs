@@ -37,7 +37,7 @@ pub(crate) fn worker_node(
 ) -> TerminalNode {
     TerminalNode {
         id,
-        title: format!("{label} · {}", id.as_u64()),
+        title: TerminalNode::first_title(label, id),
         state: AgentState::Idle,
         harness: Some(agent),
         resume: None,

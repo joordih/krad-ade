@@ -27,13 +27,14 @@ const LOAD_REFUSED_TEXT: &str = "could not reopen the saved session";
 pub(super) enum Opening {
     New,
     Load(SessionId),
+    Resume(SessionId),
 }
 
 #[derive(Debug)]
 pub(super) struct Opened {
     pub(super) id: SessionId,
     pub(super) choices: Choices,
-    pub(super) loaded: bool,
+    pub(super) replays: bool,
     pub(super) instructed: bool,
     pub(super) skipped_servers: Vec<String>,
 }
@@ -71,6 +72,9 @@ pub(super) fn opening_for(
 ) -> Result<Opening, ResumeRefused> {
     match session {
         LiveSession::Start(_) => Ok(Opening::New),
+        LiveSession::Resume(id) if capabilities.session_capabilities.resume => {
+            Ok(Opening::Resume(SessionId(id.as_str().to_owned())))
+        }
         LiveSession::Resume(id) if capabilities.load_session => {
             Ok(Opening::Load(SessionId(id.as_str().to_owned())))
         }
@@ -88,9 +92,11 @@ fn failure(error: AcpError, opening: &Opening, agent: &str) -> OpenFailure {
         AcpError::Refused(refusal) if refusal.code == ErrorCode::AUTH_REQUIRED => {
             OpenFailure::SignIn
         }
-        AcpError::Refused(refusal) if matches!(opening, Opening::Load(_)) => OpenFailure::Refused(
-            ResumeRefused::MissingConversation(format!("{agent} {LOAD_REFUSED_TEXT}: {refusal}")),
-        ),
+        AcpError::Refused(refusal) if matches!(opening, Opening::Load(_) | Opening::Resume(_)) => {
+            OpenFailure::Refused(ResumeRefused::MissingConversation(format!(
+                "{agent} {LOAD_REFUSED_TEXT}: {refusal}"
+            )))
+        }
         error => OpenFailure::Failed(error),
     }
 }
@@ -137,25 +143,35 @@ pub(super) fn open(
                         &started.config_options,
                     ),
                     id: started.session_id,
-                    loaded: false,
+                    replays: false,
                     instructed,
                     skipped_servers: Vec::new(),
                 })
         }
-        Opening::Load(id) => connection
-            .load_session(&LoadSessionRequest {
+        Opening::Load(id) | Opening::Resume(id) => {
+            let request = LoadSessionRequest {
                 session_id: id.clone(),
                 cwd: launch.paths.agent_cwd().to_path_buf(),
                 mcp_servers: handed.servers,
-            })
-            .wait_timeout(SETUP_TIMEOUT)
-            .map(|loaded| Opened {
-                choices: Choices::reported(loaded.modes, loaded.models, &loaded.config_options),
+            };
+            let replays = matches!(opening, Opening::Load(_));
+            let pending = if replays {
+                connection.load_session(&request)
+            } else {
+                connection.resume_session(&request)
+            };
+            pending.wait_timeout(SETUP_TIMEOUT).map(|reopened| Opened {
+                choices: Choices::reported(
+                    reopened.modes,
+                    reopened.models,
+                    &reopened.config_options,
+                ),
                 id: id.clone(),
-                loaded: true,
+                replays,
                 instructed: false,
                 skipped_servers: Vec::new(),
-            }),
+            })
+        }
     };
     opened
         .map(|opened| Opened {
