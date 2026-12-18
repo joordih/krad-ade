@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::process::Runner;
 
 const SHOWN_SEPARATOR: &str = "/";
+const DRIVE_MARK: u8 = b':';
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Place {
@@ -17,6 +18,16 @@ pub struct AgentPaths {
     place: Place,
     agent_cwd: PathBuf,
     app_cwd: PathBuf,
+}
+
+fn has_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [letter, DRIVE_MARK, ..] if letter.is_ascii_alphabetic())
+}
+
+fn without_uri_slash(path: &Path) -> Option<PathBuf> {
+    let text = path.to_str()?;
+    let drive = text.strip_prefix(SHOWN_SEPARATOR)?;
+    has_drive(drive).then(|| Path::new(drive).components().collect())
 }
 
 impl AgentPaths {
@@ -63,9 +74,17 @@ impl AgentPaths {
         }
     }
 
+    fn on_drives(&self) -> bool {
+        self.place == Place::Host && has_drive(&self.agent_cwd.to_string_lossy())
+    }
+
     pub(crate) fn opened(&self, path: &Path) -> PathBuf {
         let Place::Wsl { distro } = &self.place else {
-            return path.to_path_buf();
+            return self
+                .on_drives()
+                .then(|| without_uri_slash(path))
+                .flatten()
+                .unwrap_or_else(|| path.to_path_buf());
         };
         match path.strip_prefix(&self.agent_cwd) {
             Ok(inside) => inside
@@ -76,13 +95,17 @@ impl AgentPaths {
     }
 
     pub(crate) fn shown(&self, path: &Path) -> String {
-        match path.strip_prefix(&self.agent_cwd) {
+        let opened = self.opened(path);
+        let inside = path
+            .strip_prefix(&self.agent_cwd)
+            .or_else(|_| opened.strip_prefix(&self.app_cwd));
+        match inside {
             Ok(inside) if !inside.as_os_str().is_empty() => inside
                 .components()
                 .map(|part| part.as_os_str().to_string_lossy())
                 .collect::<Vec<_>>()
                 .join(SHOWN_SEPARATOR),
-            _ => self.opened(path).to_string_lossy().into_owned(),
+            _ => opened.to_string_lossy().into_owned(),
         }
     }
 }
@@ -135,6 +158,25 @@ mod tests {
         assert!(paths.is_absolute(&HostLink::Local, Path::new("/home/dev/api")));
         assert!(!paths.is_absolute(&HostLink::Local, Path::new("src/lib.rs")));
         assert_eq!(paths.wsl_distro(), Some("Ubuntu"));
+    }
+
+    #[test]
+    fn a_drive_path_written_like_a_uri_shows_relative_to_the_folder() {
+        let paths = AgentPaths::on_host(PathBuf::from("C:/work/api"));
+        assert_eq!(
+            paths.shown(Path::new("/C:/work/api/src/lib.rs")),
+            "src/lib.rs"
+        );
+        assert_eq!(
+            paths.opened(Path::new("/C:/work/api/src/lib.rs")),
+            Path::new("C:/work/api/src/lib.rs")
+        );
+        assert_eq!(
+            paths.opened(Path::new("/D:/other/b.rs")),
+            Path::new("D:/other/b.rs")
+        );
+        let on_unix = AgentPaths::on_host(PathBuf::from("/w"));
+        assert_eq!(on_unix.opened(Path::new("/C:/a.rs")), Path::new("/C:/a.rs"));
     }
 
     #[test]
