@@ -100,6 +100,10 @@ impl AcpConnection {
         self.call(methods::SESSION_LOAD, request)
     }
 
+    pub fn resume_session(&self, request: &LoadSessionRequest) -> Pending<LoadSessionResponse> {
+        self.call(methods::SESSION_RESUME, request)
+    }
+
     pub fn prompt(&self, request: &PromptRequest) -> Pending<PromptResponse> {
         self.call(methods::SESSION_PROMPT, request)
     }

@@ -3,13 +3,18 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentMeta {
-    pub antigravity: AntigravityOffers,
+    pub antigravity: Option<AntigravityOffers>,
 }
 
 impl AgentMeta {
     #[must_use]
     pub const fn appends_system_prompt(self) -> bool {
-        self.antigravity.system_prompt.append
+        matches!(self.antigravity, Some(offers) if offers.system_prompt.append)
+    }
+
+    #[must_use]
+    pub const fn is_antigravity(self) -> bool {
+        self.antigravity.is_some()
     }
 }
 

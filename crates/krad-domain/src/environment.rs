@@ -23,6 +23,9 @@ pub use change::EnvironmentChange;
 pub use edit::{Edited, EnvironmentEdit, GroupEdit, NodeEdit, NodeField, NodePlace, SessionEdit};
 pub use relaunch::{Relaunch, RelaunchIntent, RESTORE_MARKER};
 
+pub const NEW_CHAT_LABEL: &str = "New chat";
+const TITLE_SEPARATOR: &str = " · ";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TerminalNode {
@@ -57,6 +60,18 @@ pub struct TerminalNode {
     pub choice: ChatChoice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud: Option<CloudProcess>,
+}
+
+impl TerminalNode {
+    #[must_use]
+    pub fn first_title(label: &str, id: TerminalId) -> String {
+        format!("{label}{TITLE_SEPARATOR}{}", id.as_u64())
+    }
+
+    #[must_use]
+    pub fn is_unnamed_chat(&self) -> bool {
+        self.kind == NodeKind::Chat && self.title == Self::first_title(NEW_CHAT_LABEL, self.id)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,6 +238,18 @@ mod tests {
         environment.title = Some("Payments".to_owned());
         assert_eq!(environment.display_name(), "Payments");
         assert_eq!(environment.name.as_str(), DEFAULT_ENVIRONMENT);
+    }
+
+    #[test]
+    fn a_chat_is_unnamed_until_somebody_names_it() {
+        let (mut nodes, _) = seed_terminals();
+        let node = &mut nodes[0];
+        node.title = TerminalNode::first_title(NEW_CHAT_LABEL, node.id);
+        assert!(!node.is_unnamed_chat());
+        node.kind = NodeKind::Chat;
+        assert!(node.is_unnamed_chat());
+        node.title = NEW_CHAT_LABEL.to_owned();
+        assert!(!node.is_unnamed_chat());
     }
 
     #[test]

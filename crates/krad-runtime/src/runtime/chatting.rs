@@ -1,6 +1,6 @@
 use krad_domain::{
     AgentPreset, AttentionKind, AttentionTarget, EnvironmentName, Host, ModelOffer, NodeEdit,
-    NodeField, Sight,
+    NodeField, Sight, TerminalNode,
 };
 use krad_protocol::{
     AgentRef, Answer, AttentionCommand, ChatCommand, ErrorCode, EventKind, ModelsCommand, Reply,
@@ -211,6 +211,23 @@ impl Runtime {
         self.attention.execute(&command, &mut self.outbox);
     }
 
+    fn title_chat(&mut self, chat: AgentRef, title: String) {
+        let unnamed = self
+            .environments
+            .data(&chat.environment)
+            .and_then(|data| data.nodes.iter().find(|node| node.id == chat.terminal))
+            .is_some_and(TerminalNode::is_unnamed_chat);
+        if !unnamed {
+            return;
+        }
+        let edit = NodeEdit::Set {
+            terminal: chat.terminal,
+            field: NodeField::Title(title),
+        };
+        self.environments
+            .edit(chat.environment, &edit.into(), None, &mut self.outbox);
+    }
+
     fn chat_effect(&mut self, effect: ChatEffect) {
         let reply = match effect {
             ChatEffect::McpTrust { folder, trust } => {
@@ -251,6 +268,10 @@ impl Runtime {
                 };
                 self.environments
                     .edit(chat.environment, &edit.into(), None, &mut self.outbox);
+                return;
+            }
+            ChatEffect::Titled { chat, title } => {
+                self.title_chat(chat, title);
                 return;
             }
             ChatEffect::Raise { chat, kind } => {

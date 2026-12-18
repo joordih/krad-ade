@@ -16,6 +16,7 @@ fn chat(events: Vec<LiveEvent>) -> Vec<ChatEvent> {
             | LiveEvent::Limit(_)
             | LiveEvent::Spent(_)
             | LiveEvent::Notice(_)
+            | LiveEvent::Titled(_)
             | LiveEvent::Rewound(_)
             | LiveEvent::Refused(_)
             | LiveEvent::Acp(_) => None,

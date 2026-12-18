@@ -117,6 +117,7 @@ fn run_subagent(
         | LiveEvent::Usage(_)
         | LiveEvent::Limit(_)
         | LiveEvent::Notice(_)
+        | LiveEvent::Titled(_)
         | LiveEvent::Rewound(_)
         | LiveEvent::Refused(_)
         | LiveEvent::Acp(_) => {}

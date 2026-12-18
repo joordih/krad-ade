@@ -48,6 +48,7 @@ pub enum LiveEvent {
     Limit(Option<LimitAlert>),
     Spent(UsageReport),
     Notice(String),
+    Titled(String),
     Rewound(Result<Rewound, RewindError>),
     Refused(ResumeRefused),
     Acp(AcpEvent),

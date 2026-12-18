@@ -84,6 +84,10 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
         LiveEvent::Acp(event) => acp_heard(chat, event, work),
         LiveEvent::Rewound(outcome) => rewound(chat, outcome, work.outbox),
         LiveEvent::Notice(notice) => chat.notices.push(notice),
+        LiveEvent::Titled(title) => work.effects.push(ChatEffect::Titled {
+            chat: chat.id.clone(),
+            title,
+        }),
         LiveEvent::Ask(held) => {
             let kind = held.kind.clone();
             work.outbox.push(EventKind::ChatAsk(ChatAsk {

@@ -327,6 +327,40 @@ fn a_resumed_chat_loads_its_session_without_repeating_the_replayed_history() {
 }
 
 #[test]
+fn a_resumed_chat_is_reopened_without_a_replay_when_the_agent_can_resume() {
+    let mut started = start(&LiveSession::Resume(resume_id(SESSION)));
+    started.agent.initialized(
+        &json!({"loadSession": true, "sessionCapabilities": {"resume": {}}}),
+        &json!([]),
+    );
+    let resume = started.agent.expect("session/resume");
+    assert_eq!(
+        resume["params"],
+        json!({"sessionId": SESSION, "cwd": CWD, "mcpServers": []})
+    );
+    started.agent.reply(&resume, &json!({}));
+    let events = started.until(is_ready);
+    assert!(
+        matches!(&events[0], LiveEvent::Chat(ChatEvent::Session(id)) if id.as_str() == SESSION)
+    );
+}
+
+#[test]
+fn a_title_the_agent_gives_its_session_is_told_and_a_blank_one_is_not() {
+    let mut started = start(&fresh());
+    opened(&mut started, &json!({"sessionId": SESSION}));
+    for title in [json!(null), json!("  "), json!(" Fix the race\n")] {
+        started
+            .agent
+            .update(&json!({"sessionUpdate": "session_info_update", "title": title}));
+    }
+    assert_eq!(
+        started.event(),
+        LiveEvent::Titled("Fix the race".to_owned())
+    );
+}
+
+#[test]
 fn a_resumed_chat_with_an_agent_that_cannot_load_is_refused_so_it_starts_fresh() {
     let mut started = start(&LiveSession::Resume(resume_id(SESSION)));
     started
