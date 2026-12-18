@@ -19,6 +19,7 @@ fn printed(stdout: &str) -> ProbeOutput {
     ProbeOutput {
         stdout: stdout.to_owned(),
         stderr: String::new(),
+        exit: Some(0),
     }
 }
 
@@ -194,6 +195,7 @@ fn antigravity_is_signed_in_when_it_lists_its_models() {
     let signed_out = ProbeOutput {
         stdout: String::new(),
         stderr: "Error: please log in with agy first".to_owned(),
+        exit: Some(1),
     };
     assert_eq!(antigravity_sign_in(&signed_out), SignIn::SignedOut);
     assert_eq!(antigravity_sign_in(&printed("")), SignIn::Unknown);
@@ -206,4 +208,20 @@ fn antigravity_is_signed_in_when_it_lists_its_models() {
             sign_in: SignIn::Unknown,
         }
     );
+}
+
+#[test]
+fn a_newer_antigravity_is_asked_for_its_sign_in_and_answers_with_its_exit_code() {
+    let (health, asked) = health_with(AgentPreset::Antigravity, "1.5.28\n", Some("Signed in"));
+    assert_eq!(asked, Some(SignInProbe::AntigravityStatus));
+    assert_eq!(
+        health,
+        HarnessHealth::Found {
+            version: Some(HarnessVersion::new(1, 5, 28)),
+            sign_in: SignIn::SignedIn,
+        }
+    );
+    assert_eq!(antigravity_status(Some(1)), SignIn::SignedOut);
+    assert_eq!(antigravity_status(Some(255)), SignIn::Unknown);
+    assert_eq!(antigravity_status(None), SignIn::Unknown);
 }
