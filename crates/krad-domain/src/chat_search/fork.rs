@@ -4,11 +4,8 @@ use crate::agent::AgentPreset;
 
 impl AgentPreset {
     #[must_use]
-    pub const fn forks(self) -> bool {
-        matches!(
-            self,
-            Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Gateway
-        )
+    pub fn forks(self) -> bool {
+        self.rewinds()
     }
 }
 

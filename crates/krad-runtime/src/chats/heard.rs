@@ -1,5 +1,5 @@
 use krad_chat::{AcpEvent, Catalog, ChatEvent, LiveEvent, ResumeRefused, Rewound};
-use krad_domain::{ChatEntry, ModelOffer};
+use krad_domain::{ChatEntry, ChatMessage, ModelOffer, Speaker};
 use krad_protocol::{AgentRef, ChatAsk, ChatAskId, EventKind, UsageNews};
 
 use super::chat::{Batch, Chat};
@@ -167,6 +167,14 @@ fn hear_chat(
     Outcome::Applied
 }
 
+fn prompts_before(messages: &[ChatMessage], index: usize) -> usize {
+    messages
+        .iter()
+        .take(index)
+        .filter(|message| message.speaker == Speaker::User)
+        .count()
+}
+
 fn rewound(
     chat: &mut Chat,
     outcome: Result<Rewound, krad_chat::RewindError>,
@@ -186,6 +194,9 @@ fn rewound(
             chat.live = None;
         }
         Ok(Rewound::InPlace) => {}
+    }
+    if let Some(transcript) = &chat.transcript {
+        transcript.cut(prompts_before(&chat.messages, rewinding.index));
     }
     chat.cut(rewinding.index, outbox);
     chat.problem = None;

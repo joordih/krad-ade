@@ -19,9 +19,9 @@ use super::methods;
 use super::prompt::{CancelNotification, PromptRequest, PromptResponse};
 use super::rpc::{EmptyResponse, OutgoingNotification, OutgoingRequest, RpcError};
 use super::setup::{
-    AuthenticateRequest, InitializeRequest, InitializeResponse, LoadSessionRequest,
-    LoadSessionResponse, NewSessionRequest, NewSessionResponse, SetSessionModeRequest,
-    SetSessionModelRequest,
+    AuthenticateRequest, ForkSessionRequest, InitializeRequest, InitializeResponse,
+    LoadSessionRequest, LoadSessionResponse, NewSessionRequest, NewSessionResponse,
+    SetSessionModeRequest, SetSessionModelRequest,
 };
 use super::update::SessionNotification;
 use crate::cloud::HarnessLines;
@@ -102,6 +102,10 @@ impl AcpConnection {
 
     pub fn resume_session(&self, request: &LoadSessionRequest) -> Pending<LoadSessionResponse> {
         self.call(methods::SESSION_RESUME, request)
+    }
+
+    pub fn fork_session(&self, request: &ForkSessionRequest) -> Pending<NewSessionResponse> {
+        self.call(methods::SESSION_FORK, request)
     }
 
     pub fn prompt(&self, request: &PromptRequest) -> Pending<PromptResponse> {

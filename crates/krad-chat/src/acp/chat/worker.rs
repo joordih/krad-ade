@@ -1,8 +1,11 @@
 mod choosing;
 mod planning;
+mod rewinding;
 mod watching;
 
-use krad_domain::{AcpModelId, ChatEvent, ModelId, Prompt, ReportedUsage, ResumeId, UsageReport};
+use krad_domain::{
+    AcpModelId, ChatEvent, ModelId, Prompt, ReportedUsage, ResumeId, RewindId, UsageReport,
+};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -34,7 +37,6 @@ use crate::control::{AcpEvent, AskKind, LiveEvent};
 use crate::instructions::with_instructions;
 use crate::live::{AcpOrder, LiveSession, Order};
 use crate::refused::ResumeRefused;
-use crate::rewind::RewindError;
 use choosing::{ModelWish, WantedModel};
 use planning::Planning;
 use watching::{Watched, TERMINAL_REFRESH};
@@ -57,6 +59,17 @@ enum Flow {
     Stop,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Author {
+    User,
+    App,
+}
+
+struct Queued {
+    prompt: Prompt,
+    author: Author,
+}
+
 pub(super) struct Worker<S> {
     sink: S,
     launch: Launch,
@@ -74,7 +87,7 @@ pub(super) struct Worker<S> {
     choices: Choices,
     translator: Translator,
     asks: Asks,
-    queue: VecDeque<Prompt>,
+    queue: VecDeque<Queued>,
     prompting: bool,
     replaying: bool,
     wanted_model: Option<WantedModel>,
@@ -82,6 +95,8 @@ pub(super) struct Worker<S> {
     in_flight: AcpWanted,
     settling: usize,
     planning: Planning,
+    last_message: Option<RewindId>,
+    prompts: usize,
 }
 
 const fn is_replayed(update: &SessionUpdate) -> bool {
@@ -137,6 +152,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             in_flight: AcpWanted::default(),
             settling: 0,
             planning: Planning::default(),
+            last_message: None,
+            prompts: 0,
         }
     }
 
@@ -162,6 +179,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
 
     #[tracing::instrument(skip_all, fields(agent = %self.launch.agent))]
     pub(super) fn run(mut self, session: &LiveSession, inbox: &Receiver<Inbound>) {
+        self.prompts = usize::from(session.history().is_some());
         if self.initialize() == Flow::Go {
             let flow = match opening_for(session, &self.launch.agent, self.capabilities) {
                 Ok(opening) => self.open(opening),
@@ -324,7 +342,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             }
             Inbound::Written(written) => self.file_written(written),
             Inbound::Answered(answered) => self.answered(answered),
-            Inbound::Loaded => self.replaying = false,
+            Inbound::Loaded => {
+                self.replaying = false;
+                self.next_prompt();
+            }
             Inbound::Closed => {
                 let text = self.failure_text(&AcpError::Gone);
                 self.emit(ChatEvent::Error(text));
@@ -354,6 +375,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             debug!("skipped an ACP update for another session");
             return;
         }
+        self.note_message(&notification.update);
         if self.replaying && is_replayed(&notification.update) {
             return;
         }
@@ -387,7 +409,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     fn order(&mut self, order: Order) -> Flow {
         match order {
             Order::Send(prompt) => {
-                self.queue.push_back(prompt);
+                self.queue.push_back(Queued {
+                    prompt,
+                    author: Author::User,
+                });
                 self.next_prompt();
             }
             Order::Interrupt => self.interrupt(),
@@ -408,7 +433,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.plan_answered(&answer);
             }
             Order::Answer(ask, answer) => self.asks.answer(&ask, &answer),
-            Order::Rewind(_) => (self.sink)(LiveEvent::Rewound(Err(RewindError::Unsupported))),
+            Order::Rewind(request) => {
+                let outcome = self.rewind(&request);
+                (self.sink)(LiveEvent::Rewound(outcome));
+            }
             Order::Effort(_) | Order::Mode(_) => {
                 debug!("an ACP agent keeps its own modes and efforts");
             }
@@ -428,11 +456,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn next_prompt(&mut self) {
-        while !self.prompting && self.settling == 0 && self.signing_in.is_none() {
+        while !self.prompting && !self.replaying && self.settling == 0 && self.signing_in.is_none()
+        {
             let Some(session) = self.session.clone() else {
                 return;
             };
-            let Some(prompt) = self.queue.pop_front() else {
+            let Some(Queued { prompt, author }) = self.queue.pop_front() else {
                 return;
             };
             let capabilities = self.capabilities;
@@ -444,6 +473,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 Ok(blocks) => {
                     self.launch.instructions = None;
                     self.prompting = true;
+                    if author == Author::User {
+                        if let Some(point) = self.point_before_prompt() {
+                            self.emit(ChatEvent::Prompted(point));
+                        }
+                    }
                     let pending = self.connection.prompt(&PromptRequest {
                         session_id: session,
                         prompt: blocks,

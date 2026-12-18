@@ -3,7 +3,7 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use tracing::debug;
 
-use super::Worker;
+use super::{Author, Queued, Worker};
 use crate::acp::update::{SessionUpdate, ToolCallStatus};
 use crate::control::LiveEvent;
 
@@ -128,7 +128,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         if reply.is_empty() {
             self.emit(ChatEvent::Done);
         } else {
-            self.queue.push_front(Prompt::from(reply));
+            self.queue.push_front(Queued {
+                prompt: Prompt::from(reply),
+                author: Author::App,
+            });
         }
         self.next_prompt();
     }

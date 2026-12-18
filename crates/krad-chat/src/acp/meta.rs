@@ -59,6 +59,42 @@ impl SessionMeta {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkMeta {
+    pub jetbrains: JetbrainsMeta,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JetbrainsMeta {
+    pub air: AirMeta,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AirMeta {
+    pub fork: ForkPoint,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkPoint {
+    pub message_id: String,
+}
+
+impl ForkMeta {
+    #[must_use]
+    pub fn after(message: &str) -> Self {
+        Self {
+            jetbrains: JetbrainsMeta {
+                air: AirMeta {
+                    fork: ForkPoint {
+                        message_id: message.to_owned(),
+                    },
+                },
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
