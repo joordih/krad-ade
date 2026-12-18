@@ -10,6 +10,7 @@ use crate::agent::AgentPreset;
 use crate::bookmark::ChatBookmarks;
 use crate::checkpoint::ChatCheckpoints;
 use crate::cloud::CloudPlacement;
+use crate::environment::EnvironmentData;
 use crate::group::{OpenFile, SessionLead, SessionLook};
 use crate::ids::{GroupId, ResumeId, SessionId, TerminalId};
 use crate::model::ChatChoice;
@@ -135,6 +136,29 @@ pub struct Archive {
     pub chats: Vec<LooseChat>,
 }
 
+impl EnvironmentData {
+    #[must_use]
+    pub fn forked_chat(&self, fork: TerminalId, resume: &ResumeId) -> Option<TerminalId> {
+        let open = self
+            .nodes
+            .iter()
+            .find(|node| node.id != fork && node.resume.as_ref() == Some(resume))
+            .map(|node| node.id);
+        let in_sessions = self
+            .archive
+            .sessions
+            .iter()
+            .flat_map(ArchivedSession::all_chats);
+        let loose = self.archive.chats.iter().map(|loose| &loose.chat);
+        open.or_else(|| {
+            in_sessions
+                .chain(loose)
+                .find(|chat| chat.resume == *resume)
+                .map(|chat| chat.terminal)
+        })
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod fixtures {
     use super::*;
@@ -233,8 +257,22 @@ pub(crate) mod fixtures {
 
 #[cfg(test)]
 mod tests {
-    use super::fixtures::{chat, now, session};
+    use super::fixtures::{chat, now, resume, session, Workbench};
     use super::*;
+    use crate::environment::NodeKind;
+
+    #[test]
+    fn a_fork_finds_the_chat_it_came_from_among_open_and_archived_ones() {
+        let mut bench = Workbench::new();
+        let open = bench.push(NodeKind::Chat, Some("open"));
+        let fork = bench.push(NodeKind::Chat, Some("resume-70"));
+        let group = bench.group;
+        bench.data.archive.sessions.push(session(7, group, now()));
+        let from = |raw| bench.data.forked_chat(fork, &resume(raw));
+        assert_eq!(from("open"), Some(open));
+        assert_eq!(from("resume-70"), Some(TerminalId(70)));
+        assert_eq!(from("unknown"), None);
+    }
 
     #[test]
     fn an_archive_round_trips_with_its_sessions_and_loose_chats() -> serde_json::Result<()> {

@@ -8,6 +8,7 @@ use std::thread::JoinHandle;
 
 use crate::chat_images::environment_folder;
 use crate::config_dir::config_dir;
+use crate::layout::write_atomically;
 
 const ACP_TRANSCRIPTS_DIR_NAME: &str = "acp-transcripts";
 const TRANSCRIPT_EXTENSION: &str = "jsonl";
@@ -16,6 +17,8 @@ const LINE_END: u8 = b'\n';
 
 enum Job {
     Keep(PathBuf, Vec<u8>),
+    Cut { file: PathBuf, prompts: usize },
+    Copy { from: PathBuf, to: PathBuf },
     Forget(PathBuf),
     Stop,
 }
@@ -65,6 +68,27 @@ fn forget(file: &Path) -> io::Result<()> {
     }
 }
 
+fn cut(file: &Path, prompts: usize) -> io::Result<()> {
+    let mut lines = Vec::new();
+    let mut asked = 0;
+    for entry in read_acp_transcript(file)? {
+        asked += usize::from(matches!(entry, ChatEntry::User { .. }));
+        if asked > prompts {
+            break;
+        }
+        serde_json::to_writer(&mut lines, &entry)?;
+        lines.push(LINE_END);
+    }
+    write_atomically(file, &lines)
+}
+
+fn copy(from: &Path, to: &Path) -> io::Result<()> {
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::copy(from, to).map(drop)
+}
+
 fn write_kept(kept: HashMap<PathBuf, Vec<u8>>) {
     for (file, lines) in kept {
         drop(append(&file, &lines));
@@ -78,6 +102,14 @@ fn run(inbox: &Receiver<Job>) {
         for job in std::iter::once(first).chain(inbox.try_iter()) {
             match job {
                 Job::Keep(file, line) => kept.entry(file).or_default().extend(line),
+                Job::Cut { file, prompts } => {
+                    write_kept(std::mem::take(&mut kept));
+                    drop(cut(&file, prompts));
+                }
+                Job::Copy { from, to } => {
+                    write_kept(std::mem::take(&mut kept));
+                    drop(copy(&from, &to));
+                }
                 Job::Forget(file) => {
                     kept.remove(&file);
                     drop(forget(&file));
@@ -150,6 +182,20 @@ impl AcpTranscript {
         line.push(LINE_END);
         drop(self.queue.send(Job::Keep(self.file.clone(), line)));
     }
+
+    pub fn cut(&self, prompts: usize) {
+        drop(self.queue.send(Job::Cut {
+            file: self.file.clone(),
+            prompts,
+        }));
+    }
+
+    pub fn start_from(&self, other: PathBuf) {
+        drop(self.queue.send(Job::Copy {
+            from: other,
+            to: self.file.clone(),
+        }));
+    }
 }
 
 #[cfg(test)]
@@ -211,6 +257,39 @@ mod tests {
             transcripts.forget(file.clone());
         }
         assert_eq!(read_acp_transcript(&file)?, Vec::new());
+        Ok(())
+    }
+
+    #[test]
+    fn a_fork_starts_from_a_copy_and_a_rewind_drops_the_later_messages() -> io::Result<()> {
+        let folder = scratch("rewind");
+        let (first, second) = (folder.join("1.jsonl"), folder.join("2.jsonl"));
+        let Some(transcripts) = AcpTranscripts::spawn() else {
+            return Err(io::Error::other("the writer thread starts"));
+        };
+        let of = |file: &PathBuf| {
+            transcripts
+                .transcript(file.clone())
+                .ok_or_else(|| io::Error::other("a running writer hands out transcripts"))
+        };
+        let (original, fork) = (of(&first)?, of(&second)?);
+        let done = ChatEntry::Event(ChatEvent::Done);
+        for entry in [&user("one"), &done, &user("two"), &done] {
+            original.keep(entry);
+        }
+        fork.start_from(first.clone());
+        original.cut(1);
+        original.keep(&user("two again"));
+        fork.keep(&user("three"));
+        drop(transcripts);
+        assert_eq!(
+            read_acp_transcript(&first)?,
+            [user("one"), done.clone(), user("two again")]
+        );
+        assert_eq!(
+            read_acp_transcript(&second)?,
+            [user("one"), done.clone(), user("two"), done, user("three")]
+        );
         Ok(())
     }
 

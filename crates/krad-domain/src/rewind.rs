@@ -61,10 +61,11 @@ impl AgentPreset {
     }
 
     #[must_use]
-    pub const fn rewinds(self) -> bool {
+    pub fn rewinds(self) -> bool {
         match self {
             Self::ClaudeCode | Self::Codex | Self::Opencode | Self::Gateway => true,
-            Self::Shell | Self::Antigravity | Self::CommandCode | Self::Acp(_) => false,
+            Self::Acp(_) => self.adapted_harness() == Self::Antigravity,
+            Self::Shell | Self::Antigravity | Self::CommandCode => false,
         }
     }
 
@@ -89,12 +90,13 @@ mod tests {
     use crate::acp::built_in_acp_agents;
 
     #[test]
-    fn codex_rewinds_without_its_files_and_acp_agents_do_not_rewind() {
+    fn codex_and_antigravity_chats_rewind_without_their_files_and_other_acp_agents_do_not() {
         for preset in AgentPreset::listed(&built_in_acp_agents()) {
             let (rewinds, restores, from_home) = match preset {
                 AgentPreset::ClaudeCode => (true, true, true),
                 AgentPreset::Opencode | AgentPreset::Gateway => (true, true, false),
                 AgentPreset::Codex => (true, false, false),
+                AgentPreset::Acp(id) if id.as_str() == "antigravity" => (true, false, false),
                 AgentPreset::Shell
                 | AgentPreset::Antigravity
                 | AgentPreset::CommandCode

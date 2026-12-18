@@ -1,4 +1,4 @@
-use krad_domain::{AcpAuthMethod, AcpSignIn};
+use krad_domain::{AcpAuthMethod, AcpSignIn, RewindId};
 use std::time::Duration;
 
 use super::choices::Choices;
@@ -6,11 +6,12 @@ use super::servers::{handed_servers, Variables};
 use super::Launch;
 use crate::acp::connection::{AcpConnection, AcpError};
 use crate::acp::ids::SessionId;
-use crate::acp::meta::SessionMeta;
+use crate::acp::meta::{ForkMeta, SessionMeta};
 use crate::acp::rpc::ErrorCode;
 use crate::acp::setup::{
     AgentCapabilities, AuthCapabilities, AuthMethod, ClientCapabilities, FileSystemCapabilities,
-    Implementation, InitializeRequest, LoadSessionRequest, NewSessionRequest, ProtocolVersion,
+    ForkSessionRequest, Implementation, InitializeRequest, LoadSessionRequest, NewSessionRequest,
+    NewSessionResponse, ProtocolVersion,
 };
 use crate::live::LiveSession;
 use crate::refused::ResumeRefused;
@@ -20,6 +21,7 @@ const CLIENT_NAME: &str = "krad-ade";
 const CLIENT_TITLE: &str = "Krad ADE";
 const CANNOT_LOAD_TEXT: &str =
     "cannot reopen its saved sessions, so this message starts a new one; the earlier messages stay above";
+const FORK_REFUSED_TEXT: &str = "could not fork the saved session";
 const CANNOT_FORK_TEXT: &str = "cannot fork or cut its sessions, so this message starts a new one";
 const LOAD_REFUSED_TEXT: &str = "could not reopen the saved session";
 
@@ -28,6 +30,10 @@ pub(super) enum Opening {
     New,
     Load(SessionId),
     Resume(SessionId),
+    Fork {
+        from: SessionId,
+        after: Option<RewindId>,
+    },
 }
 
 #[derive(Debug)]
@@ -37,6 +43,18 @@ pub(super) struct Opened {
     pub(super) replays: bool,
     pub(super) instructed: bool,
     pub(super) skipped_servers: Vec<String>,
+}
+
+impl From<NewSessionResponse> for Opened {
+    fn from(started: NewSessionResponse) -> Self {
+        Self {
+            choices: Choices::reported(started.modes, started.models, &started.config_options),
+            id: started.session_id,
+            replays: false,
+            instructed: false,
+            skipped_servers: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -72,7 +90,9 @@ pub(super) fn opening_for(
 ) -> Result<Opening, ResumeRefused> {
     match session {
         LiveSession::Start(_) => Ok(Opening::New),
-        LiveSession::Resume(id) if capabilities.session_capabilities.resume => {
+        LiveSession::Resume(id)
+            if capabilities.session_capabilities.resume && !capabilities.cuts_sessions() =>
+        {
             Ok(Opening::Resume(SessionId(id.as_str().to_owned())))
         }
         LiveSession::Resume(id) if capabilities.load_session => {
@@ -81,6 +101,10 @@ pub(super) fn opening_for(
         LiveSession::Resume(_) => Err(ResumeRefused::MissingConversation(format!(
             "{agent} {CANNOT_LOAD_TEXT}"
         ))),
+        LiveSession::Fork(id) if capabilities.session_capabilities.fork => Ok(Opening::Fork {
+            from: SessionId(id.as_str().to_owned()),
+            after: None,
+        }),
         LiveSession::Fork(_) | LiveSession::Cut(_) => Err(ResumeRefused::MissingConversation(
             format!("{agent} {CANNOT_FORK_TEXT}"),
         )),
@@ -95,6 +119,11 @@ fn failure(error: AcpError, opening: &Opening, agent: &str) -> OpenFailure {
         AcpError::Refused(refusal) if matches!(opening, Opening::Load(_) | Opening::Resume(_)) => {
             OpenFailure::Refused(ResumeRefused::MissingConversation(format!(
                 "{agent} {LOAD_REFUSED_TEXT}: {refusal}"
+            )))
+        }
+        AcpError::Refused(refusal) if matches!(opening, Opening::Fork { .. }) => {
+            OpenFailure::Refused(ResumeRefused::MissingConversation(format!(
+                "{agent} {FORK_REFUSED_TEXT}: {refusal}"
             )))
         }
         error => OpenFailure::Failed(error),
@@ -137,17 +166,19 @@ pub(super) fn open(
                 })
                 .wait_timeout(SETUP_TIMEOUT)
                 .map(|started| Opened {
-                    choices: Choices::reported(
-                        started.modes,
-                        started.models,
-                        &started.config_options,
-                    ),
-                    id: started.session_id,
-                    replays: false,
                     instructed,
-                    skipped_servers: Vec::new(),
+                    ..Opened::from(started)
                 })
         }
+        Opening::Fork { from, after } => connection
+            .fork_session(&ForkSessionRequest {
+                session_id: from.clone(),
+                cwd: launch.paths.agent_cwd().to_path_buf(),
+                mcp_servers: handed.servers,
+                meta: after.as_ref().map(|after| ForkMeta::after(after.as_str())),
+            })
+            .wait_timeout(SETUP_TIMEOUT)
+            .map(Opened::from),
         Opening::Load(id) | Opening::Resume(id) => {
             let request = LoadSessionRequest {
                 session_id: id.clone(),
@@ -173,12 +204,18 @@ pub(super) fn open(
             })
         }
     };
-    opened
+    let opened = opened
         .map(|opened| Opened {
             skipped_servers: handed.skipped,
             ..opened
         })
-        .map_err(|error| failure(error, opening, &launch.agent))
+        .map_err(|error| failure(error, opening, &launch.agent))?;
+    match opening {
+        Opening::Fork { after: None, .. } if capabilities.cuts_sessions() => {
+            open(connection, launch, capabilities, &Opening::Load(opened.id))
+        }
+        _ => Ok(opened),
+    }
 }
 
 pub(super) fn auth_methods(methods: &[AuthMethod]) -> Vec<AcpAuthMethod> {

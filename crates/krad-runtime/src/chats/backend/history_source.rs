@@ -39,8 +39,7 @@ impl HistorySource {
                 return Self::OpencodeOn(config.runner.clone(), config.cwd.clone())
             }
             ChatLaunch::Acp(_) => {
-                return krad_store::acp_transcript_file(&chat.id.environment, chat.id.terminal)
-                    .map_or(Self::Unread, Self::Acp);
+                return Self::acp(chat);
             }
             ChatLaunch::Backend(backend) => match &**backend {
                 ChatBackend::Claude(_) => return Self::claude(chat),
@@ -68,6 +67,13 @@ impl HistorySource {
         }
     }
 
+    fn acp(chat: &Chat) -> Self {
+        chat.forked_from
+            .clone()
+            .or_else(|| krad_store::acp_transcript_file(&chat.id.environment, chat.id.terminal))
+            .map_or(Self::Unread, Self::Acp)
+    }
+
     fn briefed(chat: &Chat, facts: &LaunchFacts<'_>) -> Self {
         let runner = || facts.history_runner(&chat.id, chat.harness, &chat.place);
         match chat.harness {
@@ -84,10 +90,7 @@ impl HistorySource {
                     cwd: chat_folder(&chat.place),
                 })
             }
-            AgentPreset::Acp(_) => {
-                krad_store::acp_transcript_file(&chat.id.environment, chat.id.terminal)
-                    .map_or(Self::Unread, Self::Acp)
-            }
+            AgentPreset::Acp(_) => Self::acp(chat),
             AgentPreset::Antigravity | AgentPreset::CommandCode | AgentPreset::Shell => {
                 Self::Unread
             }

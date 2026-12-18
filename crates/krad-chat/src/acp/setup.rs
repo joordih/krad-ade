@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use super::config::SessionConfigOption;
 use super::ids::{AuthMethodId, ModeId, ModelId, SessionId};
 use super::lenient::{offered, readable_items};
-use super::meta::{AgentMeta, SessionMeta};
+use super::meta::{AgentMeta, ForkMeta, SessionMeta};
 
 const REDACTED: &str = "[REDACTED]";
 
@@ -76,6 +76,8 @@ pub struct McpCapabilities {
 pub struct SessionCapabilities {
     #[serde(deserialize_with = "offered")]
     pub resume: bool,
+    #[serde(deserialize_with = "offered")]
+    pub fork: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +89,13 @@ pub struct AgentCapabilities {
     pub session_capabilities: SessionCapabilities,
     #[serde(rename = "_meta")]
     pub meta: AgentMeta,
+}
+
+impl AgentCapabilities {
+    #[must_use]
+    pub const fn cuts_sessions(self) -> bool {
+        self.load_session && self.session_capabilities.fork && self.meta.is_antigravity()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +231,16 @@ pub struct LoadSessionRequest {
     pub session_id: SessionId,
     pub cwd: PathBuf,
     pub mcp_servers: Vec<McpServer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkSessionRequest {
+    pub session_id: SessionId,
+    pub cwd: PathBuf,
+    pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<ForkMeta>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,6 +3,7 @@ mod fake;
 mod live;
 mod models;
 mod planning;
+mod rewinding;
 
 use krad_domain::{
     AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpPermissionKind,

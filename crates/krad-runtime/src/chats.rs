@@ -33,6 +33,7 @@ use std::sync::mpsc::{Receiver, SyncSender};
 
 use crate::adapters::AcpAdapters;
 use crate::cloud_runs::CloudRuns;
+use crate::environments::Environments;
 use crate::gateway::GatewayReached;
 use crate::input::Input;
 use crate::jobs::Jobs;
@@ -213,6 +214,10 @@ impl Chats {
         if chat.acp.is_some() {
             chat.transcript = acp_transcript_file(&id.environment, id.terminal)
                 .and_then(|file| self.transcripts.as_ref()?.transcript(file));
+            chat.forked_from = forked_transcript(&chat, work.facts.environments);
+            if let (Some(transcript), Some(source)) = (&chat.transcript, &chat.forked_from) {
+                transcript.start_from(source.clone());
+            }
         }
         work.outbox.push(EventKind::ChatOpened {
             chat: id.clone(),
@@ -429,6 +434,17 @@ impl Chats {
         let model = chat.model.as_deref().and_then(krad_domain::ModelId::parse);
         report.or_model(model)
     }
+}
+
+fn forked_transcript(chat: &Chat, environments: &Environments) -> Option<PathBuf> {
+    let LiveSession::Fork(source) = &chat.session else {
+        return None;
+    };
+    let environment = &chat.id.environment;
+    let terminal = environments
+        .data(environment)?
+        .forked_chat(chat.id.terminal, source)?;
+    acp_transcript_file(environment, terminal)
 }
 
 fn hand_over(chat: &mut Chat, batch: chat::Batch) {

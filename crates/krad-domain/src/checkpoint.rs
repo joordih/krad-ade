@@ -45,7 +45,7 @@ impl ChatCheckpoints {
 
 impl AgentPreset {
     #[must_use]
-    pub const fn checkpoints_files(self) -> bool {
+    pub fn checkpoints_files(self) -> bool {
         self.rewinds() && !self.restores_files()
     }
 }
@@ -91,7 +91,11 @@ mod tests {
     #[test]
     fn only_harnesses_that_rewind_without_their_files_take_checkpoints() {
         for preset in AgentPreset::listed(&built_in_acp_agents()) {
-            let expected = matches!(preset, AgentPreset::Codex);
+            let expected = match preset {
+                AgentPreset::Codex => true,
+                AgentPreset::Acp(agent) => agent.as_str() == "antigravity",
+                _ => false,
+            };
             assert_eq!(preset.checkpoints_files(), expected, "{preset:?}");
         }
     }

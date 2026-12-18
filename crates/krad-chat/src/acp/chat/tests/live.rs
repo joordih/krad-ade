@@ -1,6 +1,6 @@
 use krad_domain::{
     AcpAgentStart, AcpModeId, AcpModelId, AskAnswer, AskKind, ChatEvent, Effort, PermissionMode,
-    Prompt,
+    Prompt, ResumeId, RewindPoint, RewindScope,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -9,11 +9,12 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::super::{spawn_acp, AcpConfig, AcpWanted};
+use super::super::{spawn_acp, AcpChat, AcpConfig, AcpWanted};
 use crate::acp::client_side::OpenBuffers;
 use crate::control::{AcpEvent, LiveEvent};
 use crate::live::{AcpOrder, BusVars, LiveHarness, LiveSession, Order};
 use crate::process::Runner;
+use crate::rewind::{RewindRequest, Rewound};
 
 const AGENT_VAR: &str = "KRAD_ACP_LIVE_AGENT";
 const AGENT_ID_VAR: &str = "KRAD_ACP_LIVE_ID";
@@ -137,6 +138,112 @@ fn a_built_in_acp_agent_opens_a_session_switches_mode_and_answers_a_prompt() {
     chat.stop();
 }
 
+fn fresh() -> LiveSession {
+    LiveSession::Start(crate::live::new_session_id())
+}
+
+fn antigravity(
+    cwd: &Path,
+    mode: Option<&str>,
+    session: &LiveSession,
+) -> (AcpChat, Receiver<LiveEvent>) {
+    let (sender, events) = channel();
+    let chat = spawn_acp(
+        AcpConfig {
+            runner: Runner::Native(PathBuf::from(ANTIGRAVITY)),
+            agent: built_in(ANTIGRAVITY_ID),
+            cwd: cwd.to_path_buf(),
+            mcp: Vec::new(),
+            bus_vars: BusVars::default(),
+            buffers: Arc::new(NoBuffers),
+            model: Some(AcpModelId(CHEAP_MODEL.to_owned())),
+            wanted: AcpWanted {
+                mode: mode.map(|mode| AcpModeId(mode.to_owned())),
+                effort: Some(Effort::Low),
+                ..AcpWanted::default()
+            },
+            system_prompt: None,
+            trusted_commands: Vec::new(),
+        },
+        session,
+        move |event| drop(sender.send(event)),
+    );
+    (chat, events)
+}
+
+fn said(chat: &AcpChat, events: &Receiver<LiveEvent>, text: &str) -> (String, RewindPoint) {
+    chat.order(Order::Send(Prompt::from(text)));
+    let turn = next_until(events, is_over);
+    let answer = turn
+        .iter()
+        .filter_map(|event| match event {
+            LiveEvent::Chat(ChatEvent::TextDelta(text)) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let point = turn.iter().find_map(|event| match event {
+        LiveEvent::Chat(ChatEvent::Prompted(point)) => Some(point.clone()),
+        _ => None,
+    });
+    (
+        answer,
+        point.unwrap_or_else(|| unreachable!("no point to rewind to: {turn:?}")),
+    )
+}
+
+fn rewinds_to(chat: &AcpChat, events: &Receiver<LiveEvent>, point: RewindPoint) -> ResumeId {
+    chat.order(Order::Rewind(RewindRequest {
+        point,
+        scope: RewindScope::Conversation,
+        home: None,
+    }));
+    let outcome = next_until(events, |event| matches!(event, LiveEvent::Rewound(_)));
+    assert!(
+        matches!(
+            outcome.last(),
+            Some(LiveEvent::Rewound(Ok(Rewound::InPlace)))
+        ),
+        "{outcome:?}"
+    );
+    outcome
+        .into_iter()
+        .find_map(|event| match event {
+            LiveEvent::Chat(ChatEvent::Session(session)) => Some(session),
+            _ => None,
+        })
+        .unwrap_or_else(|| unreachable!("the branch has its own session"))
+}
+
+#[test]
+#[ignore = "runs the real Antigravity CLI and five model turns"]
+fn antigravity_forgets_what_a_rewind_drops_and_a_fork_remembers_the_rest() {
+    let cwd = std::env::temp_dir().join(format!("krad-agy-rewind-{}", std::process::id()));
+    std::fs::create_dir_all(&cwd)
+        .unwrap_or_else(|error| unreachable!("no scratch folder: {error}"));
+    let (chat, events) = antigravity(&cwd, None, &fresh());
+    let list = "List every fruit I have named so far, only the names, without any tools.";
+    said(&chat, &events, "I name a fruit: mango. Answer only ok.");
+    let (_, second) = said(&chat, &events, "I name a fruit: papaya. Answer only ok.");
+    rewinds_to(&chat, &events, second);
+    let (answer, third) = said(&chat, &events, list);
+    let answer = answer.to_lowercase();
+    assert!(
+        answer.contains("mango") && !answer.contains("papaya"),
+        "{answer}"
+    );
+    let session = rewinds_to(&chat, &events, third);
+    said(&chat, &events, "I name a fruit: cherry. Answer only ok.");
+    chat.stop();
+    let (fork, events) = antigravity(&cwd, None, &LiveSession::Fork(session));
+    let (answer, _) = said(&fork, &events, list);
+    let answer = answer.to_lowercase();
+    assert!(
+        answer.contains("mango") && answer.contains("cherry") && !answer.contains("papaya"),
+        "{answer}"
+    );
+    fork.stop();
+}
+
 fn is_over(event: &LiveEvent) -> bool {
     matches!(
         event,
@@ -160,27 +267,7 @@ fn antigravity_proposes_a_plan_revises_it_and_carries_it_out_once_approved() {
     let cwd = std::env::temp_dir().join(format!("krad-agy-live-{}", std::process::id()));
     std::fs::create_dir_all(&cwd)
         .unwrap_or_else(|error| unreachable!("no scratch folder: {error}"));
-    let (sender, events) = channel();
-    let chat = spawn_acp(
-        AcpConfig {
-            runner: Runner::Native(PathBuf::from(ANTIGRAVITY)),
-            agent: built_in(ANTIGRAVITY_ID),
-            cwd: cwd.clone(),
-            mcp: Vec::new(),
-            bus_vars: BusVars::default(),
-            buffers: Arc::new(NoBuffers),
-            model: Some(AcpModelId(CHEAP_MODEL.to_owned())),
-            wanted: AcpWanted {
-                mode: Some(AcpModeId("plan".to_owned())),
-                effort: Some(Effort::Low),
-                ..AcpWanted::default()
-            },
-            system_prompt: None,
-            trusted_commands: Vec::new(),
-        },
-        &LiveSession::Start(crate::live::new_session_id()),
-        move |event| drop(sender.send(event)),
-    );
+    let (chat, events) = antigravity(&cwd, Some("plan"), &fresh());
     chat.order(Order::Send(Prompt::from(
         "Plan in 3 short steps how to add hello.txt saying hi. Explore nothing.",
     )));
