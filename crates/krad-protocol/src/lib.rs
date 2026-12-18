@@ -56,7 +56,8 @@ pub use chats::{
     AcpShown, AcpSignInAsk, ChatAsk, ChatAskId, ChatCommand, ChatContext, ChatLaunch, ChatMirror,
     ChatOpen, ChatPage, ChatState, ChatSummary, HistoryAsk, HistoryCursor, HistoryPart,
     KnownRecord, LogWindow, McpOffered, McpSkippedShown, McpTrustAsk, MirrorChange, PastedImage,
-    SubagentUpdate, SubagentsAsk, SubagentsFrom, SubagentsRead, TranscriptAsk, TranscriptRead,
+    QueueDelivery, SubagentUpdate, SubagentsAsk, SubagentsFrom, SubagentsRead, TranscriptAsk,
+    TranscriptRead,
 };
 pub use clients::{ClientCommand, PerformId, PerformRequested};
 pub use cloud::{

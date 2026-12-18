@@ -1,6 +1,8 @@
 use gpui_kit::Context;
 use krad_domain::{ChatMessage, Prompt, TerminalId};
-use krad_protocol::{Answer, ChatCommand, ChatPage, ChatState, Command, LogWindow, McpTrustAsk};
+use krad_protocol::{
+    Answer, ChatCommand, ChatPage, ChatState, Command, LogWindow, McpTrustAsk, QueueDelivery,
+};
 use std::time::{Instant, SystemTime};
 
 use super::super::super::super::EnvironmentShell;
@@ -13,6 +15,7 @@ const NOTICE_SEPARATOR: &str = "\n";
 #[derive(Debug, Default)]
 pub(in crate::environment_shell::surface) struct RuntimeShown {
     pub(in crate::environment_shell::surface) queued: Vec<Prompt>,
+    queue_delivery: QueueDelivery,
     pub(in crate::environment_shell::surface) mcp_trust: Option<McpTrustAsk>,
     from: usize,
     earlier: bool,
@@ -23,6 +26,7 @@ pub(in crate::environment_shell::surface) struct RuntimeShown {
 impl RuntimeShown {
     pub(super) fn take_state(&mut self, state: &ChatState) {
         self.queued.clone_from(&state.queued);
+        self.queue_delivery = state.queue_delivery;
         self.earlier = state.earlier;
         self.mcp_trust.clone_from(&state.mcp_trust);
         self.working_since = match (state.working_since, self.working_since) {
@@ -75,6 +79,10 @@ impl StructuredChat {
         &self.shown.queued
     }
 
+    pub(in crate::environment_shell::surface) const fn runtime_sends_now(&self) -> bool {
+        matches!(self.shown.queue_delivery, QueueDelivery::Anytime)
+    }
+
     pub(super) const fn runtime_from(&self) -> usize {
         self.shown.from
     }
@@ -96,6 +104,15 @@ impl EnvironmentShell {
         index: usize,
     ) {
         self.post_runtime_chat(place, id, |chat| ChatCommand::Unqueue { chat, index });
+    }
+
+    pub(in crate::environment_shell::surface) fn send_queued_in_runtime(
+        &self,
+        place: &ChatPlace,
+        id: TerminalId,
+        index: usize,
+    ) {
+        self.post_runtime_chat(place, id, |chat| ChatCommand::SendNow { chat, index });
     }
 
     pub(in crate::environment_shell::surface) fn show_earlier_in_runtime(

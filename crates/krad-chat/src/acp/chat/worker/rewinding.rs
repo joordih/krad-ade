@@ -43,7 +43,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         if request.scope.restores_files() {
             return Err(RewindError::KeepsFiles);
         }
-        if self.prompting || self.settling > 0 || self.planning == Planning::Asked {
+        if self.prompting > 0 || self.settling > 0 || self.planning == Planning::Asked {
             return Err(RewindError::Busy);
         }
         let session = self.session.clone().ok_or(RewindError::NoSession)?;

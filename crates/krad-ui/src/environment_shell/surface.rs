@@ -272,6 +272,12 @@ impl EnvironmentShell {
         cx.notify();
     }
 
+    pub(super) fn send_queued_now(&mut self, id: TerminalId, index: usize, cx: &mut Context<Self>) {
+        let place = self.chat_place();
+        self.send_queued_in_runtime(&place, id, index);
+        cx.notify();
+    }
+
     fn harness_change(
         &mut self,
         place: &ChatPlace,

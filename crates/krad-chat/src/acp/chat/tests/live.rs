@@ -287,3 +287,44 @@ fn antigravity_proposes_a_plan_revises_it_and_carries_it_out_once_approved() {
     assert!(cwd.join("bye.txt").exists());
     chat.stop();
 }
+
+#[test]
+#[ignore = "runs the real Antigravity CLI and three model turns"]
+fn antigravity_hears_a_message_mid_turn_and_rewinds_to_it() {
+    let cwd = std::env::temp_dir().join(format!("krad-agy-steer-{}", std::process::id()));
+    std::fs::create_dir_all(&cwd)
+        .unwrap_or_else(|error| unreachable!("no scratch folder: {error}"));
+    let (chat, events) = antigravity(&cwd, None, &fresh());
+    chat.order(Order::Send(Prompt::from(
+        "My fruit is mango. Without tools, count from 1 to 60 in words, one per line.",
+    )));
+    next_until(&events, |event| {
+        matches!(event, LiveEvent::Chat(ChatEvent::TextDelta(_)))
+    });
+    chat.order(Order::Send(Prompt::from(
+        "Stop counting. My vegetable is leek. Say DONE.",
+    )));
+    let mut turn = next_until(&events, is_over);
+    turn.extend(next_until(&events, is_over));
+    assert!(
+        matches!(turn.last(), Some(LiveEvent::Chat(ChatEvent::Done))),
+        "{turn:?}"
+    );
+    let point = turn.iter().find_map(|event| match event {
+        LiveEvent::Chat(ChatEvent::Prompted(point)) => Some(point.clone()),
+        _ => None,
+    });
+    let point = point.unwrap_or_else(|| unreachable!("no point to rewind to: {turn:?}"));
+    rewinds_to(&chat, &events, point);
+    let (answer, _) = said(
+        &chat,
+        &events,
+        "Without tools: which fruit and which vegetable did I name? Say none if I did not.",
+    );
+    let answer = answer.to_lowercase();
+    assert!(
+        answer.contains("mango") && !answer.contains("leek"),
+        "{answer}"
+    );
+    chat.stop();
+}

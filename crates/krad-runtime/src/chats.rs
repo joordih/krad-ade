@@ -270,6 +270,7 @@ impl Chats {
                 self.queue_prompt(&id, prompt)
             }
             ChatCommand::Unqueue { index, .. } => self.unqueue(&id, index),
+            ChatCommand::SendNow { index, .. } => self.send_now(&id, index, work.outbox),
             ChatCommand::ShowEarlier { .. } => self.show_earlier(&id, work.jobs),
             ChatCommand::Interrupt { .. } => self.interrupt(&id),
             ChatCommand::Rewind {

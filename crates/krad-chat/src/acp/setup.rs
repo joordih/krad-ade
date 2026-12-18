@@ -96,6 +96,11 @@ impl AgentCapabilities {
     pub const fn cuts_sessions(self) -> bool {
         self.load_session && self.session_capabilities.fork && self.meta.is_antigravity()
     }
+
+    #[must_use]
+    pub const fn hears_mid_turn(self) -> bool {
+        self.cuts_sessions()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
