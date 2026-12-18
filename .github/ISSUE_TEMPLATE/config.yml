@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or help
+    url: https://github.com/joordih/krad-ade/discussions/categories/q-a
+    about: Ask how something works or get help with your setup.
+  - name: Early idea
+    url: https://github.com/joordih/krad-ade/discussions/categories/ideas
+    about: Talk over an idea that is not a concrete proposal yet.
+  - name: Security vulnerability
+    url: https://github.com/joordih/krad-ade/security/policy
+    about: Report it in private. Never open a public issue for it.
