@@ -396,7 +396,9 @@ The vocabulary the code uses is in [`CONTEXT.md`](CONTEXT.md).
 
 ## Contributing
 
-Issues and pull requests are welcome. Before opening one:
+Issues and pull requests are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains how issues are
+handled, and [`SECURITY.md`](SECURITY.md) how to report a vulnerability in private. Before opening a
+pull request:
 
 ```bash
 just format-check        # rustfmt with the pinned nightly

@@ -1,0 +1,39 @@
+name: Feature request
+description: Propose a concrete improvement to Krad ADE.
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Propose one thing per issue. If the idea is still taking shape, start in [Ideas](https://github.com/joordih/krad-ade/discussions/categories/ideas).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you start
+      options:
+        - label: I searched the open and closed issues and found no similar request.
+          required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: How you would like it to work.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other solutions you considered, or how you work around it today.
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Mockups, links, or examples from other tools.

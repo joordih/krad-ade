@@ -1,0 +1,104 @@
+name: Bug report
+description: Something in Krad ADE does not work as it should.
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report one bug per issue. For a security vulnerability, follow the [security policy](https://github.com/joordih/krad-ade/security/policy) instead.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you start
+      options:
+        - label: I searched the open and closed issues and found no report of this bug.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: Krad ADE version
+      description: The release you installed, or the commit if you built it yourself. The log also records it at each start.
+      placeholder: 0.5.2
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: System version and architecture
+      placeholder: Ubuntu 24.04, x86-64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a group
+        2. Start a chat with ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include the exact error message, if there is one, and whether it happens every time.
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      description: The agent you were using, if the bug involves one.
+      multiple: true
+      options:
+        - Claude Code
+        - Codex
+        - opencode
+        - Antigravity
+        - Command Code
+        - Gateway
+        - Another ACP agent
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where the project lives
+      options:
+        - This computer
+        - WSL
+        - SSH host
+  - type: input
+    id: graphics
+    attributes:
+      label: Graphics (Linux)
+      description: For display problems on Linux, your GPU, its driver, and whether you use Wayland or X11.
+      placeholder: Intel Iris Xe, Mesa 24.0, Wayland
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Paste the relevant lines from the `logs` folder inside the config folder: `$XDG_CONFIG_HOME/krad-ade`, else `~/.config/krad-ade`, else `%APPDATA%\krad-ade`.
+        **Remove tokens, keys, private paths and any other personal data first. Issues are public.**
+      render: text
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots or video
+      description: Check that they show no private code or data.
