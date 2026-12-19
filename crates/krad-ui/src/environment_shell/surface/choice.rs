@@ -1,13 +1,14 @@
 use gpui_kit::{App, Context};
 use krad_domain::{
     snap_effort, AcpModeId, AgentPreset, ChatChoice, Effort, EffortSnap, EnvironmentName, ModelId,
-    NodeField, PermissionMode, TerminalId,
+    ModelOffer, NodeField, PermissionMode, TerminalId,
 };
+use krad_protocol::ChatCommand;
 
 use super::super::EnvironmentShell;
 
 use super::structured::StructuredChat;
-use super::{Backend, SurfaceCommand};
+use super::{Backend, ChatPlace, SurfaceCommand};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Chosen<'a> {
@@ -52,6 +53,13 @@ fn edit_choice(
     if choice != before {
         shell.set_node(env, id, NodeField::Choice(choice), cx);
     }
+}
+
+fn offered_efforts(offers: &[ModelOffer], model: &ModelId) -> Option<Vec<Effort>> {
+    offers
+        .iter()
+        .find(|offer| offer.answers_to(model.as_str()))
+        .map(|offer| offer.efforts.clone())
 }
 
 fn structured_mut<'a>(
@@ -143,14 +151,26 @@ impl EnvironmentShell {
 
     fn model_efforts(
         &self,
+        env: &EnvironmentName,
+        id: TerminalId,
         harness: AgentPreset,
         model: &ModelId,
         cx: &App,
     ) -> Option<Vec<Effort>> {
-        self.harness_offers(harness, cx)?
-            .iter()
-            .find(|offer| offer.answers_to(model.as_str()))
-            .map(|offer| offer.efforts.clone())
+        self.harness_offers(harness, cx)
+            .and_then(|offers| offered_efforts(offers, model))
+            .or_else(|| {
+                let catalog = self
+                    .envs
+                    .get(env)?
+                    .chats
+                    .get(&id)?
+                    .chat
+                    .structured()?
+                    .catalog
+                    .as_ref()?;
+                offered_efforts(&catalog.models, model)
+            })
     }
 
     pub(super) fn fit_effort_to_model(
@@ -167,7 +187,7 @@ impl EnvironmentShell {
         if harness.acp_agent().is_some() {
             return;
         }
-        let Some(allowed) = self.model_efforts(harness, &model, cx) else {
+        let Some(allowed) = self.model_efforts(env, id, harness, &model, cx) else {
             return;
         };
         let remembered = self
@@ -180,25 +200,39 @@ impl EnvironmentShell {
         let Some(structured) = structured_mut(self, env, id) else {
             return;
         };
-        let fitted = match (structured.effort, snap_effort(structured.effort, &allowed)) {
-            (None, _) => remembered,
+        let (fitted, post) = match (structured.effort, snap_effort(structured.effort, &allowed)) {
+            (None, _) => (remembered, remembered.is_some()),
             (Some(_), EffortSnap::Kept) => {
                 structured.effort_notice = None;
                 return;
             }
             (Some(_), snap @ EffortSnap::Moved { to, .. }) => {
-                structured.command(SurfaceCommand::Effort(to));
+                structured.effort_was = structured.effort;
+                structured.effort = Some(to);
                 structured.effort_notice = Some(snap);
-                Some(to)
+                (Some(to), true)
             }
             (Some(_), snap @ EffortSnap::Dropped(_)) => {
+                structured.effort_was = structured.effort;
                 structured.effort = None;
                 structured.effort_notice = Some(snap);
-                None
+                (None, true)
             }
         };
         if let Some(effort) = fitted.filter(|_| structured.effort.is_none()) {
-            structured.command(SurfaceCommand::Effort(effort));
+            structured.effort_was = structured.effort;
+            structured.effort = Some(effort);
+            structured.effort_notice = None;
+        }
+        if post {
+            let place = ChatPlace::here(env);
+            self.post_chat(
+                &place,
+                ChatCommand::SetEffort {
+                    chat: place.chat(id),
+                    effort: fitted,
+                },
+            );
         }
         edit_choice(self, env, id, |choice| choice.effort = fitted, cx);
     }

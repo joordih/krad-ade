@@ -450,7 +450,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.model = Some(model.as_str().to_owned());
                 self.emit(ChatEvent::Model(model.as_str().to_owned()));
             }
-            Order::Effort(effort) => self.effort = Some(effort),
+            Order::Effort(effort) => self.effort = effort,
             Order::Mode(mode) => {
                 self.mode = mode;
                 self.emit(ChatEvent::PermissionMode(mode));

@@ -62,7 +62,7 @@ impl EnvironmentShell {
             },
             SurfaceCommand::Effort(effort) => ChatCommand::SetEffort {
                 chat,
-                effort: *effort,
+                effort: Some(*effort),
             },
             SurfaceCommand::ToggleThinking => ChatCommand::SetThinking {
                 chat,
