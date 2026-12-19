@@ -201,6 +201,9 @@ impl EnvironmentShell {
             return;
         };
         live.chats.insert(id, chat);
+        if let Some(local) = place.local() {
+            self.fit_effort_to_model(local, id, cx);
+        }
         let env = place.environment.clone();
         self.watch_subagents(&env, id, cx);
         if let AgentPreset::Acp(agent) = harness {

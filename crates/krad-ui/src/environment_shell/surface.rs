@@ -344,18 +344,33 @@ impl EnvironmentShell {
             HarnessChange::Kept => {}
         }
         let chosen = command.clone();
-        self.run_surface_command(&place, id, command);
-        if let Some(local) = place.local().cloned() {
-            if matches!(chosen, SurfaceCommand::Model(..)) {
+        if matches!(chosen, SurfaceCommand::Model(..)) {
+            self.apply_local_surface_command(&place, id, command);
+            if let Some(local) = place.local().cloned() {
                 self.fit_effort_to_model(&local, id, cx);
+                self.remember_choice(&local, id, &chosen, cx);
             }
-            self.remember_choice(&local, id, &chosen, cx);
+            self.command_runtime_chat(&place, id, &chosen);
+        } else {
+            self.run_surface_command(&place, id, command);
+            if let Some(local) = place.local().cloned() {
+                self.remember_choice(&local, id, &chosen, cx);
+            }
         }
         cx.notify();
     }
 
     fn run_surface_command(&mut self, place: &ChatPlace, id: TerminalId, command: SurfaceCommand) {
         self.command_runtime_chat(place, id, &command);
+        self.apply_local_surface_command(place, id, command);
+    }
+
+    fn apply_local_surface_command(
+        &mut self,
+        place: &ChatPlace,
+        id: TerminalId,
+        command: SurfaceCommand,
+    ) {
         match self
             .live_mut(place)
             .and_then(|live| live.chats.get_mut(&id))

@@ -159,7 +159,7 @@ impl LiveHarness for ClaudeProcess {
             Order::Send(prompt) => self.send(prompt),
             Order::Interrupt => self.write(interrupt_line(&self.request_id())),
             Order::Model(model) => self.write(set_model_line(&self.request_id(), &model)),
-            Order::Effort(effort) => self.run(&SlashCommand::Effort(effort)),
+            Order::Effort(Some(effort)) => self.run(&SlashCommand::Effort(effort)),
             Order::Mode(mode) => self.write(set_permission_mode_line(&self.request_id(), mode)),
             Order::Answer(ask, answer) => {
                 if let Responder::ClaudeCode(asked) = &ask.responder {
@@ -167,7 +167,7 @@ impl LiveHarness for ClaudeProcess {
                 }
             }
             Order::Rewind(request) => self.rewind(request),
-            Order::Acp(_) => {}
+            Order::Effort(None) | Order::Acp(_) => {}
         }
     }
 

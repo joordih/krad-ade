@@ -76,13 +76,17 @@ impl Chats {
         Reply::Accepted
     }
 
-    pub(super) fn set_effort(&mut self, id: &AgentRef, effort: Effort) -> Reply {
+    pub(super) fn set_effort(&mut self, id: &AgentRef, effort: Option<Effort>) -> Reply {
         let Some(chat) = self.open.get_mut(id) else {
             return refused(ErrorCode::NotFound, UNKNOWN_CHAT);
         };
-        chat.choices.effort = Some(effort);
-        if chat.live.is_some() {
-            chat.commands.push(SlashCommand::Effort(effort));
+        chat.choices.effort = effort;
+        if chat.harness.answers_slash_commands() {
+            if let Some(effort) = effort.filter(|_| chat.live.is_some()) {
+                chat.commands.push(SlashCommand::Effort(effort));
+            }
+        } else if let Some(live) = chat.live() {
+            live.set_effort(effort);
         }
         Reply::Accepted
     }
