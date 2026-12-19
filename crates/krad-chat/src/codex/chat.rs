@@ -8,14 +8,15 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
 
-use super::ask::{reply, server_ask};
+use super::ask::{reply, server_ask, CodexAsk};
 use super::catalog::{listing, Listing};
 use super::events::{tools_of, Item, ItemNotice, Translator, ITEM_STARTED};
 use super::rpc::{AppServer, CodexError, Pushed};
-use crate::control::{LiveEvent, Responder};
+use crate::control::{AskAnswer, LiveEvent, Responder};
 use crate::live::LiveConfig;
 use crate::live::{LiveHarness, LiveSession, Order};
 use crate::mention::{served_image, served_path};
+use crate::process::Runner;
 use crate::refused::ResumeRefused;
 use crate::rewind::ResumeCut;
 
@@ -91,7 +92,21 @@ struct Policy {
     mode: Mode,
 }
 
-fn policy(mode: PermissionMode, network: bool) -> Policy {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CodexHost {
+    NativeWindows,
+    Other,
+}
+
+fn codex_host(runner: &Runner) -> CodexHost {
+    if cfg!(windows) && matches!(runner, Runner::Native(_)) {
+        CodexHost::NativeWindows
+    } else {
+        CodexHost::Other
+    }
+}
+
+fn policy(mode: PermissionMode, network: bool, host: CodexHost) -> Policy {
     let write = Sandbox::WorkspaceWrite {
         network_access: network,
     };
@@ -105,6 +120,9 @@ fn policy(mode: PermissionMode, network: bool) -> Policy {
             },
             Mode::Plan,
         ),
+        PermissionMode::Auto if host == CodexHost::NativeWindows => {
+            (Approval::OnRequest, write, Mode::Default)
+        }
         PermissionMode::Auto | PermissionMode::DontAsk => (Approval::Never, write, Mode::Default),
         PermissionMode::BypassPermissions => {
             (Approval::Never, Sandbox::DangerFullAccess, Mode::Default)
@@ -115,6 +133,12 @@ fn policy(mode: PermissionMode, network: bool) -> Policy {
         sandbox,
         mode,
     }
+}
+
+fn auto_approve_ask(mode: PermissionMode, host: CodexHost, ask: &CodexAsk) -> bool {
+    mode == PermissionMode::Auto
+        && host == CodexHost::NativeWindows
+        && matches!(ask, CodexAsk::Command { .. } | CodexAsk::FileChange)
 }
 
 #[derive(Serialize)]
@@ -193,9 +217,12 @@ struct ThreadInfo {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ThreadOpened {
     thread: ThreadInfo,
     model: Option<String>,
+    approval_policy: Option<Value>,
+    sandbox: Option<Value>,
 }
 
 #[derive(Serialize)]
@@ -278,6 +305,7 @@ struct Worker<S> {
     model: Option<String>,
     effort: Option<Effort>,
     mode: PermissionMode,
+    host: CodexHost,
     network: bool,
     listing: Listing,
     translator: Translator,
@@ -301,6 +329,7 @@ pub(crate) fn spawn_codex(
             model: config.model.as_ref().map(|model| model.as_str().to_owned()),
             effort: config.effort,
             mode: config.permission_mode.unwrap_or(PermissionMode::Manual),
+            host: codex_host(&config.runner),
             thread: String::new(),
             listing: Listing::default(),
             translator: Translator::default(),
@@ -344,7 +373,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn open(&mut self, server: &AppServer, session: &LiveSession) -> Result<bool, CodexError> {
-        let policy = policy(self.mode, self.network);
+        let policy = policy(self.mode, self.network, self.host);
         let instructions = self.config.system_prompt.clone();
         let opening = |thread_id| ThreadOpen {
             thread_id,
@@ -372,6 +401,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Err(error) => return Err(error),
         };
         self.thread = opened.thread.id;
+        tracing::info!(
+            thread = %self.thread,
+            approval_policy = ?opened.approval_policy,
+            sandbox = ?opened.sandbox,
+            "codex thread opened"
+        );
         if let Ok(resume) = ResumeId::try_from(self.thread.clone()) {
             self.emit(ChatEvent::Session(resume));
         }
@@ -405,7 +440,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 )
                 .map(drop);
         }
-        let policy = policy(self.mode, self.network);
+        let policy = policy(self.mode, self.network, self.host);
         let model = self.model.as_deref().or(self.translator.model.as_deref());
         let effort = self.effort.map(|effort| effort.to_string());
         let collaboration_mode = model.map(|model| Collaboration {
@@ -492,7 +527,20 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             }
             Pushed::Request { id, method, params } => {
                 match server_ask(id.clone(), &method, &params, &self.changes) {
-                    Some(ask) => (self.sink)(LiveEvent::Ask(Box::new(ask))),
+                    Some(ask) => {
+                        let approved = match &ask.responder {
+                            Responder::Codex { ask: codex_ask, .. }
+                                if auto_approve_ask(self.mode, self.host, codex_ask) =>
+                            {
+                                reply(codex_ask, &AskAnswer::Allow)
+                            }
+                            _ => None,
+                        };
+                        match approved {
+                            Some(body) => server.answer(&id, &body),
+                            None => (self.sink)(LiveEvent::Ask(Box::new(ask))),
+                        }
+                    }
                     None => server.refuse(&id),
                 }
             }
