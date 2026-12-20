@@ -13,7 +13,9 @@ const DOT_SPREAD: f32 = 0.78;
 const HASH_MIX_COL: u32 = 0x9E37_79B9;
 const HASH_MIX_ROW: u32 = 0x85EB_CA6B;
 const HASH_BUCKETS: u16 = 1000;
-const DOT_ALPHAS: [u32; 6] = [0x30, 0x50, 0x70, 0x90, 0xB0, 0xD0];
+const DOT_FADE: f32 = 0.2;
+const DOT_ALPHA_FLOOR: f32 = 48.0;
+const DOT_ALPHA_CEIL: f32 = 208.0;
 const KEY_LEFT: &str = "left";
 const KEY_RIGHT: &str = "right";
 const KEY_DOWN: &str = "down";
@@ -140,18 +142,15 @@ fn scatter(column: usize, row: usize) -> f32 {
     f32::from(bucket) / f32::from(HASH_BUCKETS)
 }
 
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub(super) fn dot_alpha(column: usize, row: usize, columns: usize, strength: f32) -> Option<u32> {
     let along = level_share(column, columns.max(2));
     let glow = along * strength.clamp(0.0, 1.0);
     let density = DOT_SPREAD.mul_add(glow, DOT_FLOOR);
-    if scatter(column, row) >= density {
-        return None;
-    }
-    let levels = DOT_ALPHAS.len();
-    let brighter = (1..levels)
-        .filter(|level| glow > level_share(*level, levels))
-        .count();
-    DOT_ALPHAS.get(brighter).copied()
+    let presence = ((density - scatter(column, row)) / DOT_FADE).clamp(0.0, 1.0);
+    let bright = (DOT_ALPHA_CEIL - DOT_ALPHA_FLOOR).mul_add(glow, DOT_ALPHA_FLOOR);
+    let alpha = (presence * bright).round() as u32;
+    (alpha > 0).then_some(alpha)
 }
 
 pub(super) fn level_tone(share: f32) -> f32 {

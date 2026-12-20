@@ -1,7 +1,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     canvas, div, ease_out_quint, linear_color_stop, linear_gradient, px, rgb, transparent_black,
-    Animation, AnimationExt as _, AnyElement, App, Context, DispatchPhase, FontWeight, Hsla,
+    Animation, AnimationExt as _, AnyElement, App, Context, DispatchPhase, Div, FontWeight, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, Pixels, Point, SpringAnimation, StatefulInteractiveElement,
     Styled, WeakEntity, Window,
@@ -32,6 +32,7 @@ const LEVEL_IN_PREFIX: &str = "effort-popover-level-in";
 const LEVEL_OUT_PREFIX: &str = "effort-popover-level-out";
 const FILL_PREFIX: &str = "effort-popover-fill";
 const THUMB_PREFIX: &str = "effort-popover-thumb";
+const GLOW_PREFIX: &str = "effort-popover-glow";
 const SHIMMER_ID: &str = "effort-popover-shimmer";
 const CARD_PAD: f32 = 16.0;
 const TRACK_H: f32 = 26.0;
@@ -44,6 +45,7 @@ const ANCHOR_GAP: f32 = 10.0;
 const RISE: f32 = 8.0;
 const OPEN: Duration = Duration::from_millis(180);
 const LEVEL_FADE: Duration = Duration::from_millis(200);
+const LEVEL_RISE: f32 = 4.0;
 const SHIMMER_PERIOD: Duration = Duration::from_millis(2600);
 const SHIMMER_FPS: f32 = 24.0;
 const SHIMMER_W: f32 = 48.0;
@@ -124,6 +126,19 @@ fn shimmer(pal: &Palette) -> AnyElement {
         .into_any_element()
 }
 
+fn light(share: f32, pal: &'static Palette) -> Div {
+    let low: Hsla = tinted(pal.accent, FILL_LOW_ALPHA).into();
+    div()
+        .absolute()
+        .inset_0()
+        .bg(linear_gradient(
+            GRADIENT_ANGLE,
+            linear_color_stop(low, 0.0),
+            linear_color_stop(level_color(share, pal), 1.0),
+        ))
+        .child(texture(share, pal))
+}
+
 pub(super) struct Track {
     chat: TerminalId,
     to: usize,
@@ -139,6 +154,12 @@ fn settle_spring(target: f32, from: Option<f32>) -> SpringAnimation<Pixels> {
     SpringAnimation::new(MOTION_SPRING)
         .to(px(target))
         .from(px(from.unwrap_or(target)))
+}
+
+fn settle_share(target: f32, from: Option<f32>) -> SpringAnimation<f32> {
+    SpringAnimation::new(MOTION_SPRING)
+        .to(target)
+        .from(from.unwrap_or(target))
 }
 
 fn track_watch(area: TrackArea, watcher: WeakEntity<EnvironmentShell>) -> AnyElement {
@@ -175,12 +196,22 @@ impl EnvironmentShell {
     pub(super) fn effort_track(
         track: &Track,
         facts: &Facts,
-        pal: &Palette,
+        pal: &'static Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let share = level_share(track.to, track.steps);
-        let color = level_color(share, pal);
-        let low: Hsla = tinted(pal.accent, FILL_LOW_ALPHA).into();
+        let lit: AnyElement = match track.drag {
+            Some(drag) => light(drag, pal).into_any_element(),
+            None => div()
+                .absolute()
+                .inset_0()
+                .with_spring(
+                    (GLOW_PREFIX, track.chat.as_u64()),
+                    settle_share(share, track.settle),
+                    move |slot, strength| slot.child(light(strength, pal)),
+                )
+                .into_any_element(),
+        };
         let fill = div()
             .absolute()
             .left_0()
@@ -188,13 +219,8 @@ impl EnvironmentShell {
             .bottom_0()
             .rounded(px(RADIUS_SM))
             .overflow_hidden()
-            .bg(linear_gradient(
-                GRADIENT_ANGLE,
-                linear_color_stop(low, 0.0),
-                linear_color_stop(color, 1.0),
-            ))
             .when(!track.chosen, |fill| fill.opacity(UNSET_FILL_OPACITY))
-            .child(texture(share, pal))
+            .child(lit)
             .when(!cx.reduce_motion(), |fill| fill.child(shimmer(pal)));
         let fill = match track.drag {
             Some(drag) => fill.w(px(share_fill(drag))).into_any_element(),
@@ -280,17 +306,18 @@ impl EnvironmentShell {
                     .absolute()
                     .left_0()
                     .top_0()
+                    .whitespace_nowrap()
                     .child(was.label())
                     .with_animation(
                         (LEVEL_OUT_PREFIX, track.revision),
                         fade.clone(),
-                        |label, delta| label.opacity(1.0 - delta),
+                        |label, delta| label.opacity(1.0 - delta).top(px(-LEVEL_RISE * delta)),
                     )
             });
-        let entering = div().child(name).with_animation(
+        let entering = div().whitespace_nowrap().child(name).with_animation(
             (LEVEL_IN_PREFIX, track.revision),
             fade,
-            Styled::opacity,
+            |label, delta| label.opacity(delta).top(px(LEVEL_RISE * (1.0 - delta))),
         );
         div()
             .flex()

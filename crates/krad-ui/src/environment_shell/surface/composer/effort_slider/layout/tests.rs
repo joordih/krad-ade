@@ -106,6 +106,24 @@ fn the_texture_gets_denser_and_brighter_with_more_effort() {
 }
 
 #[test]
+fn a_dot_brightens_gradually_instead_of_jumping_between_bands() {
+    let columns = dot_columns();
+    let column = columns - 1;
+    let alphas: Vec<u32> = (0..=100_u8)
+        .filter_map(|step| dot_alpha(column, 0, columns, f32::from(step) / 100.0))
+        .collect();
+    assert!(
+        alphas.windows(2).all(|pair| pair[1] >= pair[0]),
+        "{alphas:?}"
+    );
+    let distinct = alphas
+        .iter()
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    assert!(distinct > 10, "{distinct} distinct alphas: {alphas:?}");
+}
+
+#[test]
 fn the_level_tone_moves_toward_the_accent() {
     assert!(close(level_tone(0.0), MIN_TONE));
     assert!(close(level_tone(1.0), 1.0));
