@@ -106,7 +106,7 @@ fn every_applied_move_counts_a_revision_so_the_level_fade_replays() {
     assert_eq!(state.revision, 3);
     assert_eq!(
         state.drag_to(0.5, &LEVELS, Some(Effort::High)),
-        PopoverMove::Ignore
+        PopoverMove::Redraw
     );
     assert_eq!(state.revision, 3);
 }
