@@ -6,11 +6,13 @@ mod state;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    div, ease_out_quint, px, rgb, Animation, AnimationExt as _, AnyElement, App, ClickEvent,
-    Context, FocusHandle, FontWeight, Hsla, IntoElement, ParentElement, StatefulInteractiveElement,
-    Styled, Window,
+    div, ease_out_quint, px, rgb, Animation, AnimationExt as _, AnyElement, App, Bounds,
+    ClickEvent, Context, FocusHandle, FontWeight, Hsla, IntoElement, ParentElement, Pixels,
+    StatefulInteractiveElement, Styled, Window,
 };
 use krad_domain::{Effort, EffortSnap, TerminalId};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use super::super::super::EnvironmentShell;
@@ -49,11 +51,14 @@ enum EffortPlacement {
     InPicker,
 }
 
+pub(super) type TrackArea = Rc<Cell<Option<Bounds<Pixels>>>>;
+
 pub(in crate::environment_shell) struct EffortPopover {
     state: PopoverState,
     origin: (f32, f32),
     focus: FocusHandle,
     placement: EffortPlacement,
+    area: TrackArea,
 }
 
 fn notice_text(snap: EffortSnap) -> Option<String> {
@@ -201,6 +206,7 @@ impl EnvironmentShell {
             origin,
             focus,
             placement: EffortPlacement::Floating,
+            area: TrackArea::default(),
         });
         cx.notify();
     }
@@ -215,6 +221,7 @@ impl EnvironmentShell {
             origin: (0.0, 0.0),
             focus,
             placement: EffortPlacement::InPicker,
+            area: TrackArea::default(),
         });
     }
 

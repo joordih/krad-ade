@@ -165,6 +165,7 @@ impl EnvironmentShell {
             .and_then(|live| live.chats.get_mut(&id))
             .and_then(|view| view.chat.structured_mut())
         {
+            structured.effort_was = structured.effort;
             structured.effort = Some(effort);
         }
         true

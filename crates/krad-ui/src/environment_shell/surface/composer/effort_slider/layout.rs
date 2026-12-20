@@ -1,9 +1,9 @@
-use gpui_kit::Rgba;
+use gpui_kit::{Bounds, Pixels, Point, Rgba};
 use krad_domain::Effort;
 
 pub(super) const POPOVER_W: f32 = 312.0;
 pub(super) const TRACK_W: f32 = 280.0;
-pub(super) const THUMB_W: f32 = 26.0;
+pub(super) const THUMB_W: f32 = 18.0;
 pub(super) const DOT_PITCH: f32 = 7.0;
 pub(super) const DOT_ROWS: usize = 3;
 const EDGE_MARGIN: f32 = 8.0;
@@ -13,8 +13,9 @@ const DOT_SPREAD: f32 = 0.78;
 const HASH_MIX_COL: u32 = 0x9E37_79B9;
 const HASH_MIX_ROW: u32 = 0x85EB_CA6B;
 const HASH_BUCKETS: u16 = 1000;
-const DOT_ALPHAS: [u32; 6] = [0x30, 0x50, 0x70, 0x90, 0xB0, 0xD0];
-const OVERSHOOT: f32 = 1.4;
+const DOT_FADE: f32 = 0.2;
+const DOT_ALPHA_FLOOR: f32 = 48.0;
+const DOT_ALPHA_CEIL: f32 = 208.0;
 const KEY_LEFT: &str = "left";
 const KEY_RIGHT: &str = "right";
 const KEY_DOWN: &str = "down";
@@ -90,12 +91,38 @@ pub(super) fn level_share(step: usize, steps: usize) -> f32 {
     }
 }
 
+pub(super) fn share_left(share: f32) -> f32 {
+    share.clamp(0.0, 1.0) * (TRACK_W - THUMB_W)
+}
+
+pub(super) fn share_fill(share: f32) -> f32 {
+    share_left(share) + THUMB_W
+}
+
 pub(super) fn thumb_left(step: usize, steps: usize) -> f32 {
-    level_share(step, steps) * (TRACK_W - THUMB_W)
+    share_left(level_share(step, steps))
 }
 
 pub(super) fn fill_width(step: usize, steps: usize) -> f32 {
-    thumb_left(step, steps) + THUMB_W
+    share_fill(level_share(step, steps))
+}
+
+pub(super) fn nearest_step(share: f32, steps: usize) -> usize {
+    let last = steps.saturating_sub(1);
+    (0..=last)
+        .min_by(|left, right| {
+            let gap = |step: usize| (level_share(step, steps) - share).abs();
+            gap(*left).total_cmp(&gap(*right))
+        })
+        .unwrap_or_default()
+}
+
+pub(super) fn pointer_share(bounds: Bounds<Pixels>, position: Point<Pixels>) -> f32 {
+    let width = bounds.size.width.as_f32();
+    if width <= 0.0 {
+        return 0.0;
+    }
+    ((position.x.as_f32() - bounds.origin.x.as_f32()) / width).clamp(0.0, 1.0)
 }
 
 pub(super) fn dot_columns() -> usize {
@@ -115,18 +142,15 @@ fn scatter(column: usize, row: usize) -> f32 {
     f32::from(bucket) / f32::from(HASH_BUCKETS)
 }
 
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub(super) fn dot_alpha(column: usize, row: usize, columns: usize, strength: f32) -> Option<u32> {
     let along = level_share(column, columns.max(2));
     let glow = along * strength.clamp(0.0, 1.0);
     let density = DOT_SPREAD.mul_add(glow, DOT_FLOOR);
-    if scatter(column, row) >= density {
-        return None;
-    }
-    let levels = DOT_ALPHAS.len();
-    let brighter = (1..levels)
-        .filter(|level| glow > level_share(*level, levels))
-        .count();
-    DOT_ALPHAS.get(brighter).copied()
+    let presence = ((density - scatter(column, row)) / DOT_FADE).clamp(0.0, 1.0);
+    let bright = (DOT_ALPHA_CEIL - DOT_ALPHA_FLOOR).mul_add(glow, DOT_ALPHA_FLOOR);
+    let alpha = (presence * bright).round() as u32;
+    (alpha > 0).then_some(alpha)
 }
 
 pub(super) fn level_tone(share: f32) -> f32 {
@@ -142,12 +166,6 @@ pub(super) fn mix(from: Rgba, to: Rgba, share: f32) -> Rgba {
         b: blend(from.b, to.b),
         a: blend(from.a, to.a),
     }
-}
-
-pub(super) fn snap_bounce(delta: f32) -> f32 {
-    let t = delta.clamp(0.0, 1.0) - 1.0;
-    let lift = OVERSHOOT + 1.0;
-    (lift * t).mul_add(t * t, OVERSHOOT * t * t) + 1.0
 }
 
 pub(super) fn popover_left(anchor_x: f32, container_w: f32) -> f32 {

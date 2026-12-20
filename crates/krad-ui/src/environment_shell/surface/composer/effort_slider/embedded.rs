@@ -20,7 +20,7 @@ impl EnvironmentShell {
             .as_ref()
             .filter(|popover| popover.placement == EffortPlacement::InPicker)
             .filter(|popover| popover.state.chat == chat)?;
-        let (facts, track, was) = self.effort_track_of(chat, cx.reduce_motion(), cx)?;
+        let (facts, track, was) = self.effort_track_of(chat, cx)?;
         let pal = palette(cx);
         let help = popover.state.help.then(|| Self::effort_help(&facts, pal));
         Some(
@@ -30,7 +30,7 @@ impl EnvironmentShell {
                 .gap(px(SPACE_2))
                 .on_mouse_up(
                     MouseButton::Left,
-                    cx.listener(|this: &mut Self, _, _, _| this.release_effort()),
+                    cx.listener(|this: &mut Self, _, _, cx| this.release_effort(cx)),
                 )
                 .child(Self::effort_header(
                     &facts,

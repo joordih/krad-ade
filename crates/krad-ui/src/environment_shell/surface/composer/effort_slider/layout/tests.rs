@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::{point, px, size};
 
 const WIDTHS: [f32; 5] = [640.0, 900.0, 1280.0, 1920.0, 2560.0];
 const CODEX: [Effort; 6] = [
@@ -32,6 +33,30 @@ fn levels_map_to_a_share_of_the_scale() {
     assert!(close(level_share(0, 1), 1.0));
     assert!(close(level_share(2, 5), 0.5));
     assert!(close(level_share(9, 5), 1.0));
+}
+
+#[test]
+fn the_pointer_picks_the_nearest_level() {
+    assert_eq!(nearest_step(0.0, 3), 0);
+    assert_eq!(nearest_step(0.25, 3), 0);
+    assert_eq!(nearest_step(0.26, 3), 1);
+    assert_eq!(nearest_step(0.74, 3), 1);
+    assert_eq!(nearest_step(0.76, 3), 2);
+    assert_eq!(nearest_step(1.0, 3), 2);
+    assert_eq!(nearest_step(0.11, 6), 1);
+    assert_eq!(nearest_step(0.89, 6), 4);
+    assert_eq!(nearest_step(1.0, 6), 5);
+    assert_eq!(nearest_step(0.5, 0), 0);
+}
+
+#[test]
+fn the_pointer_reads_as_its_share_of_the_track() {
+    let bounds = Bounds::new(point(px(100.0), px(0.0)), size(px(200.0), px(26.0)));
+    assert!((pointer_share(bounds, point(px(150.0), px(3.0))) - 0.25).abs() < f32::EPSILON);
+    assert!(pointer_share(bounds, point(px(20.0), px(3.0))).abs() < f32::EPSILON);
+    assert!((pointer_share(bounds, point(px(900.0), px(3.0))) - 1.0).abs() < f32::EPSILON);
+    assert!((share_left(0.5) - (TRACK_W - THUMB_W) / 2.0).abs() < f32::EPSILON);
+    assert!((share_fill(0.5) - share_left(0.5) - THUMB_W).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -81,6 +106,24 @@ fn the_texture_gets_denser_and_brighter_with_more_effort() {
 }
 
 #[test]
+fn a_dot_brightens_gradually_instead_of_jumping_between_bands() {
+    let columns = dot_columns();
+    let column = columns - 1;
+    let alphas: Vec<u32> = (0..=100_u8)
+        .filter_map(|step| dot_alpha(column, 0, columns, f32::from(step) / 100.0))
+        .collect();
+    assert!(
+        alphas.windows(2).all(|pair| pair[1] >= pair[0]),
+        "{alphas:?}"
+    );
+    let distinct = alphas
+        .iter()
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    assert!(distinct > 10, "{distinct} distinct alphas: {alphas:?}");
+}
+
+#[test]
 fn the_level_tone_moves_toward_the_accent() {
     assert!(close(level_tone(0.0), MIN_TONE));
     assert!(close(level_tone(1.0), 1.0));
@@ -98,16 +141,6 @@ fn the_level_tone_moves_toward_the_accent() {
     };
     let half = mix(from, to, 0.5);
     assert!(close(half.r, 0.5) && close(half.g, 0.25) && close(half.a, 1.0));
-}
-
-#[test]
-fn the_snap_overshoots_a_little_then_settles() {
-    assert!(close(snap_bounce(0.0), 0.0));
-    assert!(close(snap_bounce(1.0), 1.0));
-    let peak = (1..100_u8)
-        .map(|step| snap_bounce(f32::from(step) / 100.0))
-        .fold(0.0_f32, f32::max);
-    assert!(peak > 1.0 && peak < 1.15, "{peak}");
 }
 
 #[test]
