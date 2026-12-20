@@ -1,4 +1,4 @@
-use gpui_kit::Rgba;
+use gpui_kit::{Bounds, Pixels, Point, Rgba};
 use krad_domain::Effort;
 
 pub(super) const POPOVER_W: f32 = 312.0;
@@ -89,12 +89,38 @@ pub(super) fn level_share(step: usize, steps: usize) -> f32 {
     }
 }
 
+pub(super) fn share_left(share: f32) -> f32 {
+    share.clamp(0.0, 1.0) * (TRACK_W - THUMB_W)
+}
+
+pub(super) fn share_fill(share: f32) -> f32 {
+    share_left(share) + THUMB_W
+}
+
 pub(super) fn thumb_left(step: usize, steps: usize) -> f32 {
-    level_share(step, steps) * (TRACK_W - THUMB_W)
+    share_left(level_share(step, steps))
 }
 
 pub(super) fn fill_width(step: usize, steps: usize) -> f32 {
-    thumb_left(step, steps) + THUMB_W
+    share_fill(level_share(step, steps))
+}
+
+pub(super) fn nearest_step(share: f32, steps: usize) -> usize {
+    let last = steps.saturating_sub(1);
+    (0..=last)
+        .min_by(|left, right| {
+            let gap = |step: usize| (level_share(step, steps) - share).abs();
+            gap(*left).total_cmp(&gap(*right))
+        })
+        .unwrap_or_default()
+}
+
+pub(super) fn pointer_share(bounds: Bounds<Pixels>, position: Point<Pixels>) -> f32 {
+    let width = bounds.size.width.as_f32();
+    if width <= 0.0 {
+        return 0.0;
+    }
+    ((position.x.as_f32() - bounds.origin.x.as_f32()) / width).clamp(0.0, 1.0)
 }
 
 pub(super) fn dot_columns() -> usize {

@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::{point, px, size};
 
 const WIDTHS: [f32; 5] = [640.0, 900.0, 1280.0, 1920.0, 2560.0];
 const CODEX: [Effort; 6] = [
@@ -32,6 +33,30 @@ fn levels_map_to_a_share_of_the_scale() {
     assert!(close(level_share(0, 1), 1.0));
     assert!(close(level_share(2, 5), 0.5));
     assert!(close(level_share(9, 5), 1.0));
+}
+
+#[test]
+fn the_pointer_picks_the_nearest_level() {
+    assert_eq!(nearest_step(0.0, 3), 0);
+    assert_eq!(nearest_step(0.25, 3), 0);
+    assert_eq!(nearest_step(0.26, 3), 1);
+    assert_eq!(nearest_step(0.74, 3), 1);
+    assert_eq!(nearest_step(0.76, 3), 2);
+    assert_eq!(nearest_step(1.0, 3), 2);
+    assert_eq!(nearest_step(0.11, 6), 1);
+    assert_eq!(nearest_step(0.89, 6), 4);
+    assert_eq!(nearest_step(1.0, 6), 5);
+    assert_eq!(nearest_step(0.5, 0), 0);
+}
+
+#[test]
+fn the_pointer_reads_as_its_share_of_the_track() {
+    let bounds = Bounds::new(point(px(100.0), px(0.0)), size(px(200.0), px(26.0)));
+    assert!((pointer_share(bounds, point(px(150.0), px(3.0))) - 0.25).abs() < f32::EPSILON);
+    assert!(pointer_share(bounds, point(px(20.0), px(3.0))).abs() < f32::EPSILON);
+    assert!((pointer_share(bounds, point(px(900.0), px(3.0))) - 1.0).abs() < f32::EPSILON);
+    assert!((share_left(0.5) - (TRACK_W - THUMB_W) / 2.0).abs() < f32::EPSILON);
+    assert!((share_fill(0.5) - share_left(0.5) - THUMB_W).abs() < f32::EPSILON);
 }
 
 #[test]

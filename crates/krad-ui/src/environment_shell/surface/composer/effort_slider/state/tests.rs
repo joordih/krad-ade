@@ -30,33 +30,54 @@ fn keys_step_close_and_open_the_help() {
 }
 
 #[test]
-fn dragging_snaps_to_the_level_under_the_pointer_only_while_held() {
+fn dragging_follows_the_pointer_and_snaps_to_the_nearest_level_while_held() {
     let mut state = PopoverState::new(chat());
     assert_eq!(
-        state.drag_over(Effort::Max, Some(Effort::Low), true),
+        state.drag_to(0.6, &LEVELS, Some(Effort::Low)),
         PopoverMove::Ignore
     );
     assert_eq!(
-        state.grab(Effort::High, Some(Effort::Low)),
+        state.grab(0.1, &LEVELS, Some(Effort::Low)),
+        PopoverMove::Redraw
+    );
+    assert_eq!(state.drag, Some(0.1));
+    assert_eq!(
+        state.drag_to(0.6, &LEVELS, Some(Effort::Low)),
         PopoverMove::Choose(Effort::High)
     );
+    assert_eq!(state.drag, Some(0.6));
     assert_eq!(
-        state.drag_over(Effort::High, Some(Effort::High), true),
-        PopoverMove::Ignore
+        state.drag_to(0.6, &LEVELS, Some(Effort::High)),
+        PopoverMove::Redraw
     );
     assert_eq!(
-        state.drag_over(Effort::Max, Some(Effort::High), true),
+        state.drag_to(0.62, &LEVELS, Some(Effort::High)),
+        PopoverMove::Redraw
+    );
+    assert_eq!(
+        state.drag_to(0.9, &LEVELS, Some(Effort::High)),
         PopoverMove::Choose(Effort::Max)
     );
+    assert!(state.release());
+    assert_eq!(state.drag, None);
+    assert_eq!(state.settle, Some(0.9));
+    assert!(!state.release());
     assert_eq!(
-        state.drag_over(Effort::Low, Some(Effort::Max), false),
+        state.drag_to(0.2, &LEVELS, Some(Effort::Max)),
         PopoverMove::Ignore
     );
-    state.release();
+}
+
+#[test]
+fn a_grab_inside_the_current_level_still_moves_the_thumb_and_settles_back() {
+    let mut state = PopoverState::new(chat());
     assert_eq!(
-        state.drag_over(Effort::Low, Some(Effort::Max), true),
-        PopoverMove::Ignore
+        state.grab(0.05, &LEVELS, Some(Effort::Low)),
+        PopoverMove::Redraw
     );
+    assert_eq!(state.drag, Some(0.05));
+    assert!(state.release());
+    assert_eq!(state.settle, Some(0.05));
 }
 
 #[test]
@@ -74,17 +95,17 @@ fn every_applied_move_counts_a_revision_so_the_level_fade_replays() {
     );
     assert_eq!(state.revision, 1);
     assert_eq!(
-        state.grab(Effort::Low, Some(Effort::Max)),
-        PopoverMove::Choose(Effort::Low)
+        state.grab(1.0, &LEVELS, Some(Effort::Low)),
+        PopoverMove::Choose(Effort::Max)
     );
     assert_eq!(state.revision, 2);
     assert_eq!(
-        state.drag_over(Effort::High, Some(Effort::Low), true),
+        state.drag_to(0.5, &LEVELS, Some(Effort::Max)),
         PopoverMove::Choose(Effort::High)
     );
     assert_eq!(state.revision, 3);
     assert_eq!(
-        state.drag_over(Effort::High, Some(Effort::High), true),
+        state.drag_to(0.5, &LEVELS, Some(Effort::High)),
         PopoverMove::Ignore
     );
     assert_eq!(state.revision, 3);

@@ -1,6 +1,6 @@
 use krad_domain::{Effort, TerminalId};
 
-use super::layout::{popover_key, stepped, PopoverKey};
+use super::layout::{nearest_step, popover_key, stepped, PopoverKey};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PopoverMove {
@@ -10,11 +10,12 @@ pub(super) enum PopoverMove {
     Ignore,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct PopoverState {
     pub(super) chat: TerminalId,
     pub(super) help: bool,
-    pub(super) dragging: bool,
+    pub(super) drag: Option<f32>,
+    pub(super) settle: Option<f32>,
     pub(super) revision: u64,
 }
 
@@ -23,7 +24,8 @@ impl PopoverState {
         Self {
             chat,
             help: false,
-            dragging: false,
+            drag: None,
+            settle: None,
             revision: 0,
         }
     }
@@ -46,25 +48,55 @@ impl PopoverState {
         }
     }
 
-    pub(super) fn grab(&mut self, at: Effort, current: Option<Effort>) -> PopoverMove {
-        self.dragging = true;
-        self.choose(at, current)
+    pub(super) fn grab(
+        &mut self,
+        share: f32,
+        steps: &[Effort],
+        current: Option<Effort>,
+    ) -> PopoverMove {
+        let share = share.clamp(0.0, 1.0);
+        self.drag = Some(share);
+        self.settle = None;
+        match self.choose_step(steps, share, current) {
+            PopoverMove::Ignore => PopoverMove::Redraw,
+            step => step,
+        }
     }
 
-    pub(super) fn drag_over(
+    pub(super) fn drag_to(
         &mut self,
-        at: Effort,
+        share: f32,
+        steps: &[Effort],
         current: Option<Effort>,
-        held: bool,
     ) -> PopoverMove {
-        if !(self.dragging && held) {
+        if self.drag.is_none() {
             return PopoverMove::Ignore;
         }
-        self.choose(at, current)
+        self.drag = Some(share.clamp(0.0, 1.0));
+        match self.choose_step(steps, share, current) {
+            PopoverMove::Ignore => PopoverMove::Redraw,
+            step => step,
+        }
     }
 
-    pub(super) fn release(&mut self) {
-        self.dragging = false;
+    pub(super) fn release(&mut self) -> bool {
+        let Some(share) = self.drag.take() else {
+            return false;
+        };
+        self.settle = Some(share);
+        true
+    }
+
+    fn choose_step(
+        &mut self,
+        steps: &[Effort],
+        share: f32,
+        current: Option<Effort>,
+    ) -> PopoverMove {
+        steps
+            .get(nearest_step(share, steps.len()))
+            .copied()
+            .map_or(PopoverMove::Ignore, |effort| self.choose(effort, current))
     }
 
     fn choose(&mut self, at: Effort, current: Option<Effort>) -> PopoverMove {

@@ -30,7 +30,7 @@ impl EnvironmentShell {
                 .gap(px(SPACE_2))
                 .on_mouse_up(
                     MouseButton::Left,
-                    cx.listener(|this: &mut Self, _, _, _| this.release_effort()),
+                    cx.listener(|this: &mut Self, _, _, cx| this.release_effort(cx)),
                 )
                 .child(Self::effort_header(
                     &facts,
