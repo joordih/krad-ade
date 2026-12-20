@@ -2,7 +2,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     div, ease_out_quint, linear_color_stop, linear_gradient, px, rgb, transparent_black, Animation,
     AnimationExt as _, AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, SpringAnimation,
     StatefulInteractiveElement, Styled, Window,
 };
 use krad_domain::{Effort, TerminalId};
@@ -11,14 +11,14 @@ use std::time::Duration;
 use super::super::super::super::EnvironmentShell;
 use super::super::super::facts::Facts;
 use super::layout::{
-    dot_alpha, dot_columns, fill_width, level_share, popover_left, snap_bounce, thumb_left,
-    DOT_PITCH, DOT_ROWS, KEY_HELP, POPOVER_W, THUMB_W, TRACK_W,
+    dot_alpha, dot_columns, fill_width, level_share, popover_left, thumb_left, DOT_PITCH, DOT_ROWS,
+    KEY_HELP, POPOVER_W, THUMB_W, TRACK_W,
 };
 use super::{current_step, level_color, EffortPlacement, DEFAULT_EFFORT_LABEL};
 use crate::components::floating::floating_surface;
 use crate::components::tooltip_view;
 use crate::theme::{
-    palette, row_shadow, tinted, Palette, LINE_BASE, LINE_XS, RADIUS_SM, SPACE_1, SPACE_1_5,
+    palette, tinted, Palette, LINE_BASE, LINE_XS, MOTION_SPRING, RADIUS_SM, SPACE_1, SPACE_1_5,
     SPACE_2, SPACE_3, TEXT_BASE, TEXT_XS,
 };
 
@@ -32,11 +32,9 @@ const LEVEL_OUT_PREFIX: &str = "effort-popover-level-out";
 const FILL_PREFIX: &str = "effort-popover-fill";
 const THUMB_PREFIX: &str = "effort-popover-thumb";
 const SHIMMER_ID: &str = "effort-popover-shimmer";
-const THUMB_GROUP: &str = "effort-popover-thumb-group";
 const CARD_PAD: f32 = 16.0;
 const TRACK_H: f32 = 26.0;
-const THUMB_INSET: f32 = 3.0;
-const THUMB_GROW: f32 = 3.0;
+const THUMB_TRAVEL: f32 = TRACK_W - THUMB_W;
 const DOT: f32 = 3.0;
 const DOT_TOP: f32 = 5.0;
 const DOT_ROW_GAP: f32 = 3.0;
@@ -45,7 +43,6 @@ const ANCHOR_GAP: f32 = 10.0;
 const RISE: f32 = 8.0;
 const OPEN: Duration = Duration::from_millis(180);
 const LEVEL_FADE: Duration = Duration::from_millis(200);
-const SLIDE: Duration = Duration::from_millis(260);
 const SHIMMER_PERIOD: Duration = Duration::from_millis(2600);
 const SHIMMER_FPS: f32 = 24.0;
 const SHIMMER_W: f32 = 48.0;
@@ -54,7 +51,6 @@ const FILL_LOW_ALPHA: u32 = 0x30;
 const UNSET_FILL_OPACITY: f32 = 0.5;
 const DOT_RADIUS: f32 = 1.0;
 const GRADIENT_ANGLE: f32 = 90.0;
-const STEP_SLOTS: u64 = 16;
 const EFFORT_TITLE: &str = "Effort";
 const HELP_GLYPH: &str = "?";
 const TOOLTIP_HELP: &str = "What each level means for this model";
@@ -129,11 +125,10 @@ fn shimmer(pal: &Palette) -> AnyElement {
 
 pub(super) struct Track {
     chat: TerminalId,
-    from: usize,
     to: usize,
     steps: usize,
     chosen: bool,
-    reduced: bool,
+    revision: u64,
 }
 
 impl EnvironmentShell {
@@ -146,17 +141,7 @@ impl EnvironmentShell {
         let share = level_share(track.to, track.steps);
         let color = level_color(share, pal);
         let low: Hsla = tinted(pal.accent, FILL_LOW_ALPHA).into();
-        let (from_w, to_w) = (
-            fill_width(track.from, track.steps),
-            fill_width(track.to, track.steps),
-        );
-        let (from_x, to_x) = (
-            thumb_left(track.from, track.steps),
-            thumb_left(track.to, track.steps),
-        );
-        let moved = slot(track.from) * STEP_SLOTS + slot(track.to);
         let fill = div()
-            .id((FILL_PREFIX, moved))
             .absolute()
             .left_0()
             .top_0()
@@ -170,29 +155,23 @@ impl EnvironmentShell {
             ))
             .when(!track.chosen, |fill| fill.opacity(UNSET_FILL_OPACITY))
             .child(texture(share, pal))
-            .when(!track.reduced, |fill| fill.child(shimmer(pal)))
-            .with_animation(
-                (FILL_PREFIX, moved),
-                Animation::new(motion(track.reduced, SLIDE)).with_easing(ease_out_quint()),
-                move |fill, delta| fill.w(px((to_w - from_w).mul_add(delta, from_w))),
+            .when(!cx.reduce_motion(), |fill| fill.child(shimmer(pal)))
+            .with_spring(
+                (FILL_PREFIX, track.chat.as_u64()),
+                SpringAnimation::new(MOTION_SPRING).to(px(fill_width(track.to, track.steps))),
+                |fill, width| fill.w(px(width.as_f32().clamp(THUMB_W, TRACK_W))),
             );
         let thumb = div()
             .absolute()
-            .top(px(THUMB_INSET))
-            .bottom(px(THUMB_INSET))
+            .top_0()
+            .bottom_0()
             .w(px(THUMB_W))
             .rounded(px(RADIUS_SM))
-            .bg(rgb(pal.bg_surface))
-            .shadow(row_shadow(pal, cx))
-            .group_hover(THUMB_GROUP, |thumb| {
-                thumb
-                    .top(px(THUMB_INSET - THUMB_GROW))
-                    .bottom(px(THUMB_INSET - THUMB_GROW))
-            })
-            .with_animation(
-                (THUMB_PREFIX, moved),
-                Animation::new(motion(track.reduced, SLIDE)).with_easing(snap_bounce),
-                move |thumb, delta| thumb.left(px((to_x - from_x).mul_add(delta, from_x))),
+            .bg(rgb(pal.on_accent))
+            .with_spring(
+                (THUMB_PREFIX, track.chat.as_u64()),
+                SpringAnimation::new(MOTION_SPRING).to(px(thumb_left(track.to, track.steps))),
+                |thumb, left| thumb.left(px(left.as_f32().clamp(0.0, THUMB_TRAVEL))),
             );
         let chat = track.chat;
         let cells = facts.efforts.iter().enumerate().map(|(index, effort)| {
@@ -202,7 +181,6 @@ impl EnvironmentShell {
                 .flex_1()
                 .h_full()
                 .cursor_pointer()
-                .when(index == track.to, |cell| cell.group(THUMB_GROUP))
                 .tooltip(move |_, cx| tooltip_view(effort.meaning().into(), cx))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -241,25 +219,28 @@ impl EnvironmentShell {
     ) -> AnyElement {
         let color = level_color(level_share(track.to, track.steps), pal);
         let now = facts.effort;
-        let fade = Animation::new(motion(track.reduced, LEVEL_FADE)).with_easing(ease_out_quint());
+        let fade =
+            Animation::new(motion(cx.reduce_motion(), LEVEL_FADE)).with_easing(ease_out_quint());
         let name = now.map_or(DEFAULT_EFFORT_LABEL, Effort::label);
-        let key = now.map_or(STEP_SLOTS, |effort| slot(effort.rank()));
-        let leaving = was.filter(|was| Some(*was) != now).map(|was| {
-            div()
-                .absolute()
-                .left_0()
-                .top_0()
-                .child(was.label())
-                .with_animation((LEVEL_OUT_PREFIX, key), fade.clone(), |label, delta| {
-                    label.opacity(1.0 - delta)
-                })
-        });
-        let entering =
-            div()
-                .child(name)
-                .with_animation((LEVEL_IN_PREFIX, key), fade, |label, delta| {
-                    label.opacity(delta)
-                });
+        let leaving = was
+            .filter(|was| track.revision > 0 && Some(*was) != now)
+            .map(|was| {
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .child(was.label())
+                    .with_animation(
+                        (LEVEL_OUT_PREFIX, track.revision),
+                        fade.clone(),
+                        |label, delta| label.opacity(1.0 - delta),
+                    )
+            });
+        let entering = div().child(name).with_animation(
+            (LEVEL_IN_PREFIX, track.revision),
+            fade,
+            Styled::opacity,
+        );
         div()
             .flex()
             .flex_row()
@@ -317,7 +298,7 @@ impl EnvironmentShell {
             .filter(|popover| popover.placement == EffortPlacement::Floating)?;
         let chat = popover.state.chat;
         let reduced = cx.reduce_motion();
-        let (facts, track, was) = self.effort_track_of(chat, reduced, cx)?;
+        let (facts, track, was) = self.effort_track_of(chat, cx)?;
         let pal = palette(cx);
         let (root_w, root_h) = self.root_size(window);
         let x = popover.origin.0 - self.frame_inset.0;
@@ -396,7 +377,6 @@ impl EnvironmentShell {
     pub(super) fn effort_track_of(
         &self,
         chat: TerminalId,
-        reduced: bool,
         cx: &App,
     ) -> Option<(Facts, Track, Option<Effort>)> {
         let facts = self.chat_facts(chat, cx)?;
@@ -406,16 +386,17 @@ impl EnvironmentShell {
         }
         let to = current_step(&facts).unwrap_or_default();
         let was = self.effort_was(chat);
-        let from = was
-            .and_then(|was| facts.efforts.iter().position(|step| *step == was))
-            .unwrap_or(to);
+        let revision = self
+            .effort_popover
+            .as_ref()
+            .filter(|popover| popover.state.chat == chat)
+            .map_or(0, |popover| popover.state.revision);
         let track = Track {
             chat,
-            from,
             to,
             steps,
             chosen: facts.effort.is_some(),
-            reduced,
+            revision,
         };
         Some((facts, track, was))
     }
@@ -500,7 +481,7 @@ impl EnvironmentShell {
             return;
         }
         let current = self.chat_facts(chat, cx).and_then(|facts| facts.effort);
-        let Some(popover) = self.effort_popover.as_ref() else {
+        let Some(popover) = self.effort_popover.as_mut() else {
             return;
         };
         let step = popover.state.drag_over(effort, current, held);

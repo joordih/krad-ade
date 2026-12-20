@@ -58,3 +58,34 @@ fn dragging_snaps_to_the_level_under_the_pointer_only_while_held() {
         PopoverMove::Ignore
     );
 }
+
+#[test]
+fn every_applied_move_counts_a_revision_so_the_level_fade_replays() {
+    let mut state = PopoverState::new(chat());
+    assert_eq!(state.revision, 0);
+    assert_eq!(
+        state.press("right", &LEVELS, Some(Effort::Low)),
+        PopoverMove::Choose(Effort::High)
+    );
+    assert_eq!(state.revision, 1);
+    assert_eq!(
+        state.press("right", &LEVELS, Some(Effort::Max)),
+        PopoverMove::Ignore
+    );
+    assert_eq!(state.revision, 1);
+    assert_eq!(
+        state.grab(Effort::Low, Some(Effort::Max)),
+        PopoverMove::Choose(Effort::Low)
+    );
+    assert_eq!(state.revision, 2);
+    assert_eq!(
+        state.drag_over(Effort::High, Some(Effort::Low), true),
+        PopoverMove::Choose(Effort::High)
+    );
+    assert_eq!(state.revision, 3);
+    assert_eq!(
+        state.drag_over(Effort::High, Some(Effort::High), true),
+        PopoverMove::Ignore
+    );
+    assert_eq!(state.revision, 3);
+}

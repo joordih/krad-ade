@@ -101,16 +101,6 @@ fn the_level_tone_moves_toward_the_accent() {
 }
 
 #[test]
-fn the_snap_overshoots_a_little_then_settles() {
-    assert!(close(snap_bounce(0.0), 0.0));
-    assert!(close(snap_bounce(1.0), 1.0));
-    let peak = (1..100_u8)
-        .map(|step| snap_bounce(f32::from(step) / 100.0))
-        .fold(0.0_f32, f32::max);
-    assert!(peak > 1.0 && peak < 1.15, "{peak}");
-}
-
-#[test]
 fn the_popover_stays_inside_the_window_at_every_width() {
     for width in WIDTHS {
         for anchor in [0.0, width / 2.0, width] {

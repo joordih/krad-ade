@@ -3,7 +3,7 @@ use krad_domain::Effort;
 
 pub(super) const POPOVER_W: f32 = 312.0;
 pub(super) const TRACK_W: f32 = 280.0;
-pub(super) const THUMB_W: f32 = 26.0;
+pub(super) const THUMB_W: f32 = 18.0;
 pub(super) const DOT_PITCH: f32 = 7.0;
 pub(super) const DOT_ROWS: usize = 3;
 const EDGE_MARGIN: f32 = 8.0;
@@ -14,7 +14,6 @@ const HASH_MIX_COL: u32 = 0x9E37_79B9;
 const HASH_MIX_ROW: u32 = 0x85EB_CA6B;
 const HASH_BUCKETS: u16 = 1000;
 const DOT_ALPHAS: [u32; 6] = [0x30, 0x50, 0x70, 0x90, 0xB0, 0xD0];
-const OVERSHOOT: f32 = 1.4;
 const KEY_LEFT: &str = "left";
 const KEY_RIGHT: &str = "right";
 const KEY_DOWN: &str = "down";
@@ -142,12 +141,6 @@ pub(super) fn mix(from: Rgba, to: Rgba, share: f32) -> Rgba {
         b: blend(from.b, to.b),
         a: blend(from.a, to.a),
     }
-}
-
-pub(super) fn snap_bounce(delta: f32) -> f32 {
-    let t = delta.clamp(0.0, 1.0) - 1.0;
-    let lift = OVERSHOOT + 1.0;
-    (lift * t).mul_add(t * t, OVERSHOOT * t * t) + 1.0
 }
 
 pub(super) fn popover_left(anchor_x: f32, container_w: f32) -> f32 {

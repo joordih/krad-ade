@@ -15,6 +15,7 @@ pub(super) struct PopoverState {
     pub(super) chat: TerminalId,
     pub(super) help: bool,
     pub(super) dragging: bool,
+    pub(super) revision: u64,
 }
 
 impl PopoverState {
@@ -23,6 +24,7 @@ impl PopoverState {
             chat,
             help: false,
             dragging: false,
+            revision: 0,
         }
     }
 
@@ -40,33 +42,37 @@ impl PopoverState {
                 PopoverMove::Redraw
             }
             Some(PopoverKey::Slide(slide)) => stepped(steps, current, slide)
-                .filter(|effort| current != Some(*effort))
-                .map_or(PopoverMove::Ignore, PopoverMove::Choose),
+                .map_or(PopoverMove::Ignore, |effort| self.choose(effort, current)),
         }
     }
 
     pub(super) fn grab(&mut self, at: Effort, current: Option<Effort>) -> PopoverMove {
         self.dragging = true;
-        Self::choose(at, current)
+        self.choose(at, current)
     }
 
-    pub(super) fn drag_over(&self, at: Effort, current: Option<Effort>, held: bool) -> PopoverMove {
+    pub(super) fn drag_over(
+        &mut self,
+        at: Effort,
+        current: Option<Effort>,
+        held: bool,
+    ) -> PopoverMove {
         if !(self.dragging && held) {
             return PopoverMove::Ignore;
         }
-        Self::choose(at, current)
+        self.choose(at, current)
     }
 
     pub(super) fn release(&mut self) {
         self.dragging = false;
     }
 
-    fn choose(at: Effort, current: Option<Effort>) -> PopoverMove {
+    fn choose(&mut self, at: Effort, current: Option<Effort>) -> PopoverMove {
         if current == Some(at) {
-            PopoverMove::Ignore
-        } else {
-            PopoverMove::Choose(at)
+            return PopoverMove::Ignore;
         }
+        self.revision = self.revision.wrapping_add(1);
+        PopoverMove::Choose(at)
     }
 }
 
