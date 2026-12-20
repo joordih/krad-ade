@@ -131,6 +131,7 @@ fn light(share: f32, pal: &'static Palette) -> Div {
     div()
         .absolute()
         .inset_0()
+        .rounded(px(RADIUS_SM))
         .bg(linear_gradient(
             GRADIENT_ANGLE,
             linear_color_stop(low, 0.0),
