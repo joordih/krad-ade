@@ -1,9 +1,9 @@
 use futures::StreamExt as _;
 use gpui_kit::component::input::RopeExt as _;
 use gpui_kit::{
-    canvas, AnyElement, App, Context, DispatchPhase, Div, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, NavigationDirection, ParentElement, ScrollEvent, Styled, Task,
-    TouchPhase, Window,
+    canvas, px, AnyElement, App, Context, DispatchPhase, Div, InteractiveElement, IntoElement,
+    MouseButton, MouseDownEvent, NavigationDirection, ParentElement, ScrollEvent, ScrollSource,
+    Styled, Task, TouchPhase, Window,
 };
 use krad_domain::{FileOpening, NavigationPlace, NavigationStep, TerminalId};
 use krad_lsp::lsp_types::Position;
@@ -15,11 +15,41 @@ use crate::actions::{NavigateBack, NavigateForward};
 use crate::native_swipe::watch_swipes;
 
 const JUMP_LINES: u32 = 10;
+const ZOOM_WHEEL_STEP_PX: f32 = 24.0;
+const ZOOM_WHEEL_LINE_PX: f32 = 20.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ZoomStep {
+    In,
+    Out,
+}
+
+#[derive(Default)]
+struct InterfaceZoom {
+    travel: f32,
+}
+
+impl InterfaceZoom {
+    fn feed(&mut self, delta_y: f32) -> Option<ZoomStep> {
+        self.travel += delta_y;
+        if self.travel.abs() < ZOOM_WHEEL_STEP_PX {
+            return None;
+        }
+        let step = if self.travel < 0.0 {
+            ZoomStep::In
+        } else {
+            ZoomStep::Out
+        };
+        self.travel = 0.0;
+        Some(step)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Gestures {
     native: Option<Task<()>>,
     cursor_lines: HashMap<TerminalId, u32>,
+    zoom: InterfaceZoom,
     pub(super) settings: SettingsSwipe,
 }
 
@@ -165,6 +195,52 @@ impl EnvironmentShell {
         .child(Self::swipe_bounds_watch(cx))
     }
 
+    fn zoom_interface_by_wheel(&mut self, delta_y: f32, cx: &mut Context<Self>) {
+        let Some(step) = self.gestures.zoom.feed(delta_y) else {
+            return;
+        };
+        let current = self.runtime.settings.theme_tuning.interface_scale;
+        let next = match step {
+            ZoomStep::In => current.bigger(),
+            ZoomStep::Out => current.smaller(),
+        };
+        if next == current {
+            return;
+        }
+        self.edit_settings(cx, |settings| {
+            settings.theme_tuning.interface_scale = next;
+        });
+        self.apply_active_theme(cx);
+    }
+
+    pub(super) fn zoom_watch(cx: &mut Context<Self>) -> AnyElement {
+        let shell = cx.entity().downgrade();
+        canvas(
+            |_, _, _| (),
+            move |_, (), window, _| {
+                let wheel = shell.clone();
+                window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Capture
+                        || event.source != ScrollSource::Pointer
+                        || !event.modifiers.secondary(cx)
+                    {
+                        return;
+                    }
+                    let delta = event.delta.pixel_delta(px(ZOOM_WHEEL_LINE_PX));
+                    wheel
+                        .update(cx, |shell, cx| {
+                            shell.zoom_interface_by_wheel(delta.y.as_f32(), cx);
+                        })
+                        .unwrap_or_default();
+                    cx.stop_propagation();
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+        .into_any_element()
+    }
+
     fn swipe_bounds_watch(cx: &mut Context<Self>) -> AnyElement {
         let shell = cx.entity().downgrade();
         canvas(
@@ -216,5 +292,18 @@ impl EnvironmentShell {
                 }
             }
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wheel_step_needs_enough_travel_and_keeps_its_direction() {
+        let mut zoom = InterfaceZoom::default();
+        assert_eq!(zoom.feed(-ZOOM_WHEEL_STEP_PX / 2.0), None);
+        assert_eq!(zoom.feed(-ZOOM_WHEEL_STEP_PX), Some(ZoomStep::In));
+        assert_eq!(zoom.feed(ZOOM_WHEEL_STEP_PX), Some(ZoomStep::Out));
     }
 }
