@@ -284,6 +284,7 @@ impl Render for EnvironmentShell {
             .on_mouse_move(cx.listener(Self::on_root_mouse_move))
             .map(|root| Self::with_gestures(root, cx))
             .child(Self::pointer_watch(cx))
+            .child(Self::zoom_watch(cx))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this: &mut Self, _, _, cx| {

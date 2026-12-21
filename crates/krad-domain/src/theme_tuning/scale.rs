@@ -38,6 +38,16 @@ impl InterfaceScale {
     }
 
     #[must_use]
+    pub fn bigger(self) -> Self {
+        Self::new(self.0.saturating_add(Self::STEP))
+    }
+
+    #[must_use]
+    pub fn smaller(self) -> Self {
+        Self::new(self.0.saturating_sub(Self::STEP))
+    }
+
+    #[must_use]
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
@@ -79,6 +89,20 @@ mod tests {
         assert_eq!(InterfaceScale::new(115).percent(), 120);
         assert_eq!(InterfaceScale::default().percent(), 100);
         assert!((InterfaceScale::new(150).factor() - 1.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_step_moves_one_step_and_stays_within_the_bounds() {
+        assert_eq!(InterfaceScale::default().bigger().percent(), 110);
+        assert_eq!(InterfaceScale::default().smaller().percent(), 90);
+        assert_eq!(
+            InterfaceScale::new(InterfaceScale::MAX).bigger().percent(),
+            InterfaceScale::MAX
+        );
+        assert_eq!(
+            InterfaceScale::new(InterfaceScale::MIN).smaller().percent(),
+            InterfaceScale::MIN
+        );
     }
 
     #[test]
