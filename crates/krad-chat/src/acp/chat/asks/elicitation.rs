@@ -262,6 +262,21 @@ fn question_options(field: &Field) -> Vec<QuestionOption> {
 }
 
 impl Form {
+    pub(crate) fn attributed(mut self, label: &str) -> Self {
+        if let Some(first) = self.questions.first_mut() {
+            let header = first
+                .header
+                .as_deref()
+                .map(str::trim)
+                .filter(|header| !header.is_empty());
+            first.header = Some(match header {
+                Some(header) => format!("{label}: {header}"),
+                None => label.to_owned(),
+            });
+        }
+        self
+    }
+
     pub(crate) fn from_request(request: &CreateElicitationRequest) -> Option<Self> {
         if request.requested_schema.properties.0.is_empty() {
             return None;

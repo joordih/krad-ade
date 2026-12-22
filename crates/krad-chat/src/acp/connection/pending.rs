@@ -5,9 +5,13 @@ use std::marker::PhantomData;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use tracing::debug;
 
-use super::AcpError;
-use crate::acp::rpc::RpcError;
+use super::{AcpError, Outgoing};
+use crate::acp::cancel::CancelRequestNotification;
+use crate::acp::methods;
+use crate::acp::rpc::{ErrorCode, OutgoingNotification, RequestId, RpcError};
+use crate::control::json_line;
 
 pub(super) type Answer = Result<Value, RpcError>;
 
@@ -87,6 +91,8 @@ pub struct Pending<R> {
     id: u64,
     answer: Receiver<Answer>,
     waiters: Arc<Mutex<Waiters>>,
+    outbox: SyncSender<Outgoing>,
+    finished: bool,
     answer_type: PhantomData<fn() -> R>,
 }
 
@@ -95,12 +101,30 @@ impl<R> Pending<R> {
         id: u64,
         answer: Receiver<Answer>,
         waiters: Arc<Mutex<Waiters>>,
+        outbox: SyncSender<Outgoing>,
     ) -> Self {
         Self {
             id,
             answer,
             waiters,
+            outbox,
+            finished: false,
             answer_type: PhantomData,
+        }
+    }
+
+    fn cancel_request(&self) {
+        let Ok(number) = i64::try_from(self.id) else {
+            return;
+        };
+        let line = json_line(&OutgoingNotification::new(
+            methods::CANCEL_REQUEST,
+            &CancelRequestNotification {
+                request_id: RequestId::Number(number),
+            },
+        ));
+        if self.outbox.send(Outgoing::Line(line)).is_err() {
+            debug!("the ACP agent is gone before a cancel request");
         }
     }
 }
@@ -110,22 +134,30 @@ impl<R: DeserializeOwned> Pending<R> {
     ///
     /// Returns [`AcpError::Refused`] when the agent answers with an error, [`AcpError::Gone`] when
     /// its output ends first and [`AcpError::Shape`] when the answer does not read as `R`.
-    pub fn wait(self) -> Result<R, AcpError> {
-        let answer = self.answer.recv().map_err(|_| AcpError::Gone)?;
+    pub fn wait(mut self) -> Result<R, AcpError> {
+        let Ok(answer) = self.answer.recv() else {
+            self.finished = true;
+            return Err(AcpError::Gone);
+        };
+        self.finished = true;
         read_answer(answer)
     }
 
     /// # Errors
     ///
     /// As [`Pending::wait`], and [`AcpError::Timeout`] when no answer comes within `timeout`.
-    pub fn wait_timeout(self, timeout: Duration) -> Result<R, AcpError> {
-        let answer = self
-            .answer
-            .recv_timeout(timeout)
-            .map_err(|error| match error {
-                RecvTimeoutError::Timeout => AcpError::Timeout,
-                RecvTimeoutError::Disconnected => AcpError::Gone,
-            })?;
+    pub fn wait_timeout(mut self, timeout: Duration) -> Result<R, AcpError> {
+        let answer = match self.answer.recv_timeout(timeout) {
+            Ok(answer) => {
+                self.finished = true;
+                answer
+            }
+            Err(RecvTimeoutError::Timeout) => return Err(AcpError::Timeout),
+            Err(RecvTimeoutError::Disconnected) => {
+                self.finished = true;
+                return Err(AcpError::Gone);
+            }
+        };
         read_answer(answer)
     }
 }
@@ -136,10 +168,19 @@ impl<R> Drop for Pending<R> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .forget(self.id);
+        if !self.finished {
+            self.cancel_request();
+        }
     }
 }
 
 fn read_answer<R: DeserializeOwned>(answer: Answer) -> Result<R, AcpError> {
-    let value = answer.map_err(AcpError::Refused)?;
+    let value = match answer {
+        Ok(value) => value,
+        Err(error) if error.code == ErrorCode::REQUEST_CANCELLED => {
+            return Err(AcpError::Cancelled);
+        }
+        Err(error) => return Err(AcpError::Refused(error)),
+    };
     Ok(serde_json::from_value(value)?)
 }

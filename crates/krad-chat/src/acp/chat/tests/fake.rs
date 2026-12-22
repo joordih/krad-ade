@@ -96,15 +96,31 @@ impl FakeAgent {
     }
 
     pub(super) fn update(&mut self, update: &Value) {
+        self.update_for(SESSION, update);
+    }
+
+    pub(super) fn update_for(&mut self, session: &str, update: &Value) {
         self.write(&json!({
             "jsonrpc": "2.0",
             "method": "session/update",
-            "params": {"sessionId": SESSION, "update": update}
+            "params": {"sessionId": session, "update": update}
         }));
     }
 
     pub(super) fn ask(&mut self, id: &str, method: &str, params: &Value) {
+        self.ask_id(&json!(id), method, params);
+    }
+
+    pub(super) fn ask_id(&mut self, id: &Value, method: &str, params: &Value) {
         self.write(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+    }
+
+    pub(super) fn cancel_request(&mut self, request_id: &Value) {
+        self.write(&json!({
+            "jsonrpc": "2.0",
+            "method": "$/cancel_request",
+            "params": {"requestId": request_id}
+        }));
     }
 
     pub(super) fn initialized(&mut self, capabilities: &Value, auth_methods: &Value) -> Value {

@@ -1,4 +1,6 @@
 use super::*;
+use crate::acp::ids::SessionId;
+use krad_domain::{ChecklistItem, ChecklistStatus};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -415,4 +417,296 @@ fn text_chunks_around_a_fenced_resource_keep_the_fence_on_its_own_lines() {
         }
     }
     assert_eq!(text, "before\n```\ncode\n```\nafter");
+}
+
+fn outputs(events: &[LiveEvent]) -> Vec<(&str, ToolOutput)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            LiveEvent::Chat(ChatEvent::ToolOutput { tool, output }) => {
+                Some((tool.as_str(), output.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn updated(events: &[LiveEvent]) -> Vec<&ToolCall> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            LiveEvent::Chat(ChatEvent::ToolUpdated(call)) => Some(call),
+            _ => None,
+        })
+        .collect()
+}
+
+fn checklist(events: &[LiveEvent]) -> Vec<&Checklist> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            LiveEvent::Chat(ChatEvent::Checklist(list)) => Some(list),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_notice_becomes_a_row_with_its_severity_and_description() {
+    let mut translator = translator();
+    let warned = translator.translate(update(json!({
+        "sessionUpdate": "notice", "severity": "warning",
+        "title": "MCP server unavailable", "description": "Continuing without it."
+    })));
+    let shown = tools(&warned);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].name, "MCP server unavailable");
+    assert_eq!(shown[0].summary, "Warning");
+    assert_eq!(shown[0].kind, krad_domain::ToolKind::Other);
+    assert_eq!(
+        outputs(&warned),
+        [(
+            shown[0].id.as_ref().map_or_default(ToolUseId::as_str),
+            ToolOutput {
+                text: "Continuing without it.".to_owned(),
+                ..ToolOutput::default()
+            }
+        )]
+    );
+    let info = translator.translate(update(json!({
+        "sessionUpdate": "notice", "severity": "info", "title": "Heads up"
+    })));
+    assert_eq!(tools(&info)[0].summary, "");
+    assert_eq!(outputs(&info).len(), 0);
+    let failed = translator.translate(update(json!({
+        "sessionUpdate": "notice", "severity": "error", "title": "Broke"
+    })));
+    assert_eq!(tools(&failed)[0].summary, "Error");
+}
+
+#[test]
+fn compaction_creates_a_row_on_its_first_notice_and_patches_it_in_place() {
+    let mut translator = translator();
+    let chunked = translator.translate(update(json!({
+        "sessionUpdate": "compaction_summary_chunk", "compactionId": "c1",
+        "content": {"type": "text", "text": "Kept "}
+    })));
+    let row = tools(&chunked);
+    assert_eq!(row.len(), 1);
+    assert_eq!(row[0].name, "Compacting context");
+    assert_eq!(outputs(&chunked)[0].1.text, "Kept ");
+    let more = translator.translate(update(json!({
+        "sessionUpdate": "compaction_summary_chunk", "compactionId": "c1",
+        "content": {"type": "text", "text": "context"}
+    })));
+    assert_eq!(tools(&more).len(), 0);
+    assert_eq!(outputs(&more)[0].1.text, "Kept context");
+    let done = translator.translate(update(json!({
+        "sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed",
+        "summary": [{"type": "text", "text": "Replaced"}]
+    })));
+    assert_eq!(updated(&done)[0].name, "Context compacted");
+    assert_eq!(outputs(&done)[0].1.text, "Replaced");
+    let failed = translator.translate(update(json!({
+        "sessionUpdate": "compaction_update", "compactionId": "c1", "status": "failed",
+        "error": "too big"
+    })));
+    assert_eq!(updated(&failed)[0].name, "Context compaction failed");
+    assert_eq!(outputs(&failed)[0].1.text, "Replaced\ntoo big");
+    let cleared = translator.translate(update(json!({
+        "sessionUpdate": "compaction_update", "compactionId": "c1", "status": "cancelled",
+        "summary": null, "error": null
+    })));
+    assert_eq!(updated(&cleared)[0].name, "Context compaction cancelled");
+    assert_eq!(outputs(&cleared)[0].1.text, "");
+    let unknown = translator.translate(update(json!({
+        "sessionUpdate": "compaction_update", "compactionId": "c2", "status": "future"
+    })));
+    assert_eq!(tools(&unknown)[0].name, "Context compaction");
+    let emptied = translator.translate(update(json!({
+        "sessionUpdate": "compaction_update", "compactionId": "c2", "status": "future",
+        "summary": []
+    })));
+    assert_eq!(tools(&emptied).len(), 0);
+}
+
+#[test]
+fn item_plans_concatenate_and_markdown_plans_become_plan_rows() {
+    let mut translator = translator();
+    let first = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "items", "planId": "p1", "entries": [
+            {"content": "One", "priority": "high", "status": "pending"}
+        ]}
+    })));
+    assert_eq!(
+        checklist(&first)[0].items,
+        [ChecklistItem {
+            text: "One".to_owned(),
+            status: ChecklistStatus::Pending
+        }]
+    );
+    let second = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "items", "planId": "p2", "entries": [
+            {"content": "Two", "priority": "low", "status": "in_progress"}
+        ]}
+    })));
+    let texts: Vec<&str> = checklist(&second)[0]
+        .items
+        .iter()
+        .map(|item| item.text.as_str())
+        .collect();
+    assert_eq!(texts, ["One", "Two"]);
+    let replaced = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "items", "planId": "p1", "entries": [
+            {"content": "Uno", "priority": "high", "status": "completed"}
+        ]}
+    })));
+    let texts: Vec<&str> = checklist(&replaced)[0]
+        .items
+        .iter()
+        .map(|item| item.text.as_str())
+        .collect();
+    assert_eq!(texts, ["Uno", "Two"]);
+    let markdown = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "markdown", "planId": "p3", "content": "# Plan",
+            "path": "/w/PLAN.md"}
+    })));
+    let row = tools(&markdown);
+    assert_eq!(row[0].name, "Plan");
+    assert_eq!(row[0].kind, krad_domain::ToolKind::Plan);
+    assert_eq!(row[0].summary, "PLAN.md");
+    assert_eq!(outputs(&markdown)[0].1.text, "# Plan");
+    let changed = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "markdown", "planId": "p3", "content": "# New"}
+    })));
+    assert_eq!(updated(&changed)[0].summary, "");
+    assert_eq!(outputs(&changed)[0].1.text, "# New");
+    let removed = translator.translate(update(json!({
+        "sessionUpdate": "plan_removed", "planId": "p3"
+    })));
+    assert_eq!(updated(&removed)[0].name, "Plan removed");
+    assert_eq!(outputs(&removed)[0].1.text, "");
+    let ignored = translator.translate(update(json!({
+        "sessionUpdate": "plan_removed", "planId": "unknown"
+    })));
+    assert_eq!(ignored.len(), 0);
+    let dropped = translator.translate(update(json!({
+        "sessionUpdate": "plan_removed", "planId": "p2"
+    })));
+    let texts: Vec<&str> = checklist(&dropped)[0]
+        .items
+        .iter()
+        .map(|item| item.text.as_str())
+        .collect();
+    assert_eq!(texts, ["Uno"]);
+    let emptied = translator.translate(update(json!({
+        "sessionUpdate": "plan_removed", "planId": "p1"
+    })));
+    assert_eq!(checklist(&emptied)[0].items.len(), 0);
+    let typed = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "items", "planId": "p4", "entries": [
+            {"content": "Step", "priority": "high", "status": "pending"}
+        ]}
+    })));
+    assert_eq!(checklist(&typed)[0].items.len(), 1);
+    let switched = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "markdown", "planId": "p4", "content": "Doc"}
+    })));
+    assert_eq!(checklist(&switched)[0].items.len(), 0);
+    assert_eq!(tools(&switched)[0].name, "Plan");
+}
+
+#[test]
+fn session_messages_become_rows_named_by_their_other_session() {
+    let mut translator = translator();
+    translator.session_opened(SessionId("root".to_owned()));
+    translator.session_titled(
+        &SessionId("child".to_owned()),
+        Some("Test investigator".to_owned()),
+    );
+    let outgoing = translator.translate(update(json!({
+        "sessionUpdate": "session_message", "messageId": "m1",
+        "senderSessionId": "root", "recipientSessionId": "child",
+        "content": [{"type": "text", "text": "Find out"}]
+    })));
+    assert_eq!(tools(&outgoing)[0].name, "Message to Test investigator");
+    assert_eq!(outputs(&outgoing)[0].1.text, "Find out");
+    let chunk = translator.translate(update(json!({
+        "sessionUpdate": "session_message_chunk", "messageId": "m1",
+        "content": {"type": "text", "text": " why"}
+    })));
+    assert_eq!(tools(&chunk).len(), 0);
+    assert_eq!(outputs(&chunk)[0].1.text, "Find out why");
+    let incoming = translator.translate(update(json!({
+        "sessionUpdate": "session_message", "messageId": "m2",
+        "senderSessionId": "child", "recipientSessionId": "root",
+        "content": [{"type": "text", "text": "Done"}]
+    })));
+    assert_eq!(tools(&incoming)[0].name, "Message from Test investigator");
+    let unknown = translator.translate(update(json!({
+        "sessionUpdate": "session_message", "messageId": "m3",
+        "recipientSessionId": "root",
+        "content": [{"type": "text", "text": "Hello"}]
+    })));
+    assert_eq!(tools(&unknown)[0].name, "Message from another session");
+    let later = translator.translate(update(json!({
+        "sessionUpdate": "session_message", "messageId": "m3", "senderSessionId": "child"
+    })));
+    assert_eq!(updated(&later)[0].name, "Message from Test investigator");
+    let cleared = translator.translate(update(json!({
+        "sessionUpdate": "session_message", "messageId": "m3", "content": null
+    })));
+    assert_eq!(outputs(&cleared)[0].1.text, "");
+}
+
+#[test]
+fn a_session_reference_in_a_tool_call_adds_the_child_title_to_its_output() {
+    let mut translator = translator();
+    translator.session_titled(
+        &SessionId("child".to_owned()),
+        Some("Test investigator".to_owned()),
+    );
+    let called = translator.translate(update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "c1", "title": "wait",
+        "kind": "other", "status": "in_progress",
+        "content": [
+            {"type": "content", "content": {"type": "text", "text": "waiting"}},
+            {"type": "session", "sessionId": "child"}
+        ]
+    })));
+    assert_eq!(outputs(&called)[0].1.text, "waiting\nTest investigator");
+    let unknown = translator.translate(update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "c2", "title": "wait",
+        "kind": "other", "status": "in_progress",
+        "content": [{"type": "session", "sessionId": "other"}]
+    })));
+    assert_eq!(outputs(&unknown)[0].1.text, "other");
+}
+
+#[test]
+fn a_subagent_row_and_its_output_survive_the_end_of_a_turn() {
+    let mut translator = translator();
+    let child = SessionId("child".to_owned());
+    let row = translator.subagent_row(&child, "Worker", "Runs tests · Running");
+    assert_eq!(tools(&row)[0].name, "Worker");
+    assert_eq!(tools(&row)[0].kind, krad_domain::ToolKind::Subagent);
+    assert_eq!(tools(&row)[0].summary, "Runs tests · Running");
+    assert_eq!(translator.turn_ended(), Vec::new());
+    let patched = translator.subagent_row(&child, "Worker", "Runs tests · Finished");
+    assert_eq!(updated(&patched)[0].summary, "Runs tests · Finished");
+    let output = translator.child_output(
+        &child,
+        ToolOutput {
+            text: "hello".to_owned(),
+            ..ToolOutput::default()
+        },
+    );
+    assert_eq!(outputs(&output)[0].1.text, "hello");
 }

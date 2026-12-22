@@ -1,4 +1,5 @@
 use crate::acp::content::{ContentBlock, EmbeddedResourceResource, ResourceLink};
+use crate::acp::ids::SessionId;
 use crate::acp::update::ToolCallContent;
 
 const TEXT_BLOCK_SEPARATOR: &str = "\n";
@@ -11,20 +12,32 @@ const HEX_DIGITS: &[u8; 16] = b"0123456789ABCDEF";
 const NIBBLE_SHIFT: u8 = 4;
 const LOW_NIBBLE: u8 = 0x0F;
 
-pub(super) fn content_text(content: &[ToolCallContent]) -> Option<String> {
-    let mut texts = Vec::new();
+pub(super) fn content_text(
+    content: &[ToolCallContent],
+    session_label: &dyn Fn(&SessionId) -> String,
+) -> Option<String> {
+    let mut texts: Vec<String> = Vec::new();
     for entry in content {
-        if let ToolCallContent::Content {
-            content: ContentBlock::Text(text),
-        } = entry
-        {
-            texts.push(text.text.as_str());
+        match entry {
+            ToolCallContent::Content {
+                content: ContentBlock::Text(text),
+            } => texts.push(text.text.clone()),
+            ToolCallContent::Session(reference) => {
+                texts.push(session_label(&reference.session_id));
+            }
+            ToolCallContent::Content { .. }
+            | ToolCallContent::Diff(_)
+            | ToolCallContent::Terminal { .. } => {}
         }
     }
     if texts.is_empty() {
         return None;
     }
     Some(texts.join(TEXT_BLOCK_SEPARATOR))
+}
+
+pub(crate) fn blocks_text(blocks: &[ContentBlock]) -> String {
+    blocks.iter().filter_map(message_text).collect()
 }
 
 fn escape_label(label: &str) -> String {
@@ -83,7 +96,7 @@ fn fenced_resource(text: &str) -> String {
     format!("\n{fence}\n{text}\n{fence}\n")
 }
 
-pub(super) fn message_text(content: &ContentBlock) -> Option<String> {
+pub(crate) fn message_text(content: &ContentBlock) -> Option<String> {
     match content {
         ContentBlock::Text(text) => Some(text.text.clone()),
         ContentBlock::ResourceLink(link) => Some(resource_link(link)),

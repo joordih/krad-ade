@@ -10,10 +10,11 @@ use crate::acp::meta::{ForkMeta, SessionMeta};
 use crate::acp::rpc::ErrorCode;
 use crate::acp::setup::{
     AgentCapabilities, AuthCapabilities, AuthMethod, BooleanConfigOptionCapabilities,
-    ClientCapabilities, ClientSessionCapabilities, ElicitationCapabilities,
+    ClientCapabilities, ClientSessionCapabilities, CompactionCapabilities, ElicitationCapabilities,
     ElicitationFormCapabilities, FileSystemCapabilities, ForkSessionRequest, Implementation,
-    InitializeRequest, LoadSessionRequest, NewSessionRequest, NewSessionResponse, ProtocolVersion,
-    SessionConfigOptionsCapabilities,
+    InitializeRequest, LoadSessionRequest, NewSessionRequest, NewSessionResponse,
+    NoticeCapabilities, PlanCapabilities, ProtocolVersion, SessionConfigOptionsCapabilities,
+    SubagentCapabilities,
 };
 use crate::live::LiveSession;
 use crate::refused::ResumeRefused;
@@ -80,11 +81,15 @@ pub(super) fn initialize_request() -> InitializeRequest {
                 config_options: Some(SessionConfigOptionsCapabilities {
                     boolean: Some(BooleanConfigOptionCapabilities {}),
                 }),
+                notices: Some(NoticeCapabilities {}),
+                compaction: Some(CompactionCapabilities {}),
             }),
             elicitation: Some(ElicitationCapabilities {
                 form: Some(ElicitationFormCapabilities {}),
                 url: None,
             }),
+            subagents: Some(SubagentCapabilities {}),
+            plan: Some(PlanCapabilities {}),
         },
         client_info: Some(Implementation {
             name: CLIENT_NAME.to_owned(),

@@ -1,3 +1,4 @@
+mod cancel;
 mod chat;
 mod client_side;
 mod config;
@@ -19,6 +20,7 @@ mod setup;
 mod terminals;
 mod update;
 
+pub use cancel::CancelRequestNotification;
 pub(crate) use chat::spawn_acp;
 pub use chat::{acp_agent_env, AcpConfig, AcpWanted, MissingSecret, Variables};
 pub use client_side::{ClientSide, FileWritten, HostTerminals, OpenBuffers, PermissionAsked};
@@ -56,13 +58,14 @@ pub use rpc::{EmptyResponse, ErrorCode, RequestId, RpcError};
 pub use setup::{
     AgentAuthMethod, AgentCapabilities, AuthCapabilities, AuthMethod, AuthenticateRequest,
     BooleanConfigOptionCapabilities, ClientCapabilities, ClientSessionCapabilities,
-    CloseSessionRequest, ElicitationCapabilities, ElicitationFormCapabilities,
-    ElicitationUrlCapabilities, EnvVariable, FileSystemCapabilities, HttpHeader, Implementation,
-    InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse,
-    McpCapabilities, McpServer, ModelInfo, NewSessionRequest, NewSessionResponse,
-    PromptCapabilities, ProtocolVersion, RemoteMcpServer, SessionCapabilities,
-    SessionConfigOptionsCapabilities, SessionMode, SessionModeState, SessionModelState,
-    SetSessionModeRequest, SetSessionModelRequest, StdioMcpServer, TerminalAuthMethod,
+    CloseSessionRequest, CompactionCapabilities, ElicitationCapabilities,
+    ElicitationFormCapabilities, ElicitationUrlCapabilities, EnvVariable, FileSystemCapabilities,
+    HttpHeader, Implementation, InitializeRequest, InitializeResponse, LoadSessionRequest,
+    LoadSessionResponse, McpCapabilities, McpServer, ModelInfo, NewSessionRequest,
+    NewSessionResponse, NoticeCapabilities, PlanCapabilities, PromptCapabilities, ProtocolVersion,
+    RemoteMcpServer, SessionCapabilities, SessionConfigOptionsCapabilities, SessionMode,
+    SessionModeState, SessionModelState, SetSessionModeRequest, SetSessionModelRequest,
+    StdioMcpServer, SubagentCapabilities, TerminalAuthMethod,
 };
 pub use terminals::{
     CreateTerminalRequest, CreateTerminalResponse, TerminalExitStatus, TerminalOutputResponse,

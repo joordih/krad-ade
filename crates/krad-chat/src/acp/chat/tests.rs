@@ -1,3 +1,4 @@
+mod cancelling;
 mod client_side;
 mod closing;
 mod elicitation;
@@ -8,6 +9,7 @@ mod options;
 mod planning;
 mod rewinding;
 mod steering;
+mod subagents;
 
 use krad_domain::{
     AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpPermissionKind,
@@ -55,8 +57,14 @@ fn a_new_chat_advertises_the_client_side_and_reports_what_the_agent_offers() {
             "fs": {"readTextFile": true, "writeTextFile": true},
             "terminal": true,
             "auth": {"terminal": true},
-            "session": {"configOptions": {"boolean": {}}},
-            "elicitation": {"form": {}}
+            "session": {
+                "configOptions": {"boolean": {}},
+                "notices": {},
+                "compaction": {}
+            },
+            "elicitation": {"form": {}},
+            "subagents": {},
+            "plan": {}
         })
     );
     let new = started.agent.expect("session/new");

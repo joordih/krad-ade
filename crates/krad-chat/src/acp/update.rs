@@ -1,3 +1,17 @@
+mod compaction;
+mod message;
+mod notice;
+mod patch;
+mod plan;
+mod subagent;
+
+pub use compaction::{CompactionStatus, CompactionSummaryChunk, CompactionUpdate};
+pub use message::{SessionMessage, SessionMessageChunk, SessionReference};
+pub use notice::Notice;
+pub use patch::Patch;
+pub use plan::{PlanRemoved, PlanUpdate, PlanUpdateContent};
+pub use subagent::{StateUpdate, SubagentState, SubagentStopReason, SubagentUpdate};
+
 use krad_domain::UsdCost;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,6 +38,14 @@ pub enum SessionUpdate {
     ToolCall(ToolCall),
     ToolCallUpdate(ToolCallUpdate),
     Plan(Plan),
+    PlanUpdate(PlanUpdate),
+    PlanRemoved(PlanRemoved),
+    Notice(Notice),
+    CompactionUpdate(CompactionUpdate),
+    CompactionSummaryChunk(CompactionSummaryChunk),
+    SubagentUpdate(SubagentUpdate),
+    SessionMessage(SessionMessage),
+    SessionMessageChunk(SessionMessageChunk),
     AvailableCommandsUpdate(AvailableCommandsUpdate),
     CurrentModeUpdate(CurrentModeUpdate),
     ConfigOptionUpdate(ConfigOptionUpdate),
@@ -125,6 +147,7 @@ pub enum ToolCallContent {
         #[serde(rename = "terminalId")]
         terminal_id: TerminalId,
     },
+    Session(SessionReference),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,71 +260,4 @@ pub struct UsageUpdate {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn a_tool_call_keeps_its_readable_content_and_an_unknown_kind_reads_as_other() {
-        let update: Result<SessionUpdate, _> = serde_json::from_value(json!({
-            "sessionUpdate": "tool_call",
-            "toolCallId": "call_001",
-            "title": "Editing config",
-            "kind": "teleport",
-            "status": "in_progress",
-            "content": [
-                {"type": "diff", "path": "/home/user/project/src/config.json", "oldText": "{}", "newText": "{\"debug\": true}"},
-                {"type": "hologram", "data": 1},
-                {"type": "terminal", "terminalId": "term_xyz789"}
-            ],
-            "locations": [{"path": "/home/user/project/src/config.json", "line": 3}],
-            "futureField": {"nested": true}
-        }));
-        let Ok(SessionUpdate::ToolCall(call)) = update else {
-            unreachable!("the tool call reads: {update:?}");
-        };
-        assert_eq!(call.kind, ToolKind::Other);
-        assert_eq!(call.status, ToolCallStatus::InProgress);
-        assert_eq!(call.content.len(), 2);
-        assert!(matches!(
-            &call.content[1],
-            ToolCallContent::Terminal { terminal_id } if terminal_id.0 == "term_xyz789"
-        ));
-        assert_eq!(call.locations[0].line, Some(3));
-    }
-
-    #[test]
-    fn usage_reads_and_an_unknown_update_is_kept_as_unknown() {
-        let usage: Result<SessionUpdate, _> = serde_json::from_value(json!({
-            "sessionUpdate": "usage_update", "used": 9761, "size": 200_000,
-            "cost": {"amount": 0, "currency": "USD"}
-        }));
-        let unknown: Result<SessionUpdate, _> =
-            serde_json::from_value(json!({"sessionUpdate": "hologram_update", "title": "x"}));
-        assert_eq!(
-            usage.ok(),
-            Some(SessionUpdate::UsageUpdate(UsageUpdate {
-                used: 9761,
-                size: 200_000,
-                cost: Some(SessionCost {
-                    amount: 0.0,
-                    currency: "USD".to_owned()
-                }),
-            }))
-        );
-        assert_eq!(unknown.ok(), Some(SessionUpdate::Unknown));
-    }
-
-    #[test]
-    fn an_update_tells_apart_untouched_and_cleared_content() {
-        let untouched: Result<ToolCallUpdate, _> =
-            serde_json::from_value(json!({"toolCallId": "call_001", "status": "completed"}));
-        let cleared: Result<ToolCallUpdate, _> =
-            serde_json::from_value(json!({"toolCallId": "call_001", "content": []}));
-        assert_eq!(untouched.ok().and_then(|update| update.content), None);
-        assert_eq!(
-            cleared.ok().and_then(|update| update.content),
-            Some(Vec::new())
-        );
-    }
-}
+mod tests;

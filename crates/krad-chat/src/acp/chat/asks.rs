@@ -6,19 +6,60 @@ use tracing::debug;
 
 use crate::acp::connection::Responder as Reply;
 use crate::acp::elicitation::CreateElicitationResponse;
+use crate::acp::ids::SessionId;
 use crate::acp::permission::{
     PermissionOption, RequestPermissionOutcome, RequestPermissionResponse,
 };
+use crate::acp::rpc::RequestId;
 use crate::control::{AskAnswer, AskKind, Responder, ToolAsk};
 pub(super) use elicitation::Form;
 
 #[derive(Debug)]
 enum Waiting {
-    Permission(Reply<RequestPermissionResponse>),
+    Permission {
+        kind: AskKind,
+        reply: Reply<RequestPermissionResponse>,
+        request_id: Option<RequestId>,
+        owner: Option<SessionId>,
+    },
     Elicitation {
         form: Form,
+        kind: AskKind,
         reply: Reply<CreateElicitationResponse>,
+        request_id: Option<RequestId>,
+        owner: Option<SessionId>,
     },
+}
+
+impl Waiting {
+    fn owner(&self) -> Option<&SessionId> {
+        match self {
+            Self::Permission { owner, .. } | Self::Elicitation { owner, .. } => owner.as_ref(),
+        }
+    }
+
+    fn request_id(&self) -> Option<&RequestId> {
+        match self {
+            Self::Permission { request_id, .. } | Self::Elicitation { request_id, .. } => {
+                request_id.as_ref()
+            }
+        }
+    }
+
+    fn answer_cancelled(self) -> AskKind {
+        match self {
+            Self::Permission { kind, reply, .. } => {
+                reply.reply(&RequestPermissionResponse {
+                    outcome: RequestPermissionOutcome::Cancelled,
+                });
+                kind
+            }
+            Self::Elicitation { kind, reply, .. } => {
+                reply.reply(&CreateElicitationResponse::Cancel);
+                kind
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,52 +101,73 @@ fn outcome(kind: &AskKind, answer: &AskAnswer) -> RequestPermissionOutcome {
     }
 }
 
+fn withdrawn(id: u64, child: bool, kind: AskKind) -> ToolAsk {
+    ToolAsk {
+        responder: Responder::Acp { ask: id, child },
+        kind,
+    }
+}
+
 impl Asks {
     pub(super) fn asked(
         &mut self,
         tool: ToolCall,
         options: Vec<PermissionOption>,
         reply: Reply<RequestPermissionResponse>,
+        owner: Option<SessionId>,
     ) -> ToolAsk {
         let ask = self.next;
         self.next += 1;
-        self.waiting.insert(ask, Waiting::Permission(reply));
-        ToolAsk {
-            responder: Responder::Acp { ask },
-            kind: AskKind::AcpPermission {
-                tool,
-                options: options.into_iter().map(option).collect(),
+        let kind = AskKind::AcpPermission {
+            tool,
+            options: options.into_iter().map(option).collect(),
+        };
+        let request_id = reply.request_id().cloned();
+        let child = owner.is_some();
+        self.waiting.insert(
+            ask,
+            Waiting::Permission {
+                kind: kind.clone(),
+                reply,
+                request_id,
+                owner,
             },
-        }
+        );
+        withdrawn(ask, child, kind)
     }
 
     pub(super) fn questioned(
         &mut self,
         form: Form,
         reply: Reply<CreateElicitationResponse>,
+        owner: Option<SessionId>,
     ) -> ToolAsk {
         let ask = self.next;
         self.next += 1;
         let kind = AskKind::Questions(form.questions.clone());
-        self.waiting
-            .insert(ask, Waiting::Elicitation { form, reply });
-        ToolAsk {
-            responder: Responder::Acp { ask },
-            kind,
-        }
+        let request_id = reply.request_id().cloned();
+        let child = owner.is_some();
+        self.waiting.insert(
+            ask,
+            Waiting::Elicitation {
+                form,
+                kind: kind.clone(),
+                reply,
+                request_id,
+                owner,
+            },
+        );
+        withdrawn(ask, child, kind)
     }
 
     pub(super) fn plan(&mut self, plan: String) -> ToolAsk {
         let ask = self.next;
         self.next += 1;
-        ToolAsk {
-            responder: Responder::Acp { ask },
-            kind: AskKind::Plan { plan },
-        }
+        withdrawn(ask, false, AskKind::Plan { plan })
     }
 
     pub(super) fn answer(&mut self, ask: &ToolAsk, answer: &AskAnswer) -> AnswerOutcome {
-        let Responder::Acp { ask: id } = ask.responder else {
+        let Responder::Acp { ask: id, .. } = ask.responder else {
             return AnswerOutcome::Done;
         };
         let Some(waiting) = self.waiting.remove(&id) else {
@@ -116,41 +178,83 @@ impl Asks {
             return AnswerOutcome::Done;
         };
         match waiting {
-            Waiting::Permission(reply) => {
+            Waiting::Permission { kind, reply, .. } => {
                 reply.reply(&RequestPermissionResponse {
-                    outcome: outcome(&ask.kind, answer),
+                    outcome: outcome(&kind, answer),
                 });
                 AnswerOutcome::Done
             }
-            Waiting::Elicitation { form, reply } => match form.answer(answer) {
+            Waiting::Elicitation {
+                form,
+                reply,
+                owner,
+                request_id,
+                ..
+            } => match form.answer(answer) {
                 Ok(response) => {
                     reply.reply(&response);
                     AnswerOutcome::Done
                 }
                 Err(error) => {
                     let questions = form.reasked(&error);
-                    self.waiting
-                        .insert(id, Waiting::Elicitation { form, reply });
-                    AnswerOutcome::Invalid(Box::new(ToolAsk {
-                        responder: Responder::Acp { ask: id },
-                        kind: AskKind::Questions(questions),
-                    }))
+                    let kind = AskKind::Questions(questions);
+                    let child = owner.is_some();
+                    self.waiting.insert(
+                        id,
+                        Waiting::Elicitation {
+                            form,
+                            kind: kind.clone(),
+                            reply,
+                            request_id,
+                            owner,
+                        },
+                    );
+                    AnswerOutcome::Invalid(Box::new(withdrawn(id, child, kind)))
                 }
             },
         }
     }
 
-    pub(super) fn cancel_all(&mut self) {
-        for (_, waiting) in self.waiting.drain() {
-            match waiting {
-                Waiting::Permission(reply) => reply.reply(&RequestPermissionResponse {
-                    outcome: RequestPermissionOutcome::Cancelled,
-                }),
-                Waiting::Elicitation { reply, .. } => {
-                    reply.reply(&CreateElicitationResponse::Cancel);
-                }
-            }
+    fn withdraw(&mut self, keep: impl Fn(Option<&SessionId>) -> bool) -> Vec<ToolAsk> {
+        let ids: Vec<u64> = self
+            .waiting
+            .iter()
+            .filter(|(_, waiting)| keep(waiting.owner()))
+            .map(|(id, _)| *id)
+            .collect();
+        let mut asks = Vec::with_capacity(ids.len());
+        for id in ids {
+            let Some(waiting) = self.waiting.remove(&id) else {
+                continue;
+            };
+            let child = waiting.owner().is_some();
+            let kind = waiting.answer_cancelled();
+            asks.push(withdrawn(id, child, kind));
         }
+        asks
+    }
+
+    pub(super) fn cancel_parent(&mut self) -> Vec<ToolAsk> {
+        self.withdraw(|owner| owner.is_none())
+    }
+
+    pub(super) fn cancel_child(&mut self, child: &SessionId) -> Vec<ToolAsk> {
+        self.withdraw(|owner| owner == Some(child))
+    }
+
+    pub(super) fn cancel_all(&mut self) -> Vec<ToolAsk> {
+        self.withdraw(|_| true)
+    }
+
+    pub(super) fn cancel_request(&mut self, request_id: &RequestId) -> Option<ToolAsk> {
+        let id = self
+            .waiting
+            .iter()
+            .find_map(|(id, waiting)| (waiting.request_id() == Some(request_id)).then_some(*id))?;
+        let waiting = self.waiting.remove(&id)?;
+        let child = waiting.owner().is_some();
+        let kind = waiting.answer_cancelled();
+        Some(withdrawn(id, child, kind))
     }
 }
 

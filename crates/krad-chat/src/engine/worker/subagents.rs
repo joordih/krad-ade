@@ -113,6 +113,7 @@ fn run_subagent(
             .unwrap_or_default(),
         LiveEvent::Chat(ChatEvent::Error(error)) => failures.send(error).unwrap_or_default(),
         LiveEvent::Chat(_)
+        | LiveEvent::Withdrawn(_)
         | LiveEvent::Ready(_)
         | LiveEvent::Usage(_)
         | LiveEvent::Limit(_)

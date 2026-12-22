@@ -396,8 +396,17 @@ impl Chat {
         Some(self.last_batch.take().unwrap_or_default())
     }
 
-    pub(super) fn cancel_asks(&mut self, outbox: &mut Vec<EventKind>) {
-        for (ask, held) in std::mem::take(&mut self.asks) {
+    pub(super) fn cancel_asks(&mut self, outbox: &mut Vec<EventKind>, include_children: bool) {
+        let asks: Vec<ChatAskId> = self
+            .asks
+            .iter()
+            .filter(|(_, held)| include_children || !held.is_child_ask())
+            .map(|(ask, _)| *ask)
+            .collect();
+        for ask in asks {
+            let Some(held) = self.asks.remove(&ask) else {
+                continue;
+            };
             self.fold(
                 &ChatEntry::Asked(held.kind.outcome(AskVerdict::Cancelled)),
                 outbox,

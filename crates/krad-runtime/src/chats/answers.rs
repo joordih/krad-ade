@@ -67,7 +67,7 @@ impl Chats {
         };
         live.interrupt();
         if acp {
-            chat.cancel_asks(outbox);
+            chat.cancel_asks(outbox, false);
         }
         Reply::Accepted
     }

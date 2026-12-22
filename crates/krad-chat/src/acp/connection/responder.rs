@@ -86,6 +86,11 @@ impl<R: Serialize> Responder<R> {
 }
 
 impl<R> Responder<R> {
+    #[must_use]
+    pub fn request_id(&self) -> Option<&RequestId> {
+        self.reply_to.as_ref().map(|reply_to| &reply_to.id)
+    }
+
     pub fn fail(mut self, error: &RpcError) {
         if let Some(reply_to) = self.reply_to.take() {
             reply_to.send_error(error);

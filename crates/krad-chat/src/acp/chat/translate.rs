@@ -1,5 +1,6 @@
 mod client_side;
-mod text;
+mod rows;
+pub(crate) mod text;
 
 use krad_domain::{
     line_diff, AgentTool, ChatEvent, Checklist, ChecklistItem, ChecklistStatus, FileEdit,
@@ -9,10 +10,11 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::mem;
 
+use self::rows::Rows;
 use self::text::{content_text, message_text};
 use super::output::shown_text_output;
 use crate::acp::content::ContentBlock;
-use crate::acp::ids::{TerminalId, ToolCallId};
+use crate::acp::ids::{SessionId, TerminalId, ToolCallId};
 use crate::acp::paths::AgentPaths;
 use crate::acp::update::{
     AvailableCommand, Diff, Plan, PlanEntryStatus, SessionUpdate, ToolCall as AgentToolCall,
@@ -54,6 +56,7 @@ pub(super) struct Translator {
     paths: AgentPaths,
     thought: String,
     tools: HashMap<ToolCallId, ToolState>,
+    rows: Rows,
     catalog: Catalog,
     watching: Vec<(ToolUseId, TerminalId)>,
     written: u64,
@@ -101,7 +104,9 @@ fn diff_edits(content: &[ToolCallContent], paths: &AgentPaths) -> Vec<FileEdit> 
         .iter()
         .filter_map(|content| match content {
             ToolCallContent::Diff(diff) => Some(diff_edit(diff, paths)),
-            ToolCallContent::Content { .. } | ToolCallContent::Terminal { .. } => None,
+            ToolCallContent::Content { .. }
+            | ToolCallContent::Terminal { .. }
+            | ToolCallContent::Session(_) => None,
         })
         .collect()
 }
@@ -136,6 +141,7 @@ impl Translator {
             paths,
             thought: String::new(),
             tools: HashMap::new(),
+            rows: Rows::new(),
             catalog: Catalog::default(),
             watching: Vec::new(),
             written: 0,
@@ -149,6 +155,43 @@ impl Translator {
 
     pub(super) const fn reports_cost(&self) -> bool {
         self.reports_cost
+    }
+
+    pub(super) fn session_opened(&mut self, id: SessionId) {
+        self.rows.session_opened(id);
+    }
+
+    pub(super) fn sessions_cleared(&mut self) {
+        self.rows.sessions_cleared();
+    }
+
+    pub(super) fn session_titled(&mut self, id: &SessionId, title: Option<String>) {
+        self.rows.session_titled(id, title);
+    }
+
+    pub(super) fn subagent_row(
+        &mut self,
+        child: &SessionId,
+        name: &str,
+        summary: &str,
+    ) -> Vec<LiveEvent> {
+        self.rows.subagent_row(child, name, summary)
+    }
+
+    pub(super) fn child_output(&mut self, child: &SessionId, output: ToolOutput) -> Vec<LiveEvent> {
+        self.rows.child_output(child, output)
+    }
+
+    pub(super) fn asked_child_tool(&self, update: &ToolCallUpdate, label: &str) -> ToolCall {
+        let mut state = ToolState::default();
+        apply_update(&mut state, update, &self.paths);
+        let mut call = tool_call(&update.tool_call_id, &state);
+        call.name = if call.name.trim().is_empty() {
+            label.to_owned()
+        } else {
+            format!("{label}: {}", call.name)
+        };
+        call
     }
 
     pub(super) fn translate(&mut self, update: SessionUpdate) -> Vec<LiveEvent> {
@@ -170,6 +213,27 @@ impl Translator {
             SessionUpdate::Plan(plan) => {
                 events.push(LiveEvent::Chat(ChatEvent::Checklist(checklist(plan))));
             }
+            SessionUpdate::PlanUpdate(update) => {
+                events.extend(self.rows.plan_update(update, &self.paths));
+            }
+            SessionUpdate::PlanRemoved(removed) => {
+                events.extend(self.rows.plan_removed(&removed, &self.paths));
+            }
+            SessionUpdate::Notice(notice) => {
+                events.extend(self.rows.notice(notice));
+            }
+            SessionUpdate::CompactionUpdate(update) => {
+                events.extend(self.rows.compaction_update(update));
+            }
+            SessionUpdate::CompactionSummaryChunk(chunk) => {
+                events.extend(self.rows.compaction_chunk(chunk));
+            }
+            SessionUpdate::SessionMessage(message) => {
+                events.extend(self.rows.session_message(message));
+            }
+            SessionUpdate::SessionMessageChunk(chunk) => {
+                events.extend(self.rows.session_message_chunk(chunk));
+            }
             SessionUpdate::AvailableCommandsUpdate(update) => {
                 self.catalog.commands = update
                     .available_commands
@@ -187,7 +251,8 @@ impl Translator {
                 self.reports_cost |= spent.is_some();
                 events.extend(spent);
             }
-            SessionUpdate::AgentThoughtChunk(_)
+            SessionUpdate::SubagentUpdate(_)
+            | SessionUpdate::AgentThoughtChunk(_)
             | SessionUpdate::UserMessageChunk(_)
             | SessionUpdate::CurrentModeUpdate(_)
             | SessionUpdate::ConfigOptionUpdate(_)
@@ -230,6 +295,9 @@ impl Translator {
             |location| self.paths.shown(&location.path),
         );
         let id = call.tool_call_id;
+        let content_output =
+            content_text(&call.content, &|session| self.rows.session_label(session))
+                .map(shown_text_output);
         let state = ToolState {
             title: call.title,
             kind: call.kind,
@@ -245,7 +313,7 @@ impl Translator {
         self.watch_terminals(&id, &call.content);
         if let Some(state) = self.tools.get_mut(&id) {
             if state.terminals.is_empty() {
-                state.output = content_text(&call.content).map(shown_text_output);
+                state.output = content_output;
             }
         }
         let worth_showing = self.tools.get(&id).is_some_and(ToolState::worth_showing);
@@ -287,38 +355,20 @@ impl Translator {
 
     fn merged(&mut self, update: &ToolCallUpdate) -> &ToolState {
         let paths = &self.paths;
+        let content_output = update.content.as_ref().map(|content| {
+            content_text(content, &|session| self.rows.session_label(session))
+                .map(shown_text_output)
+        });
         {
             let state = self.tools.entry(update.tool_call_id.clone()).or_default();
-            if let Some(title) = &update.title {
-                state.title.clone_from(title);
-            }
-            if let Some(kind) = update.kind {
-                state.kind = kind;
-            }
-            if let Some(status) = update.status {
-                state.status = status;
-            }
-            if let Some(location) = update
-                .locations
-                .as_ref()
-                .and_then(|locations| locations.first())
-            {
-                state.summary = paths.shown(&location.path);
-            } else if state.summary.is_empty() {
-                state.summary = input_summary(&state.title, update.raw_input.as_ref());
-            }
-            if let Some(content) = &update.content {
-                let edits = diff_edits(content, paths);
-                if !edits.is_empty() {
-                    state.edits = edits;
-                }
-            }
+            apply_update(state, update, paths);
         }
         if let Some(content) = &update.content {
             self.watch_terminals(&update.tool_call_id, content);
+            let output = content_output.flatten();
             if let Some(state) = self.tools.get_mut(&update.tool_call_id) {
                 state.output = if state.terminals.is_empty() {
-                    content_text(content).map(shown_text_output)
+                    output
                 } else {
                     None
                 };
@@ -355,6 +405,33 @@ impl Translator {
             tool: ToolUseId::from(id.0.as_str()),
             output,
         }))
+    }
+}
+
+fn apply_update(state: &mut ToolState, update: &ToolCallUpdate, paths: &AgentPaths) {
+    if let Some(title) = &update.title {
+        state.title.clone_from(title);
+    }
+    if let Some(kind) = update.kind {
+        state.kind = kind;
+    }
+    if let Some(status) = update.status {
+        state.status = status;
+    }
+    if let Some(location) = update
+        .locations
+        .as_ref()
+        .and_then(|locations| locations.first())
+    {
+        state.summary = paths.shown(&location.path);
+    } else if state.summary.is_empty() {
+        state.summary = input_summary(&state.title, update.raw_input.as_ref());
+    }
+    if let Some(content) = &update.content {
+        let edits = diff_edits(content, paths);
+        if !edits.is_empty() {
+            state.edits = edits;
+        }
     }
 }
 

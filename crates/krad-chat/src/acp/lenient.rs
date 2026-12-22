@@ -31,7 +31,7 @@ where
     Ok(items.map(keep_readable))
 }
 
-fn keep_readable<T: DeserializeOwned>(items: Vec<Value>) -> Vec<T> {
+pub(super) fn keep_readable<T: DeserializeOwned>(items: Vec<Value>) -> Vec<T> {
     items
         .into_iter()
         .filter_map(|item| {

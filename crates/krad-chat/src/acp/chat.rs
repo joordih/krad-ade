@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tracing::debug;
 
+use crate::acp::cancel::CancelRequestNotification;
 use crate::acp::client_side::{ClientSide, FileWritten, OpenBuffers};
 use crate::acp::config::SetSessionConfigOptionResponse;
 use crate::acp::connection::{
@@ -74,6 +75,7 @@ enum Inbound {
     Order(Order),
     Update(SessionNotification),
     Asked(AgentRequest),
+    CancelRequest(CancelRequestNotification),
     Written(FileWritten),
     Answered(Answered),
     Loaded,
@@ -116,6 +118,10 @@ impl AcpClient for Forward {
             },
             request => self.send(Inbound::Asked(request)),
         }
+    }
+
+    fn cancel_request(&mut self, notification: CancelRequestNotification) {
+        self.send(Inbound::CancelRequest(notification));
     }
 
     fn closed(&mut self) {

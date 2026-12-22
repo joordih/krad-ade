@@ -100,6 +100,8 @@ impl AcpClient for Served {
         drop(self.0.serve(request));
     }
 
+    fn cancel_request(&mut self, _notification: crate::acp::CancelRequestNotification) {}
+
     fn closed(&mut self) {}
 }
 

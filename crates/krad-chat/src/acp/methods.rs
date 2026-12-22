@@ -20,3 +20,4 @@ pub(super) const TERMINAL_WAIT_FOR_EXIT: &str = "terminal/wait_for_exit";
 pub(super) const TERMINAL_KILL: &str = "terminal/kill";
 pub(super) const TERMINAL_RELEASE: &str = "terminal/release";
 pub(super) const ELICITATION_CREATE: &str = "elicitation/create";
+pub(super) const CANCEL_REQUEST: &str = "$/cancel_request";

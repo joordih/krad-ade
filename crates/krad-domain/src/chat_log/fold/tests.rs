@@ -267,14 +267,108 @@ fn a_turn_opened_before_any_answer_starts_one() {
 }
 
 #[test]
-fn events_after_a_closed_answer_are_ignored() {
+fn events_after_a_closed_answer_extend_it_without_reopening_it() {
     let mut messages = Vec::new();
     for entry in [
         user("hi"),
         event(ChatEvent::Done),
-        event(ChatEvent::Text("late".to_owned())),
+        event(ChatEvent::TextDelta("late".to_owned())),
+        ChatEntry::Asked(crate::AskOutcome {
+            subject: "Run it".to_owned(),
+            verdict: crate::AskVerdict::Allowed,
+        }),
+        event(ChatEvent::Done),
     ] {
         fold_entry(&mut messages, &entry);
     }
-    assert!(messages.iter().all(|message| message.text != "late"));
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].text, "late");
+    assert!(!messages[1].running);
+    assert!(matches!(
+        messages[1].parts.as_slice(),
+        [AnswerPart::Text(text), AnswerPart::Ask(_)] if text == "late"
+    ));
+}
+
+#[test]
+fn an_updated_tool_in_an_earlier_message_is_replaced_in_place() {
+    let tool = ToolUseId::from("row");
+    let call = |name: &str| ToolCall {
+        id: Some(tool.clone()),
+        name: name.to_owned(),
+        kind: crate::tool_kind::ToolKind::Subagent,
+        summary: "Worker".to_owned(),
+        edits: Vec::new(),
+    };
+    let mut messages = Vec::new();
+    for entry in [
+        user("One"),
+        event(ChatEvent::Tool(call("Subagent"))),
+        event(ChatEvent::Done),
+        user("Two"),
+        event(ChatEvent::ToolUpdated(call("Renamed"))),
+    ] {
+        fold_entry(&mut messages, &entry);
+    }
+    assert_eq!(messages.len(), 4);
+    assert_eq!(messages[1].parts, [AnswerPart::Tool(call("Renamed"))]);
+    assert_eq!(messages[3].parts.len(), 0);
+}
+
+#[test]
+fn an_updated_tool_with_no_known_id_keeps_landing_on_the_last_answer() {
+    let call = |id: Option<&str>, name: &str| ToolCall {
+        id: id.map(ToolUseId::from),
+        name: name.to_owned(),
+        kind: crate::tool_kind::ToolKind::Read,
+        summary: String::new(),
+        edits: Vec::new(),
+    };
+    let mut messages = Vec::new();
+    for entry in [
+        user("One"),
+        event(ChatEvent::ToolUpdated(call(Some("unknown"), "Read"))),
+        event(ChatEvent::ToolUpdated(call(None, "Read"))),
+    ] {
+        fold_entry(&mut messages, &entry);
+    }
+    assert_eq!(
+        messages[1].parts,
+        [
+            AnswerPart::Tool(call(Some("unknown"), "Read")),
+            AnswerPart::Tool(call(None, "Read")),
+        ]
+    );
+    fold_entry(&mut messages, &event(ChatEvent::Done));
+    fold_entry(
+        &mut messages,
+        &event(ChatEvent::ToolUpdated(call(Some("unknown"), "Read again"))),
+    );
+    assert_eq!(
+        messages[1].parts.last(),
+        Some(&AnswerPart::Tool(call(None, "Read")))
+    );
+}
+
+#[test]
+fn a_tool_with_an_id_already_shown_updates_that_row() {
+    let call = |name: &str| ToolCall {
+        id: Some(ToolUseId::from("row")),
+        name: name.to_owned(),
+        kind: crate::tool_kind::ToolKind::Plan,
+        summary: String::new(),
+        edits: Vec::new(),
+    };
+    let mut messages = Vec::new();
+    for entry in [
+        user("One"),
+        event(ChatEvent::Tool(call("Plan"))),
+        event(ChatEvent::Done),
+        user("Two"),
+        event(ChatEvent::Tool(call("Plan removed"))),
+    ] {
+        fold_entry(&mut messages, &entry);
+    }
+    assert_eq!(messages[1].parts, [AnswerPart::Tool(call("Plan removed"))]);
+    assert_eq!(messages[3].parts.len(), 0);
 }

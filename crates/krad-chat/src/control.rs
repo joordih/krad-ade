@@ -43,6 +43,7 @@ where
 pub enum LiveEvent {
     Chat(ChatEvent),
     Ask(Box<ToolAsk>),
+    Withdrawn(Box<ToolAsk>),
     Ready(Catalog),
     Usage(PlanUsage),
     Limit(Option<LimitAlert>),
@@ -116,6 +117,7 @@ pub(crate) enum Responder {
     },
     Acp {
         ask: u64,
+        child: bool,
     },
 }
 
@@ -126,6 +128,16 @@ pub struct ToolAsk {
 }
 
 impl ToolAsk {
+    #[must_use]
+    pub fn same_request(&self, other: &Self) -> bool {
+        self.responder == other.responder
+    }
+
+    #[must_use]
+    pub fn is_child_ask(&self) -> bool {
+        matches!(self.responder, Responder::Acp { child: true, .. })
+    }
+
     #[must_use]
     pub fn can_allow_always(&self) -> bool {
         match &self.responder {

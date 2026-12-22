@@ -11,6 +11,7 @@ fn chat(events: Vec<LiveEvent>) -> Vec<ChatEvent> {
         .filter_map(|event| match event {
             LiveEvent::Chat(event) => Some(event),
             LiveEvent::Ask(_)
+            | LiveEvent::Withdrawn(_)
             | LiveEvent::Ready(_)
             | LiveEvent::Usage(_)
             | LiveEvent::Limit(_)

@@ -4,8 +4,8 @@ use crate::acp::{
     ClientCapabilities, CloseSessionRequest, ContentBlock, CreateElicitationResponse,
     ElicitationContentValue, ElicitationProperty, ElicitationScope, FileSystemCapabilities,
     Implementation, McpServer, PermissionOptionKind, ProtocolVersion, ReadTextFileResponse,
-    RequestPermissionOutcome, RequestPermissionResponse, SessionId, SessionUpdate, StopReason,
-    TextContent, ToolCallContent, ToolCallStatus, ToolKind,
+    RequestId, RequestPermissionOutcome, RequestPermissionResponse, SessionId, SessionUpdate,
+    StopReason, TextContent, ToolCallContent, ToolCallStatus, ToolKind,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -25,6 +25,7 @@ const QUIET: Duration = Duration::from_millis(200);
 enum Seen {
     Update(SessionNotification),
     Request(AgentRequest),
+    CancelRequest(CancelRequestNotification),
     Closed,
 }
 
@@ -62,6 +63,12 @@ impl AcpClient for FakeClient {
             }
             other => self.seen.send(Seen::Request(other)).unwrap_or_default(),
         }
+    }
+
+    fn cancel_request(&mut self, notification: CancelRequestNotification) {
+        self.seen
+            .send(Seen::CancelRequest(notification))
+            .unwrap_or_default();
     }
 
     fn closed(&mut self) {
@@ -611,5 +618,73 @@ fn a_flush_bounds_its_wait_for_the_outbox_as_well_as_the_answer() -> TestResult 
         .map_err(|_| "the flushing thread panicked")?;
     assert!(!result);
     assert!(elapsed < Duration::from_millis(250), "{elapsed:?}");
+    Ok(())
+}
+
+#[test]
+fn a_cancel_request_notification_reaches_the_client_with_its_request_id() -> TestResult {
+    let (_connection, mut agent, events) = connect()?;
+    agent
+        .send(r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":"perm-1"}}"#)?;
+    match events.recv_timeout(WAIT)? {
+        Seen::CancelRequest(notification) => {
+            assert_eq!(
+                notification.request_id,
+                RequestId::Text("perm-1".to_owned())
+            );
+        }
+        other => unreachable!("expected a cancel request, got {other:?}"),
+    }
+    agent.send(r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":4}}"#)?;
+    match events.recv_timeout(WAIT)? {
+        Seen::CancelRequest(notification) => {
+            assert_eq!(notification.request_id, RequestId::Number(4));
+        }
+        other => unreachable!("expected a cancel request, got {other:?}"),
+    }
+    Ok(())
+}
+
+#[test]
+fn a_timed_out_request_sends_a_cancel_request_notification() -> TestResult {
+    let (connection, mut agent, _events) = connect()?;
+    let pending = connection.new_session(&NewSessionRequest {
+        cwd: PathBuf::from("/home/user/project"),
+        mcp_servers: Vec::<McpServer>::new(),
+        meta: None,
+    });
+    let sent = agent.receive()?;
+    assert_eq!(sent["id"], 0);
+    assert!(matches!(
+        pending.wait_timeout(Duration::from_millis(20)),
+        Err(AcpError::Timeout)
+    ));
+    assert_eq!(
+        agent.receive()?,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "$/cancel_request",
+            "params": {"requestId": 0}
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn a_cancelled_answer_is_reported_as_cancelled_not_refused() -> TestResult {
+    let (connection, mut agent, _events) = connect()?;
+    let pending = connection.prompt(&PromptRequest {
+        session_id: session(),
+        prompt: Vec::new(),
+    });
+    let sent = agent.receive()?;
+    agent.send(&format!(
+        r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32800,"message":"Request cancelled"}}}}"#,
+        sent["id"]
+    ))?;
+    assert!(matches!(
+        pending.wait_timeout(WAIT),
+        Err(AcpError::Cancelled)
+    ));
     Ok(())
 }

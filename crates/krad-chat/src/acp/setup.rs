@@ -64,11 +64,27 @@ pub struct SessionConfigOptionsCapabilities {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoticeCapabilities {}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompactionCapabilities {}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientSessionCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_options: Option<SessionConfigOptionsCapabilities>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notices: Option<NoticeCapabilities>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction: Option<CompactionCapabilities>,
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubagentCapabilities {}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanCapabilities {}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -80,6 +96,10 @@ pub struct ClientCapabilities {
     pub session: Option<ClientSessionCapabilities>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elicitation: Option<ElicitationCapabilities>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagents: Option<SubagentCapabilities>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<PlanCapabilities>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -424,11 +444,15 @@ mod tests {
                 config_options: Some(SessionConfigOptionsCapabilities {
                     boolean: Some(BooleanConfigOptionCapabilities {}),
                 }),
+                notices: Some(NoticeCapabilities {}),
+                compaction: Some(CompactionCapabilities {}),
             }),
             elicitation: Some(ElicitationCapabilities {
                 form: Some(ElicitationFormCapabilities {}),
                 url: None,
             }),
+            subagents: Some(SubagentCapabilities {}),
+            plan: Some(PlanCapabilities {}),
             ..ClientCapabilities::default()
         };
         let value = serde_json::to_value(capabilities).ok();
@@ -438,8 +462,14 @@ mod tests {
                 "fs": {"readTextFile": false, "writeTextFile": false},
                 "terminal": true,
                 "auth": {"terminal": false},
-                "session": {"configOptions": {"boolean": {}}},
-                "elicitation": {"form": {}}
+                "session": {
+                    "configOptions": {"boolean": {}},
+                    "notices": {},
+                    "compaction": {}
+                },
+                "elicitation": {"form": {}},
+                "subagents": {},
+                "plan": {}
             }))
         );
     }

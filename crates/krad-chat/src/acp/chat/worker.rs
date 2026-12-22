@@ -1,4 +1,6 @@
 mod asking;
+mod child_updates;
+mod children;
 mod choosing;
 mod closing;
 mod planning;
@@ -25,6 +27,7 @@ use super::process::AgentProcess;
 use super::prompt::prompt_blocks;
 use super::translate::Translator;
 use super::{settle_later, AcpWanted, Answered, Inbound, Launch};
+use crate::acp::cancel::CancelRequestNotification;
 use crate::acp::client_side::{ClientSide, FileWritten};
 use crate::acp::connection::{AcpConnection, AcpError};
 use crate::acp::ids::SessionId;
@@ -37,6 +40,7 @@ use crate::control::{AcpEvent, AskKind, LiveEvent};
 use crate::instructions::with_instructions;
 use crate::live::{AcpOrder, LiveSession, Order};
 use crate::refused::ResumeRefused;
+use children::Children;
 use choosing::{ModelWish, WantedModel};
 use planning::Planning;
 use watching::{Watched, TERMINAL_REFRESH};
@@ -87,6 +91,7 @@ pub(super) struct Worker<S> {
     signing_in: Option<Opening>,
     choices: Choices,
     translator: Translator,
+    children: Children,
     asks: Asks,
     queue: VecDeque<Queued>,
     prompting: usize,
@@ -111,6 +116,12 @@ const fn is_replayed(update: &SessionUpdate) -> bool {
             | SessionUpdate::ToolCall(_)
             | SessionUpdate::ToolCallUpdate(_)
             | SessionUpdate::Plan(_)
+            | SessionUpdate::PlanUpdate(_)
+            | SessionUpdate::PlanRemoved(_)
+            | SessionUpdate::CompactionUpdate(_)
+            | SessionUpdate::CompactionSummaryChunk(_)
+            | SessionUpdate::SessionMessage(_)
+            | SessionUpdate::SessionMessageChunk(_)
     )
 }
 
@@ -146,6 +157,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             signing_in: None,
             choices: Choices::default(),
             translator,
+            children: Children::default(),
             asks: Asks::default(),
             queue: VecDeque::new(),
             prompting: 0,
@@ -194,7 +206,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.serve(inbox);
             }
         }
-        self.asks.cancel_all();
+        self.connection_ended();
+        let withdrawn = self.asks.cancel_all();
+        for ask in withdrawn {
+            (self.sink)(LiveEvent::Withdrawn(Box::new(ask)));
+        }
         if self.stop_requested {
             self.close_session();
             if !self.connection.flush(OUTBOX_FLUSH_TIMEOUT) {
@@ -291,6 +307,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         } else {
             debug!("the ACP session id cannot be kept as a resume id");
         }
+        self.clear_children();
+        self.translator.session_opened(opened.id.clone());
         self.session = Some(opened.id);
         if opened.instructed {
             self.launch.instructions = None;
@@ -336,13 +354,18 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Inbound::Order(order) => return self.order(order),
             Inbound::Update(notification) => self.updated(notification),
             Inbound::Asked(request) => return self.asked(request),
+            Inbound::CancelRequest(notification) => self.cancel_request(&notification),
             Inbound::Written(written) => self.file_written(written),
             Inbound::Answered(answered) => self.answered(answered),
             Inbound::Loaded => {
-                self.replaying = false;
+                if self.replaying {
+                    self.replaying = false;
+                    self.drop_historical_children();
+                }
                 self.next_prompt();
             }
             Inbound::Closed => {
+                self.connection_ended();
                 self.gone = true;
                 let text = self.failure_text(&AcpError::Gone);
                 self.emit(ChatEvent::Error(text));
@@ -372,15 +395,30 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             .as_ref()
             .is_some_and(|session| session != &notification.session_id)
         {
-            debug!("skipped an ACP update for another session");
+            if self.children.knows(&notification.session_id) {
+                self.child_updated(&notification.session_id, notification.update);
+            } else {
+                debug!("skipped an ACP update for another session");
+            }
             return;
         }
-        self.note_message(&notification.update);
-        if self.replaying && is_replayed(&notification.update) {
+        self.parent_updated(notification);
+    }
+
+    fn parent_updated(&mut self, notification: SessionNotification) {
+        let SessionNotification {
+            session_id: parent,
+            update,
+        } = notification;
+        self.note_message(&update);
+        if self.replaying && is_replayed(&update) {
             return;
         }
-        self.watch_for_plan(&notification.update);
-        match notification.update {
+        self.watch_for_plan(&update);
+        match update {
+            SessionUpdate::SubagentUpdate(update) => {
+                self.announced_child(&parent, update, self.replaying);
+            }
             SessionUpdate::CurrentModeUpdate(update) => {
                 if let Some(modes) = self.choices.mode_is(update.current_mode_id) {
                     let modes = modes.clone();
@@ -404,6 +442,14 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.watch_new_terminals();
             }
         }
+    }
+
+    fn cancel_request(&mut self, notification: &CancelRequestNotification) {
+        let Some(ask) = self.asks.cancel_request(&notification.request_id) else {
+            debug!("ignored a cancel request for no open ask");
+            return;
+        };
+        (self.sink)(LiveEvent::Withdrawn(Box::new(ask)));
     }
 
     fn order(&mut self, order: Order) -> Flow {
@@ -455,7 +501,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 session_id: session,
             });
         }
-        self.asks.cancel_all();
+        let withdrawn = self.asks.cancel_parent();
+        for ask in withdrawn {
+            (self.sink)(LiveEvent::Withdrawn(Box::new(ask)));
+        }
     }
 
     const fn takes_prompts(&self) -> bool {
@@ -551,7 +600,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             self.overtaken(outcome);
             return;
         }
-        self.asks.cancel_all();
+        let withdrawn = self.asks.cancel_parent();
+        for ask in withdrawn {
+            (self.sink)(LiveEvent::Withdrawn(Box::new(ask)));
+        }
         self.refresh_terminals();
         for event in self.translator.turn_ended() {
             (self.sink)(event);
@@ -577,6 +629,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.gone = true;
                 return;
             }
+            Err(AcpError::Cancelled) => self.emit(ChatEvent::Done),
             Err(error) => self.emit(ChatEvent::Error(error.to_string())),
         }
         self.next_prompt();
@@ -593,6 +646,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Err(AcpError::Gone) => {
                 self.gone = true;
             }
+            Err(AcpError::Cancelled) => self.emit(ChatEvent::Done),
             Err(error) => self.emit(ChatEvent::Error(error.to_string())),
         }
     }

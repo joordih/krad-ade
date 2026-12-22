@@ -1,5 +1,5 @@
-use krad_chat::{AcpEvent, Catalog, ChatEvent, LiveEvent, ResumeRefused, Rewound};
-use krad_domain::{ChatEntry, ChatMessage, ModelOffer, Speaker};
+use krad_chat::{AcpEvent, Catalog, ChatEvent, LiveEvent, ResumeRefused, Rewound, ToolAsk};
+use krad_domain::{AskVerdict, ChatEntry, ChatMessage, ModelOffer, Speaker};
 use krad_protocol::{AgentRef, ChatAsk, ChatAskId, EventKind, UsageNews};
 
 use super::chat::{Batch, Chat};
@@ -70,7 +70,7 @@ fn retry(
         return;
     }
     chat.closes_turn(true);
-    chat.cancel_asks(work.outbox);
+    chat.cancel_asks(work.outbox, true);
     chat.fold(&ChatEntry::Event(failure), work.outbox);
 }
 
@@ -103,6 +103,7 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
             chat.asks.insert(ask, *held);
             return Outcome::Asked;
         }
+        LiveEvent::Withdrawn(ask) => withdrawn(chat, &ask, work.outbox),
         LiveEvent::Spent(report) => {
             let report = Chats::spent(chat, report);
             work.outbox.push(EventKind::ChatSpent {
@@ -125,6 +126,27 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
         LiveEvent::Chat(event) => return hear_chat(chat, event, refused, work),
     }
     Outcome::Applied
+}
+
+fn withdrawn(chat: &mut Chat, ask: &ToolAsk, outbox: &mut Vec<EventKind>) {
+    let Some(found) = chat
+        .asks
+        .iter()
+        .find_map(|(id, held)| held.same_request(ask).then_some(*id))
+    else {
+        return;
+    };
+    let Some(held) = chat.asks.remove(&found) else {
+        return;
+    };
+    chat.fold(
+        &ChatEntry::Asked(held.kind.outcome(AskVerdict::Cancelled)),
+        outbox,
+    );
+    outbox.push(EventKind::ChatAskSettled {
+        chat: chat.id.clone(),
+        ask: found,
+    });
 }
 
 fn hear_chat(
@@ -152,7 +174,7 @@ fn hear_chat(
             let failed = matches!(&event, ChatEvent::Error(_));
             let ended = chat.live().is_none();
             if chat.closes_turn(ended) {
-                chat.cancel_asks(work.outbox);
+                chat.cancel_asks(work.outbox, ended);
                 chat.fold(&ChatEntry::Event(event), work.outbox);
                 super::quota::turn_ended(chat, failed, work);
             } else if let ChatEvent::Error(error) = event {

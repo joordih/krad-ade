@@ -15,6 +15,7 @@ use tracing::debug;
 pub use pending::{Pending, SessionState};
 pub use responder::{AgentRequest, Responder};
 
+use super::cancel::CancelRequestNotification;
 use super::config::{SetSessionConfigOptionRequest, SetSessionConfigOptionResponse};
 use super::methods;
 use super::prompt::{CancelNotification, PromptRequest, PromptResponse};
@@ -46,6 +47,8 @@ pub enum AcpError {
     Gone,
     #[error("the agent did not answer in time")]
     Timeout,
+    #[error("the request was cancelled")]
+    Cancelled,
     #[error("the agent sent an answer the app cannot read: {0}")]
     Shape(#[from] serde_json::Error),
 }
@@ -53,6 +56,7 @@ pub enum AcpError {
 pub trait AcpClient: Send + 'static {
     fn session_update(&mut self, notification: SessionNotification);
     fn request(&mut self, request: AgentRequest, session: SessionState);
+    fn cancel_request(&mut self, notification: CancelRequestNotification);
     fn closed(&mut self);
 }
 
@@ -201,7 +205,7 @@ impl AcpConnection {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .wait_for(id, answered);
-        let pending = Pending::new(id, answer, Arc::clone(&self.waiters));
+        let pending = Pending::new(id, answer, Arc::clone(&self.waiters), self.outbox.clone());
         if !open {
             debug!(method, "the ACP agent is gone before a request");
             return pending;

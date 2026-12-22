@@ -14,4 +14,11 @@ macro_rules! protocol_id {
     };
 }
 
-protocol_id!(SessionId, ToolCallId, TerminalId);
+protocol_id!(
+    SessionId,
+    ToolCallId,
+    TerminalId,
+    PlanId,
+    CompactionId,
+    MessageId
+);

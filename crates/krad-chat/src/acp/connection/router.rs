@@ -10,6 +10,7 @@ use super::pending::{Answer, SessionState, Waiters};
 use super::responder::{AgentRequest, ReplyTo};
 use super::AcpClient;
 use super::Outgoing;
+use crate::acp::cancel::CancelRequestNotification;
 use crate::acp::elicitation::CreateElicitationRequest;
 use crate::acp::methods;
 use crate::acp::rpc::{ErrorCode, Incoming, RequestId, RpcError};
@@ -111,6 +112,16 @@ impl<C: AcpClient> Router<C> {
     }
 
     fn notified(&mut self, method: &str, params: Value) {
+        if method == methods::CANCEL_REQUEST {
+            match serde_json::from_value::<CancelRequestNotification>(params) {
+                Ok(notification) => self.client.cancel_request(notification),
+                Err(error) => debug!(
+                    category = ?error.classify(),
+                    "skipped an ACP cancel request the app cannot read"
+                ),
+            }
+            return;
+        }
         if method != methods::SESSION_UPDATE {
             debug!(
                 method,

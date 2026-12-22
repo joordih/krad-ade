@@ -4,6 +4,41 @@ use crate::acp::terminals::TerminalOutputResponse;
 
 pub(crate) const SHOWN_OUTPUT_BYTES: usize = 64 * 1024;
 
+#[derive(Debug, Default)]
+pub(crate) struct OutputLog {
+    text: String,
+    truncated: bool,
+}
+
+impl OutputLog {
+    pub(crate) fn push(&mut self, piece: &str) {
+        self.text.push_str(piece);
+        let over = self.text.len().saturating_sub(SHOWN_OUTPUT_BYTES);
+        if over == 0 {
+            return;
+        }
+        let mut start = over;
+        while !self.text.is_char_boundary(start) {
+            start += 1;
+        }
+        self.text.drain(..start);
+        self.truncated = true;
+    }
+
+    pub(crate) fn output(&self) -> ToolOutput {
+        ToolOutput {
+            text: self.text.clone(),
+            truncated: self.truncated,
+            exit_code: None,
+            signal: None,
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+}
+
 pub(crate) fn shown_text_output(mut text: String) -> ToolOutput {
     let cut = text.len() > SHOWN_OUTPUT_BYTES;
     if cut {
