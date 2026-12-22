@@ -289,7 +289,7 @@ Beta" --identifier beta --brand packaging/channels/beta --output dist` builds it
 
 | Platform | What | Where |
 |---|---|---|
-| Windows | Inno Setup installer with the app icon | [`installer/krad-ade.iss`](installer/krad-ade.iss) |
+| Windows | Inno Setup installers of Krad ADE and Krad Beta | [`installer`](installer) |
 | Linux | Desktop entry and icons from 16 to 1024 px | [`packaging/linux`](packaging/linux), [`packaging/icon/png`](packaging/icon/png) |
 | macOS | `Info.plist` and `.icns` icon of `Krad ADE.app` | [`packaging/macos`](packaging/macos) |
 | All | Install marker and public key of in-app updates | [`packaging/update`](packaging/update) |

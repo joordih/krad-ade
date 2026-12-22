@@ -97,11 +97,11 @@ jobs:
         run: |
           python3 -B design/rune/macos/bundle.py --release --target ${{ matrix.target }} \
             --name "Krad Beta" --identifier beta --brand "$KRAD_BRAND" --output dist
-      - run: tar -czf krad-beta-${{ matrix.arch }}-macos.app.tar.gz -C dist "Krad Beta.app"
+      - run: packaging/macos/dmg.sh "dist/Krad Beta.app" krad-beta-${{ matrix.arch }}-macos.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: krad-beta-macos-${{ matrix.arch }}
-          path: krad-beta-${{ matrix.arch }}-macos.app.tar.gz
+          path: krad-beta-${{ matrix.arch }}-macos.dmg
           if-no-files-found: error
 
   linux:
@@ -210,10 +210,27 @@ jobs:
             mkdir -p "$name/agents/$platform"
             cp "target/agents/agents-$platform/krad-ade-agents" "$name/agents/$platform/"
           done
+      - run: choco install innosetup --no-progress -y
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer\krad-beta.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check that the installer installs
+        shell: pwsh
+        run: |
+          $folder = "$env:RUNNER_TEMP\krad-beta"
+          $setup = Start-Process target\installer\krad-beta-x86_64-setup.exe -Wait -PassThru `
+            -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$folder"
+          if ($setup.ExitCode -ne 0) { exit $setup.ExitCode }
+          if (-not (Test-Path "$folder\krad-beta.exe")) { exit 1 }
+          & "$folder\krad.exe" --version
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         with:
           name: krad-beta-windows-x86_64
-          path: krad-beta-x86_64-windows
+          path: target/installer/krad-beta-x86_64-setup.exe
           if-no-files-found: error
 
   release:
