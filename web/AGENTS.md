@@ -1,7 +1,7 @@
 # Krad Web
 
 Krad Web is Krad ADE in a browser: the same look and the same functions as the desktop window
-(`crates/krad-ui`), driving a runtime over a WebSocket. It is a **client**: every piece of state
+(`crates/krad-rune`), driving a runtime over a WebSocket. It is a **client**: every piece of state
 lives in the runtime; the web reads a snapshot, follows events and sends commands. The owner uses it
 from their phone and other machines on their tailnet, so it must be a faithful **replica**, not a
 redesign: the same environments, groups, sessions, chats (local and cloud), kraddies and history.
@@ -46,7 +46,7 @@ UI text and commits.
   shown read-only, highlighted with Shiki using a theme built from the 14 `--krad-syntax-*`
   properties (`comment keyword string escape number constant attribute type operator function
   property tag variable punctuation`). Map TextMate scopes to them the way the desktop maps its
-  captures in `../crates/krad-ui/src/theme/editor.rs` (`highlight_json`): comments italic, `title`
+  captures: comments italic, `title`
   bold, `embedded` in the text colour.
 - **Addresses.** `#pair=CODE` pairs the browser on load (the QR in Settings → Cloud runners → Web
   access); `#s=runtime|environment|session` opens a session and is what notifications link to.

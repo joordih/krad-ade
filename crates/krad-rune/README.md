@@ -14,7 +14,7 @@ For SSH notes, open **Change view → Notes** and choose **Connect via SSH** if 
 
 With a configured Krad runner, search for **New cloud session** or **Send session to cloud** in the command palette. Choose the runner by name and verify its SSH address. Moving a session can transfer chat history. If Git has uncommitted changes, choose **Include changes**, **Leave changes here** or **Cancel**. Including changes can send untracked files. Use **Cloud transfer status** to return to a hidden prompt. Rune uses the process wire so the local runtime retains the session and its tabs.
 
-For interactive SSH prompts in a development build, run `cargo build -p krad-app --no-default-features --bin krad-ade-agents` so the helper sits alongside `krad-rune`. Rune uses the existing Krad installation ID. Verify the destination and fingerprint before you choose **Trust and connect**. Escape cancels the request. Rune clears the input when the request ends or the runtime disconnects.
+For interactive SSH prompts in a development build, run `cargo build -p krad-app --bin krad-ade-agents` so the helper sits alongside `krad-rune`. Rune uses the existing Krad installation ID. Verify the destination and fingerprint before you choose **Trust and connect**. Escape cancels the request. Rune clears the input when the request ends or the runtime disconnects.
 
 In an existing cloud session, open the command palette to push the branch, open a pull request or bring the branch to a local worktree. All three actions publish to origin. Check the runner, project and branch before confirming. **Hide** keeps the operation running. Search for **Cloud session status** to see its result.
 

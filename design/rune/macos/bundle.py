@@ -12,6 +12,7 @@ from profile_roundtrip import ROOT
 
 
 CLI = "krad-ade-agents"
+CLIS = (CLI, "krad")
 PREVIEW = "Krad Rune Preview"
 PREVIEW_ID = "rune-preview"
 HOST_CLIS = {
@@ -20,8 +21,10 @@ HOST_CLIS = {
 }
 
 
-def build(release, name="krad-rune", options=("-p", "krad-rune")):
+def build(release, target=None, name="krad-rune", options=("-p", "krad-rune")):
     command = ["cargo", "build", "--locked", "--message-format=json", *options]
+    if target:
+        command += ["--target", target]
     if release:
         command.append("--release")
     output = subprocess.check_output(command, cwd=ROOT, text=True)
@@ -31,8 +34,8 @@ def build(release, name="krad-rune", options=("-p", "krad-rune")):
     raise RuntimeError(f"Cargo did not produce {name}")
 
 
-def build_cli(release):
-    return build(release, CLI, ("-p", "krad-app", "--no-default-features", "--bin", CLI))
+def build_clis(release, target=None):
+    return [build(release, target, name, ("-p", "krad-app", "--bin", name)) for name in CLIS]
 
 
 def copy_licenses(resources):
@@ -51,7 +54,7 @@ def copy_host_clis(resources):
             shutil.copy2(source, destination)
 
 
-def bundle(binary, cli, name=PREVIEW, identifier=PREVIEW_ID, brand=ROOT, output=None):
+def bundle(binary, clis, name=PREVIEW, identifier=PREVIEW_ID, brand=ROOT, output=None):
     assets = ROOT / "packaging/macos"
     metadata = subprocess.check_output(
         ["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"], cwd=ROOT)
@@ -71,12 +74,12 @@ def bundle(binary, cli, name=PREVIEW, identifier=PREVIEW_ID, brand=ROOT, output=
     resources = contents / "Resources"
     resources.mkdir()
     shutil.copy2(binary, executable)
-    shutil.copy2(cli, executable.parent / CLI)
+    commands = [shutil.copy2(cli, executable.parent) for cli in clis]
     shutil.copy2(brand / "packaging/macos" / (info["CFBundleIconFile"] + ".icns"), resources)
     copy_licenses(resources)
     copy_host_clis(resources)
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-    subprocess.run(["codesign", "--force", "--sign", "-", executable.parent / CLI], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", *commands], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
     subprocess.run(["codesign", "--verify", "--strict", app], check=True)
     return executable
@@ -85,6 +88,7 @@ def bundle(binary, cli, name=PREVIEW, identifier=PREVIEW_ID, brand=ROOT, output=
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", action="store_true")
+    parser.add_argument("--target", help="Rust target triple to build for")
     parser.add_argument("--name", default=PREVIEW, help="Name of the app")
     parser.add_argument("--identifier", default=PREVIEW_ID,
                         help="Suffix of the bundle identifier, so channels install side by side")
@@ -92,5 +96,6 @@ if __name__ == "__main__":
                         help="Folder whose packaging/macos holds the icon of the channel")
     parser.add_argument("--output", type=Path, help="Folder that receives the app")
     options = parser.parse_args()
-    print(bundle(build(options.release), build_cli(options.release), options.name,
-                 options.identifier, options.brand, options.output))
+    binary = build(options.release, options.target)
+    clis = build_clis(options.release, options.target)
+    print(bundle(binary, clis, options.name, options.identifier, options.brand, options.output))

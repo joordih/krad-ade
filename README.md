@@ -38,7 +38,7 @@ on the code yourself, and keep notes, reviews and the repository's changes one c
 computer or on a machine you reach over SSH. Kraddies, workers with a name and a memory of their
 own, run your automations while you do something else.
 
-It is written in Rust on [GPUI](https://www.gpui.rs/), with real terminal emulation from
+It is written in Rust on [Rune](https://github.com/anomalyco/rune), with real terminal emulation from
 [libghostty-vt](https://github.com/ghostty-org/ghostty), ConPTY on Windows, WSL support and no
 Electron.
 
@@ -248,8 +248,8 @@ minisign.
   installs it on the first build).
 - [`just`](https://github.com/casey/just) and the [GitHub CLI](https://cli.github.com/): the
   prebuilt libghostty-vt libraries are fetched with `just ghostty-libs` before the first build.
-- **Linux:** the usual GPUI dependencies (Vulkan drivers, the development headers of fontconfig,
-  freetype, `libxkbcommon`, Wayland and X11/xcb).
+- **Linux:** Vulkan drivers, the development headers of ALSA, `libxkbcommon` and Wayland, plus
+  `libclang` and CMake.
 - **Windows:** the `x86_64-pc-windows-gnu` toolchain with a MinGW GCC on `PATH` (MSYS2 UCRT64 with
   `pkgconf`); `just conpty` fetches the ConPTY DLL.
 - `git` on `PATH` for groups, worktrees and the file tree.
@@ -268,16 +268,23 @@ minisign.
 git clone https://github.com/joordih/krad-ade.git
 cd krad-ade
 just ghostty-libs
-cargo run --release -p krad-app --bin krad-ade
+cargo build --release -p krad-app
+cargo run --release -p krad-rune
 ```
 
-The release build places the `krad` CLI and its `krad-ade-agents` alias next to `krad-ade`; the app
+The first build places the `krad` CLI and its `krad-ade-agents` alias next to `krad-rune`; the app
 puts its own folder on the `PATH` of every terminal it opens, which is how agents find the bus CLI.
 `krad help` lists its commands (agents, sessions, worktrees, files, changes, Kraddies, automations,
 variants), their `--json` output and exit codes; [`API.md`](API.md) documents the protocol behind
 them, the Agents API v1.
 
 ### Packages
+
+The `beta` branch builds only **Krad Beta**: every push runs
+[`beta.yml`](.github/workflows/beta.yml), which keeps an app per platform as an artifact of the run.
+Krad Beta has its own icon and identity, shares the config folder with Krad ADE (one app at a time)
+and does not update itself. On macOS, `python3 -B design/rune/macos/bundle.py --release --name "Krad
+Beta" --identifier beta --brand packaging/channels/beta --output dist` builds it locally.
 
 | Platform | What | Where |
 |---|---|---|
@@ -340,7 +347,7 @@ endpoint while the app runs.
 
 ```mermaid
 flowchart LR
-    UI["krad-ui<br/>GPUI views"] --> Session["krad-session<br/>PTY + terminal glue"]
+    UI["krad-rune<br/>Rune views"] --> Session["krad-session<br/>PTY + terminal glue"]
     Session --> PTY["krad-pty<br/>Unix PTY · ConPTY · WSL"]
     Session --> Term["krad-term<br/>libghostty-vt"]
     UI --> Agents["krad-agents<br/>loopback bus"]
@@ -370,7 +377,7 @@ journal and posted to the webhooks that chose them.
 ## Architecture
 
 The workspace is split by responsibility, and the dependency rules are strict: the domain has no
-UI, terminal or I/O types, and GPUI only reaches `krad-ui` and `krad-app`.
+UI, terminal or I/O types, and Rune only reaches `krad-rune`.
 
 | Crate | Responsibility |
 |---|---|
@@ -390,8 +397,8 @@ UI, terminal or I/O types, and GPUI only reaches `krad-ui` and `krad-app`.
 | `krad-agents` | The agents bus, the Agents API v1, its discovery file, the agent event feed and the `krad` CLI |
 | `krad-gitlab` | GitLab REST API v4 and OAuth |
 | `krad-github` | GitHub REST and GraphQL APIs and device sign-in |
-| `krad-ui` | Every view, element, action, keymap and theme, and the webhook sender |
-| `krad-app` | The `krad-ade` binary and the `krad` CLI with its `krad-ade-agents` alias |
+| `krad-rune` | The desktop app: every view, action, shortcut and theme, on Rune |
+| `krad-app` | The `krad` CLI with its `krad-ade-agents` alias |
 
 The vocabulary the code uses is in [`CONTEXT.md`](CONTEXT.md).
 

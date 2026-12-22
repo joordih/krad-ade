@@ -15,7 +15,6 @@ rune = { features = [
   "native-file-dialog",
 ], git = "https://github.com/anomalyco/rune", rev = "1755fada47bec71a7f64ff97f2ad99df8b3f8780" }
 base64 = "0.22"
-block2 = "0.6"
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 cpal = "0.18"
 futures = "0.3"
@@ -23,45 +22,9 @@ globset = "0.4"
 grep-matcher = "0.1"
 grep-regex = "0.1"
 grep-searcher = "0.1"
-gpui-fps = "0.12.0"
-gpui-kit = { version = "0.12.0", features = [
-  "tree-sitter-astro",
-  "tree-sitter-bash",
-  "tree-sitter-c",
-  "tree-sitter-cmake",
-  "tree-sitter-cpp",
-  "tree-sitter-csharp",
-  "tree-sitter-css",
-  "tree-sitter-diff",
-  "tree-sitter-go",
-  "tree-sitter-graphql",
-  "tree-sitter-html",
-  "tree-sitter-java",
-  "tree-sitter-javascript",
-  "tree-sitter-kotlin",
-  "tree-sitter-lua",
-  "tree-sitter-make",
-  "tree-sitter-markdown-inline",
-  "tree-sitter-php",
-  "tree-sitter-proto",
-  "tree-sitter-python",
-  "tree-sitter-ruby",
-  "tree-sitter-rust",
-  "tree-sitter-scala",
-  "tree-sitter-sql",
-  "tree-sitter-svelte",
-  "tree-sitter-swift",
-  "tree-sitter-toml",
-  "tree-sitter-tsx",
-  "tree-sitter-typescript",
-  "tree-sitter-yaml",
-  "tree-sitter-zig",
-] }
 ignore = "0.4"
-image = { version = "0.25", default-features = false }
 keyring = "4.2"
 minisign-verify = "0.3"
-mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 lsp-types = { version = "0.97", features = ["proposed"] }
 libghostty-vt = { git = "https://github.com/joordih/libghostty-rs", rev = "f21a9e5e9a26b8d641040b9ab4624b59aa5254d7", default-features = false, features = [
   "kitty-graphics",
@@ -70,51 +33,12 @@ libghostty-vt = { git = "https://github.com/joordih/libghostty-rs", rev = "f21a9
 libghostty-vt-sys = { git = "https://github.com/joordih/libghostty-rs", rev = "f21a9e5e9a26b8d641040b9ab4624b59aa5254d7", default-features = false, features = [
   "pkg-config",
 ] }
-objc2 = "0.6"
 pet = { git = "https://github.com/microsoft/python-environment-tools", rev = "02dd29e49e3c71d4ec06e1072d6331494a12e01d" }
 pet-conda = { git = "https://github.com/microsoft/python-environment-tools", rev = "02dd29e49e3c71d4ec06e1072d6331494a12e01d" }
 pet-core = { git = "https://github.com/microsoft/python-environment-tools", rev = "02dd29e49e3c71d4ec06e1072d6331494a12e01d" }
 pet-poetry = { git = "https://github.com/microsoft/python-environment-tools", rev = "02dd29e49e3c71d4ec06e1072d6331494a12e01d" }
 pet-reporter = { git = "https://github.com/microsoft/python-environment-tools", rev = "02dd29e49e3c71d4ec06e1072d6331494a12e01d" }
-objc2-app-kit = { version = "0.3", default-features = false, features = [
-  "block2",
-  "NSAccessibility",
-  "NSApplication",
-  "NSCell",
-  "NSControl",
-  "NSDockTile",
-  "NSEvent",
-  "NSFont",
-  "NSFontDescriptor",
-  "NSFontManager",
-  "NSGlassEffectView",
-  "NSGraphics",
-  "NSImage",
-  "NSMenu",
-  "NSMenuItem",
-  "NSResponder",
-  "NSSearchField",
-  "NSSound",
-  "NSText",
-  "NSTextField",
-  "NSView",
-  "NSWorkspace",
-  "objc2-core-foundation",
-  "std",
-] }
-objc2-foundation = { version = "0.3", default-features = false, features = [
-  "NSArray",
-  "NSGeometry",
-  "NSString",
-  "std",
-] }
 portable-pty = "0.9"
-ratex-layout = "0.1.15"
-ratex-parser = "0.1.15"
-ratex-svg = { version = "0.1.15", features = ["embed-fonts"] }
-ratex-types = "0.1.15"
-qrcode = { version = "0.14", default-features = false }
-raw-window-handle = "0.6"
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = [
   "ring",
@@ -133,12 +57,6 @@ tungstenite = { version = "0.30", default-features = false, features = [
   "handshake",
 ] }
 tracing = "0.1"
-tracing-appender = "0.2"
-tracing-subscriber = { version = "0.3", default-features = false, features = [
-  "env-filter",
-  "fmt",
-  "std",
-] }
 ureq = { version = "3.5", default-features = false, features = [
   "json",
   "rustls",
@@ -164,7 +82,6 @@ krad-runtime = { path = "crates/krad-runtime" }
 krad-term = { path = "crates/krad-term" }
 krad-session = { path = "crates/krad-session" }
 krad-store = { path = "crates/krad-store" }
-krad-ui = { path = "crates/krad-ui" }
 krad-web-listener = { path = "crates/krad-web-listener" }
 krad-update = { path = "crates/krad-update" }
 krad-voice = { path = "crates/krad-voice" }
@@ -173,12 +90,6 @@ krad-voice = { path = "crates/krad-voice" }
 whisper-rs-sys = { git = "https://github.com/raloonsoc/whisper-rs", rev = "00e0c77ae9a34e9c7adc030b682b6d7cdc67a4b6" }
 
 [profile.dev.package]
-gpui-pre = { opt-level = 3 }
-gpui-component = { opt-level = 3 }
-gpui-kit = { opt-level = 3 }
-gpui-kit-assets = { opt-level = 3 }
-gpui-pre-macros = { opt-level = 3 }
-gpui-pre-platform = { opt-level = 3 }
 harfrust = { opt-level = 3 }
 taffy = { opt-level = 3 }
 whisper-rs-sys = { opt-level = 3 }

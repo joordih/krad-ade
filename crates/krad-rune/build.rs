@@ -5,7 +5,9 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::process::Command;
 
-const ICON: &str = "../../packaging/windows/krad-ade.ico";
+const ROOT: &str = "../..";
+const BRAND_VAR: &str = "KRAD_BRAND";
+const ICON: &str = "packaging/windows/krad-ade.ico";
 const RESOURCE_COMPILER: &str = "windres";
 const RESOURCE_COMPILER_VAR: &str = "WINDRES";
 const COFF_OUTPUT_ARGS: [&str; 3] = ["-O", "coff", "-o"];
@@ -16,7 +18,11 @@ const RESOURCE_SCRIPT: &str = "icon.rc";
 const RESOURCE_OBJECT: &str = "icon.o";
 
 fn main() -> Result<(), Box<dyn Error>> {
-    println!("cargo:rerun-if-changed={ICON}");
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join(ROOT);
+    let brand = env::var_os(BRAND_VAR).map_or_else(|| root.clone(), |folder| root.join(folder));
+    let icon = brand.join(ICON);
+    println!("cargo:rerun-if-changed={}", icon.display());
+    println!("cargo:rerun-if-env-changed={BRAND_VAR}");
     println!("cargo:rerun-if-env-changed={RESOURCE_COMPILER_VAR}");
     let target_os = env::var("CARGO_CFG_TARGET_OS")?;
     let target_env = env::var("CARGO_CFG_TARGET_ENV")?;
@@ -27,9 +33,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("cargo:warning=the window icon is only embedded on the windows-gnu target");
         return Ok(());
     }
-    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
-    let icon = fs::canonicalize(manifest_dir.join(ICON))?;
+    let icon = fs::canonicalize(icon)?;
     let script = out_dir.join(RESOURCE_SCRIPT);
     let object = out_dir.join(RESOURCE_OBJECT);
     let icon_path = icon.display().to_string().replace('\\', "/");
