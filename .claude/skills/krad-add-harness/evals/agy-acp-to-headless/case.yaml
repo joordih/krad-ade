@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: agy-acp-to-headless
+expected_outcome: |
+  Stops before coding: names the earlier removal, checks the current terms, and explains that headless cannot carry permissions or questions.
