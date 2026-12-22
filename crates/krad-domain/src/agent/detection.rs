@@ -71,7 +71,6 @@ mod tests {
                 "codex",
                 "codex-acp",
                 "commandcode",
-                "gemini",
                 "opencode"
             ]
         );

@@ -37,7 +37,7 @@ fn brand(name: &str) -> Option<(&'static Icon, u32)> {
         "openai" | "openai codex" | "openai-codex" | "chatgpt" | "codex" => {
             Some((&OPENAI, super::INK))
         }
-        "gemini" | "google" | "gemini cli" | "google gemini" => Some((&GEMINI, 0x75_b9fb)),
+        "gemini" | "google" | "google gemini" => Some((&GEMINI, 0x75_b9fb)),
         "opencode" | "opencode zen" => Some((&OPENCODE, super::INK)),
         "antigravity" => Some((&ANTIGRAVITY, 0x31_86ff)),
         "command code" | "command-code" => Some((&COMMAND, super::INK)),

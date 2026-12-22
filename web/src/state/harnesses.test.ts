@@ -47,7 +47,6 @@ describe("harness choices", () => {
       "Gateway",
       "Acp:codex-acp",
       "Acp:opencode",
-      "Acp:gemini-cli",
       "Acp:antigravity",
       "Acp:command-code",
       "Acp:my-agent",
@@ -115,16 +114,14 @@ describe("harness choices", () => {
     expect(harnessTone("Acp:claude-code-acp")).toBe("brand");
   });
 
-  it("draws Antigravity with its own mark, keeps Gemini CLI on the Gemini mark, and maps adapters to their native rail harness", () => {
+  it("draws Antigravity with its own mark and maps adapters to their native rail harness", () => {
     expect(harnessLabel(undefined, "Antigravity")).toBe("Antigravity");
     expect(harnessIcon("Antigravity")).toBe("brand-antigravity");
     expect(harnessTone("Antigravity")).toBe("antigravity");
     expect(harnessIcon("Acp:antigravity")).toBe("brand-antigravity");
     expect(harnessTone("Acp:antigravity")).toBe("antigravity");
-    expect(harnessIcon("Acp:gemini-cli")).toBe("brand-gemini");
-    expect(harnessTone("Acp:gemini-cli")).toBe("gemini");
     expect(adaptedHarness("Acp:antigravity")).toBe("Antigravity");
     expect(adaptedHarness("Acp:opencode")).toBe("Opencode");
-    expect(adaptedHarness("Acp:gemini-cli")).toBe("Acp:gemini-cli");
+    expect(adaptedHarness("Acp:my-agent")).toBe("Acp:my-agent");
   });
 });

@@ -2,7 +2,7 @@
 
 The precedents are the best map, because the file list moves: read the diffs before editing.
 
-- Level B: how `gemini-cli` appears in `crates/krad-domain/src/acp.rs` and `web/src/state/harnesses.ts`.
+- Level B: how `codex-acp` appears in `crates/krad-domain/src/acp.rs` and `web/src/state/harnesses.ts`.
 - Level C: `git show 0ba00970` (Command Code) and `git show b8f42efa` (its program name). Its UI lived in
   `krad-ui`, since replaced by `krad-rune`. For where things are today:
   `grep -rnE "CommandCode|command-code|command_code" crates web/src README.md`.

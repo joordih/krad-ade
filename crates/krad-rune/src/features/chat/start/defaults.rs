@@ -329,9 +329,6 @@ mod tests {
                 [native]
             );
         }
-        assert!(model
-            .providers()
-            .any(|h| model.provider_name(h) == "Gemini CLI"));
         for &(agent, _) in defaults
             .agents
             .iter()

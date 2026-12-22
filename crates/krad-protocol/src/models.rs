@@ -182,7 +182,7 @@ mod tests {
             },
             EventKind::AcpOffers(AcpOffers {
                 host: Host::Local,
-                agent: "gemini-cli".parse().map_err(serde::de::Error::custom)?,
+                agent: "antigravity".parse().map_err(serde::de::Error::custom)?,
                 listing: AcpListing::Offered {
                     offered: AcpOffered {
                         models: vec![offer()],

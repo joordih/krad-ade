@@ -102,9 +102,6 @@ input {
 .icon.tone-brand {
   color: var(--krad-web-brand-claude);
 }
-.icon.tone-gemini {
-  color: var(--krad-web-brand-gemini);
-}
 .icon.tone-antigravity {
   background: url("../../../assets/icons/brand-antigravity-color.svg") center / contain no-repeat;
 }

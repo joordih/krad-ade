@@ -294,7 +294,7 @@ mod tests {
             acp("antigravity").map(AgentPreset::history_harness),
             Ok(AgentPreset::Antigravity)
         );
-        for other in ["gemini-cli", "codex-acp", "my-agent"] {
+        for other in ["codex-acp", "my-agent"] {
             let preset = acp(other);
             assert_eq!(preset.map(AgentPreset::history_harness), preset);
         }
@@ -314,10 +314,8 @@ mod tests {
         ] {
             assert_eq!(acp(id).map(AgentPreset::adapted_harness), Ok(native));
         }
-        for alone in ["gemini-cli", "my-agent"] {
-            let preset = acp(alone);
-            assert_eq!(preset.map(AgentPreset::adapted_harness), preset);
-        }
+        let alone = acp("my-agent");
+        assert_eq!(alone.map(AgentPreset::adapted_harness), alone);
         for native in AgentPreset::NATIVE {
             assert_eq!(native.adapted_harness(), native);
         }
