@@ -606,9 +606,9 @@ fn the_answer_fills_in_a_status_whose_event_was_missed_but_never_replaces_a_newe
         ));
     }
     assert_eq!(
-        model.acp_auth.get(&missed),
+        model.accounts.listed.get(&missed),
         Some(&AcpAuthListing::NotInstalled)
     );
-    assert_eq!(model.acp_auth.get(&heard), Some(&newer));
+    assert_eq!(model.accounts.listed.get(&heard), Some(&newer));
     Ok(())
 }

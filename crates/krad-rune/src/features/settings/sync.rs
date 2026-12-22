@@ -1,4 +1,5 @@
 use super::{
+    accounts::Accounts,
     adapter::{Integration, Update},
     edit_settings, Action, Model, SaveStatus, HARNESSES,
 };
@@ -108,17 +109,9 @@ impl Model {
             Update::Models(harness, models) => self.listed(harness, models),
             Update::Agents(agents) => self.defaults.agents = agents,
             Update::AcpAuth(agent, listing) => {
-                self.acp_auth.insert(agent, listing);
+                self.accounts.listed.insert(agent, listing);
             }
-            Update::AcpAuthAnswered(agent, listing) => {
-                if let Some(listing) = listing {
-                    self.acp_auth.entry(agent).or_insert(listing);
-                }
-                if self.acp_auth_in_flight == Some(agent) {
-                    self.acp_auth_in_flight = None;
-                    self.next_acp_auth();
-                }
-            }
+            Update::AcpAuthAnswered(agent, listing) => self.acp_auth_answered(agent, listing),
         }
     }
 
@@ -129,12 +122,7 @@ impl Model {
         self.submitted = None;
         self.checking_health = false;
         self.integration = IntegrationView::Unknown;
-        self.acp_auth.clear();
-        self.acp_auth_asked.clear();
-        self.acp_auth_queue.clear();
-        self.acp_auth_in_flight = None;
-        self.acp_auth_open = false;
-        self.logout_confirm = None;
+        *self.accounts = Accounts::default();
         self.defaults.chooser = None;
         self.defaults.asked.clear();
         self.clear_confirmation();
@@ -146,12 +134,7 @@ impl Model {
         self.problem = None;
         self.clear_confirmation();
         self.defaults.asked.clear();
-        self.acp_auth.clear();
-        self.acp_auth_asked.clear();
-        self.acp_auth_queue.clear();
-        self.acp_auth_in_flight = None;
-        self.acp_auth_open = false;
-        self.logout_confirm = None;
+        *self.accounts = Accounts::default();
         self.pending.clear();
         self.pending.push_back(Action::Subscribe);
     }

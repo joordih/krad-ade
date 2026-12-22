@@ -246,7 +246,7 @@ fn auth_dot(listing: Option<&AcpAuthListing>) -> u32 {
 
 fn acp_agent_row(m: &Model, agent: &AcpAgent) -> El {
     let id = agent.id;
-    let listing = m.acp_auth.get(&id);
+    let listing = m.accounts.listed.get(&id);
     let detail = auth_detail(listing);
     let name = agent.display_name();
     let group = format!("acp-{}", id.as_str());
@@ -258,7 +258,7 @@ fn acp_agent_row(m: &Model, agent: &AcpAgent) -> El {
     if !detail.is_empty() {
         title = title.child(label(&detail, 13., MUTED).wrap());
     }
-    if m.logout_confirm == Some(id) {
+    if m.accounts.confirming == Some(id) {
         title = title.child(label(LOGOUT_WARNING, 13., WARNING).wrap());
     }
     let mut row_el = strip(14.)
@@ -267,7 +267,7 @@ fn acp_agent_row(m: &Model, agent: &AcpAgent) -> El {
         .key(&group)
         .child(strip(6.).child(dot(auth_dot(listing))))
         .child(title);
-    if m.logout_confirm == Some(id) {
+    if m.accounts.confirming == Some(id) {
         row_el = row_el
             .child(
                 button("Sign out", true)
@@ -288,10 +288,10 @@ fn acp_agent_row(m: &Model, agent: &AcpAgent) -> El {
                     .role("button")
                     .focusable(true)
                     .on_press(|s: &mut State| {
-                        edit_settings(s, |model| model.logout_confirm = None);
+                        edit_settings(s, |model| model.accounts.confirming = None);
                     }),
             );
-    } else if m.logout_for(id) {
+    } else if m.accounts.can_sign_out(id) {
         row_el = row_el.child(
             button("Sign out", false)
                 .h(30.)
@@ -300,7 +300,7 @@ fn acp_agent_row(m: &Model, agent: &AcpAgent) -> El {
                 .role("button")
                 .focusable(true)
                 .on_press(move |s: &mut State| {
-                    edit_settings(s, |model| model.logout_confirm = Some(id));
+                    edit_settings(s, |model| model.accounts.confirming = Some(id));
                 }),
         );
     }

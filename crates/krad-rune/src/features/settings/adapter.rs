@@ -157,7 +157,7 @@ pub(crate) struct AuthAsk {
 }
 
 impl AuthAsk {
-    pub(crate) fn send(client: &InProcess, agent: AcpAgentId) -> Result<Self, Update> {
+    pub(crate) fn send(client: &InProcess, agent: AcpAgentId) -> Result<Self, AcpAuthListing> {
         let handle = client.handle();
         let command = Command::Chat(ChatCommand::AcpAuthStatus {
             spot: HarnessSpot::default(),
@@ -169,8 +169,7 @@ impl AuthAsk {
             Ok(Reply::Refused { message, .. }) => message,
             Err(_) => UNCONFIRMED.to_owned(),
         };
-        let failed = AcpAuthListing::Failed { error };
-        Err(Update::AcpAuthAnswered(agent, Some(failed)))
+        Err(AcpAuthListing::Failed { error })
     }
 
     pub(crate) fn poll(&mut self) -> Option<Update> {

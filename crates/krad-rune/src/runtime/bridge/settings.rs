@@ -30,7 +30,7 @@ impl Settings {
                     self.auth = Some(ask);
                     None
                 }
-                Err(refused) => Some(refused),
+                Err(refused) => Some(adapter::Update::AcpAuthAnswered(agent, Some(refused))),
             },
             Action::IntegrationStatus | Action::InstallIntegration => {
                 if self.integration.is_some() {
