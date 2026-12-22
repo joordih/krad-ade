@@ -40,11 +40,46 @@ pub struct AuthCapabilities {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElicitationFormCapabilities {}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElicitationUrlCapabilities {}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElicitationCapabilities {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<ElicitationFormCapabilities>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<ElicitationUrlCapabilities>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BooleanConfigOptionCapabilities {}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionConfigOptionsCapabilities {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boolean: Option<BooleanConfigOptionCapabilities>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientSessionCapabilities {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_options: Option<SessionConfigOptionsCapabilities>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClientCapabilities {
     pub fs: FileSystemCapabilities,
     pub terminal: bool,
     pub auth: AuthCapabilities,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<ClientSessionCapabilities>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elicitation: Option<ElicitationCapabilities>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +113,8 @@ pub struct SessionCapabilities {
     pub resume: bool,
     #[serde(deserialize_with = "offered")]
     pub fork: bool,
+    #[serde(deserialize_with = "offered")]
+    pub close: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -310,6 +347,12 @@ pub struct SetSessionModelRequest {
     pub model_id: ModelId,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseSessionRequest {
+    pub session_id: SessionId,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,14 +396,52 @@ mod tests {
 
     #[test]
     fn a_session_capability_is_offered_by_naming_it() {
-        let read = |offered| {
+        let read = |offered, pick: &dyn Fn(&SessionCapabilities) -> bool| {
             serde_json::from_value::<AgentCapabilities>(json!({"sessionCapabilities": offered}))
-                .map(|capabilities| capabilities.session_capabilities.resume)
+                .map(|capabilities| pick(&capabilities.session_capabilities))
                 .ok()
         };
-        assert_eq!(read(json!({"resume": {}, "close": {}})), Some(true));
-        assert_eq!(read(json!({"resume": null})), Some(false));
-        assert_eq!(read(json!({"list": {}})), Some(false));
+        let resumes = |capabilities: &SessionCapabilities| capabilities.resume;
+        let closes = |capabilities: &SessionCapabilities| capabilities.close;
+        assert_eq!(
+            read(json!({"resume": {}, "close": {}}), &resumes),
+            Some(true)
+        );
+        assert_eq!(
+            read(json!({"resume": {}, "close": {}}), &closes),
+            Some(true)
+        );
+        assert_eq!(read(json!({"resume": null}), &resumes), Some(false));
+        assert_eq!(read(json!({"close": null}), &closes), Some(false));
+        assert_eq!(read(json!({"list": {}}), &closes), Some(false));
+    }
+
+    #[test]
+    fn the_client_advertises_form_elicitation_and_boolean_config_options_without_url() {
+        let capabilities = ClientCapabilities {
+            terminal: true,
+            session: Some(ClientSessionCapabilities {
+                config_options: Some(SessionConfigOptionsCapabilities {
+                    boolean: Some(BooleanConfigOptionCapabilities {}),
+                }),
+            }),
+            elicitation: Some(ElicitationCapabilities {
+                form: Some(ElicitationFormCapabilities {}),
+                url: None,
+            }),
+            ..ClientCapabilities::default()
+        };
+        let value = serde_json::to_value(capabilities).ok();
+        assert_eq!(
+            value,
+            Some(json!({
+                "fs": {"readTextFile": false, "writeTextFile": false},
+                "terminal": true,
+                "auth": {"terminal": false},
+                "session": {"configOptions": {"boolean": {}}},
+                "elicitation": {"form": {}}
+            }))
+        );
     }
 
     #[test]

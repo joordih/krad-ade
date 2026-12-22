@@ -7,6 +7,7 @@ use krad_protocol::{AgentRef, ChatAskId, ChatContext, ChatState, EventKind, Queu
 use krad_store::AcpTranscript;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use super::acp::AcpChat;
@@ -14,7 +15,7 @@ use super::backend::{ChatLaunch, Choices};
 use super::brief::ChatBrief;
 use super::cloud::CloudChat;
 use super::mcp_prep::McpPrep;
-use super::ChatPlace;
+use super::{ChatPlace, Retired};
 use crate::launches::AgentRole;
 
 mod log;
@@ -79,6 +80,7 @@ pub(super) struct Chat {
     pub(super) choices: Choices,
     pub(super) session: LiveSession,
     pub(super) live: Option<LiveChat>,
+    retired: Arc<Retired>,
     pub(super) generation: u64,
     pub(super) opened: u64,
     pub(super) home: Option<PathBuf>,
@@ -115,7 +117,12 @@ pub(super) struct Chat {
 }
 
 impl Chat {
-    pub(super) fn new(id: AgentRef, start: super::ChatStart, place: ChatPlace) -> Self {
+    pub(super) fn new(
+        id: AgentRef,
+        start: super::ChatStart,
+        place: ChatPlace,
+        retired: Arc<Retired>,
+    ) -> Self {
         let resume = start.session.history().cloned();
         let prepared = start.prepared.map(|prepared| prepared.launch);
         Self {
@@ -140,6 +147,7 @@ impl Chat {
             started_as: None,
             session: start.session,
             live: None,
+            retired,
             generation: 0,
             opened: 0,
             home: None,
@@ -226,6 +234,12 @@ impl Chat {
 
     pub(super) fn live(&self) -> Option<&LiveChat> {
         self.live.as_ref().filter(|live| live.is_alive())
+    }
+
+    pub(super) fn retire_live(&mut self) {
+        if let Some(live) = self.live.take() {
+            self.retired.add(live);
+        }
     }
 
     pub(super) fn fold(&mut self, entry: &ChatEntry, outbox: &mut Vec<EventKind>) {
@@ -364,7 +378,7 @@ impl Chat {
         }
         self.fell_back = true;
         self.session = LiveSession::Start(new_session_id());
-        self.live = None;
+        self.retire_live();
         self.outstanding = 0;
         Some(self.last_batch.take().unwrap_or_default())
     }
@@ -377,7 +391,7 @@ impl Chat {
             return None;
         }
         cut.drops.take()?;
-        self.live = None;
+        self.retire_live();
         self.outstanding = 0;
         Some(self.last_batch.take().unwrap_or_default())
     }

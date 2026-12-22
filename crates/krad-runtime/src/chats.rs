@@ -22,7 +22,7 @@ mod summary;
 mod transcript_tail;
 mod workers;
 
-use krad_chat::LiveSession;
+use krad_chat::{LiveChat, LiveSession};
 use krad_domain::{
     AcpAuthMethodId, AgentPreset, AttentionKind, ChatMessage, CloudPlacement, CloudRunnerId,
     GitObjectId, Host, McpProjectTrust, ModelOffer, Prompt, RewindPoint, UsageReport,
@@ -32,6 +32,8 @@ use krad_protocol::{AgentRef, ChatCommand, ErrorCode, EventKind, Reply, UsageNew
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use crate::adapters::AcpAdapters;
 use crate::cloud_runs::CloudRuns;
@@ -132,8 +134,58 @@ pub(crate) enum ChatEffect {
     },
 }
 
+#[derive(Default)]
+pub(crate) struct Retired {
+    lives: Mutex<Vec<LiveChat>>,
+}
+
+impl Retired {
+    pub(super) fn add(&self, live: LiveChat) {
+        let Some(live) = live.retire() else {
+            return;
+        };
+        let mut lives = self.lives.lock().unwrap_or_else(PoisonError::into_inner);
+        lives.retain(LiveChat::is_alive);
+        lives.push(live);
+    }
+
+    fn take(&self) -> Vec<LiveChat> {
+        std::mem::take(&mut *self.lives.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+pub(crate) struct Shutdown {
+    deadline: Instant,
+    lives: Vec<LiveChat>,
+}
+
+impl Shutdown {
+    pub(crate) const fn new(deadline: Instant) -> Self {
+        Self {
+            deadline,
+            lives: Vec::new(),
+        }
+    }
+
+    pub(crate) fn retire(&mut self, live: LiveChat) {
+        if let Some(live) = live.retire() {
+            self.lives.push(live);
+        }
+    }
+
+    pub(crate) fn finish(self) {
+        for live in &self.lives {
+            live.wait_stopped(self.deadline);
+        }
+        for live in &self.lives {
+            live.kill();
+        }
+    }
+}
+
 pub(crate) struct Chats {
     open: HashMap<AgentRef, Chat>,
+    retired: Arc<Retired>,
     transcripts: Option<AcpTranscripts>,
     queue: ChatQueue,
     heard: Receiver<Heard>,
@@ -179,6 +231,7 @@ impl Chats {
         let (queue, heard) = ChatQueue::open(wake);
         Self {
             open: HashMap::new(),
+            retired: Arc::new(Retired::default()),
             transcripts: AcpTranscripts::spawn(),
             queue,
             heard,
@@ -221,7 +274,7 @@ impl Chats {
             tracing::warn!("a chat of an environment the runtime does not know was handed to it");
             return;
         };
-        let mut chat = Chat::new(id.clone(), start, place);
+        let mut chat = Chat::new(id.clone(), start, place, Arc::clone(&self.retired));
         chat.opened = self.next_generation();
         if chat.acp.is_some() {
             chat.transcript = acp_transcript_file(&id.environment, id.terminal)
@@ -253,14 +306,27 @@ impl Chats {
     }
 
     pub(crate) fn close(&mut self, id: &AgentRef, outbox: &mut Vec<EventKind>) {
-        let Some(chat) = self.open.remove(id) else {
+        let Some(mut chat) = self.open.remove(id) else {
             return;
         };
-        if let Some(live) = &chat.live {
-            live.stop();
-        }
+        chat.retire_live();
         self.ended.push(DigestSource::from(&chat));
         outbox.push(EventKind::ChatClosed { chat: id.clone() });
+    }
+
+    pub(crate) fn retire(&self, live: LiveChat) {
+        self.retired.add(live);
+    }
+
+    pub(crate) fn shutdown(&mut self, shutdown: &mut Shutdown) {
+        for chat in self.open.values_mut() {
+            if let Some(live) = chat.live.take() {
+                shutdown.retire(live);
+            }
+        }
+        for live in self.retired.take() {
+            shutdown.retire(live);
+        }
     }
 
     pub(crate) fn close_environment(&mut self, environment: &str, outbox: &mut Vec<EventKind>) {
@@ -291,7 +357,7 @@ impl Chats {
             ChatCommand::Unqueue { index, .. } => self.unqueue(&id, index),
             ChatCommand::SendNow { index, .. } => self.send_now(&id, index, work.outbox),
             ChatCommand::ShowEarlier { .. } => self.show_earlier(&id, work.jobs),
-            ChatCommand::Interrupt { .. } => self.interrupt(&id),
+            ChatCommand::Interrupt { .. } => self.interrupt(&id, work.outbox),
             ChatCommand::Rewind {
                 index,
                 prompt,

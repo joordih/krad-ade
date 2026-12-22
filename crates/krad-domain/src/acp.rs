@@ -11,7 +11,7 @@ mod settings;
 pub use adapter::{AdapterFound, AdapterStart, AdapterWork, ManagedAdapter};
 pub use buffers::OpenBuffers;
 pub use command_line::CommandLine;
-pub use controls::{AcpEffort, AcpOptionRole};
+pub use controls::{AcpEffort, AcpOptionRole, SWITCH_OFF, SWITCH_ON};
 pub use id::{AcpAgentId, AcpAgentIdError, MAX_ACP_AGENT_ID_LEN};
 pub use offers::{
     AcpAuthMethod, AcpAuthMethodId, AcpConfigCategory, AcpConfigChoice, AcpConfigOption,

@@ -1,13 +1,16 @@
 mod client_side;
+mod text;
 
 use krad_domain::{
     line_diff, AgentTool, ChatEvent, Checklist, ChecklistItem, ChecklistStatus, FileEdit,
-    ReportedUsage, ToolCall, ToolKind as ShownKind, ToolUseId, UsageReport,
+    ReportedUsage, ToolCall, ToolKind as ShownKind, ToolOutput, ToolUseId, UsageReport,
 };
 use serde_json::Value;
 use std::collections::HashMap;
 use std::mem;
 
+use self::text::{content_text, message_text};
+use super::output::shown_text_output;
 use crate::acp::content::ContentBlock;
 use crate::acp::ids::{TerminalId, ToolCallId};
 use crate::acp::paths::AgentPaths;
@@ -36,6 +39,8 @@ struct ToolState {
     edits: Vec<FileEdit>,
     shown: bool,
     terminals: Vec<TerminalId>,
+    output: Option<ToolOutput>,
+    emitted_output: Option<ToolOutput>,
 }
 
 impl ToolState {
@@ -156,8 +161,8 @@ impl Translator {
         let mut events = self.thought_ended();
         match update {
             SessionUpdate::AgentMessageChunk(chunk) => {
-                if let ContentBlock::Text(text) = chunk.content {
-                    events.push(LiveEvent::Chat(ChatEvent::TextDelta(text.text)));
+                if let Some(text) = message_text(&chunk.content) {
+                    events.push(LiveEvent::Chat(ChatEvent::TextDelta(text)));
                 }
             }
             SessionUpdate::ToolCall(call) => events.extend(self.called(call)),
@@ -200,7 +205,7 @@ impl Translator {
             .filter(|(_, state)| !state.shown)
             .map(|(id, _)| id.clone())
             .collect();
-        events.extend(unshown.iter().filter_map(|id| self.shown(id)));
+        events.extend(unshown.iter().flat_map(|id| self.shown(id)));
         self.tools.clear();
         events
     }
@@ -224,6 +229,7 @@ impl Translator {
             || input_summary(&call.title, call.raw_input.as_ref()),
             |location| self.paths.shown(&location.path),
         );
+        let id = call.tool_call_id;
         let state = ToolState {
             title: call.title,
             kind: call.kind,
@@ -232,83 +238,123 @@ impl Translator {
             edits: diff_edits(&call.content, &self.paths),
             shown: false,
             terminals: Vec::new(),
+            output: None,
+            emitted_output: None,
         };
-        let worth_showing = state.worth_showing();
-        self.tools.insert(call.tool_call_id.clone(), state);
-        self.watch_terminals(&call.tool_call_id, &call.content);
+        self.tools.insert(id.clone(), state);
+        self.watch_terminals(&id, &call.content);
+        if let Some(state) = self.tools.get_mut(&id) {
+            if state.terminals.is_empty() {
+                state.output = content_text(&call.content).map(shown_text_output);
+            }
+        }
+        let worth_showing = self.tools.get(&id).is_some_and(ToolState::worth_showing);
         if !worth_showing {
             return Vec::new();
         }
-        self.shown(&call.tool_call_id).into_iter().collect()
+        self.shown(&id)
     }
 
     fn updated(&mut self, update: &ToolCallUpdate) -> Vec<LiveEvent> {
         let id = &update.tool_call_id;
         let before = self.tools.get(id).map(|state| tool_call(id, state));
-        let state = self.merged(update);
-        let (shown, worth_showing) = (state.shown, state.worth_showing());
-        let after = tool_call(id, state);
+        let (shown, worth_showing, after) = {
+            let state = self.merged(update);
+            (state.shown, state.worth_showing(), tool_call(id, state))
+        };
         let Some(before) = before.filter(|_| shown) else {
             if !worth_showing {
                 return Vec::new();
             }
-            return self.shown(id).into_iter().collect();
+            return self.shown(id);
         };
-        if before == after {
-            return Vec::new();
-        }
-        let tool = ToolUseId::from(id.0.as_str());
-        match changed_edits(&before, &after) {
-            Some(edits) => edits
-                .into_iter()
-                .map(|edit| {
+        let mut events = Vec::new();
+        if before != after {
+            let tool = ToolUseId::from(id.0.as_str());
+            match changed_edits(&before, &after) {
+                Some(edits) => events.extend(edits.into_iter().map(|edit| {
                     LiveEvent::Chat(ChatEvent::Edited {
                         tool: tool.clone(),
                         edit,
                     })
-                })
-                .collect(),
-            None => vec![LiveEvent::Chat(ChatEvent::ToolUpdated(after))],
+                })),
+                None => events.push(LiveEvent::Chat(ChatEvent::ToolUpdated(after))),
+            }
         }
+        events.extend(self.output_event(id));
+        events
     }
 
     fn merged(&mut self, update: &ToolCallUpdate) -> &ToolState {
         let paths = &self.paths;
-        let state = self.tools.entry(update.tool_call_id.clone()).or_default();
-        if let Some(title) = &update.title {
-            state.title.clone_from(title);
-        }
-        if let Some(kind) = update.kind {
-            state.kind = kind;
-        }
-        if let Some(status) = update.status {
-            state.status = status;
-        }
-        if let Some(location) = update
-            .locations
-            .as_ref()
-            .and_then(|locations| locations.first())
         {
-            state.summary = paths.shown(&location.path);
-        } else if state.summary.is_empty() {
-            state.summary = input_summary(&state.title, update.raw_input.as_ref());
-        }
-        if let Some(content) = &update.content {
-            let edits = diff_edits(content, paths);
-            if !edits.is_empty() {
-                state.edits = edits;
+            let state = self.tools.entry(update.tool_call_id.clone()).or_default();
+            if let Some(title) = &update.title {
+                state.title.clone_from(title);
+            }
+            if let Some(kind) = update.kind {
+                state.kind = kind;
+            }
+            if let Some(status) = update.status {
+                state.status = status;
+            }
+            if let Some(location) = update
+                .locations
+                .as_ref()
+                .and_then(|locations| locations.first())
+            {
+                state.summary = paths.shown(&location.path);
+            } else if state.summary.is_empty() {
+                state.summary = input_summary(&state.title, update.raw_input.as_ref());
+            }
+            if let Some(content) = &update.content {
+                let edits = diff_edits(content, paths);
+                if !edits.is_empty() {
+                    state.edits = edits;
+                }
             }
         }
         if let Some(content) = &update.content {
             self.watch_terminals(&update.tool_call_id, content);
+            if let Some(state) = self.tools.get_mut(&update.tool_call_id) {
+                state.output = if state.terminals.is_empty() {
+                    content_text(content).map(shown_text_output)
+                } else {
+                    None
+                };
+            }
         }
         self.tools.entry(update.tool_call_id.clone()).or_default()
     }
 
-    fn shown(&mut self, id: &ToolCallId) -> Option<LiveEvent> {
-        let state = self.tools.get_mut(id)?;
+    fn shown(&mut self, id: &ToolCallId) -> Vec<LiveEvent> {
+        let Some(state) = self.tools.get_mut(id) else {
+            return Vec::new();
+        };
         state.shown = true;
-        Some(LiveEvent::Chat(ChatEvent::Tool(tool_call(id, state))))
+        let call = tool_call(id, state);
+        let mut events = vec![LiveEvent::Chat(ChatEvent::Tool(call))];
+        events.extend(self.output_event(id));
+        events
+    }
+
+    fn output_event(&mut self, id: &ToolCallId) -> Option<LiveEvent> {
+        let state = self.tools.get_mut(id)?;
+        if !state.shown || !state.terminals.is_empty() {
+            return None;
+        }
+        if state.output.is_none() && state.emitted_output.is_none() {
+            return None;
+        }
+        let output = state.output.clone().unwrap_or_default();
+        if state.emitted_output.as_ref() == Some(&output) {
+            return None;
+        }
+        state.emitted_output = Some(output.clone());
+        Some(LiveEvent::Chat(ChatEvent::ToolOutput {
+            tool: ToolUseId::from(id.0.as_str()),
+            output,
+        }))
     }
 }
 

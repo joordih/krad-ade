@@ -111,7 +111,7 @@ pub(super) fn reattaches(
         return None;
     }
     tracing::info!("attaching to the cloud chat again from the journal's start");
-    chat.live = None;
+    chat.retire_live();
     chat.outstanding = 0;
     chat.working = false;
     let batch = chat.last_batch.take().unwrap_or_default();

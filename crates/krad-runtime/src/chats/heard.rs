@@ -192,7 +192,7 @@ fn rewound(
         }
         Ok(Rewound::Restart(session)) => {
             chat.session = session;
-            chat.live = None;
+            chat.retire_live();
         }
         Ok(Rewound::InPlace) => {}
     }

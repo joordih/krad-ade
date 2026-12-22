@@ -57,11 +57,18 @@ impl Chats {
         Reply::Accepted
     }
 
-    pub(super) fn interrupt(&self, id: &AgentRef) -> Reply {
-        let Some(live) = self.open.get(id).and_then(|chat| chat.live()) else {
+    pub(super) fn interrupt(&mut self, id: &AgentRef, outbox: &mut Vec<EventKind>) -> Reply {
+        let Some(chat) = self.open.get_mut(id) else {
+            return refused(ErrorCode::NotFound, UNKNOWN_CHAT);
+        };
+        let acp = chat.harness.acp_agent().is_some();
+        let Some(live) = chat.live() else {
             return refused(ErrorCode::NotFound, NOT_RUNNING);
         };
         live.interrupt();
+        if acp {
+            chat.cancel_asks(outbox);
+        }
         Reply::Accepted
     }
 

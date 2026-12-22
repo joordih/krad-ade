@@ -18,6 +18,7 @@ use super::rpc::{ErrorCode, RpcError};
 use files::HostFiles;
 
 const RELATIVE_PATH_TEXT: &str = "Paths must be absolute";
+const UNSUPPORTED_ELICITATION_TEXT: &str = "Elicitation is handled by the chat";
 
 pub type PermissionAsked = (
     RequestPermissionRequest,
@@ -81,6 +82,12 @@ impl ClientSide {
                 thread::spawn(move || answer(responder, terminals.release(&asked.terminal_id)));
             }
             AgentRequest::RequestPermission(asked, responder) => return Some((asked, responder)),
+            AgentRequest::Elicitation(_, responder) => {
+                responder.fail(&RpcError::new(
+                    ErrorCode::INVALID_PARAMS,
+                    UNSUPPORTED_ELICITATION_TEXT,
+                ));
+            }
         }
         None
     }

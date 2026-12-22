@@ -1,7 +1,10 @@
 mod client_side;
+mod closing;
+mod elicitation;
 mod fake;
 mod live;
 mod models;
+mod options;
 mod planning;
 mod rewinding;
 mod steering;
@@ -48,7 +51,13 @@ fn a_new_chat_advertises_the_client_side_and_reports_what_the_agent_offers() {
     let initialize = started.agent.initialized(&json!({}), &json!([]));
     assert_eq!(
         initialize["params"]["clientCapabilities"],
-        json!({"fs": {"readTextFile": true, "writeTextFile": true}, "terminal": true, "auth": {"terminal": true}})
+        json!({
+            "fs": {"readTextFile": true, "writeTextFile": true},
+            "terminal": true,
+            "auth": {"terminal": true},
+            "session": {"configOptions": {"boolean": {}}},
+            "elicitation": {"form": {}}
+        })
     );
     let new = started.agent.expect("session/new");
     assert_eq!(new["params"], json!({"cwd": CWD, "mcpServers": []}));

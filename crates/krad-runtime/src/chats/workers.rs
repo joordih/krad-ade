@@ -112,8 +112,8 @@ impl Chats {
         reply
     }
 
-    pub(crate) fn stop_turn(&mut self, id: &AgentRef) {
-        drop(self.interrupt(id));
+    pub(crate) fn stop_turn(&mut self, id: &AgentRef, outbox: &mut Vec<EventKind>) {
+        drop(self.interrupt(id, outbox));
     }
 
     pub(crate) fn resumes(&self) -> impl Iterator<Item = (&AgentRef, &ResumeId, bool)> {

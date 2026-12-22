@@ -3,6 +3,8 @@ use std::marker::PhantomData;
 use std::sync::mpsc::SyncSender;
 use tracing::debug;
 
+use super::Outgoing;
+use crate::acp::elicitation::{CreateElicitationRequest, CreateElicitationResponse};
 use crate::acp::files::{ReadTextFileRequest, ReadTextFileResponse, WriteTextFileRequest};
 use crate::acp::permission::{RequestPermissionRequest, RequestPermissionResponse};
 use crate::acp::rpc::{
@@ -29,16 +31,20 @@ pub enum AgentRequest {
     WaitForTerminalExit(TerminalRequest, Responder<TerminalExitStatus>),
     KillTerminal(TerminalRequest, Responder<EmptyResponse>),
     ReleaseTerminal(TerminalRequest, Responder<EmptyResponse>),
+    Elicitation(
+        CreateElicitationRequest,
+        Responder<CreateElicitationResponse>,
+    ),
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct ReplyTo {
     id: RequestId,
-    outbox: SyncSender<String>,
+    outbox: SyncSender<Outgoing>,
 }
 
 impl ReplyTo {
-    pub(super) const fn new(id: RequestId, outbox: SyncSender<String>) -> Self {
+    pub(super) const fn new(id: RequestId, outbox: SyncSender<Outgoing>) -> Self {
         Self { id, outbox }
     }
 
@@ -58,7 +64,7 @@ impl ReplyTo {
     }
 
     fn send(&self, line: String) {
-        if self.outbox.send(line).is_err() {
+        if self.outbox.send(Outgoing::Line(line)).is_err() {
             debug!(id = ?self.id, "the ACP agent is gone before an answer");
         }
     }

@@ -19,7 +19,7 @@ use crate::file_asks::Uploads;
 use crate::folder_watch::FolderWatches;
 use crate::gateway::Gateway;
 use crate::git::Git;
-use crate::handle::RuntimeHandle;
+use crate::handle::{RuntimeHandle, StopGuard};
 use crate::harness_health::Health;
 use crate::hosts::Hosts;
 use crate::input::Input;
@@ -101,11 +101,14 @@ impl Runtime {
         let secrets = owned.secrets.clone();
         let shared_access = access.clone();
         let runtime_inbox = inbox.clone();
+        let handle_stopped = Arc::clone(&stopped);
+        let guard_stopped = Arc::clone(&handle_stopped);
         let own_runner = setup.own_runner;
         thread::Builder::new()
             .name(THREAD_NAME.to_owned())
             .spawn(move || {
                 let mut runtime = Self::idle(shared_access, owned, &runtime_inbox, stopped);
+                let _stop_guard = StopGuard::new(guard_stopped);
                 runtime.adopt_own_runner(own_runner);
                 runtime.owe_reports_of_earlier_runs();
                 super::batches::RuntimeLoop::new(runtime).run(&input);
@@ -115,6 +118,7 @@ impl Runtime {
             inbox,
             access,
             (links, opencode, views, secrets),
+            handle_stopped,
         ))
     }
 

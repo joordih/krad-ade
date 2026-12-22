@@ -3,6 +3,7 @@ mod client_side;
 mod config;
 mod connection;
 mod content;
+mod elicitation;
 mod files;
 mod ids;
 mod lenient;
@@ -22,13 +23,21 @@ pub(crate) use chat::spawn_acp;
 pub use chat::{acp_agent_env, AcpConfig, AcpWanted, MissingSecret, Variables};
 pub use client_side::{ClientSide, FileWritten, HostTerminals, OpenBuffers, PermissionAsked};
 pub use config::{
-    ConfigKind, ConfigSelectEntry, ConfigSelectGroup, ConfigSelectOption, SessionConfigOption,
-    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
+    BooleanConfigType, ConfigSelectEntry, ConfigSelectGroup, ConfigSelectOption,
+    SessionConfigBoolean, SessionConfigOption, SessionConfigSelect, SetSessionConfigOptionRequest,
+    SetSessionConfigOptionResponse, SetSessionConfigValue,
 };
 pub use connection::{AcpClient, AcpConnection, AcpError, AgentRequest, Pending, Responder};
 pub use content::{
     AudioContent, BlobResourceContents, ContentBlock, EmbeddedResource, EmbeddedResourceResource,
     ImageContent, ResourceLink, TextContent, TextResourceContents,
+};
+pub use elicitation::{
+    ArrayProperty, BooleanProperty, CreateElicitationRequest, CreateElicitationResponse,
+    ElicitationContentValue, ElicitationMode, ElicitationProperties, ElicitationProperty,
+    ElicitationRequestScope, ElicitationSchema, ElicitationSchemaType, ElicitationScope,
+    ElicitationSessionScope, EnumOption, IntegerProperty, MultiSelectItems, NumberProperty,
+    StringProperty,
 };
 pub use files::{ReadTextFileRequest, ReadTextFileResponse, WriteTextFileRequest};
 pub use ids::{
@@ -46,12 +55,14 @@ pub use prompt::{CancelNotification, PromptRequest, PromptResponse, StopReason};
 pub use rpc::{EmptyResponse, ErrorCode, RequestId, RpcError};
 pub use setup::{
     AgentAuthMethod, AgentCapabilities, AuthCapabilities, AuthMethod, AuthenticateRequest,
-    ClientCapabilities, EnvVariable, FileSystemCapabilities, HttpHeader, Implementation,
+    BooleanConfigOptionCapabilities, ClientCapabilities, ClientSessionCapabilities,
+    CloseSessionRequest, ElicitationCapabilities, ElicitationFormCapabilities,
+    ElicitationUrlCapabilities, EnvVariable, FileSystemCapabilities, HttpHeader, Implementation,
     InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse,
     McpCapabilities, McpServer, ModelInfo, NewSessionRequest, NewSessionResponse,
-    PromptCapabilities, ProtocolVersion, RemoteMcpServer, SessionMode, SessionModeState,
-    SessionModelState, SetSessionModeRequest, SetSessionModelRequest, StdioMcpServer,
-    TerminalAuthMethod,
+    PromptCapabilities, ProtocolVersion, RemoteMcpServer, SessionCapabilities,
+    SessionConfigOptionsCapabilities, SessionMode, SessionModeState, SessionModelState,
+    SetSessionModeRequest, SetSessionModelRequest, StdioMcpServer, TerminalAuthMethod,
 };
 pub use terminals::{
     CreateTerminalRequest, CreateTerminalResponse, TerminalExitStatus, TerminalOutputResponse,

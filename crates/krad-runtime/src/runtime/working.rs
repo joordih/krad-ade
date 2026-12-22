@@ -547,7 +547,8 @@ impl Runtime {
             );
         }
         for terminal in &plan.cancel {
-            self.chats.stop_turn(&agent(environment, *terminal));
+            self.chats
+                .stop_turn(&agent(environment, *terminal), &mut self.outbox);
         }
         for terminal in &plan.terminals {
             self.report_collected(&agent(environment, *terminal));

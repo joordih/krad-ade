@@ -5,9 +5,10 @@ mod router;
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant};
 use thiserror::Error;
 use tracing::debug;
 
@@ -19,9 +20,9 @@ use super::methods;
 use super::prompt::{CancelNotification, PromptRequest, PromptResponse};
 use super::rpc::{EmptyResponse, OutgoingNotification, OutgoingRequest, RpcError};
 use super::setup::{
-    AuthenticateRequest, ForkSessionRequest, InitializeRequest, InitializeResponse,
-    LoadSessionRequest, LoadSessionResponse, NewSessionRequest, NewSessionResponse,
-    SetSessionModeRequest, SetSessionModelRequest,
+    AuthenticateRequest, CloseSessionRequest, ForkSessionRequest, InitializeRequest,
+    InitializeResponse, LoadSessionRequest, LoadSessionResponse, NewSessionRequest,
+    NewSessionResponse, SetSessionModeRequest, SetSessionModelRequest,
 };
 use super::update::SessionNotification;
 use crate::cloud::HarnessLines;
@@ -30,6 +31,12 @@ use pending::Waiters;
 use router::Router;
 
 const OUTBOX_CAPACITY: usize = 64;
+const FLUSH_POLL: Duration = Duration::from_millis(5);
+
+pub(super) enum Outgoing {
+    Line(String),
+    Flush(SyncSender<()>),
+}
 
 #[derive(Debug, Error)]
 pub enum AcpError {
@@ -50,7 +57,7 @@ pub trait AcpClient: Send + 'static {
 }
 
 pub struct AcpConnection {
-    outbox: SyncSender<String>,
+    outbox: SyncSender<Outgoing>,
     waiters: Arc<Mutex<Waiters>>,
     next_id: AtomicU64,
 }
@@ -72,7 +79,7 @@ impl AcpConnection {
         W: Write + Send + 'static,
         C: AcpClient,
     {
-        let (outbox, lines) = sync_channel::<String>(OUTBOX_CAPACITY);
+        let (outbox, lines) = sync_channel::<Outgoing>(OUTBOX_CAPACITY);
         let waiters = Arc::new(Mutex::new(Waiters::default()));
         thread::spawn(move || write_lines(output, &lines));
         let router = Router::new(Arc::clone(&waiters), outbox.clone(), client);
@@ -127,12 +134,45 @@ impl AcpConnection {
         self.call(methods::SESSION_SET_CONFIG_OPTION, request)
     }
 
+    pub fn close_session(&self, request: &CloseSessionRequest) -> Pending<EmptyResponse> {
+        self.call(methods::SESSION_CLOSE, request)
+    }
+
+    pub(crate) fn flush(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let (done, flushed) = sync_channel(1);
+        let mut marker = Outgoing::Flush(done);
+        loop {
+            match self.outbox.try_send(marker) {
+                Ok(()) => break,
+                Err(TrySendError::Disconnected(_)) => return false,
+                Err(TrySendError::Full(returned)) => {
+                    marker = returned;
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return false;
+                    }
+                    thread::sleep(left.min(FLUSH_POLL));
+                }
+            }
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        flushed.recv_timeout(left).is_ok()
+    }
+
+    pub(crate) fn is_gone(&self) -> bool {
+        self.waiters
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_closed()
+    }
+
     pub fn cancel(&self, notification: &CancelNotification) {
         let line = json_line(&OutgoingNotification::new(
             methods::SESSION_CANCEL,
             notification,
         ));
-        if self.outbox.send(line).is_err() {
+        if self.outbox.send(Outgoing::Line(line)).is_err() {
             debug!("the ACP agent is gone before a cancel");
         }
     }
@@ -151,7 +191,7 @@ impl AcpConnection {
             return pending;
         }
         let line = json_line(&OutgoingRequest::new(id, method, params));
-        if self.outbox.send(line).is_err() {
+        if self.outbox.send(Outgoing::Line(line)).is_err() {
             debug!(method, "the ACP agent stopped reading before a request");
             self.waiters
                 .lock()
@@ -162,14 +202,26 @@ impl AcpConnection {
     }
 }
 
-fn write_lines(mut output: impl Write, lines: &Receiver<String>) {
-    while let Ok(line) = lines.recv() {
-        if let Err(error) = output
-            .write_all(line.as_bytes())
-            .and_then(|()| output.flush())
-        {
-            debug!(%error, "the ACP agent stopped reading");
-            break;
+fn write_lines(mut output: impl Write, lines: &Receiver<Outgoing>) {
+    while let Ok(outgoing) = lines.recv() {
+        match outgoing {
+            Outgoing::Line(line) => {
+                if let Err(error) = output
+                    .write_all(line.as_bytes())
+                    .and_then(|()| output.flush())
+                {
+                    debug!(%error, "the ACP agent stopped reading");
+                    break;
+                }
+            }
+            Outgoing::Flush(done) => {
+                if output.flush().is_err() {
+                    break;
+                }
+                if done.send(()).is_err() {
+                    debug!("a flushed ACP chat stopped waiting for its writer");
+                }
+            }
         }
     }
 }

@@ -48,7 +48,7 @@ impl OpenBuffers for FakeBuffers {
 
 pub(super) struct FakeAgent {
     lines: Receiver<Value>,
-    out: PipeWriter,
+    out: Option<PipeWriter>,
 }
 
 impl FakeAgent {
@@ -69,12 +69,18 @@ impl FakeAgent {
     }
 
     fn write(&mut self, line: &Value) {
+        let Some(out) = self.out.as_mut() else {
+            return;
+        };
         let mut text = line.to_string();
         text.push('\n');
-        self.out
-            .write_all(text.as_bytes())
-            .and_then(|()| self.out.flush())
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
             .unwrap_or_else(|error| unreachable!("the client stopped reading: {error}"));
+    }
+
+    pub(super) fn hang_up(&mut self) {
+        self.out = None;
     }
 
     pub(super) fn reply(&mut self, request: &Value, result: &Value) {
@@ -139,7 +145,7 @@ impl Started {
 
     pub(super) fn ended(&self) -> bool {
         for _ in 0..50 {
-            if !self.chat.running.load(Ordering::SeqCst) {
+            if !self.chat.flags.running.load(Ordering::SeqCst) {
                 return true;
             }
             thread::sleep(QUIET / 10);
@@ -175,7 +181,52 @@ pub(super) fn start_instructed(session: &LiveSession, instructions: &str) -> Sta
     )
 }
 
+pub(super) fn start_cloud(session: &LiveSession) -> Started {
+    let pairing = krad_domain::Pairing {
+        install: "0123456789abcdef"
+            .parse()
+            .unwrap_or_else(|error| unreachable!("a valid install id: {error}")),
+        token: "00112233445566778899aabbccddeeff"
+            .parse()
+            .unwrap_or_else(|error| unreachable!("a valid pairing token: {error}")),
+    };
+    let process = "chat-test"
+        .parse()
+        .unwrap_or_else(|error| unreachable!("a valid cloud process id: {error}"));
+    let run = crate::cloud::CloudRun::new(
+        HostLink::Local,
+        PathBuf::from("krad"),
+        pairing,
+        "fake-agent".to_owned(),
+        process,
+        krad_domain::JournalOffset::default(),
+    );
+    start_with_runner(
+        Runner::Cloud(run),
+        session,
+        None,
+        AcpWanted::default(),
+        None,
+    )
+}
+
 fn start_with(
+    session: &LiveSession,
+    model: Option<AcpModelId>,
+    wanted: AcpWanted,
+    instructions: Option<String>,
+) -> Started {
+    start_with_runner(
+        Runner::Native(PathBuf::from("fake-agent")),
+        session,
+        model,
+        wanted,
+        instructions,
+    )
+}
+
+fn start_with_runner(
+    runner: Runner,
     session: &LiveSession,
     model: Option<AcpModelId>,
     wanted: AcpWanted,
@@ -196,7 +247,7 @@ fn start_with(
     });
     let (sender, events) = channel();
     let launch = Launch {
-        runner: Runner::Native(PathBuf::from("fake-agent")),
+        runner,
         paths: crate::acp::paths::AgentPaths::on_host(PathBuf::from(CWD)),
         agent: "Fake (ACP)".to_owned(),
         mcp: Vec::new(),
@@ -223,7 +274,7 @@ fn start_with(
         events,
         agent: FakeAgent {
             lines,
-            out: agent_out,
+            out: Some(agent_out),
         },
         buffers,
     }

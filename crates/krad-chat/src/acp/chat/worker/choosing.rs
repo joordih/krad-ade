@@ -1,4 +1,7 @@
-use krad_domain::{AcpAuthMethodId, AcpConfigValue, AcpEffort, AcpModeId, AcpModelId, ChatEvent};
+use krad_domain::{
+    AcpAuthMethodId, AcpConfigValue, AcpEffort, AcpModeId, AcpModelId, ChatEvent, SWITCH_OFF,
+    SWITCH_ON,
+};
 use tracing::{debug, info};
 
 use super::{AcpWanted, Flow, Worker, SIGN_IN_FAILED_TEXT, SIGN_IN_TIMEOUT};
@@ -26,6 +29,14 @@ use crate::acp::connection::AcpError;
 use crate::acp::ids::{ConfigOptionId, SessionId};
 use crate::acp::setup::{AuthenticateRequest, SetSessionModeRequest, SetSessionModelRequest};
 use crate::control::{AcpEvent, LiveEvent};
+
+fn switch_on(value: &AcpConfigValue) -> Option<bool> {
+    match value.0.as_str() {
+        SWITCH_ON => Some(true),
+        SWITCH_OFF => Some(false),
+        _ => None,
+    }
+}
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn choose_wanted(&mut self) -> usize {
@@ -96,7 +107,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                     Answered::ModeSet(mode, set)
                 });
             }
-            Setter::Config(config_id) => self.configure(session, config_id, mode.0),
+            Setter::Config(config_id) => self.configure_select(session, config_id, mode.0),
         }
         true
     }
@@ -132,7 +143,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                     Answered::ModelSet(model, set)
                 });
             }
-            Setter::Config(config_id) => self.configure(session, config_id, model.0),
+            Setter::Config(config_id) => self.configure_select(session, config_id, model.0),
         }
         info!("asked the ACP agent for the chosen model");
         true
@@ -159,18 +170,32 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             debug!("the ACP agent already runs that choice");
             return false;
         }
-        self.configure(session, option, value.0);
+        if self.choices.is_boolean(&option) {
+            let Some(on) = switch_on(&value) else {
+                debug!("the ACP agent asked for an invalid boolean value");
+                return false;
+            };
+            self.configure_boolean(session, option, on);
+        } else {
+            self.configure_select(session, option, value.0);
+        }
         true
     }
 
-    fn configure(&self, session: SessionId, config_id: ConfigOptionId, value: String) {
-        let pending = self
-            .connection
-            .set_config_option(&SetSessionConfigOptionRequest {
-                session_id: session,
-                config_id,
-                value,
-            });
+    fn configure_select(&self, session: SessionId, config_id: ConfigOptionId, value: String) {
+        self.configure(&SetSessionConfigOptionRequest::select(
+            session, config_id, value,
+        ));
+    }
+
+    fn configure_boolean(&self, session: SessionId, config_id: ConfigOptionId, value: bool) {
+        self.configure(&SetSessionConfigOptionRequest::boolean(
+            session, config_id, value,
+        ));
+    }
+
+    fn configure(&self, request: &SetSessionConfigOptionRequest) {
+        let pending = self.connection.set_config_option(request);
         settle_later(pending, &self.inbound, Answered::Configured);
     }
 

@@ -38,6 +38,10 @@ impl Waiters {
         self.closed = true;
         self.waiting.clear();
     }
+
+    pub(super) const fn is_closed(&self) -> bool {
+        self.closed
+    }
 }
 
 #[must_use]

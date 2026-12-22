@@ -294,9 +294,7 @@ pub(super) fn ensure_live(
         if !changed_role(chat, role) {
             return true;
         }
-        if let Some(live) = chat.live.take() {
-            live.stop();
-        }
+        chat.retire_live();
     }
     if super::history::waits_for_host(chat, &work.facts) {
         return false;

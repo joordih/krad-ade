@@ -1,6 +1,7 @@
 mod asks;
 mod choices;
 mod opening;
+mod output;
 mod process;
 mod prompt;
 mod servers;
@@ -17,12 +18,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
+use std::time::{Duration, Instant};
 use thiserror::Error;
 use tracing::debug;
 
 use crate::acp::client_side::{ClientSide, FileWritten, OpenBuffers};
 use crate::acp::config::SetSessionConfigOptionResponse;
 use crate::acp::connection::{AcpClient, AcpConnection, AcpError, AgentRequest, Pending};
+use crate::acp::elicitation::{CreateElicitationResponse, ElicitationScope};
 use crate::acp::paths::AgentPaths;
 use crate::acp::prompt::PromptResponse;
 use crate::acp::rpc::EmptyResponse;
@@ -76,15 +79,36 @@ enum Inbound {
     Stop,
 }
 
-struct Forward(Sender<Inbound>);
+#[derive(Debug)]
+struct Flags {
+    running: AtomicBool,
+    session_opened: AtomicBool,
+}
+
+impl Flags {
+    fn new() -> Self {
+        Self {
+            running: AtomicBool::new(true),
+            session_opened: AtomicBool::new(false),
+        }
+    }
+}
+
+struct Forward {
+    inbound: Sender<Inbound>,
+    flags: Arc<Flags>,
+}
 
 impl Forward {
     fn send(&self, inbound: Inbound) {
-        if self.0.send(inbound).is_err() {
+        if self.inbound.send(inbound).is_err() {
             debug!("the ACP chat ended before a message from its agent");
         }
     }
 }
+
+const STOP_FALLBACK_WAIT: Duration = Duration::from_secs(2);
+const STOP_POLL: Duration = Duration::from_millis(20);
 
 impl AcpClient for Forward {
     fn session_update(&mut self, notification: SessionNotification) {
@@ -92,7 +116,22 @@ impl AcpClient for Forward {
     }
 
     fn request(&mut self, request: AgentRequest) {
-        self.send(Inbound::Asked(request));
+        match request {
+            AgentRequest::Elicitation(asked, responder) => match &asked.scope {
+                ElicitationScope::Request(_) => {
+                    responder.reply(&CreateElicitationResponse::Cancel);
+                }
+                ElicitationScope::Session(_)
+                    if !self.flags.session_opened.load(Ordering::Acquire) =>
+                {
+                    responder.reply(&CreateElicitationResponse::Cancel);
+                }
+                ElicitationScope::Session(_) => {
+                    self.send(Inbound::Asked(AgentRequest::Elicitation(asked, responder)));
+                }
+            },
+            request => self.send(Inbound::Asked(request)),
+        }
     }
 
     fn closed(&mut self) {
@@ -153,7 +192,8 @@ fn forward_written(files: &Receiver<FileWritten>, inbound: &Sender<Inbound>) {
 
 pub(crate) struct AcpChat {
     orders: Sender<Inbound>,
-    running: Arc<AtomicBool>,
+    flags: Arc<Flags>,
+    stopped: AtomicBool,
     process: Arc<AgentProcess>,
 }
 
@@ -165,13 +205,50 @@ impl LiveHarness for AcpChat {
     }
 
     fn is_alive(&self) -> bool {
-        self.running.load(Ordering::SeqCst)
+        self.flags.running.load(Ordering::SeqCst)
     }
 
     fn stop(&self) {
-        self.process.stop();
+        if self.stopped.swap(true, Ordering::SeqCst) {
+            return;
+        }
         if self.orders.send(Inbound::Stop).is_err() {
             debug!("the ACP chat had already ended");
+            return;
+        }
+        let process = Arc::clone(&self.process);
+        let flags = Arc::clone(&self.flags);
+        thread::spawn(move || {
+            let deadline = Instant::now() + STOP_FALLBACK_WAIT;
+            while flags.running.load(Ordering::SeqCst) && Instant::now() < deadline {
+                thread::sleep(STOP_POLL);
+            }
+            if flags.running.load(Ordering::SeqCst) {
+                process.stop();
+            }
+        });
+    }
+
+    fn deferred_cleanup(&self) -> bool {
+        true
+    }
+
+    fn wait_stopped(&self, deadline: Instant) {
+        while self.flags.running.load(Ordering::SeqCst) && Instant::now() < deadline {
+            thread::sleep(STOP_POLL);
+        }
+    }
+
+    fn kill(&self) {
+        self.process.stop();
+    }
+}
+
+impl Drop for AcpChat {
+    fn drop(&mut self) {
+        if !self.stopped.load(Ordering::SeqCst) {
+            self.stop();
+            self.process.stop();
         }
     }
 }
@@ -241,13 +318,18 @@ where
         ..launch
     };
     let (orders, inbox) = channel();
-    let running = Arc::new(AtomicBool::new(true));
-    let alive = Arc::clone(&running);
+    let flags = Arc::new(Flags::new());
+    let alive = Arc::clone(&flags);
+    let chat_flags = Arc::clone(&flags);
     let inbound = orders.clone();
     let session = session.clone();
     let working = Arc::clone(&process);
     thread::spawn(move || {
-        match connect(Forward(inbound.clone())) {
+        let forward = Forward {
+            inbound: inbound.clone(),
+            flags: Arc::clone(&flags),
+        };
+        match connect(forward) {
             Ok(connection) => {
                 let client_side = serving.client_side(launch.paths.clone(), &inbound);
                 Worker::new(
@@ -256,18 +338,19 @@ where
                     client_side,
                     inbound,
                     working,
-                    Arc::clone(&alive),
+                    flags,
                     sink,
                 )
                 .run(&session, &inbox);
             }
             Err(error) => sink(LiveEvent::Chat(ChatEvent::Error(error.to_string()))),
         }
-        alive.store(false, Ordering::SeqCst);
+        alive.running.store(false, Ordering::SeqCst);
     });
     AcpChat {
         orders,
-        running,
+        flags: chat_flags,
+        stopped: AtomicBool::new(false),
         process,
     }
 }

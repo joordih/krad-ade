@@ -1,4 +1,6 @@
+mod asking;
 mod choosing;
+mod closing;
 mod planning;
 mod rewinding;
 mod watching;
@@ -7,13 +9,13 @@ use krad_domain::{
     AcpModelId, ChatEvent, ModelId, Prompt, ReportedUsage, ResumeId, RewindId, UsageReport,
 };
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::{debug, info};
 
-use super::asks::Asks;
+use super::asks::{AnswerOutcome, Asks};
 use super::choices::Choices;
 use super::opening::{
     auth_methods, initialize_request, open, opening_for, OpenFailure, Opened, Opening,
@@ -22,12 +24,10 @@ use super::opening::{
 use super::process::AgentProcess;
 use super::prompt::prompt_blocks;
 use super::translate::Translator;
-use super::trusted::trusted_answer;
-use super::{settle_later, AcpWanted, Answered, Inbound, Launch};
+use super::{settle_later, AcpWanted, Answered, Flags, Inbound, Launch};
 use crate::acp::client_side::{ClientSide, FileWritten};
 use crate::acp::connection::{AcpConnection, AcpError};
 use crate::acp::ids::SessionId;
-use crate::acp::permission::{RequestPermissionOutcome, RequestPermissionResponse};
 use crate::acp::prompt::{
     CancelNotification, PromptRequest, PromptResponse, StopReason, TurnUsage,
 };
@@ -42,6 +42,7 @@ use planning::Planning;
 use watching::{Watched, TERMINAL_REFRESH};
 
 const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(10);
+const OUTBOX_FLUSH_TIMEOUT: Duration = Duration::from_millis(250);
 const STOPPED_TEXT: &str = "the agent stopped";
 const UNSUPPORTED_VERSION_TEXT: &str = "the agent speaks an ACP version the app does not know:";
 const NO_SIGN_IN_TEXT: &str = "the agent asks to sign in but offers no way to";
@@ -77,7 +78,7 @@ pub(super) struct Worker<S> {
     client_side: ClientSide,
     inbound: Sender<Inbound>,
     process: Arc<AgentProcess>,
-    running: Arc<AtomicBool>,
+    flags: Arc<Flags>,
     watched: Vec<Watched>,
     refreshed: Instant,
     capabilities: AgentCapabilities,
@@ -97,6 +98,8 @@ pub(super) struct Worker<S> {
     planning: Planning,
     last_message: Option<RewindId>,
     prompts: usize,
+    gone: bool,
+    stop_requested: bool,
 }
 
 const fn is_replayed(update: &SessionUpdate) -> bool {
@@ -118,7 +121,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         client_side: ClientSide,
         inbound: Sender<Inbound>,
         process: Arc<AgentProcess>,
-        running: Arc<AtomicBool>,
+        flags: Arc<Flags>,
         sink: S,
     ) -> Self {
         let translator = Translator::new(launch.paths.clone());
@@ -134,7 +137,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             client_side,
             inbound,
             process,
-            running,
+            flags,
             watched: Vec::new(),
             refreshed: Instant::now(),
             capabilities: AgentCapabilities::default(),
@@ -154,6 +157,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             planning: Planning::default(),
             last_message: None,
             prompts: 0,
+            gone: false,
+            stop_requested: false,
         }
     }
 
@@ -190,6 +195,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             }
         }
         self.asks.cancel_all();
+        if self.stop_requested {
+            self.close_session();
+            if !self.connection.flush(OUTBOX_FLUSH_TIMEOUT) {
+                debug!("the ACP agent's replies were not flushed before it stopped");
+            }
+        }
         self.process.stop();
         info!("ACP chat ended");
     }
@@ -243,13 +254,28 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn refuse(&mut self, refused: ResumeRefused) -> Flow {
-        self.running.store(false, Ordering::SeqCst);
+        self.flags.running.store(false, Ordering::SeqCst);
         (self.sink)(LiveEvent::Refused(refused));
         Flow::Stop
     }
 
+    fn while_opening<T>(
+        &mut self,
+        act: impl FnOnce(&mut Self) -> Result<T, OpenFailure>,
+    ) -> Result<T, OpenFailure> {
+        self.flags.session_opened.store(false, Ordering::Release);
+        let result = act(self);
+        self.flags
+            .session_opened
+            .store(result.is_ok() || self.session.is_some(), Ordering::Release);
+        result
+    }
+
     fn open(&mut self, opening: Opening) -> Flow {
-        match open(&self.connection, &self.launch, self.capabilities, &opening) {
+        let opened = self.while_opening(|this| {
+            open(&this.connection, &this.launch, this.capabilities, &opening)
+        });
+        match opened {
             Ok(opened) => {
                 self.started(opened);
                 Flow::Go
@@ -324,22 +350,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         match inbound {
             Inbound::Order(order) => return self.order(order),
             Inbound::Update(notification) => self.updated(notification),
-            Inbound::Asked(request) => {
-                if let Some((asked, reply)) = self.client_side.serve(request) {
-                    let trusted =
-                        trusted_answer(&asked.tool_call, &asked.options, &self.launch.trusted);
-                    if let Some(option_id) = trusted {
-                        reply.reply(&RequestPermissionResponse {
-                            outcome: RequestPermissionOutcome::Selected { option_id },
-                        });
-                        return Flow::Go;
-                    }
-                    let tool = self.translator.asked_tool(&asked.tool_call);
-                    self.watch_new_terminals();
-                    let ask = self.asks.asked(tool, asked.options, reply);
-                    (self.sink)(LiveEvent::Ask(Box::new(ask)));
-                }
-            }
+            Inbound::Asked(request) => return self.asked(request),
             Inbound::Written(written) => self.file_written(written),
             Inbound::Answered(answered) => self.answered(answered),
             Inbound::Loaded => {
@@ -347,11 +358,15 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.next_prompt();
             }
             Inbound::Closed => {
+                self.gone = true;
                 let text = self.failure_text(&AcpError::Gone);
                 self.emit(ChatEvent::Error(text));
                 return Flow::Stop;
             }
-            Inbound::Stop => return Flow::Stop,
+            Inbound::Stop => {
+                self.stop_requested = true;
+                return Flow::Stop;
+            }
         }
         Flow::Go
     }
@@ -432,7 +447,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Order::Answer(ask, answer) if matches!(ask.kind, AskKind::Plan { .. }) => {
                 self.plan_answered(&answer);
             }
-            Order::Answer(ask, answer) => self.asks.answer(&ask, &answer),
+            Order::Answer(ask, answer) => {
+                if let AnswerOutcome::Invalid(again) = self.asks.answer(&ask, &answer) {
+                    (self.sink)(LiveEvent::Ask(again));
+                }
+            }
             Order::Rewind(request) => {
                 let outcome = self.rewind(&request);
                 (self.sink)(LiveEvent::Rewound(outcome));
@@ -446,12 +465,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
 
     fn interrupt(&mut self) {
         self.drop_plan();
-        let Some(session) = self.session.clone().filter(|_| self.prompting > 0) else {
-            return;
-        };
-        self.connection.cancel(&CancelNotification {
-            session_id: session,
-        });
+        if let Some(session) = self.session.clone().filter(|_| self.prompting > 0) {
+            self.connection.cancel(&CancelNotification {
+                session_id: session,
+            });
+        }
         self.asks.cancel_all();
     }
 
@@ -570,7 +588,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 StopReason::MaxTurnRequests => self.ended_early(MAX_TURNS_TEXT),
                 StopReason::Refusal => self.emit(ChatEvent::Error(REFUSAL_TEXT.to_owned())),
             },
-            Err(AcpError::Gone) => return,
+            Err(AcpError::Gone) => {
+                self.gone = true;
+                return;
+            }
             Err(error) => self.emit(ChatEvent::Error(error.to_string())),
         }
         self.next_prompt();
@@ -584,7 +605,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 }
                 self.emit(ChatEvent::Done);
             }
-            Err(AcpError::Gone) => {}
+            Err(AcpError::Gone) => {
+                self.gone = true;
+            }
             Err(error) => self.emit(ChatEvent::Error(error.to_string())),
         }
     }

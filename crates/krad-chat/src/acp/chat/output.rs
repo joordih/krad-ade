@@ -1,0 +1,53 @@
+use krad_domain::ToolOutput;
+
+use crate::acp::terminals::TerminalOutputResponse;
+
+pub(crate) const SHOWN_OUTPUT_BYTES: usize = 64 * 1024;
+
+pub(crate) fn shown_text_output(mut text: String) -> ToolOutput {
+    let cut = text.len() > SHOWN_OUTPUT_BYTES;
+    if cut {
+        let mut start = text.len() - SHOWN_OUTPUT_BYTES;
+        while !text.is_char_boundary(start) {
+            start += 1;
+        }
+        text.drain(..start);
+    }
+    ToolOutput {
+        text,
+        truncated: cut,
+        exit_code: None,
+        signal: None,
+    }
+}
+
+pub(crate) fn terminal_output(snapshot: TerminalOutputResponse) -> ToolOutput {
+    let exit = snapshot.exit_status.unwrap_or_default();
+    let mut output = shown_text_output(snapshot.output);
+    output.truncated |= snapshot.truncated;
+    output.exit_code = exit.exit_code;
+    output.signal = exit.signal;
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acp::terminals::TerminalExitStatus;
+
+    #[test]
+    fn long_output_keeps_its_tail_on_a_char_boundary() {
+        let snapshot = TerminalOutputResponse {
+            output: format!("é{}", "a".repeat(SHOWN_OUTPUT_BYTES - 1)),
+            truncated: false,
+            exit_status: Some(TerminalExitStatus {
+                exit_code: Some(1),
+                signal: None,
+            }),
+        };
+        let output = terminal_output(snapshot);
+        assert!(output.truncated);
+        assert_eq!(output.text.len(), SHOWN_OUTPUT_BYTES - 1);
+        assert_eq!(output.exit_code, Some(1));
+    }
+}

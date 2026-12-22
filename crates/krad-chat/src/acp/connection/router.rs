@@ -1,4 +1,5 @@
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde_json::Value;
 use std::io::Read;
 use std::sync::mpsc::SyncSender;
@@ -8,6 +9,8 @@ use tracing::{debug, trace};
 use super::pending::{Answer, Waiters};
 use super::responder::{AgentRequest, ReplyTo};
 use super::AcpClient;
+use super::Outgoing;
+use crate::acp::elicitation::CreateElicitationRequest;
 use crate::acp::methods;
 use crate::acp::rpc::{ErrorCode, Incoming, RequestId, RpcError};
 use crate::acp::update::{SessionNotification, SessionUpdate};
@@ -16,16 +19,21 @@ use crate::cloud::{HarnessLines, LineOrigin};
 const UPDATE_KIND_POINTER: &str = "/update/sessionUpdate";
 const UNKNOWN_METHOD_TEXT: &str = "Krad ADE does not handle this method";
 
+#[derive(Deserialize)]
+struct ElicitationEnvelope {
+    params: CreateElicitationRequest,
+}
+
 pub(super) struct Router<C> {
     waiters: Arc<Mutex<Waiters>>,
-    outbox: SyncSender<String>,
+    outbox: SyncSender<Outgoing>,
     client: C,
 }
 
 impl<C: AcpClient> Router<C> {
     pub(super) const fn new(
         waiters: Arc<Mutex<Waiters>>,
-        outbox: SyncSender<String>,
+        outbox: SyncSender<Outgoing>,
         client: C,
     ) -> Self {
         Self {
@@ -72,6 +80,9 @@ impl<C: AcpClient> Router<C> {
             Incoming::Success { id, result } => self.settle(&id, Ok(result)),
             Incoming::Failure { id, error } => self.settle(&id, Err(error)),
             Incoming::Notification { method, params } => self.notified(&method, params),
+            Incoming::Request { id, method, .. } if method == methods::ELICITATION_CREATE => {
+                self.requested_elicitation(id, line);
+            }
             Incoming::Request { id, method, params } => self.requested(id, &method, params),
         }
     }
@@ -135,6 +146,20 @@ impl<C: AcpClient> Router<C> {
             Err(error) => {
                 debug!(method, code = error.code.0, "refused an ACP request");
                 reply_to.send_error(&error);
+            }
+        }
+    }
+
+    fn requested_elicitation(&mut self, id: RequestId, line: &str) {
+        let reply_to = ReplyTo::new(id, self.outbox.clone());
+        match serde_json::from_str::<ElicitationEnvelope>(line) {
+            Ok(ElicitationEnvelope { params }) => {
+                self.client
+                    .request(AgentRequest::Elicitation(params, reply_to.responder()));
+            }
+            Err(error) => {
+                debug!(code = ErrorCode::INVALID_PARAMS.0, "refused an ACP request");
+                reply_to.send_error(&RpcError::new(ErrorCode::INVALID_PARAMS, error.to_string()));
             }
         }
     }

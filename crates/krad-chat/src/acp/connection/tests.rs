@@ -1,17 +1,20 @@
 use super::*;
 use crate::acp::rpc::ErrorCode;
 use crate::acp::{
-    ClientCapabilities, ContentBlock, FileSystemCapabilities, Implementation, McpServer,
-    PermissionOptionKind, ProtocolVersion, ReadTextFileResponse, RequestPermissionOutcome,
-    RequestPermissionResponse, SessionId, SessionUpdate, StopReason, TextContent, ToolCallContent,
-    ToolCallStatus, ToolKind,
+    ClientCapabilities, CloseSessionRequest, ContentBlock, CreateElicitationResponse,
+    ElicitationContentValue, ElicitationProperty, ElicitationScope, FileSystemCapabilities,
+    Implementation, McpServer, PermissionOptionKind, ProtocolVersion, ReadTextFileResponse,
+    RequestPermissionOutcome, RequestPermissionResponse, SessionId, SessionUpdate, StopReason,
+    TextContent, ToolCallContent, ToolCallStatus, ToolKind,
 };
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::error::Error;
-use std::io::{pipe, BufRead, BufReader, PipeReader, PipeWriter};
+use std::io::{pipe, BufRead, BufReader, PipeReader, PipeWriter, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -296,7 +299,7 @@ fn unknown_updates_and_stray_lines_are_skipped_without_breaking_the_stream() -> 
 #[test]
 fn requests_the_client_cannot_or_does_not_answer_still_get_an_error() -> TestResult {
     let (_connection, mut agent, events) = connect()?;
-    agent.send(r#"{"jsonrpc":"2.0","id":1,"method":"elicitation/create","params":{}}"#)?;
+    agent.send(r#"{"jsonrpc":"2.0","id":1,"method":"future/teleport","params":{}}"#)?;
     assert_eq!(agent.receive()?["error"]["code"], -32601);
     agent.send(r#"{"jsonrpc":"2.0","id":2,"method":"fs/read_text_file","params":{"path":3}}"#)?;
     assert_eq!(agent.receive()?["error"]["code"], -32602);
@@ -313,6 +316,89 @@ fn requests_the_client_cannot_or_does_not_answer_still_get_an_error() -> TestRes
     let answer = agent.receive()?;
     assert_eq!(answer["id"], 3);
     assert_eq!(answer["error"]["code"], -32603);
+    Ok(())
+}
+
+#[test]
+fn an_elicitation_request_is_read_and_answered_and_a_url_mode_is_invalid_params() -> TestResult {
+    let (_connection, mut agent, events) = connect()?;
+    agent.send(
+        r#"{"jsonrpc":"2.0","id":"el-1","method":"elicitation/create","params":{"message":"Pick a size","mode":"form","sessionId":"sess_abc123def456","toolCallId":"call_1","requestedSchema":{"type":"object","properties":{"size":{"type":"string","enum":["s","m"]},"future":{"type":"teleport"}},"required":["size"]}}}"#,
+    )?;
+    let Seen::Request(AgentRequest::Elicitation(request, responder)) = events.recv_timeout(WAIT)?
+    else {
+        unreachable!("expected the elicitation to reach the client");
+    };
+    assert_eq!(request.message, "Pick a size");
+    assert!(matches!(
+        request.scope,
+        ElicitationScope::Session(scope)
+            if scope.session_id == session() && scope.tool_call_id.as_ref().map(|id| id.0.as_str()) == Some("call_1")
+    ));
+    assert!(request
+        .requested_schema
+        .properties
+        .0
+        .iter()
+        .any(|(name, property)| {
+            name == "size" && matches!(property, ElicitationProperty::String(_))
+        }));
+    assert!(request
+        .requested_schema
+        .properties
+        .0
+        .iter()
+        .any(|(name, property)| {
+            name == "future" && matches!(property, ElicitationProperty::Unknown)
+        }));
+    let mut content = BTreeMap::new();
+    content.insert(
+        "size".to_owned(),
+        ElicitationContentValue::String("m".to_owned()),
+    );
+    responder.reply(&CreateElicitationResponse::Accept { content });
+    assert_eq!(
+        agent.receive()?,
+        json!({
+            "jsonrpc": "2.0",
+            "id": "el-1",
+            "result": {"action": "accept", "content": {"size": "m"}}
+        })
+    );
+
+    agent.send(
+        r#"{"jsonrpc":"2.0","id":"el-2","method":"elicitation/create","params":{"message":"Go here","mode":"url","url":"https://example.com","sessionId":"sess_abc123def456"}}"#,
+    )?;
+    assert_eq!(agent.receive()?["error"]["code"], -32602);
+    agent.send(
+        r#"{"jsonrpc":"2.0","id":"el-3","method":"elicitation/create","params":{"message":"Go here","mode":"teleport","sessionId":"sess_abc123def456"}}"#,
+    )?;
+    assert_eq!(agent.receive()?["error"]["code"], -32602);
+    agent.send(
+        r#"{"jsonrpc":"2.0","id":"read-2","method":"fs/read_text_file","params":{"sessionId":"sess_abc123def456","path":"/home/user/project/src/main.py"}}"#,
+    )?;
+    assert_eq!(
+        agent.receive()?,
+        json!({
+            "jsonrpc": "2.0",
+            "id": "read-2",
+            "result": {"content": "contents of /home/user/project/src/main.py"}
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn closing_a_session_sends_session_close_and_waits_for_its_answer() -> TestResult {
+    let (connection, mut agent, _events) = connect()?;
+    let pending = connection.close_session(&CloseSessionRequest {
+        session_id: session(),
+    });
+    let sent = agent.receive()?;
+    assert_eq!(sent["method"], "session/close");
+    assert_eq!(sent["params"], json!({"sessionId": "sess_abc123def456"}));
+    agent.send(r#"{"jsonrpc":"2.0","id":0,"result":{}}"#)?;
+    assert!(pending.wait_timeout(WAIT).is_ok());
     Ok(())
 }
 
@@ -390,5 +476,140 @@ fn a_replayed_journal_answers_pending_requests_but_shows_no_old_updates() -> Tes
             if chunk.content == ContentBlock::Text(TextContent { text: "new".to_owned() })
     ));
     assert!(matches!(events.recv_timeout(WAIT)?, Seen::Closed));
+    Ok(())
+}
+
+#[test]
+fn an_elicitation_request_keeps_the_agents_property_order() -> TestResult {
+    let (_connection, mut agent, events) = connect()?;
+    agent.send(
+        r#"{"jsonrpc":"2.0","id":"order","method":"elicitation/create","params":{"message":"Pick","mode":"form","sessionId":"sess_abc123def456","requestedSchema":{"type":"object","properties":{"zebra":{"type":"string"},"alpha":{"type":"string"},"middle":{"type":"string"},"first":{"type":"string"}}}}}"#,
+    )?;
+    let Seen::Request(AgentRequest::Elicitation(request, responder)) = events.recv_timeout(WAIT)?
+    else {
+        unreachable!("expected the elicitation to reach the client");
+    };
+    let names: Vec<&str> = request
+        .requested_schema
+        .properties
+        .0
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(names, ["zebra", "alpha", "middle", "first"]);
+    responder.reply(&CreateElicitationResponse::Cancel);
+    assert_eq!(agent.receive()?["result"], json!({"action": "cancel"}));
+    Ok(())
+}
+
+struct SlowWriter {
+    started: Instant,
+    delay: Duration,
+    written: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Write for SlowWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let left = self.delay.saturating_sub(self.started.elapsed());
+        if !left.is_zero() {
+            thread::sleep(left);
+        }
+        self.written
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_flush_waits_for_queued_lines_and_is_bounded() -> TestResult {
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let (seen, _events) = channel();
+    let connection = AcpConnection::start(
+        std::io::empty(),
+        SlowWriter {
+            started: Instant::now(),
+            delay: Duration::from_millis(150),
+            written: Arc::clone(&written),
+        },
+        FakeClient { seen },
+    );
+    connection.cancel(&CancelNotification {
+        session_id: session(),
+    });
+    assert!(!connection.flush(Duration::from_millis(20)));
+    assert!(connection.flush(WAIT));
+    let bytes = written
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let text = String::from_utf8(bytes)?;
+    assert!(text.contains(r#""method":"session/cancel""#), "{text}");
+    Ok(())
+}
+
+struct BlockedWriter {
+    entered: Sender<()>,
+    release: Receiver<()>,
+    written: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Write for BlockedWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let _ = self.entered.send(());
+        let _ = self.release.recv();
+        self.written
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_flush_bounds_its_wait_for_the_outbox_as_well_as_the_answer() -> TestResult {
+    let (entered, entered_rx) = channel();
+    let (release, release_rx) = channel();
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let (seen, _events) = channel();
+    let connection = AcpConnection::start(
+        std::io::empty(),
+        BlockedWriter {
+            entered,
+            release: release_rx,
+            written,
+        },
+        FakeClient { seen },
+    );
+    connection.cancel(&CancelNotification {
+        session_id: session(),
+    });
+    entered_rx.recv_timeout(WAIT)?;
+    for _ in 0..super::OUTBOX_CAPACITY {
+        connection.cancel(&CancelNotification {
+            session_id: session(),
+        });
+    }
+    let flushing = thread::spawn(move || {
+        let began = Instant::now();
+        let result = connection.flush(Duration::from_millis(80));
+        (result, began.elapsed())
+    });
+    thread::sleep(Duration::from_millis(300));
+    drop(release);
+    let (result, elapsed) = flushing
+        .join()
+        .map_err(|_| "the flushing thread panicked")?;
+    assert!(!result);
+    assert!(elapsed < Duration::from_millis(250), "{elapsed:?}");
     Ok(())
 }
