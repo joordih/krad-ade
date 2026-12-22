@@ -6,6 +6,7 @@ the public `joordih/krad-ade`; everything that exists only here lives in this fo
 | Task | Command |
 |---|---|
 | Build the macOS app into `dist/zirconite` | `packaging/channels/zirconite/build.sh` |
+| Build and publish a release in this repository, without CI | `packaging/channels/zirconite/release.sh "What changed"` |
 | Bring in what is new in Beta | `git fetch upstream && git merge upstream/beta` |
 | Regenerate the icons (Inkscape 1.2+, Pillow) | `python3 packaging/channels/zirconite/packaging/icon/generate_zirconite.py` |
 
