@@ -1,6 +1,6 @@
 use krad_chat::Runner;
 use krad_domain::{
-    parse_wsl_path, AgentPreset, EnvironmentName, CHECKED_HARNESSES, PLAN_USAGE_HARNESSES,
+    parse_wsl_path, AgentPreset, EnvironmentName, Host, CHECKED_HARNESSES, PLAN_USAGE_HARNESSES,
 };
 use krad_host::HostLink;
 use krad_protocol::{
@@ -89,8 +89,21 @@ impl Runtime {
                 Some(self.usage_place(&spotted))
             }
         };
+        self.usage_spot = spot.cloned();
         self.usage.place(place, &self.jobs, &mut self.outbox);
         Reply::Accepted
+    }
+
+    pub(super) fn read_usage_of_started_opencode(&mut self, host: &Host) {
+        let Some(spot) = self.usage_spot.clone() else {
+            return;
+        };
+        if self
+            .spotted(&spot)
+            .is_some_and(|spotted| spotted.link.host() == *host)
+        {
+            self.place_usage(Some(&spot));
+        }
     }
 
     pub(super) fn list_models(&mut self, command: &ModelsCommand) -> Option<Reply> {

@@ -1,5 +1,5 @@
 use krad_domain::{AcpAgentId, EnvironmentName, ResumeId};
-use krad_protocol::{EventKind, Problem, Seq};
+use krad_protocol::{EventKind, HarnessSpot, Problem, Seq};
 use krad_store::{ChatImages, Secrets};
 use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
@@ -142,6 +142,7 @@ pub struct Runtime {
     jobs: Jobs,
     health: Health,
     usage: Usage,
+    usage_spot: Option<HarnessSpot>,
     models: Models,
     environments: Environments,
     terminals: Terminals,

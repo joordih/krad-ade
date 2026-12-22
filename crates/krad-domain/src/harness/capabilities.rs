@@ -316,7 +316,6 @@ mod tests {
                 AgentPreset::Gateway,
                 acp("codex-acp"),
                 acp("opencode"),
-                acp("gemini-cli"),
                 acp("antigravity"),
                 acp("command-code"),
             ]

@@ -8,7 +8,9 @@ use crate::{
     ui::{self, MUTED, ONLINE, SECONDARY, WAITING},
     State,
 };
-use krad_domain::{AgentPreset, UsageFailure, UsageWindow, WarnPercent, WindowSpan};
+use krad_domain::{
+    AgentPreset, UsageFailure, UsageIndicator, UsageWindow, WarnPercent, WindowSpan,
+};
 use krad_protocol::{UsageNote, UsageShown};
 use rune::{col, el, text, El, Icon, TextStyle, Tx};
 use std::time::{Duration, Instant};
@@ -91,10 +93,18 @@ impl Model {
             Menu::Usage
         };
         self.place_limits();
+        if self.menu == Menu::Usage {
+            self.bridge.renew_usage();
+        }
+    }
+
+    fn keeps_usage_ready(&self) -> bool {
+        self.menu == Menu::Usage || self.bridge.usage_indicator() == Some(UsageIndicator::Shown)
     }
 
     fn place_limits(&mut self) {
-        let id = (self.menu == Menu::Usage && self.usage.tab == Tab::Limits)
+        let id = self
+            .keeps_usage_ready()
             .then(|| target(self))
             .flatten()
             .filter(|e| e.local || self.ssh_ready(e))
@@ -118,6 +128,7 @@ impl Model {
         if self.menu != Menu::Usage || self.usage.tab != Tab::Limits {
             self.usage.next = None;
             if self.menu != Menu::Usage {
+                self.prepare_spend(tx, now);
                 return false;
             }
             return settled || self.usage.sync_spend(&self.bridge, tx, now);
@@ -130,6 +141,14 @@ impl Model {
             tx.wake_after(time.saturating_duration_since(now));
         }
         due
+    }
+}
+
+impl Model {
+    fn prepare_spend(&mut self, tx: &mut Tx, now: Instant) {
+        if self.usage.spend.is_none() && self.bridge.connected() && self.keeps_usage_ready() {
+            self.usage.sync_spend(&self.bridge, tx, now);
+        }
     }
 }
 

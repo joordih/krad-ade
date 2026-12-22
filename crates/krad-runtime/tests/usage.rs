@@ -158,3 +158,59 @@ fn a_placed_harness_with_a_reading_but_no_program_shows_why_it_cannot_be_read() 
     );
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn usage_that_waits_for_opencode_is_read_again_once_its_server_answers() -> TestResult {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let folder = std::env::temp_dir().join(format!("krad-usage-opencode-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    std::env::set_var("XDG_STATE_HOME", &folder);
+    let program = folder.join("opencode");
+    std::fs::write(&program, "#!/bin/sh\nexit 1\n")?;
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))?;
+    let command = program.display().to_string();
+    let settings = Settings {
+        harness_commands: HashMap::from([(AgentPreset::Opencode, command)]),
+        ..Settings::default()
+    };
+    let runtime = Runtime::start(RuntimeSetup {
+        settings: SettingsSetup {
+            settings,
+            file: None,
+        },
+        ..RuntimeSetup::default()
+    })?;
+    let mut events = subscribed(&runtime)?;
+    send(
+        &runtime,
+        UsageCommand::Heard {
+            host: Host::Local,
+            harness: AgentPreset::Opencode,
+            news: UsageNews::Read {
+                usage: PlanUsage::default(),
+            },
+        },
+    )?;
+    next_shown(&mut events)?;
+    send(
+        &runtime,
+        UsageCommand::Place {
+            spot: Some(HarnessSpot::default()),
+        },
+    )?;
+    send(&runtime, UsageCommand::Refresh)?;
+    let mut noted = || loop {
+        let shown = next_shown(&mut events)?;
+        if shown.harness == AgentPreset::Opencode {
+            return Ok::<_, Box<dyn Error>>(shown.note);
+        }
+    };
+    let first = noted()?;
+    let then = noted()?;
+    std::fs::remove_dir_all(&folder)?;
+    assert_eq!(first, Some(UsageNote::Starting));
+    assert!(matches!(then, Some(UsageNote::Broken(_))), "{then:?}");
+    Ok(())
+}

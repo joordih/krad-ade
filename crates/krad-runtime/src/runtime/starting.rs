@@ -140,6 +140,7 @@ impl Runtime {
             jobs: Jobs::new(inbox.clone()),
             health: Health::default(),
             usage: owned.usage,
+            usage_spot: None,
             models: Models::default(),
             environments: owned.environments,
             terminals: Terminals::new(inbox.clone()),

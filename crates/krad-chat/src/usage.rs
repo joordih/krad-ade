@@ -21,6 +21,7 @@ const CLAUDE_USAGE_ARGS: &[&str] = &[
     "stream-json",
     "--verbose",
     "--no-session-persistence",
+    "--strict-mcp-config",
     "--settings",
     NO_HOOKS_SETTINGS,
 ];
@@ -127,12 +128,16 @@ pub fn read_claude_usage(runner: &Runner, cwd: &Path) -> Result<PlanUsage, Usage
         }
         None => None,
     };
+    if let Some(reply) = reply {
+        thread::spawn(move || close(child));
+        return read_of(Some(reply), "");
+    }
     close(child);
     let stderr = stderr_tail
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    read_of(reply, &stderr)
+    read_of(None, &stderr)
 }
 
 #[cfg(test)]
@@ -173,5 +178,32 @@ mod tests {
             read_of(Some(Ok(json!({"rate_limits": "soon"}))), ""),
             Err(UsageFailure::Unrecognised)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_reading_skips_mcp_servers_and_does_not_wait_for_claude_to_close() -> std::io::Result<()>
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        const FAKE_CLAUDE: &str = r#"#!/bin/sh
+case " $* " in *" --strict-mcp-config "*) ;; *) exit 1 ;; esac
+read -r _
+read -r _
+echo '{"type":"control_response","response":{"subtype":"success","request_id":"krad_usage_read","response":{"rate_limits":{"five_hour":{"utilization":3}}}}}'
+sleep 5
+"#;
+        let folder = std::env::temp_dir().join(format!("krad-usage-close-{}", std::process::id()));
+        std::fs::create_dir_all(&folder)?;
+        let script = folder.join("claude");
+        std::fs::write(&script, FAKE_CLAUDE)?;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+        let started = Instant::now();
+        let read = read_claude_usage(&Runner::Native(script), &folder);
+        let took = started.elapsed();
+        std::fs::remove_dir_all(&folder)?;
+        assert_eq!(read.map(|usage| usage.windows.len()), Ok(1));
+        assert!(took < CLOSE_GRACE, "{took:?}");
+        Ok(())
     }
 }

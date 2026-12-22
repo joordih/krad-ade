@@ -16,12 +16,12 @@ const option: AcpConfigOption = {
 
 describe("ACP seeds", () => {
   it("keys seeds by host and agent so two machines keep their own offers", () => {
-    expect(acpSeedKey(host, "gemini-cli")).not.toBe(acpSeedKey(other, "gemini-cli"));
-    const seeds = withSeed({}, host, "gemini-cli", { modes: null, options: [option] });
-    expect(seedFor(seeds, host, "Acp:gemini-cli")?.options).toEqual([option]);
-    expect(seedFor(seeds, other, "Acp:gemini-cli")).toBeUndefined();
+    expect(acpSeedKey(host, "antigravity")).not.toBe(acpSeedKey(other, "antigravity"));
+    const seeds = withSeed({}, host, "antigravity", { modes: null, options: [option] });
+    expect(seedFor(seeds, host, "Acp:antigravity")?.options).toEqual([option]);
+    expect(seedFor(seeds, other, "Acp:antigravity")).toBeUndefined();
     expect(seedFor(seeds, host, "ClaudeCode")).toBeUndefined();
-    expect(seedFor(seeds, undefined, "Acp:gemini-cli")).toBeUndefined();
+    expect(seedFor(seeds, undefined, "Acp:antigravity")).toBeUndefined();
   });
 
   it("takes the modes and options of an offered listing", () => {

@@ -107,7 +107,7 @@ For ACP, also pick the **level**, the lowest that gives what the user asked for:
 | Level | What the user gets | Cost |
 |---|---|---|
 | A. Settings entry | A chat, today, on their own computer | No code: `acp.agents` in `settings.json` |
-| B. Built-in ACP agent | Everyone gets it, with its name, mark and install command (like Gemini CLI) | A table entry, icon, web mirror |
+| B. Built-in ACP agent | Everyone gets it, with its name, mark and install command (like Codex over ACP) | A table entry, icon, web mirror |
 | C. Built-in plus native preset | Also its terminal with resume, health and sign-in check, plan usage, shared history (like Command Code, Antigravity) | A new `AgentPreset` variant |
 
 Level C needs the CLI to have what it shows: a resume flag for the terminal, a status command for

@@ -180,7 +180,6 @@ mod tests {
                 "claude-code-acp",
                 "codex-acp",
                 "opencode",
-                "gemini-cli",
                 "antigravity",
                 "command-code",
                 "gemini"

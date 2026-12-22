@@ -167,11 +167,11 @@ describe("acp offers", () => {
     const options = [{ id: "thought", name: "Thinking", description: null, category: "thought_level" as const, current: "high", choices: [] }];
     let view = applyEvent(
       EMPTY_VIEW,
-      event({ type: "acp_offers", host, agent: "gemini-cli", listing: { listing: "offered", offered: { models: [], modes, options } } }),
+      event({ type: "acp_offers", host, agent: "antigravity", listing: { listing: "offered", offered: { models: [], modes, options } } }),
     );
-    expect(view.acpSeeds[acpSeedKey(host, "gemini-cli")]).toEqual({ modes, options });
-    view = applyEvent(view, event({ type: "acp_offers", host, agent: "gemini-cli", listing: { listing: "waiting" } }, 2));
-    expect(view.acpSeeds[acpSeedKey(host, "gemini-cli")]?.options).toEqual(options);
+    expect(view.acpSeeds[acpSeedKey(host, "antigravity")]).toEqual({ modes, options });
+    view = applyEvent(view, event({ type: "acp_offers", host, agent: "antigravity", listing: { listing: "waiting" } }, 2));
+    expect(view.acpSeeds[acpSeedKey(host, "antigravity")]?.options).toEqual(options);
   });
 });
 
