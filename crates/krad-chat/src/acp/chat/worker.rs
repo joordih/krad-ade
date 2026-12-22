@@ -30,7 +30,7 @@ use super::opening::{initialize_request, opening_for, Opened, Opening};
 use super::process::AgentProcess;
 use super::prompt::prompt_blocks;
 use super::translate::Translator;
-use super::{settle_later, AcpWanted, Answered, Inbound, Launch};
+use super::{settle_later, AcpWanted, Answered, Inbound, Launch, Ticket};
 use agent_client_protocol_schema::v1::{
     AuthMethod, CancelNotification, CancelRequestNotification, ContentChunk, PromptRequest,
     SessionId, SessionNotification, SessionUpdate, StopReason,
@@ -148,7 +148,7 @@ pub(super) struct Worker<S> {
     wanted_permission: Option<PermissionMode>,
     confirmed: Choices,
     pending: Pending,
-    settling: usize,
+    settling: Vec<Ticket>,
     planning: Planning,
     last_message: Option<RewindId>,
     prompts: usize,
@@ -225,7 +225,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             wanted_permission,
             confirmed: Choices::default(),
             pending: Pending::default(),
-            settling: 0,
+            settling: Vec::new(),
             planning: Planning::default(),
             last_message: None,
             prompts: 0,
@@ -423,7 +423,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             (self.sink)(LiveEvent::ReplayEnded);
         }
         if let Some(model) = self.wanted_model.take() {
-            self.settling += usize::from(self.choose_model(model));
+            if self.choose_model(model) {
+                self.settling.push(self.pending.last);
+            }
         }
         self.next_prompt();
     }
@@ -675,7 +677,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     fn next_prompt(&mut self) {
         while self.takes_prompts()
             && !self.replay.active()
-            && self.settling == 0
+            && self.settling.is_empty()
             && self.signing_in.is_none()
             && self.opening.is_none()
         {
@@ -724,8 +726,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             self.pending.answered(ticket);
         }
         self.take_answer(answered);
-        if ticket.is_some() && self.settling > 0 {
-            self.settling -= 1;
+        if let Some(at) = self
+            .settling
+            .iter()
+            .position(|settling| Some(*settling) == ticket)
+        {
+            self.settling.remove(at);
             self.next_prompt();
         }
     }

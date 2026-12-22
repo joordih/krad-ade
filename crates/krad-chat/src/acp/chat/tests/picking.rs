@@ -9,13 +9,17 @@ use crate::live::Order;
 const QUESTION: &str = "Location: where should it live?";
 
 fn asked(options: &Value) -> (Started, Box<ToolAsk>) {
+    asked_for("other", options)
+}
+
+fn asked_for(tool: &str, options: &Value) -> (Started, Box<ToolAsk>) {
     let mut started = start(&fresh());
     opened(&mut started, &json!({"sessionId": SESSION}));
     started.agent.ask(
         "q1",
         "session/request_permission",
         &json!({"sessionId": SESSION,
-            "toolCall": {"toolCallId": "question_1", "title": QUESTION, "kind": "other", "status": "pending"},
+            "toolCall": {"toolCallId": "question_1", "title": QUESTION, "kind": tool, "status": "pending"},
             "options": options}),
     );
     let ask = next_ask(&started);
@@ -95,6 +99,18 @@ fn an_ordinary_permission_stays_a_permission() {
         {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
         {"optionId": "allow_always", "name": "Always allow", "kind": "allow_always"},
         {"optionId": "reject_once", "name": "Reject", "kind": "reject_once"}
+    ]));
+    assert!(matches!(ask.kind, AskKind::AcpPermission { .. }));
+}
+
+#[test]
+fn a_real_permission_with_repeated_options_stays_a_permission() {
+    let (_, ask) = asked_for("execute", &answers());
+    assert!(matches!(ask.kind, AskKind::AcpPermission { .. }));
+    let (_, ask) = asked(&json!([
+        {"optionId": "once", "name": "Allow", "kind": "allow_once"},
+        {"optionId": "turn", "name": "Allow for this turn", "kind": "allow_once"},
+        {"optionId": "always", "name": "Always allow", "kind": "allow_always"}
     ]));
     assert!(matches!(ask.kind, AskKind::AcpPermission { .. }));
 }

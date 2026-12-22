@@ -1,4 +1,4 @@
-use krad_domain::{ChatEvent, Effort, PermissionMode};
+use krad_domain::{ChatEvent, Effort, PermissionMode, Prompt};
 use serde_json::{json, Value};
 
 use super::fake::{order, start, start_permitted, Started, SESSION};
@@ -71,6 +71,24 @@ fn choices_made_before_the_session_opens_are_kept_for_it() {
         set["params"],
         json!({"sessionId": SESSION, "configId": "effort", "value": "high"})
     );
+}
+
+#[test]
+fn a_prompt_waits_for_the_starting_mode_and_not_for_another_answer() {
+    let mut started = start_permitted(&fresh(), PermissionMode::Plan);
+    opened(&mut started, &session());
+    let mode = started.agent.expect("session/set_mode");
+    order(&started, Order::Effort(Effort::High));
+    let effort = started.agent.expect("session/set_config_option");
+    order(&started, Order::Send(Prompt::from("hi")));
+    let session = session();
+    started
+        .agent
+        .reply(&effort, &json!({"configOptions": session["configOptions"]}));
+    started.until(|event| matches!(event, LiveEvent::Acp(AcpEvent::Options(_))));
+    assert!(started.agent.sent_nothing());
+    started.agent.reply(&mode, &json!({}));
+    started.agent.expect("session/prompt");
 }
 
 #[test]

@@ -170,6 +170,7 @@ impl Response {
             } else {
                 label("Answer each question to continue.", 13., SOFT)
             });
+            actions = actions.center_y().child(super::skip(request));
         }
         col().gap(10.).child(scroll).child(actions)
     }

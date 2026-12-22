@@ -220,6 +220,16 @@ impl Runtime {
                 self.chats.set_acp_title(&chat, &title);
             }
         }
+        if let EnvironmentEdit::Node(NodeEdit::Set {
+            terminal,
+            field: NodeField::Choice(_),
+        }) = &edit
+        {
+            self.keep_running_mode(AgentRef {
+                environment: environment.clone(),
+                terminal: *terminal,
+            });
+        }
         match edited {
             Some(Edited::Deleted(chats)) => {
                 self.forget_archived(environment, chats);

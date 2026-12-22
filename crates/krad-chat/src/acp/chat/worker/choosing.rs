@@ -26,7 +26,7 @@ const NO_MODELS_TEXT: &str =
 const MODEL_NOT_OFFERED_TEXT: &str = "the agent does not offer the model";
 use crate::acp::chat::choices::{switch_on, Setter};
 use crate::acp::chat::opening::auth_methods;
-use crate::acp::chat::{settle_later, Answered};
+use crate::acp::chat::{settle_later, Answered, Ticket};
 use crate::acp::config;
 use crate::acp::connection::AcpError;
 use crate::acp::ids::{auth_method_id, mode_id};
@@ -34,11 +34,14 @@ use crate::acp::setup::SetSessionModelRequest;
 use crate::control::{AcpEvent, LiveEvent};
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
-    pub(super) fn choose_wanted(&mut self) -> usize {
+    pub(super) fn choose_wanted(&mut self) -> Vec<Ticket> {
         let wanted = std::mem::take(&mut self.wanted);
         let permission = self.wanted_permission.take();
         let mode = wanted.mode.or_else(|| self.mode_for(permission?));
-        let moded = mode.is_some_and(|mode| self.choose_mode(mode));
+        let mut settling = Vec::new();
+        if mode.is_some_and(|mode| self.choose_mode(mode)) {
+            settling.push(self.pending.last);
+        }
         let mut asked = wanted.options;
         let effort = wanted
             .effort
@@ -48,11 +51,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             .filter(|(option, _)| !asked.iter().any(|(taken, _)| taken == option))
             .collect();
         asked.extend(unasked);
-        let configured = asked
-            .into_iter()
-            .filter(|(option, value)| self.choose_option(option, value.clone()))
-            .count();
-        usize::from(moded) + configured
+        for (option, value) in asked {
+            if self.choose_option(&option, value) {
+                settling.push(self.pending.last);
+            }
+        }
+        settling
     }
 
     fn mode_for(&self, permission: PermissionMode) -> Option<AcpModeId> {

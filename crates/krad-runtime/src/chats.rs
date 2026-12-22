@@ -452,6 +452,10 @@ impl Chats {
         self.flush(&read.chat, work);
     }
 
+    pub(crate) fn acp_mode(&self, id: &AgentRef) -> Option<AcpModeId> {
+        self.open.get(id)?.acp.as_ref()?.mode().cloned()
+    }
+
     fn choose_acp(&mut self, id: &AgentRef, choice: AcpChoice) -> Reply {
         let Some(chat) = self.open.get_mut(id) else {
             return refused(ErrorCode::NotFound, UNKNOWN_CHAT);

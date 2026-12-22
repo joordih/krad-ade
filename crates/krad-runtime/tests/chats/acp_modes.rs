@@ -102,25 +102,27 @@ fn an_acp_chat_follows_its_permission_and_keeps_its_mode_when_it_starts_again() 
     assert_eq!(saved()?, Some(AcpModeId("auto".to_owned())));
     answers(&runtime, &mut feed, &id, "Again", "pong in auto mode")?;
     let locked = AcpModeId("locked".to_owned());
+    let refused = Command::Chat(ChatCommand::SetAcpMode {
+        chat: id.clone(),
+        mode: locked.clone(),
+    });
+    assert_eq!(runtime.send_now(refused)?, Reply::Accepted);
     let edit = NodeEdit::Set {
         terminal: id.terminal,
         field: NodeField::Choice(ChatChoice {
-            agent_mode: Some(locked.clone()),
+            agent_mode: Some(locked),
             ..ChatChoice::default()
         }),
     };
     let edit = Command::from((main_name(), EnvironmentEdit::from(edit)));
-    assert_eq!(runtime.send_now(edit)?, Reply::Accepted);
-    assert_eq!(saved()?, Some(locked.clone()));
-    let refused = Command::Chat(ChatCommand::SetAcpMode {
-        chat: id.clone(),
-        mode: locked,
-    });
-    assert_eq!(runtime.send_now(refused)?, Reply::Accepted);
+    assert_eq!(runtime.send_now(edit.clone())?, Reply::Accepted);
+    let auto = Some(AcpModeId("auto".to_owned()));
     let deadline = Instant::now() + WAIT;
-    while saved()? != Some(AcpModeId("auto".to_owned())) {
+    while saved()? != auto {
         assert!(Instant::now() < deadline, "the refused mode stayed saved");
         std::thread::sleep(POLL);
     }
+    assert_eq!(runtime.send_now(edit)?, Reply::Accepted);
+    assert_eq!(saved()?, auto);
     Ok(())
 }

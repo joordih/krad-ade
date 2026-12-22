@@ -216,40 +216,14 @@ fn acp_permissions_reject_ambiguous_options_and_respect_allow_always() {
             option("no", AcpPermissionKind::RejectOnce),
         ],
     };
-    let with_always = request(kind.clone(), true);
-    assert_eq!(
-        permission_commands(&with_always),
-        vec![
-            (
-                "Always",
-                ChatCommand::AnswerAsk {
-                    chat: with_always.chat.clone(),
-                    ask: with_always.ask,
-                    answer: AskAnswer::Chosen(AcpPermissionOptionId("always".into()))
-                }
-            ),
-            (
-                "Deny",
-                ChatCommand::AnswerAsk {
-                    chat: with_always.chat.clone(),
-                    ask: with_always.ask,
-                    answer: AskAnswer::Chosen(AcpPermissionOptionId("no".into()))
-                }
-            )
-        ]
-    );
-    let without_always = request(kind, false);
-    assert_eq!(
-        permission_commands(&without_always),
-        vec![(
-            "Deny",
-            ChatCommand::AnswerAsk {
-                chat: without_always.chat.clone(),
-                ask: without_always.ask,
-                answer: AskAnswer::Chosen(AcpPermissionOptionId("no".into()))
-            }
-        )]
-    );
+    let names = |request: &ChatAsk| -> Vec<String> {
+        agent_options(request)
+            .into_iter()
+            .map(|option| option.name)
+            .collect()
+    };
+    assert_eq!(names(&request(kind.clone(), true)), ["always", "no"]);
+    assert_eq!(names(&request(kind, false)), ["no"]);
 }
 
 fn repeated_options() -> ChatAsk {

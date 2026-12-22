@@ -297,6 +297,12 @@ impl Runtime {
             .edit(chat.environment, &edit.into(), None, &mut self.outbox);
     }
 
+    pub(super) fn keep_running_mode(&mut self, chat: AgentRef) {
+        if let Some(mode) = self.chats.acp_mode(&chat) {
+            self.keep_acp_mode(chat, mode);
+        }
+    }
+
     fn keep_acp_mode(&mut self, chat: AgentRef, mode: AcpModeId) {
         let Some(mut choice) = self
             .environments

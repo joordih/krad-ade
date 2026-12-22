@@ -91,6 +91,25 @@ fn plan_requires_manual_confirmation_and_declines_with_feedback() {
     }
 }
 #[test]
+fn a_questionnaire_can_be_skipped() {
+    let request = ask(AskKind::Questions(vec![question(true)]));
+    let skipped = |message: &str| {
+        valid_answer(
+            &request,
+            &command(
+                &request,
+                AskAnswer::Deny {
+                    message: message.into(),
+                },
+            ),
+        )
+    };
+    assert!(skipped(super::DECLINED_MESSAGE));
+    assert!(!skipped(" "));
+    let rt = runtime::<false>();
+    assert!(rt.find("chat-ask-5-Skip").is_some());
+}
+#[test]
 fn questionnaire_reviews_choices_and_preserves_them_when_going_back() {
     let request = ask(AskKind::Questions(vec![question(true)]));
     let mut rt = runtime::<false>();

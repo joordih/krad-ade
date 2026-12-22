@@ -3,6 +3,7 @@ use super::{
     CARD_FILL, CARD_RADIUS, FIRST, MAX_INLINE_OPTIONS,
 };
 use crate::{
+    features::chat::Weight,
     runtime::attention_feed::format_location,
     runtime::profile::Profile,
     ui::widgets::{
@@ -11,7 +12,7 @@ use crate::{
     },
     State,
 };
-use krad_domain::{AcpLinkUrl, AcpPermissionKind, AskAnswer, AskKind, AttentionKind, PickedAnswer};
+use krad_domain::{AcpLinkUrl, AskAnswer, AskKind, AttentionKind, PickedAnswer};
 use krad_protocol::{AttentionNotice, ChatAsk, ChatCommand};
 use rune::{col, row, El};
 use std::time::SystemTime;
@@ -28,18 +29,6 @@ pub(super) fn front_ask<'a>(notice: &AttentionNotice, asks: &'a [ChatAsk]) -> Op
 fn always_command(request: &ChatAsk) -> Option<ChatCommand> {
     let answer = match &request.kind {
         AskKind::Permission { .. } if request.can_allow_always => AskAnswer::AllowAlways,
-        AskKind::AcpPermission { options, .. } => {
-            let mut matches = options
-                .iter()
-                .filter(|option| option.kind == AcpPermissionKind::AllowAlways);
-            let option = matches.next()?;
-            if matches.next().is_some()
-                || options.iter().filter(|other| other.id == option.id).count() != 1
-            {
-                return None;
-            }
-            AskAnswer::Chosen(option.id.clone())
-        }
         _ => return None,
     };
     Some(ChatCommand::AnswerAsk {
@@ -224,7 +213,32 @@ fn open_button(notice: &AttentionNotice, key: &str, style: OpenStyle) -> El {
         .on_press(move |s: &mut State| s.home.open_notice(&selected))
 }
 
+fn agent_actions(notice: &AttentionNotice, request: &ChatAsk, key: &str) -> El {
+    let mut actions = row().w_full().gap(6.).flex_wrap();
+    for (index, option) in crate::features::chat::agent_options(request)
+        .into_iter()
+        .enumerate()
+    {
+        let shown = match option.weight {
+            Weight::Primary => button(&option.name, ACTION_HEIGHT, ACTION_PADDING, true),
+            Weight::Bordered => button(&option.name, ACTION_HEIGHT, ACTION_PADDING, false),
+            Weight::Plain => ghost_button(&option.name),
+        };
+        let command = option.command;
+        actions = actions.child(
+            shown
+                .key(format!("{key}-{}-option-{index}", request.ask.0))
+                .focusable(true)
+                .on_press(move |s: &mut State| submit_answer(s, command.clone())),
+        );
+    }
+    actions.child(open_button(notice, key, OpenStyle::Bordered))
+}
+
 fn permission_actions(notice: &AttentionNotice, ask: Option<&ChatAsk>, key: &str) -> El {
+    if let Some(request) = ask.filter(|ask| matches!(ask.kind, AskKind::AcpPermission { .. })) {
+        return agent_actions(notice, request, key);
+    }
     let mut actions = row().gap(6.);
     let mut actionable = false;
     if let Some(request) = ask {

@@ -463,7 +463,9 @@ pub(crate) use composer::DRAFT;
 use conversation::tool_group_summary;
 pub(crate) use conversation::{adjacent_message, assistant_text, Place};
 use permission::permission;
-pub(crate) use permission::{ask_details, open_link, permission_commands, valid_answer};
+pub(crate) use permission::{
+    agent_options, ask_details, open_link, permission_commands, valid_answer, Weight,
+};
 
 #[cfg(test)]
 pub(crate) fn view(

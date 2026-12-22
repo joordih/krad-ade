@@ -116,7 +116,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 let mode = AcpModeId(mode_after(*mode).to_owned());
                 let changes =
                     self.choose_mode(mode) || self.choose_mode(AcpModeId(ASKING_MODE.to_owned()));
-                self.settling += usize::from(changes);
+                if changes {
+                    self.settling.push(self.pending.last);
+                }
                 APPROVED_PROMPT
             }
             AskAnswer::Deny { message } => message.trim(),

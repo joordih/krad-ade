@@ -1,6 +1,6 @@
 use krad_domain::{
     AcpPermissionKind, AcpPermissionOption, AcpPermissionOptionId, Question, QuestionOption,
-    ToolCall,
+    ToolCall, ToolKind,
 };
 use std::collections::HashSet;
 
@@ -23,16 +23,17 @@ impl Pick {
         tool: &ToolCall,
         options: &[AcpPermissionOption],
     ) -> Option<Self> {
-        let answers = options
-            .iter()
-            .filter(|option| option.kind == AcpPermissionKind::AllowOnce)
-            .count();
+        let asks = matches!(tool.kind, ToolKind::Question | ToolKind::Other)
+            && options.len() >= FEWEST_ANSWERS
+            && options
+                .iter()
+                .all(|option| option.kind == AcpPermissionKind::AllowOnce);
         let mut names = HashSet::new();
         let mut ids = HashSet::new();
         let told_apart = options.iter().all(|option| {
             !option.name.trim().is_empty() && names.insert(&option.name) && ids.insert(&option.id)
         });
-        if answers < FEWEST_ANSWERS || !told_apart || !tool.edits.is_empty() {
+        if !asks || !told_apart || !tool.edits.is_empty() {
             return None;
         }
         let text = [&tool.summary, &tool.name]

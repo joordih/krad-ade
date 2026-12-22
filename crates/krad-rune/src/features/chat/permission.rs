@@ -7,6 +7,7 @@ use krad_domain::ToolKind;
 
 mod options;
 mod response;
+pub(crate) use options::{agent_options, Weight};
 pub(crate) use response::{valid_answer, Response};
 
 const ALLOW_ONCE: &str = "Allow once";
@@ -17,19 +18,6 @@ const OPEN_LINK_FAILED: &str = "Could not open the link";
 const DECLINE: &str = "Decline";
 const DECLINED_MESSAGE: &str = "The user declined this";
 const DETAILS_MAX_HEIGHT: f32 = 160.;
-
-fn acp_option(
-    options: &[krad_domain::AcpPermissionOption],
-    kind: AcpPermissionKind,
-) -> Option<AskAnswer> {
-    let mut matches = options.iter().filter(|option| option.kind == kind);
-    let option = matches.next()?;
-    if matches.next().is_some() || options.iter().filter(|other| other.id == option.id).count() != 1
-    {
-        return None;
-    }
-    Some(AskAnswer::Chosen(option.id.clone()))
-}
 
 pub(crate) fn permission_commands(request: &ChatAsk) -> Vec<(&'static str, ChatCommand)> {
     if matches!(request.kind, AskKind::Url { .. }) {
@@ -54,42 +42,32 @@ pub(crate) fn permission_commands(request: &ChatAsk) -> Vec<(&'static str, ChatC
             ),
         ];
     }
-    let choices = [
-        (ALLOW_ONCE, AcpPermissionKind::AllowOnce, true),
+    if !matches!(request.kind, AskKind::Permission { .. }) {
+        return Vec::new();
+    }
+    let decline = AskAnswer::Deny {
+        message: DECLINED_MESSAGE.into(),
+    };
+    [
+        Some((ALLOW_ONCE, AskAnswer::Allow)),
+        request
+            .can_allow_always
+            .then_some((ALWAYS, AskAnswer::AllowAlways)),
+        Some((DENY, decline)),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|(name, answer)| {
         (
-            ALWAYS,
-            AcpPermissionKind::AllowAlways,
-            request.can_allow_always,
-        ),
-        (DENY, AcpPermissionKind::RejectOnce, true),
-    ];
-    choices
-        .into_iter()
-        .filter(|(_, _, enabled)| *enabled)
-        .filter_map(|(name, kind, _)| {
-            let answer = match (&request.kind, kind) {
-                (AskKind::Permission { .. }, AcpPermissionKind::AllowOnce) => AskAnswer::Allow,
-                (AskKind::Permission { .. }, AcpPermissionKind::AllowAlways) => {
-                    AskAnswer::AllowAlways
-                }
-                (AskKind::Permission { .. }, _) => AskAnswer::Deny {
-                    message: DECLINED_MESSAGE.into(),
-                },
-                (AskKind::AcpPermission { options, .. }, _) => acp_option(options, kind)?,
-                (AskKind::Questions(_) | AskKind::Plan { .. } | AskKind::Url { .. }, _) => {
-                    return None;
-                }
-            };
-            Some((
-                name,
-                ChatCommand::AnswerAsk {
-                    chat: request.chat.clone(),
-                    ask: request.ask,
-                    answer,
-                },
-            ))
-        })
-        .collect()
+            name,
+            ChatCommand::AnswerAsk {
+                chat: request.chat.clone(),
+                ask: request.ask,
+                answer,
+            },
+        )
+    })
+    .collect()
 }
 
 fn tool_title(tool: &str, kind: ToolKind, summary: &str, edit_path: Option<&str>) -> String {
@@ -291,16 +269,6 @@ fn ordinary(request: &ChatAsk) -> El {
     }
     let commands = permission_commands(request);
     let mut actions = row().gap(6.).mt(2.);
-    if commands.is_empty() {
-        actions = actions.child(
-            label(
-                "This request needs a response in the full client.",
-                13.,
-                SOFT,
-            )
-            .wrap(),
-        );
-    }
     for (name, command) in commands {
         let primary = name == ALLOW_ONCE;
         let bordered = name == ALWAYS;
