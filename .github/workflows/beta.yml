@@ -215,3 +215,20 @@ jobs:
           name: krad-beta-windows-x86_64
           path: krad-beta-x86_64-windows
           if-no-files-found: error
+
+  release:
+    name: Publish the prerelease
+    if: github.ref == 'refs/heads/beta'
+    needs: [macos, linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: krad-beta-*
+          path: builds
+      - run: packaging/channels/beta/release.sh "$PWD/builds" "$GITHUB_SHA"

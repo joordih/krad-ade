@@ -281,7 +281,8 @@ them, the Agents API v1.
 ### Packages
 
 The `beta` branch builds only **Krad Beta**: every push runs
-[`beta.yml`](.github/workflows/beta.yml), which keeps an app per platform as an artifact of the run.
+[`beta.yml`](.github/workflows/beta.yml), which publishes an app per platform as a
+[prerelease](https://github.com/joordih/krad-ade/releases).
 Krad Beta has its own icon and identity, shares the config folder with Krad ADE (one app at a time)
 and does not update itself. On macOS, `python3 -B design/rune/macos/bundle.py --release --name "Krad
 Beta" --identifier beta --brand packaging/channels/beta --output dist` builds it locally.
