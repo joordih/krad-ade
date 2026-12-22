@@ -65,15 +65,20 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             from: session,
             after: Some(kept.clone()),
         };
-        let opened = open(&self.connection, &self.launch, self.capabilities, &opening).map_err(
-            |failure| {
-                RewindError::Refused(match failure {
-                    OpenFailure::SignIn => SIGN_IN_FIRST_TEXT.to_owned(),
-                    OpenFailure::Refused(refused) => refused.to_string(),
-                    OpenFailure::Failed(error) => self.failure_text(&error),
-                })
-            },
-        )?;
+        let opened = open(
+            &self.connection,
+            &self.launch,
+            self.capabilities,
+            &opening,
+            &self.wanted,
+        )
+        .map_err(|failure| {
+            RewindError::Refused(match failure {
+                OpenFailure::SignIn => SIGN_IN_FIRST_TEXT.to_owned(),
+                OpenFailure::Refused(refused) => refused.to_string(),
+                OpenFailure::Failed(error) => self.failure_text(&error),
+            })
+        })?;
         self.want_current_choices();
         self.last_message = Some(kept.clone());
         self.started(opened);

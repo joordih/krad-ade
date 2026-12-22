@@ -1,13 +1,15 @@
-use krad_domain::{AcpAuthMethod, AcpSignIn, RewindId};
+use krad_domain::{AcpAuthMethod, AcpSignIn, AcpWanted, RewindId};
 use std::time::Duration;
 
 use super::choices::Choices;
 use super::servers::{handed_servers, Variables};
 use super::Launch;
+use crate::acp::config::InitialSessionConfigOption;
 use crate::acp::connection::{AcpConnection, AcpError};
 use crate::acp::ids::SessionId;
 use crate::acp::meta::{ForkMeta, SessionMeta};
 use crate::acp::rpc::ErrorCode;
+use crate::acp::session::SessionOptionsRequest;
 use crate::acp::setup::{
     AgentCapabilities, AuthCapabilities, AuthMethod, BooleanConfigOptionCapabilities,
     ClientCapabilities, ClientSessionCapabilities, CompactionCapabilities, ElicitationCapabilities,
@@ -103,9 +105,13 @@ pub(super) fn opening_for(
     session: &LiveSession,
     agent: &str,
     capabilities: AgentCapabilities,
+    import_history: bool,
 ) -> Result<Opening, ResumeRefused> {
     match session {
         LiveSession::Start(_) => Ok(Opening::New),
+        LiveSession::Resume(id) if import_history && capabilities.load_session => {
+            Ok(Opening::Load(SessionId(id.as_str().to_owned())))
+        }
         LiveSession::Resume(id)
             if capabilities.session_capabilities.resume && !capabilities.cuts_sessions() =>
         {
@@ -159,17 +165,51 @@ fn appended_instructions(
         .then(|| SessionMeta::appending(kept))
 }
 
+fn initial_config_options(
+    connection: &AcpConnection,
+    launch: &Launch,
+    capabilities: AgentCapabilities,
+    opening: &Opening,
+    wanted: &AcpWanted,
+) -> Vec<InitialSessionConfigOption> {
+    if !capabilities.session_capabilities.options
+        || (wanted.mode.is_none() && wanted.options.is_empty() && wanted.effort.is_none())
+    {
+        return Vec::new();
+    }
+    let session_id = match opening {
+        Opening::Load(id) | Opening::Resume(id) => Some(id.clone()),
+        Opening::New | Opening::Fork { .. } => None,
+    };
+    let Ok(options) = connection
+        .options(&SessionOptionsRequest {
+            cwd: launch.paths.agent_cwd().to_path_buf(),
+            session_id,
+        })
+        .wait_timeout(SETUP_TIMEOUT)
+    else {
+        return Vec::new();
+    };
+    Choices::reported(options.modes, None, &options.config_options)
+        .initial_config_options(&options.config_options, wanted)
+}
+
 pub(super) fn open(
     connection: &AcpConnection,
     launch: &Launch,
     capabilities: AgentCapabilities,
     opening: &Opening,
+    wanted: &AcpWanted,
 ) -> Result<Opened, OpenFailure> {
     let handed = handed_servers(
         &launch.mcp,
         capabilities.mcp_capabilities,
         Variables::from(&launch.runner),
     );
+    let config_options = match opening {
+        Opening::Fork { .. } => Vec::new(),
+        _ => initial_config_options(connection, launch, capabilities, opening, wanted),
+    };
     let opened = match opening {
         Opening::New => {
             let meta = appended_instructions(capabilities, launch.instructions.as_deref());
@@ -178,6 +218,7 @@ pub(super) fn open(
                 .new_session(&NewSessionRequest {
                     cwd: launch.paths.agent_cwd().to_path_buf(),
                     mcp_servers: handed.servers,
+                    config_options,
                     meta,
                 })
                 .wait_timeout(SETUP_TIMEOUT)
@@ -200,6 +241,7 @@ pub(super) fn open(
                 session_id: id.clone(),
                 cwd: launch.paths.agent_cwd().to_path_buf(),
                 mcp_servers: handed.servers,
+                config_options,
             };
             let replays = matches!(opening, Opening::Load(_));
             let pending = if replays {
@@ -227,9 +269,13 @@ pub(super) fn open(
         })
         .map_err(|error| failure(error, opening, &launch.agent))?;
     match opening {
-        Opening::Fork { after: None, .. } if capabilities.cuts_sessions() => {
-            open(connection, launch, capabilities, &Opening::Load(opened.id))
-        }
+        Opening::Fork { after: None, .. } if capabilities.cuts_sessions() => open(
+            connection,
+            launch,
+            capabilities,
+            &Opening::Load(opened.id),
+            wanted,
+        ),
         _ => Ok(opened),
     }
 }

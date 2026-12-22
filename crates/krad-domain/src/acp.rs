@@ -6,6 +6,7 @@ mod id;
 mod offers;
 mod package;
 mod secrets;
+mod sessions;
 mod settings;
 
 pub use adapter::{AdapterFound, AdapterStart, AdapterWork, ManagedAdapter};
@@ -21,6 +22,7 @@ pub use offers::{
 };
 pub use package::{AcpPackage, AcpPackageState, NpmPackage};
 pub use secrets::{AcpAgentStart, AcpSecretKey, EnteredEnvValue, EnteredEnvVariable, SplitEnv};
+pub use sessions::{AcpSession, AcpSessionList};
 pub use settings::{AcpAgentRejected, AcpSettings};
 
 use crate::agent::AgentPreset;

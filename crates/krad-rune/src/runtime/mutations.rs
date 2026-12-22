@@ -5,8 +5,8 @@ mod tests;
 use krad_client::InProcess;
 use krad_domain::{
     AgentPreset, AgentState, ChatBookmarks, ChatCheckpoints, ChatChoice, ChatUsage,
-    EnvironmentData, EnvironmentEdit, GroupId, NodeEdit, NodeKind, NodePlace, SessionEdit,
-    SessionId, TerminalId, TerminalNode, TextScale, NEW_CHAT_LABEL,
+    EnvironmentData, EnvironmentEdit, GroupId, NodeEdit, NodeKind, NodePlace, ResumeId,
+    SessionEdit, SessionId, TerminalId, TerminalNode, TextScale, NEW_CHAT_LABEL,
 };
 use krad_protocol::{Command, Reply, Scope};
 use krad_runtime::runs_in_runtime;
@@ -111,6 +111,7 @@ fn pane_node(
     group: GroupId,
     harness: Option<AgentPreset>,
     choice: ChatChoice,
+    resume: Option<ResumeId>,
 ) -> TerminalNode {
     let (kind, label) = if harness.is_some() {
         (NodeKind::Chat, NEW_CHAT_LABEL)
@@ -122,7 +123,7 @@ fn pane_node(
         title: TerminalNode::first_title(label, id),
         state: AgentState::Idle,
         harness,
-        resume: None,
+        resume,
         group: Some(group),
         text_scale: TextScale::default(),
         kind,
@@ -222,7 +223,28 @@ pub(crate) fn named<'a>(
 ) -> Result<(EnvironmentData, TerminalId), String> {
     let environment = environment.into();
     checked(environment.environment, root, harness)?;
-    first_node(client, environment, root, Some(harness), choice, name)
+    first_node(client, environment, root, Some(harness), choice, name, None)
+}
+
+pub(crate) fn create_resumed<'a>(
+    client: &InProcess,
+    environment: impl Into<Destination<'a>>,
+    root: &Path,
+    harness: AgentPreset,
+    choice: ChatChoice,
+    resume: ResumeId,
+) -> Result<(EnvironmentData, TerminalId), String> {
+    let environment = environment.into();
+    checked(environment.environment, root, harness)?;
+    first_node(
+        client,
+        environment,
+        root,
+        Some(harness),
+        choice,
+        String::new(),
+        Some(resume),
+    )
 }
 
 pub(crate) fn create_terminal(
@@ -238,6 +260,7 @@ pub(crate) fn create_terminal(
         None,
         ChatChoice::default(),
         String::new(),
+        None,
     )
 }
 
@@ -248,10 +271,12 @@ fn first_node(
     provider: Option<AgentPreset>,
     choice: ChatChoice,
     name: String,
+    resume: Option<ResumeId>,
 ) -> Result<(EnvironmentData, TerminalId), String> {
     let harness = provider.unwrap_or(AgentPreset::Shell);
     let (opened, group, session, id) = empty_session(client, environment, root, harness, name)?;
-    let node = pane_node(id, group, provider, choice);
+    let expected = resume.clone();
+    let node = pane_node(id, group, provider, choice, resume);
     let kind = node.kind;
     edit(
         client,
@@ -272,6 +297,7 @@ fn first_node(
                 && n.harness == provider
                 && n.group == Some(group)
                 && n.cloud.is_none()
+                && n.resume == expected
         })
     {
         return Err(CHANGED.to_owned());
@@ -443,7 +469,7 @@ fn add_node(
         return Err(CHANGED.to_owned());
     }
     let id = TerminalId(data.next_id);
-    let mut node = pane_node(id, group, provider, choice);
+    let mut node = pane_node(id, group, provider, choice, None);
     if matches!(placement, Placement::Wsl(_)) {
         node.title = TerminalNode::first_title("WSL", id);
     }

@@ -95,12 +95,13 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     pub(super) fn child_updated(&mut self, child: &SessionId, update: SessionUpdate) {
-        if self.replaying {
+        if self.replaying && !self.importing {
             if let SessionUpdate::SubagentUpdate(update) = update {
                 self.announced_child(child, update, true);
             }
             return;
         }
+        let historical = self.replaying;
         match update {
             SessionUpdate::AgentMessageChunk(chunk) => self.child_message_text(child, &chunk),
             SessionUpdate::ToolCall(call) => self.child_tool_call(child, call),
@@ -110,7 +111,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.child_session_chunk(child, chunk);
             }
             SessionUpdate::SubagentUpdate(update) => {
-                self.announced_child(child, update, false);
+                self.announced_child(child, update, historical);
             }
             SessionUpdate::AgentThoughtChunk(_)
             | SessionUpdate::UserMessageChunk(_)

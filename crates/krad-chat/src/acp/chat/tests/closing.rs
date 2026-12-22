@@ -173,6 +173,7 @@ fn dropping_a_chat_kills_an_agent_that_ignores_stdin_eof() {
             wanted: AcpWanted::default(),
             system_prompt: None,
             trusted_commands: Vec::new(),
+            import_history: false,
         })),
         &LiveSession::Start(new_session_id()),
         |_| {},

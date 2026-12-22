@@ -1,5 +1,6 @@
 mod asks;
 mod choices;
+pub(crate) mod one_off;
 mod opening;
 mod output;
 mod process;
@@ -52,6 +53,7 @@ pub struct AcpConfig {
     pub wanted: AcpWanted,
     pub system_prompt: Option<String>,
     pub trusted_commands: Vec<String>,
+    pub import_history: bool,
 }
 
 #[derive(Debug, Error)]
@@ -78,6 +80,10 @@ enum Inbound {
     CancelRequest(CancelRequestNotification),
     Written(FileWritten),
     Answered(Answered),
+    TitleSet {
+        request: u64,
+        outcome: Result<String, String>,
+    },
     Loaded,
     Closed,
     Stop,
@@ -155,6 +161,7 @@ struct Launch {
     wanted: AcpWanted,
     instructions: Option<String>,
     trusted: Vec<String>,
+    import_history: bool,
 }
 
 struct Serving {
@@ -277,6 +284,7 @@ pub(crate) fn spawn_acp(
         wanted: config.wanted.clone(),
         instructions: config.system_prompt.clone(),
         trusted: config.trusted_commands.clone(),
+        import_history: config.import_history,
     };
     let serving = Serving {
         host: config.runner.link(),

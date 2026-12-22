@@ -1,10 +1,11 @@
+mod agent_sessions;
 use super::{caption, item, menu_surface, switcher, Model, INK, MUTED, SECONDARY};
 use crate::{
-    shell::archive::{Row, CANCEL, FIND},
+    shell::archive::{Row, View, CANCEL, FIND},
     ui::tokens::icon,
     State,
 };
-use krad_domain::Archive;
+use krad_domain::{AcpAgentId, Archive, ResumeId};
 use rune::{col, row, spacer, text_input, El, Key, ScrollSpec, TextStyle, Tx};
 use std::{rc::Rc, sync::Arc};
 
@@ -136,6 +137,74 @@ fn list(source: Arc<Archive>, rows: Rc<[Row]>, enabled: bool, query: &str) -> El
         .child(items)
 }
 
+fn tab(view: View, label: &'static str, key: &'static str, active: View) -> El {
+    let selected = view == active;
+    item(selected)
+        .key(key)
+        .role("tab")
+        .label(label)
+        .press_on_return()
+        .child(caption(label, if selected { INK } else { MUTED }))
+        .on_press(move |s: &mut State, tx: &mut Tx| s.home.switch_archive_view(view, tx))
+}
+
+fn tabs(active: View) -> El {
+    row()
+        .items_center()
+        .gap(4.)
+        .child(tab(View::Archive, "Archive", "archive-tab-archive", active))
+        .child(tab(
+            View::AgentSessions,
+            "Agent sessions",
+            "archive-tab-agents",
+            active,
+        ))
+}
+
+enum First {
+    Archive(crate::runtime::mutations::archive::Target),
+    Agent(AcpAgentId, ResumeId),
+}
+
+fn status(m: &Model, agents: bool, enabled: bool) -> &'static str {
+    if agents {
+        if matches!(m.archive.sessions, crate::ui::Load::Pending(_)) {
+            "Loading…"
+        } else if matches!(m.archive.opening, crate::ui::Load::Pending(_)) {
+            "Opening…"
+        } else if matches!(m.archive.deleting, crate::ui::Load::Pending(_)) {
+            "Updating…"
+        } else if enabled {
+            ""
+        } else {
+            "Read only"
+        }
+    } else if m.archive.pending() {
+        "Reopening…"
+    } else if enabled {
+        ""
+    } else {
+        "Read only"
+    }
+}
+
+fn header(project: &str, status: &str) -> El {
+    row()
+        .items_center()
+        .gap(8.)
+        .px(6.)
+        .child(caption("Archive", INK))
+        .child(caption(project, MUTED).min_w(0.).shrink().truncate())
+        .child(spacer())
+        .child(caption(status, MUTED))
+        .child(
+            crate::ui::button("Close archive", &crate::ui::CLOSE)
+                .role("button")
+                .press_on_return()
+                .on_press(|s: &mut State, tx: &mut Tx| s.home.dismiss_archive(tx)),
+        )
+}
+
 pub(super) fn popup(m: &Model, width: f32, height: f32) -> El {
     let w = WIDTH.min((width - 2. * MARGIN).max(0.));
     let mut menu = menu_surface()
@@ -159,10 +228,23 @@ pub(super) fn popup(m: &Model, width: f32, height: f32) -> El {
     };
     let project = m.group().map_or("", |g| g.name.as_str());
     let enabled = m.can_reopen();
-    let first = rows
-        .first()
-        .and_then(|r| r.detail(&source).2)
-        .filter(|_| enabled);
+    let agents = m.archive.view == View::AgentSessions;
+    let first = if agents {
+        if enabled {
+            agent_sessions::first(m).map(|(_, agent, session)| First::Agent(agent, session))
+        } else {
+            None
+        }
+    } else {
+        rows.first()
+            .and_then(|r| r.detail(&source).2)
+            .filter(|_| enabled)
+            .map(First::Archive)
+    };
+    let first_key = match &first {
+        Some(First::Agent(..)) => "agent-session-open-0",
+        _ => FIRST,
+    };
     let field = text_input(&m.archive.query, TextStyle::new(14., 400.).lh(20.))
         .key(FIND)
         .label(FIND)
@@ -174,51 +256,44 @@ pub(super) fn popup(m: &Model, width: f32, height: f32) -> El {
         .fill(crate::ui::theme::wash().alpha(0.06))
         .color(crate::ui::theme::color(INK))
         .placeholder(
-            "Search archived sessions and chats…",
+            if agents {
+                "Search agent sessions…"
+            } else {
+                "Search archived sessions and chats…"
+            },
             crate::ui::theme::color(MUTED),
         )
         .on_edit(|s: &mut State| s.home.archive.edit())
         .on_input_key(move |s: &mut State, event, tx: &mut Tx| {
             match event.key {
-                Key::Enter => {
-                    if let Some(target) = first {
-                        s.home.reopen(target);
+                Key::Enter => match &first {
+                    Some(First::Archive(target)) => s.home.reopen(*target),
+                    Some(First::Agent(agent, session)) => {
+                        s.home.open_agent_session(*agent, session.clone());
                     }
-                }
-                Key::Down if first.is_some() => tx.focus(FIRST, false),
+                    None => {}
+                },
+                Key::Down if first.is_some() => tx.focus(first_key, false),
                 _ => return false,
             }
             true
         });
-    let status = if m.archive.pending() {
-        "Reopening…"
-    } else if enabled {
-        ""
-    } else {
-        "Read only"
-    };
+    let status = status(m, agents, enabled);
     menu = menu
-        .child(
-            row()
-                .items_center()
-                .gap(8.)
-                .px(6.)
-                .child(caption("Archive", INK))
-                .child(caption(project, MUTED).min_w(0.).shrink().truncate())
-                .child(spacer())
-                .child(caption(status, MUTED))
-                .child(
-                    crate::ui::button("Close archive", &crate::ui::CLOSE)
-                        .role("button")
-                        .press_on_return()
-                        .on_press(|s: &mut State, tx: &mut Tx| s.home.dismiss_archive(tx)),
-                ),
-        )
+        .child(header(project, status))
+        .child(tabs(m.archive.view))
         .child(field);
+    if agents {
+        menu = menu.child(agent_sessions::agents(m));
+    }
     if let Some(message) = m.archive.error() {
         menu = menu.child(caption(message, SECONDARY).role("alert").wrap());
     }
-    menu = menu.child(list(source, rows, enabled, m.archive.query.text.trim()));
+    menu = menu.child(if agents {
+        agent_sessions::list(m, enabled, m.archive.query.text.trim())
+    } else {
+        list(source, rows, enabled, m.archive.query.text.trim())
+    });
     switcher::overlay_menu(menu, width, height)
 }
 

@@ -1,7 +1,4 @@
-use krad_domain::{
-    AcpAuthMethodId, AcpConfigValue, AcpEffort, AcpModeId, AcpModelId, ChatEvent, SWITCH_OFF,
-    SWITCH_ON,
-};
+use krad_domain::{AcpAuthMethodId, AcpConfigValue, AcpEffort, AcpModeId, AcpModelId, ChatEvent};
 use tracing::{debug, info};
 
 use super::{AcpWanted, Flow, Worker, SIGN_IN_FAILED_TEXT, SIGN_IN_TIMEOUT};
@@ -21,7 +18,7 @@ pub(super) struct WantedModel {
 const NO_MODELS_TEXT: &str =
     "the agent offers no models to choose from, so it keeps its own instead of";
 const MODEL_NOT_OFFERED_TEXT: &str = "the agent does not offer the model";
-use crate::acp::chat::choices::Setter;
+use crate::acp::chat::choices::{switch_on, Setter};
 use crate::acp::chat::opening::auth_methods;
 use crate::acp::chat::{settle_later, Answered};
 use crate::acp::config::SetSessionConfigOptionRequest;
@@ -29,14 +26,6 @@ use crate::acp::connection::AcpError;
 use crate::acp::ids::{ConfigOptionId, SessionId};
 use crate::acp::setup::{AuthenticateRequest, SetSessionModeRequest, SetSessionModelRequest};
 use crate::control::{AcpEvent, LiveEvent};
-
-fn switch_on(value: &AcpConfigValue) -> Option<bool> {
-    match value.0.as_str() {
-        SWITCH_ON => Some(true),
-        SWITCH_OFF => Some(false),
-        _ => None,
-    }
-}
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn choose_wanted(&mut self) -> usize {

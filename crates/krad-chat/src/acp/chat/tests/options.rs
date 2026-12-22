@@ -2,7 +2,7 @@ use krad_domain::{AcpConfigOptionId, AcpConfigValue, AcpOptionRole, ChatEvent, P
 use serde_json::{json, Value};
 
 use super::super::AcpWanted;
-use super::fake::{order, start, start_choosing, Started, SESSION};
+use super::fake::{order, start, start_choosing, Started, CWD, SESSION};
 use super::{fresh, is_ready};
 use crate::control::{AcpEvent, LiveEvent};
 use crate::live::{AcpOrder, Order};
@@ -143,4 +143,103 @@ fn a_boolean_option_update_switches_the_offered_value() {
         Some(LiveEvent::Acp(AcpEvent::Options(options)))
             if options.iter().any(|option| option.id.0 == "fast" && option.current.0 == krad_domain::SWITCH_ON)
     ));
+}
+
+fn session_config(mode: &str, effort: &str, fast: bool) -> Value {
+    json!([
+        {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": mode,
+         "options": [{"value": "default", "name": "Default"}, {"value": "plan", "name": "Plan"}]},
+        {"id": "effort", "name": "Effort", "category": "thought_level", "type": "select",
+         "currentValue": effort,
+         "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]},
+        {"id": "fast", "name": "Fast mode", "category": "model_config", "type": "boolean",
+         "currentValue": fast}
+    ])
+}
+
+fn early_wanted() -> AcpWanted {
+    AcpWanted {
+        mode: Some(krad_domain::AcpModeId("plan".to_owned())),
+        options: vec![
+            (
+                AcpConfigOptionId("effort".to_owned()),
+                AcpConfigValue("high".to_owned()),
+            ),
+            (
+                AcpConfigOptionId("fast".to_owned()),
+                AcpConfigValue(krad_domain::SWITCH_ON.to_owned()),
+            ),
+        ],
+        effort: None,
+    }
+}
+
+#[test]
+fn early_choices_ride_in_initial_config_options_when_options_are_advertised() {
+    let mut started = start_choosing(&fresh(), None, early_wanted());
+    started
+        .agent
+        .initialized(&json!({"sessionCapabilities": {"options": {}}}), &json!([]));
+    let options = started.agent.expect("session/options");
+    assert_eq!(options["params"], json!({"cwd": CWD}));
+    started.agent.reply(
+        &options,
+        &json!({"configOptions": session_config("default", "low", false)}),
+    );
+    let new = started.agent.expect("session/new");
+    assert_eq!(
+        new["params"]["configOptions"],
+        json!([
+            {"configId": "mode", "value": "plan"},
+            {"configId": "effort", "value": "high"},
+            {"configId": "fast", "type": "boolean", "value": true}
+        ])
+    );
+    started.agent.reply(
+        &new,
+        &json!({
+            "sessionId": SESSION,
+            "configOptions": session_config("plan", "high", true)
+        }),
+    );
+    let events = started.until(is_ready);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        LiveEvent::Acp(AcpEvent::Options(options)) if options.iter().any(|option| option.id.0 == "fast" && option.current.0 == krad_domain::SWITCH_ON)
+    )));
+    order(&started, Order::Send(Prompt::from("hello")));
+    let prompt = started.agent.expect("session/prompt");
+    assert_eq!(prompt["params"]["sessionId"], SESSION);
+    started
+        .agent
+        .reply(&prompt, &json!({"stopReason": "end_turn"}));
+    started.until(|event| matches!(event, LiveEvent::Chat(ChatEvent::Done)));
+}
+
+#[test]
+fn initial_config_options_are_not_sent_without_the_options_capability() {
+    let mut started = start_choosing(&fresh(), None, early_wanted());
+    started.agent.initialized(&json!({}), &json!([]));
+    let new = started.agent.expect("session/new");
+    assert!(new["params"].get("configOptions").is_none());
+    started.agent.reply(
+        &new,
+        &json!({
+            "sessionId": SESSION,
+            "configOptions": session_config("default", "low", false)
+        }),
+    );
+    started.until(is_ready);
+}
+
+#[test]
+fn an_empty_wanted_set_does_not_ask_for_options_before_the_session() {
+    let mut started = start_choosing(&fresh(), None, AcpWanted::default());
+    started
+        .agent
+        .initialized(&json!({"sessionCapabilities": {"options": {}}}), &json!([]));
+    let new = started.agent.expect("session/new");
+    assert!(new["params"].get("configOptions").is_none());
+    started.agent.reply(&new, &json!({"sessionId": SESSION}));
+    started.until(is_ready);
 }

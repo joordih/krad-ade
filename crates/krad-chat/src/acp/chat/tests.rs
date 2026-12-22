@@ -3,13 +3,16 @@ mod client_side;
 mod closing;
 mod elicitation;
 mod fake;
+mod importing;
 mod live;
 mod models;
+mod one_off;
 mod options;
 mod planning;
 mod rewinding;
 mod steering;
 mod subagents;
+mod titles;
 
 use krad_domain::{
     AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpPermissionKind,

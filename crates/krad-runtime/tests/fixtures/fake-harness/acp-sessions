@@ -1,0 +1,29 @@
+#!/bin/sh
+answer() {
+    printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"
+}
+while IFS= read -r line; do
+    id="$(printf '%s' "$line" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p')"
+    case "$line" in
+        *'"method":"initialize"'*)
+            answer "$id" '{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"list":{},"delete":{},"resume":{}}},"authMethods":[]}' ;;
+        *'"method":"session/list"'*)
+            if [ "$1" = "slow" ]; then sleep 0.4; fi
+            cwd="$(printf '%s' "$line" | sed -n 's/.*"cwd":"\([^"]*\)".*/\1/p')"
+            case "$line" in
+                *'"cursor"'*)
+                    answer "$id" "{\"sessions\":[{\"sessionId\":\"sess_free\",\"cwd\":\"$cwd\",\"title\":\"Free session\",\"updatedAt\":\"2025-10-29T14:22:15Z\"}]}" ;;
+                *)
+                    answer "$id" "{\"sessions\":[{\"sessionId\":\"sess_used\",\"cwd\":\"$cwd\",\"title\":\"Used session\"},{\"sessionId\":\"sess_other\",\"cwd\":\"/elsewhere\",\"title\":\"Other\"}],\"nextCursor\":\"page-2\"}" ;;
+            esac ;;
+        *'"method":"session/load"'*|*'"method":"session/resume"'*)
+            answer "$id" '{}' ;;
+        *'"method":"session/delete"'*)
+            case "$line" in
+                *'"sess_missing"'*)
+                    printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32002,"message":"Session not found"}}\n' "$id" ;;
+                *)
+                    answer "$id" '{}' ;;
+            esac ;;
+    esac
+done

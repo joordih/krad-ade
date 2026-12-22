@@ -4,7 +4,8 @@ use crate::runtime::chat::feed::SharedChat;
 use futures::{FutureExt, StreamExt as _};
 use krad_client::{Feeds, InProcess, RuntimeClient};
 use krad_domain::{
-    AgentPreset, EnvironmentData, EnvironmentName, GroupGit, Host, ModelId, ModelOffer, ModelSource,
+    AcpAgentId, AgentPreset, EnvironmentData, EnvironmentName, GroupGit, Host, ModelId, ModelOffer,
+    ModelSource, ResumeId,
 };
 use krad_protocol::{
     AgentRef, ChatAskId, ChatState, Command, EventKind, Feed, HarnessSpot, ListedModels,
@@ -53,6 +54,7 @@ pub(super) struct Catalog {
     usage: usage::Readings,
     git: git::Reads,
     save_error: Option<String>,
+    used_resumes: HashMap<EnvironmentName, HashSet<ResumeId>>,
     listings: Listings,
 }
 
@@ -267,6 +269,34 @@ impl super::Bridge {
                 .asked
                 .insert(key, Asked::Pending(std::time::Instant::now()));
         }
+    }
+
+    pub(crate) fn resume_in_use(&self, environment: &str, resume: &ResumeId) -> bool {
+        self.composer
+            .catalog
+            .used_resumes
+            .get(&EnvironmentName::new(environment.to_owned()))
+            .is_some_and(|used| used.contains(resume))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_archive_agents(&mut self, agents: Vec<(AcpAgentId, String)>) {
+        self.archive_agents = Some(agents);
+    }
+
+    pub(crate) fn acp_agents(&self, environment: &str) -> Vec<(AcpAgentId, String)> {
+        #[cfg(test)]
+        if let Some(agents) = &self.archive_agents {
+            return agents.clone();
+        }
+        let host = self.workspace_host(environment);
+        let listing = &self.composer.catalog.listings;
+        listing
+            .acp_agents
+            .iter()
+            .filter(|(id, _)| listing.installed(host, AgentPreset::Acp(*id)))
+            .cloned()
+            .collect()
     }
 
     pub(crate) fn project_git(&self, environment: &str, root: &Path) -> Option<&Arc<GroupGit>> {
@@ -612,6 +642,35 @@ impl Fold {
             .collect()
     }
 
+    fn used_resumes(&self) -> HashMap<EnvironmentName, HashSet<ResumeId>> {
+        let mut used: HashMap<EnvironmentName, HashSet<ResumeId>> = HashMap::new();
+        for env in &self.environments {
+            let entry = used.entry(env.name.clone()).or_default();
+            entry.extend(env.nodes.iter().filter_map(|node| node.resume.clone()));
+            entry.extend(
+                env.archive
+                    .chats
+                    .iter()
+                    .map(|chat| chat.chat.resume.clone()),
+            );
+            entry.extend(
+                env.archive
+                    .sessions
+                    .iter()
+                    .flat_map(krad_domain::ArchivedSession::all_chats)
+                    .map(|chat| chat.resume.clone()),
+            );
+        }
+        for (chat, state) in &self.chats {
+            if let Some(resume) = &state.resume {
+                used.entry(chat.environment.clone())
+                    .or_default()
+                    .insert(resume.clone());
+            }
+        }
+        used
+    }
+
     fn catalog(&self) -> Catalog {
         let subagents: HashMap<_, _> = self
             .environments
@@ -643,6 +702,7 @@ impl Fold {
                 .as_ref()
                 .or(self.save_error.as_ref())
                 .cloned(),
+            used_resumes: self.used_resumes(),
             listings: self.listings.clone(),
         }
     }

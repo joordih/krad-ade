@@ -190,6 +190,8 @@ pub(crate) struct Bridge {
     reading: Option<earlier::Reading>,
     attached: HashMap<AgentRef, images::Attached>,
     images_supported: bool,
+    #[cfg(test)]
+    archive_agents: Option<Vec<(krad_domain::AcpAgentId, String)>>,
 }
 
 impl Bridge {

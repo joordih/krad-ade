@@ -68,6 +68,7 @@ pub(crate) enum AcpOrder {
     Mode(AcpModeId),
     Option(AcpConfigOptionId, AcpConfigValue),
     SignIn(AcpAuthMethodId),
+    Title { title: String, request: u64 },
 }
 
 pub(crate) trait LiveHarness: Send {
@@ -134,6 +135,11 @@ impl LiveChat {
 
     pub fn sign_in(&self, method: AcpAuthMethodId) {
         self.harness.order(Order::Acp(AcpOrder::SignIn(method)));
+    }
+
+    pub fn set_acp_title(&self, title: String, request: u64) {
+        self.harness
+            .order(Order::Acp(AcpOrder::Title { title, request }));
     }
 
     pub fn run(&self, command: &SlashCommand) {

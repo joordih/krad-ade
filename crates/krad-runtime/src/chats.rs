@@ -132,6 +132,11 @@ pub(crate) enum ChatEffect {
         chat: AgentRef,
         title: String,
     },
+    AcpTitled {
+        chat: AgentRef,
+        request: u64,
+        title: String,
+    },
 }
 
 #[derive(Default)]
@@ -393,6 +398,8 @@ impl Chats {
             | ChatCommand::Transcript { .. }
             | ChatCommand::Subagents { .. }
             | ChatCommand::History { .. }
+            | ChatCommand::AcpSessions { .. }
+            | ChatCommand::DeleteAcpSession { .. }
             | ChatCommand::AttachImage { .. }
             | ChatCommand::ForgetImages { .. }
             | ChatCommand::ForgetTranscript { .. }
@@ -501,7 +508,9 @@ impl Chats {
         let Some(chat) = self.open.get_mut(id) else {
             return;
         };
-        if chat.has_work() && ensure_live(chat, &self.queue, generation, work) {
+        if (chat.has_work() || chat.imports_history())
+            && ensure_live(chat, &self.queue, generation, work)
+        {
             if chat.generation == generation {
                 self.next_generation = generation;
             }
@@ -519,6 +528,32 @@ impl Chats {
     fn spent(chat: &Chat, report: UsageReport) -> UsageReport {
         let model = chat.model.as_deref().and_then(krad_domain::ModelId::parse);
         report.or_model(model)
+    }
+
+    pub(crate) fn set_acp_title(&mut self, id: &AgentRef, title: &str) -> Option<u64> {
+        let chat = self.open.get_mut(id)?;
+        chat.harness.acp_agent()?;
+        chat.live()?;
+        chat.title_seq += 1;
+        let request = chat.title_seq;
+        chat.live()?.set_acp_title(title.to_owned(), request);
+        Some(request)
+    }
+
+    pub(crate) fn accepts_title(&self, id: &AgentRef, request: u64) -> bool {
+        self.open
+            .get(id)
+            .is_some_and(|chat| chat.title_seq == request)
+    }
+
+    pub(crate) fn uses_resume(
+        &self,
+        environment: &krad_domain::EnvironmentName,
+        resume: &krad_domain::ResumeId,
+    ) -> bool {
+        self.open.iter().any(|(id, chat)| {
+            &id.environment == environment && chat.resume.as_ref() == Some(resume)
+        })
     }
 }
 

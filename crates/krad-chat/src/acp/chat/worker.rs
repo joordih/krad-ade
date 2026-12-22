@@ -5,6 +5,7 @@ mod choosing;
 mod closing;
 mod planning;
 mod rewinding;
+mod titling;
 mod watching;
 
 use krad_domain::{
@@ -35,7 +36,7 @@ use crate::acp::prompt::{
     CancelNotification, PromptRequest, PromptResponse, StopReason, TurnUsage,
 };
 use crate::acp::setup::{AgentCapabilities, AuthMethod, ProtocolVersion};
-use crate::acp::update::{SessionNotification, SessionUpdate};
+use crate::acp::update::{ContentChunk, SessionNotification, SessionUpdate};
 use crate::control::{AcpEvent, AskKind, LiveEvent};
 use crate::instructions::with_instructions;
 use crate::live::{AcpOrder, LiveSession, Order};
@@ -75,6 +76,7 @@ struct Queued {
     author: Author,
 }
 
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct Worker<S> {
     sink: S,
     launch: Launch,
@@ -96,6 +98,8 @@ pub(super) struct Worker<S> {
     queue: VecDeque<Queued>,
     prompting: usize,
     replaying: bool,
+    importing: bool,
+    pending_user: Option<(Option<String>, String)>,
     wanted_model: Option<WantedModel>,
     wanted: AcpWanted,
     in_flight: AcpWanted,
@@ -162,6 +166,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             queue: VecDeque::new(),
             prompting: 0,
             replaying: false,
+            importing: false,
+            pending_user: None,
             wanted_model,
             wanted,
             in_flight: AcpWanted::default(),
@@ -198,7 +204,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn run(mut self, session: &LiveSession, inbox: &Receiver<Inbound>) {
         self.prompts = usize::from(session.history().is_some());
         if self.initialize() == Flow::Go {
-            let flow = match opening_for(session, &self.launch.agent, self.capabilities) {
+            let flow = match opening_for(
+                session,
+                &self.launch.agent,
+                self.capabilities,
+                self.launch.import_history,
+            ) {
                 Ok(opening) => self.open(opening),
                 Err(refused) => self.refuse(refused),
             };
@@ -276,7 +287,13 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn open(&mut self, opening: Opening) -> Flow {
-        match open(&self.connection, &self.launch, self.capabilities, &opening) {
+        match open(
+            &self.connection,
+            &self.launch,
+            self.capabilities,
+            &opening,
+            &self.wanted,
+        ) {
             Ok(opened) => {
                 self.started(opened);
                 Flow::Go
@@ -322,8 +339,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         }
         if opened.replays {
             self.replaying = true;
+            self.importing = self.launch.import_history;
             if self.inbound.send(Inbound::Loaded).is_err() {
                 self.replaying = false;
+                self.importing = false;
             }
         }
         (self.sink)(LiveEvent::Ready(self.translator.catalog().clone()));
@@ -357,10 +376,24 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Inbound::CancelRequest(notification) => self.cancel_request(&notification),
             Inbound::Written(written) => self.file_written(written),
             Inbound::Answered(answered) => self.answered(answered),
+            Inbound::TitleSet { request, outcome } => {
+                (self.sink)(LiveEvent::Acp(AcpEvent::Titled { request, outcome }));
+            }
             Inbound::Loaded => {
                 if self.replaying {
                     self.replaying = false;
-                    self.drop_historical_children();
+                    if self.importing {
+                        self.importing = false;
+                        self.flush_user();
+                        self.drop_historical_children();
+                        let events = self.translator.turn_ended();
+                        for event in events {
+                            (self.sink)(event);
+                        }
+                        (self.sink)(LiveEvent::ReplayEnded);
+                    } else {
+                        self.drop_historical_children();
+                    }
                 }
                 self.next_prompt();
             }
@@ -411,8 +444,15 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             update,
         } = notification;
         self.note_message(&update);
-        if self.replaying && is_replayed(&update) {
+        if self.replaying && !self.importing && is_replayed(&update) {
             return;
+        }
+        if self.importing {
+            if let SessionUpdate::UserMessageChunk(chunk) = &update {
+                self.import_user_chunk(chunk);
+                return;
+            }
+            self.flush_user();
         }
         self.watch_for_plan(&update);
         match update {
@@ -475,6 +515,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.choose_option(option, value);
             }
             Order::Acp(AcpOrder::SignIn(method)) => return self.sign_in(method),
+            Order::Acp(AcpOrder::Title { title, request }) => {
+                self.set_title(title, request);
+            }
             Order::Answer(ask, answer) if matches!(ask.kind, AskKind::Plan { .. }) => {
                 self.plan_answered(&answer);
             }
@@ -667,5 +710,30 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     fn ended_early(&mut self, text: &str) {
         self.notice(text.to_owned());
         self.emit(ChatEvent::Done);
+    }
+
+    fn import_user_chunk(&mut self, chunk: &ContentChunk) {
+        let Some(text) = crate::acp::chat::translate::text::message_text(&chunk.content) else {
+            return;
+        };
+        if text.is_empty() {
+            return;
+        }
+        match &mut self.pending_user {
+            Some((id, buffer)) if *id == chunk.message_id => buffer.push_str(&text),
+            _ => {
+                self.flush_user();
+                self.pending_user = Some((chunk.message_id.clone(), text));
+            }
+        }
+    }
+
+    fn flush_user(&mut self) {
+        let Some((_, text)) = self.pending_user.take() else {
+            return;
+        };
+        if !text.trim().is_empty() {
+            (self.sink)(LiveEvent::UserMessage(text));
+        }
     }
 }

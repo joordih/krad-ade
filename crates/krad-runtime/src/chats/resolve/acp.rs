@@ -128,6 +128,7 @@ pub(in crate::chats) fn resolve_acp(
         wanted: AcpWanted::default(),
         system_prompt,
         trusted_commands,
+        import_history: false,
     };
     let model_dropped = matches!(offered, Offered::Dropped(_));
     Ok(Resolved {

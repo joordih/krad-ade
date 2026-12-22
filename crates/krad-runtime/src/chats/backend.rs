@@ -247,14 +247,23 @@ fn planned(
         }
         chat.start_notices.extend(resolved.notices);
         chat.start_notices.extend(mcp.problems);
-        return Ok(chosen(resolved.launch, &chat.choices));
+        let mut launch = chosen(resolved.launch, &chat.choices);
+        mark_import(chat, &mut launch);
+        return Ok(launch);
     };
     let mut launch = chosen(prepared.clone(), &chat.choices);
     if let ChatLaunch::Acp(config) = &mut launch {
         config.mcp = mcp.starts;
         chat.start_notices.extend(mcp.problems);
     }
+    mark_import(chat, &mut launch);
     Ok(launch)
+}
+
+fn mark_import(chat: &Chat, launch: &mut ChatLaunch) {
+    if let ChatLaunch::Acp(config) = launch {
+        config.import_history = chat.session.history().is_some() && !chat.has_transcript;
+    }
 }
 
 fn changed_role(chat: &Chat, role: AgentRole) -> bool {
@@ -289,6 +298,9 @@ pub(super) fn ensure_live(
     generation: u64,
     work: &mut ChatWork<'_>,
 ) -> bool {
+    if chat.history == super::chat::HistoryWait::Reading {
+        return false;
+    }
     let role = work.facts.role(&chat.id);
     if chat.live().is_some() {
         if !changed_role(chat, role) {

@@ -1,3 +1,4 @@
+mod agents;
 mod management;
 mod workers;
 use super::*;

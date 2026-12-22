@@ -1,0 +1,239 @@
+use krad_domain::{AcpAgentStart, AcpOffered, AcpSession, AcpSessionList, ResumeId};
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::choices::offered;
+use super::opening::initialize_request;
+use super::process::AgentProcess;
+use super::servers::Variables;
+use super::AcpConnection;
+use crate::acp::cancel::CancelRequestNotification;
+use crate::acp::connection::{AcpClient, AcpError, AgentRequest, SessionState};
+use crate::acp::ids::SessionId;
+use crate::acp::rpc::ErrorCode;
+use crate::acp::session::{DeleteSessionRequest, ListSessionsRequest, SessionOptionsRequest};
+use crate::acp::setup::{AgentCapabilities, NewSessionRequest, ProtocolVersion};
+use crate::acp::update::SessionNotification;
+use crate::process::Runner;
+
+const ACP_LISTING_WAIT: Duration = Duration::from_mins(2);
+const MAX_LIST_PAGES: usize = 100;
+const CANNOT_LIST_TEXT: &str = "this agent cannot list its earlier sessions";
+const CANNOT_DELETE_TEXT: &str = "this agent cannot delete its earlier sessions";
+const STOPPED_TEXT: &str = "the agent stopped";
+const UNSUPPORTED_VERSION_TEXT: &str = "the agent speaks an ACP version the app does not know:";
+
+#[derive(Debug)]
+pub(crate) enum OneOffError {
+    SignIn,
+    Message(String),
+    Acp(AcpError),
+}
+
+impl OneOffError {
+    pub(crate) fn into_text(self, sign_in: &str) -> String {
+        match self {
+            Self::SignIn => sign_in.to_owned(),
+            Self::Message(message) => message,
+            Self::Acp(error) => error.to_string(),
+        }
+    }
+}
+
+fn refused(error: AcpError) -> OneOffError {
+    match error {
+        AcpError::Refused(refusal) if refusal.code == ErrorCode::AUTH_REQUIRED => {
+            OneOffError::SignIn
+        }
+        other => OneOffError::Acp(other),
+    }
+}
+
+struct OneOff;
+
+impl AcpClient for OneOff {
+    fn session_update(&mut self, _: SessionNotification) {}
+
+    fn request(&mut self, _: AgentRequest, _: SessionState) {}
+
+    fn cancel_request(&mut self, _: CancelRequestNotification) {}
+
+    fn closed(&mut self) {}
+}
+
+pub(crate) fn with_agent<T>(
+    runner: &Runner,
+    cwd: &Path,
+    agent: AcpAgentStart,
+    work: impl FnOnce(&AcpConnection, AgentCapabilities) -> Result<T, OneOffError>,
+) -> Result<T, OneOffError> {
+    let AcpAgentStart { agent, secrets } = agent;
+    let start = AcpAgentStart { agent, secrets };
+    let env = super::acp_agent_env(&start, Variables::from(runner))
+        .map_err(|error| OneOffError::Message(error.to_string()))?;
+    let process = Arc::new(AgentProcess::default());
+    let result = (|| {
+        let pipes = process
+            .launch(runner, cwd, &start.agent.args, &env)
+            .map_err(|error| {
+                OneOffError::Message(format!(
+                    "cannot run {}: {error}",
+                    start.agent.display_name()
+                ))
+            })?;
+        let connection = AcpConnection::start_lines(pipes.stdout, pipes.stdin, OneOff);
+        let initialized = connection
+            .initialize(&initialize_request())
+            .wait_timeout(ACP_LISTING_WAIT)
+            .map_err(refused)?;
+        if initialized.protocol_version != ProtocolVersion::V1 {
+            return Err(OneOffError::Message(format!(
+                "{UNSUPPORTED_VERSION_TEXT} {}",
+                initialized.protocol_version.0
+            )));
+        }
+        work(&connection, initialized.agent_capabilities)
+    })();
+    process.stop();
+    match result {
+        Err(OneOffError::Acp(AcpError::Gone)) => {
+            let detail = process.stderr();
+            let text = if detail.is_empty() {
+                STOPPED_TEXT.to_owned()
+            } else {
+                format!("{STOPPED_TEXT}: {detail}")
+            };
+            Err(OneOffError::Message(text))
+        }
+        Err(OneOffError::Acp(error)) => Err(OneOffError::Message(error.to_string())),
+        other => other,
+    }
+}
+
+pub(crate) fn offers_with(
+    connection: &AcpConnection,
+    capabilities: AgentCapabilities,
+    cwd: &Path,
+) -> Result<AcpOffered, OneOffError> {
+    if capabilities.session_capabilities.options {
+        let options = connection
+            .options(&SessionOptionsRequest {
+                cwd: cwd.to_path_buf(),
+                session_id: None,
+            })
+            .wait_timeout(ACP_LISTING_WAIT)
+            .map_err(refused)?;
+        return Ok(offered(options.modes, None, &options.config_options));
+    }
+    let started = connection
+        .new_session(&NewSessionRequest {
+            cwd: cwd.to_path_buf(),
+            mcp_servers: Vec::new(),
+            config_options: Vec::new(),
+            meta: None,
+        })
+        .wait_timeout(ACP_LISTING_WAIT)
+        .map_err(refused)?;
+    Ok(offered(
+        started.modes,
+        started.models,
+        &started.config_options,
+    ))
+}
+
+pub(crate) fn list_with(
+    connection: &AcpConnection,
+    capabilities: AgentCapabilities,
+    cwd: &Path,
+) -> Result<AcpSessionList, OneOffError> {
+    if !capabilities.session_capabilities.list {
+        return Err(OneOffError::Message(CANNOT_LIST_TEXT.to_owned()));
+    }
+    let mut sessions = Vec::new();
+    let mut cursor: Option<String> = None;
+    let mut seen: HashSet<String> = HashSet::new();
+    for _ in 0..MAX_LIST_PAGES {
+        let response = connection
+            .list_sessions(&ListSessionsRequest {
+                cwd: Some(cwd.to_path_buf()),
+                cursor: cursor.clone(),
+            })
+            .wait_timeout(ACP_LISTING_WAIT)
+            .map_err(refused)?;
+        for info in response.sessions {
+            if info.cwd != cwd {
+                continue;
+            }
+            let Ok(id) = ResumeId::try_from(info.session_id.0) else {
+                tracing::debug!("skipped an ACP session whose id is not a resume id");
+                continue;
+            };
+            sessions.push(AcpSession {
+                id,
+                title: info.title,
+                updated_at: info.updated_at,
+            });
+        }
+        let Some(next) = response.next_cursor.filter(|next| !next.is_empty()) else {
+            break;
+        };
+        if cursor.as_deref() == Some(next.as_str()) || !seen.insert(next.clone()) {
+            break;
+        }
+        cursor = Some(next);
+    }
+    Ok(AcpSessionList {
+        sessions,
+        can_delete: capabilities.session_capabilities.delete,
+        can_open: capabilities.load_session || capabilities.session_capabilities.resume,
+    })
+}
+
+pub(crate) fn delete_with(
+    connection: &AcpConnection,
+    capabilities: AgentCapabilities,
+    session: &ResumeId,
+) -> Result<(), OneOffError> {
+    if !capabilities.session_capabilities.delete {
+        return Err(OneOffError::Message(CANNOT_DELETE_TEXT.to_owned()));
+    }
+    let result = connection
+        .delete_session(&DeleteSessionRequest {
+            session_id: SessionId(session.as_str().to_owned()),
+        })
+        .wait_timeout(ACP_LISTING_WAIT);
+    match result {
+        Ok(_) => Ok(()),
+        Err(AcpError::Refused(refusal)) if refusal.code == ErrorCode::RESOURCE_NOT_FOUND => Ok(()),
+        Err(error) => Err(refused(error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acp::session::SessionOptionsResponse;
+
+    #[test]
+    fn an_auth_required_refusal_asks_for_a_sign_in() {
+        let error = AcpError::Refused(crate::acp::rpc::RpcError::new(
+            ErrorCode::AUTH_REQUIRED,
+            "Authentication required",
+        ));
+        assert!(matches!(refused(error), OneOffError::SignIn));
+        let other = AcpError::Refused(crate::acp::rpc::RpcError::new(
+            ErrorCode::RESOURCE_NOT_FOUND,
+            "missing",
+        ));
+        assert!(matches!(refused(other), OneOffError::Acp(_)));
+    }
+
+    #[test]
+    fn session_options_response_feeds_offers() {
+        let options = SessionOptionsResponse::default();
+        let listed = offered(options.modes, None, &options.config_options);
+        assert!(listed.models.is_empty() && listed.options.is_empty());
+    }
+}

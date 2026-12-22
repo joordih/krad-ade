@@ -52,6 +52,8 @@ pub enum LiveEvent {
     Titled(String),
     Rewound(Result<Rewound, RewindError>),
     Refused(ResumeRefused),
+    UserMessage(String),
+    ReplayEnded,
     Acp(AcpEvent),
 }
 
@@ -61,6 +63,10 @@ pub enum AcpEvent {
     Models(AcpModels),
     Options(Vec<AcpConfigOption>),
     SignInNeeded(Vec<AcpAuthMethod>),
+    Titled {
+        request: u64,
+        outcome: Result<String, String>,
+    },
 }
 
 #[derive(Default, Deserialize)]

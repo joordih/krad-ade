@@ -88,6 +88,20 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
             chat: chat.id.clone(),
             title,
         }),
+        LiveEvent::UserMessage(text) => {
+            chat.fold(
+                &ChatEntry::User {
+                    text,
+                    preset: chat.harness,
+                    model: None,
+                    images: Vec::new(),
+                },
+                work.outbox,
+            );
+        }
+        LiveEvent::ReplayEnded => {
+            chat.fold(&ChatEntry::Event(ChatEvent::Done), work.outbox);
+        }
         LiveEvent::Ask(held) => {
             let kind = held.kind.clone();
             work.outbox.push(EventKind::ChatAsk(ChatAsk {
@@ -236,6 +250,16 @@ fn ready(chat: &mut Chat, catalog: Catalog, work: &mut ChatWork<'_>) {
 }
 
 fn acp_heard(chat: &mut Chat, event: AcpEvent, work: &mut ChatWork<'_>) {
+    if let AcpEvent::Titled { request, outcome } = event {
+        if let Ok(title) = outcome {
+            work.effects.push(ChatEffect::AcpTitled {
+                chat: chat.id.clone(),
+                request,
+                title,
+            });
+        }
+        return;
+    }
     let Some(acp) = chat.acp.as_mut() else {
         return;
     };

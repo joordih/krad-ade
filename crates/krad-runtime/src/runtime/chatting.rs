@@ -114,6 +114,17 @@ impl Runtime {
             ChatCommand::History { environment, ask } => {
                 Some(self.ask_history(&environment, ask, sink))
             }
+            ChatCommand::AcpSessions {
+                environment,
+                root,
+                agent,
+            } => Some(self.ask_acp_sessions(&environment, root, agent, sink)),
+            ChatCommand::DeleteAcpSession {
+                environment,
+                root,
+                agent,
+                session,
+            } => Some(self.delete_acp_session(&environment, root, agent, session, sink)),
             ChatCommand::ForgetMentions => {
                 self.chats.mentions.forget();
                 Some(Reply::Accepted)
@@ -286,6 +297,21 @@ impl Runtime {
             }
             ChatEffect::Titled { chat, title } => {
                 self.title_chat(chat, title);
+                return;
+            }
+            ChatEffect::AcpTitled {
+                chat,
+                request,
+                title,
+            } => {
+                if self.chats.accepts_title(&chat, request) {
+                    let edit = NodeEdit::Set {
+                        terminal: chat.terminal,
+                        field: NodeField::Title(title),
+                    };
+                    self.environments
+                        .edit(chat.environment, &edit.into(), None, &mut self.outbox);
+                }
                 return;
             }
             ChatEffect::Raise { chat, kind } => {

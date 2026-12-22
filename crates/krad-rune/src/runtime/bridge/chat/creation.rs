@@ -28,6 +28,7 @@ enum Task {
         harness: AgentPreset,
         choice: krad_domain::ChatChoice,
         text: Option<String>,
+        resume: Option<krad_domain::ResumeId>,
     },
 }
 
@@ -99,6 +100,7 @@ impl Job {
                 harness,
                 choice,
                 text,
+                resume,
             } => {
                 let (data, id) = match session {
                     Some(session) => create_chat::add(
@@ -109,13 +111,23 @@ impl Job {
                         *harness,
                         choice.clone(),
                     )?,
-                    None => create_chat::create(
-                        client,
-                        destination,
-                        &self.root,
-                        *harness,
-                        choice.clone(),
-                    )?,
+                    None => match resume {
+                        Some(resume) => create_chat::create_resumed(
+                            client,
+                            destination,
+                            &self.root,
+                            *harness,
+                            choice.clone(),
+                            resume.clone(),
+                        )?,
+                        None => create_chat::create(
+                            client,
+                            destination,
+                            &self.root,
+                            *harness,
+                            choice.clone(),
+                        )?,
+                    },
                 };
                 let rejected = text.as_ref().and_then(|text| {
                     chat_commands::send(client, &data, id, text, chat_commands::Conversation::New)
@@ -152,6 +164,28 @@ impl Bridge {
                 harness,
                 choice,
                 text,
+                resume: None,
+            },
+        )
+    }
+
+    pub(crate) fn create_resumed(
+        &self,
+        environment: String,
+        root: PathBuf,
+        harness: AgentPreset,
+        choice: krad_domain::ChatChoice,
+        resume: krad_domain::ResumeId,
+    ) -> Load<Created> {
+        self.request(
+            environment,
+            root,
+            Task::Chat {
+                session: None,
+                harness,
+                choice,
+                text: None,
+                resume: Some(resume),
             },
         )
     }
@@ -190,6 +224,7 @@ impl Bridge {
                 harness,
                 choice,
                 text,
+                resume: None,
             },
         )
     }
@@ -297,6 +332,7 @@ mod tests {
                     ..Default::default()
                 },
                 text: None,
+                resume: None,
             },
             reply: channel().0,
         };

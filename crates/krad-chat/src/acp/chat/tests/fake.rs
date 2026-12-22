@@ -12,8 +12,10 @@ use std::time::Duration;
 
 use super::super::process::AgentProcess;
 use super::super::{spawn_worker, AcpChat, AcpWanted, Launch, Serving};
+use crate::acp::cancel::CancelRequestNotification;
 use crate::acp::client_side::OpenBuffers;
-use crate::acp::connection::AcpConnection;
+use crate::acp::connection::{AcpClient, AcpConnection, AgentRequest, SessionState};
+use crate::acp::update::SessionNotification;
 use crate::control::LiveEvent;
 use crate::live::{LiveHarness, LiveSession};
 use crate::process::Runner;
@@ -197,6 +199,17 @@ pub(super) fn start_instructed(session: &LiveSession, instructions: &str) -> Sta
     )
 }
 
+pub(super) fn start_importing(session: &LiveSession) -> Started {
+    start_with_runner(
+        Runner::Native(PathBuf::from("fake-agent")),
+        session,
+        None,
+        AcpWanted::default(),
+        None,
+        true,
+    )
+}
+
 pub(super) fn start_cloud(session: &LiveSession) -> Started {
     let pairing = krad_domain::Pairing {
         install: "0123456789abcdef"
@@ -223,6 +236,7 @@ pub(super) fn start_cloud(session: &LiveSession) -> Started {
         None,
         AcpWanted::default(),
         None,
+        false,
     )
 }
 
@@ -238,6 +252,7 @@ fn start_with(
         model,
         wanted,
         instructions,
+        false,
     )
 }
 
@@ -247,6 +262,7 @@ fn start_with_runner(
     model: Option<AcpModelId>,
     wanted: AcpWanted,
     instructions: Option<String>,
+    import_history: bool,
 ) -> Started {
     let pipe = || std::io::pipe().unwrap_or_else(|error| unreachable!("no pipe: {error}"));
     let (agent_in, client_out) = pipe();
@@ -271,6 +287,7 @@ fn start_with_runner(
         wanted,
         instructions,
         trusted: vec![TRUSTED_COMMAND.to_owned()],
+        import_history,
     };
     let buffers = Arc::new(FakeBuffers::default());
     let serving = Serving {
@@ -298,4 +315,39 @@ fn start_with_runner(
 
 pub(super) fn order(started: &Started, order: crate::live::Order) {
     started.chat.order(order);
+}
+
+struct SilentClient;
+
+impl AcpClient for SilentClient {
+    fn session_update(&mut self, _: SessionNotification) {}
+
+    fn request(&mut self, _: AgentRequest, _: SessionState) {}
+
+    fn cancel_request(&mut self, _: CancelRequestNotification) {}
+
+    fn closed(&mut self) {}
+}
+
+pub(super) fn raw_connection() -> (AcpConnection, FakeAgent) {
+    let pipe = || std::io::pipe().unwrap_or_else(|error| unreachable!("no pipe: {error}"));
+    let (agent_in, client_out) = pipe();
+    let (client_in, agent_out) = pipe();
+    let (lines_sender, lines) = channel();
+    thread::spawn(move || {
+        for line in BufReader::new(agent_in).lines().map_while(Result::ok) {
+            if let Ok(value) = serde_json::from_str::<Value>(&line) {
+                if lines_sender.send(value).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    (
+        AcpConnection::start(client_in, client_out, SilentClient),
+        FakeAgent {
+            lines,
+            out: Some(agent_out),
+        },
+    )
 }

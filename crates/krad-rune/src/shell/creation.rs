@@ -53,6 +53,13 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(in crate::shell) fn keep_temporary(
+        &mut self,
+        project: (String, PathBuf),
+        session: Session,
+    ) {
+        self.temporary.push((project, session));
+    }
     pub(super) fn inline(&self) -> bool {
         self.tab.as_ref().is_some_and(|tab| tab.inline)
     }

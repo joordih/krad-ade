@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
-use super::config::SessionConfigOption;
+use super::config::{InitialSessionConfigOption, SessionConfigOption};
 use super::ids::{AuthMethodId, ModeId, ModelId, SessionId};
 use super::lenient::{offered, readable_items};
 use super::meta::{AgentMeta, ForkMeta, SessionMeta};
@@ -126,6 +126,7 @@ pub struct McpCapabilities {
     pub sse: bool,
 }
 
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionCapabilities {
@@ -135,6 +136,14 @@ pub struct SessionCapabilities {
     pub fork: bool,
     #[serde(deserialize_with = "offered")]
     pub close: bool,
+    #[serde(deserialize_with = "offered")]
+    pub list: bool,
+    #[serde(deserialize_with = "offered")]
+    pub delete: bool,
+    #[serde(deserialize_with = "offered")]
+    pub title: bool,
+    #[serde(deserialize_with = "offered")]
+    pub options: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,6 +276,8 @@ pub struct StdioMcpServer {
 pub struct NewSessionRequest {
     pub cwd: PathBuf,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub config_options: Vec<InitialSessionConfigOption>,
     #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<SessionMeta>,
 }
@@ -293,6 +304,8 @@ pub struct LoadSessionRequest {
     pub session_id: SessionId,
     pub cwd: PathBuf,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub config_options: Vec<InitialSessionConfigOption>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
 use krad_agents::{AgentKey, Caller, Incoming, Request};
-use krad_domain::{AppEvent, Edited, EnvironmentEdit, EnvironmentName, NodeEdit};
+use krad_domain::{AppEvent, Edited, EnvironmentEdit, EnvironmentName, NodeEdit, NodeField};
 use krad_protocol::{
     runtime_catalog, AgentRef, Answer, BusCommand, Command, ErrorCode, EventKind, EventsCommand,
     HookOrigin, HostCommand, Reply, RequestId, RuntimeCommand, UsageCommand,
@@ -188,10 +188,26 @@ impl Runtime {
             self.stop_cloud_node(&node);
             self.workers.closed(&node);
         }
-        match self
+        let title = match &edit {
+            EnvironmentEdit::Node(NodeEdit::Set {
+                terminal,
+                field: NodeField::Title(title),
+            }) => Some((*terminal, title.clone())),
+            _ => None,
+        };
+        let edited = self
             .environments
-            .edit(environment.clone(), &edit, Some(id), &mut self.outbox)
-        {
+            .edit(environment.clone(), &edit, Some(id), &mut self.outbox);
+        if let Some((terminal, title)) = title {
+            if edited.as_ref().is_some_and(Edited::applied) {
+                let chat = AgentRef {
+                    environment: environment.clone(),
+                    terminal,
+                };
+                self.chats.set_acp_title(&chat, &title);
+            }
+        }
+        match edited {
             Some(Edited::Deleted(chats)) => {
                 self.forget_archived(environment, chats);
                 Reply::Accepted

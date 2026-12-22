@@ -121,6 +121,8 @@ fn run_subagent(
         | LiveEvent::Titled(_)
         | LiveEvent::Rewound(_)
         | LiveEvent::Refused(_)
+        | LiveEvent::UserMessage(_)
+        | LiveEvent::ReplayEnded
         | LiveEvent::Acp(_) => {}
     };
     let mut worker = Worker::subagent(start, sink, own, allowed);

@@ -1,5 +1,11 @@
 #![cfg(unix)]
 
+#[path = "chats/acp_import.rs"]
+mod acp_import;
+#[path = "chats/acp_sessions.rs"]
+mod acp_sessions;
+#[path = "chats/acp_support.rs"]
+mod acp_support;
 #[path = "chats/briefed.rs"]
 mod briefed;
 #[path = "support/chats.rs"]
@@ -304,6 +310,7 @@ fn acp_start() -> Result<krad_runtime::ChatStart, Box<dyn std::error::Error>> {
         wanted: AcpWanted::default(),
         system_prompt: None,
         trusted_commands: Vec::new(),
+        import_history: false,
     };
     Ok(start_with(
         harness,
@@ -336,6 +343,7 @@ fn acp_ask_start() -> Result<krad_runtime::ChatStart, Box<dyn std::error::Error>
         wanted: AcpWanted::default(),
         system_prompt: None,
         trusted_commands: Vec::new(),
+        import_history: false,
     };
     Ok(start_with(
         harness,
@@ -494,6 +502,7 @@ fn dropping_the_runtime_kills_several_stubborn_acp_agents_within_one_budget() ->
             wanted: AcpWanted::default(),
             system_prompt: None,
             trusted_commands: Vec::new(),
+            import_history: false,
         };
         let id = chat(100 + u64::try_from(index).map_err(|_| "index overflow")?);
         runtime.open_chat(

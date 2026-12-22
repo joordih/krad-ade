@@ -20,6 +20,10 @@ use super::config::{SetSessionConfigOptionRequest, SetSessionConfigOptionRespons
 use super::methods;
 use super::prompt::{CancelNotification, PromptRequest, PromptResponse};
 use super::rpc::{EmptyResponse, OutgoingNotification, OutgoingRequest, RpcError};
+use super::session::{
+    DeleteSessionRequest, ListSessionsRequest, ListSessionsResponse, SessionOptionsRequest,
+    SessionOptionsResponse, SetSessionTitleRequest, SetSessionTitleResponse,
+};
 use super::setup::{
     AuthenticateRequest, CloseSessionRequest, ForkSessionRequest, InitializeRequest,
     InitializeResponse, LoadSessionRequest, LoadSessionResponse, NewSessionRequest,
@@ -140,6 +144,22 @@ impl AcpConnection {
 
     pub fn close_session(&self, request: &CloseSessionRequest) -> Pending<EmptyResponse> {
         self.call(methods::SESSION_CLOSE, request)
+    }
+
+    pub fn list_sessions(&self, request: &ListSessionsRequest) -> Pending<ListSessionsResponse> {
+        self.call(methods::SESSION_LIST, request)
+    }
+
+    pub fn delete_session(&self, request: &DeleteSessionRequest) -> Pending<EmptyResponse> {
+        self.call(methods::SESSION_DELETE, request)
+    }
+
+    pub fn set_title(&self, request: &SetSessionTitleRequest) -> Pending<SetSessionTitleResponse> {
+        self.call(methods::SESSION_SET_TITLE, request)
+    }
+
+    pub fn options(&self, request: &SessionOptionsRequest) -> Pending<SessionOptionsResponse> {
+        self.call(methods::SESSION_OPTIONS, request)
     }
 
     pub(crate) fn flush(&self, timeout: Duration) -> bool {

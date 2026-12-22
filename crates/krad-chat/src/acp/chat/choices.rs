@@ -1,15 +1,40 @@
 use krad_domain::{
-    AcpConfigCategory, AcpConfigChoice, AcpConfigOption, AcpConfigValue, AcpMode, AcpModeId,
-    AcpModel, AcpModelId, AcpModels, AcpModes, SWITCH_OFF, SWITCH_ON,
+    AcpConfigCategory, AcpConfigChoice, AcpConfigOption, AcpConfigValue, AcpEffort, AcpMode,
+    AcpModeId, AcpModel, AcpModelId, AcpModels, AcpModes, AcpOffered, AcpWanted, ModelOffer,
+    SWITCH_OFF, SWITCH_ON,
 };
 use std::collections::BTreeSet;
 
-use crate::acp::config::{SessionConfigBoolean, SessionConfigOption, SessionConfigSelect};
+use crate::acp::config::{
+    InitialSessionConfigOption, SessionConfigBoolean, SessionConfigOption, SessionConfigSelect,
+};
 use crate::acp::ids::ConfigOptionId;
 use crate::acp::setup::{SessionModeState, SessionModelState};
 
 const SWITCH_ON_NAME: &str = "On";
 const SWITCH_OFF_NAME: &str = "Off";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum InitialValue {
+    Select(String),
+    Boolean(bool),
+}
+
+pub(super) fn switch_on(value: &AcpConfigValue) -> Option<bool> {
+    match value.0.as_str() {
+        SWITCH_ON => Some(true),
+        SWITCH_OFF => Some(false),
+        _ => None,
+    }
+}
+
+pub(crate) fn offered(
+    mode_state: Option<SessionModeState>,
+    model_offers: Option<SessionModelState>,
+    config: &[SessionConfigOption],
+) -> AcpOffered {
+    Choices::reported(mode_state, model_offers, config).offered()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Setter {
@@ -246,6 +271,93 @@ impl Choices {
         let models = &mut self.models.as_mut()?.offer;
         models.current = current;
         Some(models)
+    }
+
+    pub(crate) fn offered(&self) -> AcpOffered {
+        AcpOffered {
+            models: self.models.as_ref().map_or_else(Vec::new, |models| {
+                models
+                    .offer
+                    .available
+                    .iter()
+                    .map(ModelOffer::from)
+                    .collect()
+            }),
+            modes: self.modes.as_ref().map(|modes| modes.offer.clone()),
+            options: self.others.clone(),
+        }
+    }
+
+    pub(super) fn initial_config_options(
+        &self,
+        config: &[SessionConfigOption],
+        wanted: &AcpWanted,
+    ) -> Vec<InitialSessionConfigOption> {
+        let mut desired: Vec<(ConfigOptionId, InitialValue)> = Vec::new();
+        let put = |desired: &mut Vec<(ConfigOptionId, InitialValue)>,
+                   id: ConfigOptionId,
+                   value: InitialValue| {
+            if let Some(existing) = desired.iter_mut().find(|(kept, _)| *kept == id) {
+                existing.1 = value;
+            } else {
+                desired.push((id, value));
+            }
+        };
+        if let Some(effort) = wanted.effort {
+            for (id, value) in AcpEffort::choose(&self.others, effort) {
+                if wanted.options.iter().any(|(chosen, _)| chosen == &id) {
+                    continue;
+                }
+                if let Some(initial) = self.initial_value(&id, &value) {
+                    put(&mut desired, id, initial);
+                }
+            }
+        }
+        for (id, value) in &wanted.options {
+            if let Some(initial) = self.initial_value(id, value) {
+                put(&mut desired, id.clone(), initial);
+            }
+        }
+        if let Some(mode) = &wanted.mode {
+            if let Some(modes) = &self.modes {
+                if let Setter::Config(id) = &modes.setter {
+                    if modes.offer.current != *mode
+                        && modes.offer.available.iter().any(|known| &known.id == mode)
+                    {
+                        put(
+                            &mut desired,
+                            id.clone(),
+                            InitialValue::Select(mode.0.clone()),
+                        );
+                    }
+                }
+            }
+        }
+        config
+            .iter()
+            .filter_map(|option| {
+                let (_, value) = desired.iter().find(|(id, _)| id == option.id())?;
+                Some(match value {
+                    InitialValue::Select(value) => {
+                        InitialSessionConfigOption::select(option.id().clone(), value.clone())
+                    }
+                    InitialValue::Boolean(value) => {
+                        InitialSessionConfigOption::boolean(option.id().clone(), *value)
+                    }
+                })
+            })
+            .collect()
+    }
+
+    fn initial_value(&self, id: &ConfigOptionId, value: &AcpConfigValue) -> Option<InitialValue> {
+        if self.other_is_already(id, value) {
+            return None;
+        }
+        if self.is_boolean(id) {
+            return switch_on(value).map(InitialValue::Boolean);
+        }
+        self.offers_other(id, value)
+            .then(|| InitialValue::Select(value.0.clone()))
     }
 }
 

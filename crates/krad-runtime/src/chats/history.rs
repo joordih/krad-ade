@@ -75,6 +75,7 @@ pub(super) fn read(chat: &mut Chat, work: &mut ChatWork<'_>) {
         }
         source => source,
     };
+    let waiting_for_acp = matches!(&source, HistorySource::Acp(_)) && resume.is_some();
     let (id, opened) = (chat.id.clone(), chat.opened);
     let started = work.jobs.run(move || {
         let (home, history) = look(&source, resume.as_ref());
@@ -85,8 +86,13 @@ pub(super) fn read(chat: &mut Chat, work: &mut ChatWork<'_>) {
             history,
         })
     });
-    if let Err(error) = started {
-        tracing::warn!(%error, "the chat history job could not start");
+    match started {
+        Ok(()) => {
+            if waiting_for_acp {
+                chat.history = HistoryWait::Reading;
+            }
+        }
+        Err(error) => tracing::warn!(%error, "the chat history job could not start"),
     }
 }
 
@@ -215,8 +221,12 @@ impl Chats {
             return;
         }
         chat.home = opening.home;
+        if chat.history == HistoryWait::Reading {
+            chat.history = HistoryWait::No;
+        }
         match opening.history {
             Some(Ok(read)) => {
+                chat.has_transcript |= !read.entries.is_empty();
                 if chat.choices.permission_mode.is_none() {
                     chat.choices.permission_mode = last_permission_mode(&read.entries);
                 }

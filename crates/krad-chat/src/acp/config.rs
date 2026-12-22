@@ -183,6 +183,35 @@ pub struct SetSessionConfigOptionResponse {
     pub config_options: Vec<SessionConfigOption>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitialSessionConfigOption {
+    pub config_id: ConfigOptionId,
+    #[serde(flatten)]
+    pub value: SetSessionConfigValue,
+}
+
+impl InitialSessionConfigOption {
+    #[must_use]
+    pub fn select(config_id: ConfigOptionId, value: String) -> Self {
+        Self {
+            config_id,
+            value: SetSessionConfigValue::Select { value },
+        }
+    }
+
+    #[must_use]
+    pub fn boolean(config_id: ConfigOptionId, value: bool) -> Self {
+        Self {
+            config_id,
+            value: SetSessionConfigValue::Boolean {
+                kind: BooleanConfigType::Boolean,
+                value,
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,6 +265,23 @@ mod tests {
             Some(
                 json!({"sessionId": "sess_1", "configId": "effort", "type": "boolean", "value": true})
             )
+        );
+    }
+
+    #[test]
+    fn initial_config_values_have_the_set_config_option_shape_without_a_session() {
+        let select = InitialSessionConfigOption::select(
+            ConfigOptionId("model".to_owned()),
+            "opus".to_owned(),
+        );
+        assert_eq!(
+            serde_json::to_value(&select).ok(),
+            Some(json!({"configId": "model", "value": "opus"}))
+        );
+        let boolean = InitialSessionConfigOption::boolean(ConfigOptionId("fast".to_owned()), true);
+        assert_eq!(
+            serde_json::to_value(&boolean).ok(),
+            Some(json!({"configId": "fast", "type": "boolean", "value": true}))
         );
     }
 }

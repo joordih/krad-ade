@@ -34,6 +34,7 @@ use crate::usage::Usage;
 use crate::workers::Workers;
 
 mod acp_listing;
+mod acp_sessions;
 mod agent_commands;
 mod agent_states;
 mod antigravity;

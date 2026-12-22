@@ -57,6 +57,7 @@ pub(super) enum Shown {
 pub(super) enum HistoryWait {
     #[default]
     No,
+    Reading,
     ForServer,
     ForRunner,
     ForHost,
@@ -68,6 +69,7 @@ enum Participation {
     Prompted,
 }
 
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct Chat {
     participation: Participation,
     pub(super) id: AgentRef,
@@ -113,6 +115,8 @@ pub(super) struct Chat {
     pub(super) offered: Vec<CommandOffer>,
     pub(super) account: Option<String>,
     pub(super) cloud: Option<CloudChat>,
+    pub(super) has_transcript: bool,
+    pub(super) title_seq: u64,
     told: Option<ChatState>,
 }
 
@@ -124,6 +128,7 @@ impl Chat {
         retired: Arc<Retired>,
     ) -> Self {
         let resume = start.session.history().cloned();
+        let has_transcript = !start.messages.is_empty();
         let prepared = start.prepared.map(|prepared| prepared.launch);
         Self {
             id,
@@ -180,8 +185,17 @@ impl Chat {
             offered: Vec::new(),
             account: None,
             cloud: None,
+            has_transcript,
+            title_seq: 0,
             told: None,
         }
+    }
+
+    pub(super) fn imports_history(&self) -> bool {
+        matches!(self.harness, AgentPreset::Acp(_))
+            && self.session.history().is_some()
+            && !self.has_transcript
+            && self.history != HistoryWait::Reading
     }
 
     pub(super) fn state(&self) -> ChatState {

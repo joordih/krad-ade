@@ -17,6 +17,8 @@ fn chat(events: Vec<LiveEvent>) -> Vec<ChatEvent> {
             | LiveEvent::Titled(_)
             | LiveEvent::Rewound(_)
             | LiveEvent::Refused(_)
+            | LiveEvent::UserMessage(_)
+            | LiveEvent::ReplayEnded
             | LiveEvent::Acp(_) => None,
         })
         .collect()

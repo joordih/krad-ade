@@ -1,8 +1,8 @@
 use krad_domain::{
-    AcpAuthMethod, AcpAuthMethodId, AcpConfigOption, AcpConfigOptionId, AcpConfigValue, AcpModeId,
-    AcpModels, AcpModes, AgentPreset, AskAnswer, AskKind, ChatImage, ChatMessage, ChatOrigin,
-    CommandOffer, ContextSource, Effort, EnvironmentName, ImageFormat, McpProjectTrust, ModelId,
-    PermissionMode, PickedAnswer, Prompt, ResumeId, RewindScope,
+    AcpAgentId, AcpAuthMethod, AcpAuthMethodId, AcpConfigOption, AcpConfigOptionId, AcpConfigValue,
+    AcpModeId, AcpModels, AcpModes, AgentPreset, AskAnswer, AskKind, ChatImage, ChatMessage,
+    ChatOrigin, CommandOffer, ContextSource, Effort, EnvironmentName, ImageFormat, McpProjectTrust,
+    ModelId, PermissionMode, PickedAnswer, Prompt, ResumeId, RewindScope,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -65,6 +65,17 @@ pub enum ChatCommand {
     History {
         environment: EnvironmentName,
         ask: HistoryAsk,
+    },
+    AcpSessions {
+        environment: EnvironmentName,
+        root: PathBuf,
+        agent: AcpAgentId,
+    },
+    DeleteAcpSession {
+        environment: EnvironmentName,
+        root: PathBuf,
+        agent: AcpAgentId,
+        session: ResumeId,
     },
     Send {
         chat: AgentRef,
@@ -205,6 +216,8 @@ impl ChatCommand {
             | Self::Transcript { .. }
             | Self::Subagents { .. }
             | Self::History { .. }
+            | Self::AcpSessions { .. }
+            | Self::DeleteAcpSession { .. }
             | Self::Unknown => None,
         }
     }

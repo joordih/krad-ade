@@ -16,18 +16,20 @@ mod paths;
 mod permission;
 mod prompt;
 mod rpc;
+mod session;
 mod setup;
 mod terminals;
 mod update;
 
 pub use cancel::CancelRequestNotification;
+pub(crate) use chat::one_off::{delete_with, list_with, offers_with, with_agent};
 pub(crate) use chat::spawn_acp;
 pub use chat::{acp_agent_env, AcpConfig, AcpWanted, MissingSecret, Variables};
 pub use client_side::{ClientSide, FileWritten, HostTerminals, OpenBuffers, PermissionAsked};
 pub use config::{
     BooleanConfigType, ConfigSelectEntry, ConfigSelectGroup, ConfigSelectOption,
-    SessionConfigBoolean, SessionConfigOption, SessionConfigSelect, SetSessionConfigOptionRequest,
-    SetSessionConfigOptionResponse, SetSessionConfigValue,
+    InitialSessionConfigOption, SessionConfigBoolean, SessionConfigOption, SessionConfigSelect,
+    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, SetSessionConfigValue,
 };
 pub use connection::{AcpClient, AcpConnection, AcpError, AgentRequest, Pending, Responder};
 pub use content::{
@@ -55,6 +57,10 @@ pub use permission::{
 };
 pub use prompt::{CancelNotification, PromptRequest, PromptResponse, StopReason};
 pub use rpc::{EmptyResponse, ErrorCode, RequestId, RpcError};
+pub use session::{
+    DeleteSessionRequest, ListSessionsRequest, ListSessionsResponse, SessionInfo,
+    SessionOptionsRequest, SessionOptionsResponse, SetSessionTitleRequest, SetSessionTitleResponse,
+};
 pub use setup::{
     AgentAuthMethod, AgentCapabilities, AuthCapabilities, AuthMethod, AuthenticateRequest,
     BooleanConfigOptionCapabilities, ClientCapabilities, ClientSessionCapabilities,
