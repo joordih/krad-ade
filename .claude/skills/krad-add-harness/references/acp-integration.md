@@ -30,7 +30,8 @@ value itself.
 3. Mode names: if the agent's mode ids are not in `crates/krad-domain/src/acp/permission.rs`, add the
    ones whose meaning is documented. Check the ids that already match too, because the match is by name
    alone: in Kimi 2.x `auto` never asks while `yolo` still asks about risky actions, the reverse of
-   Krad's Auto and Bypass. An id you cannot match stays unmapped: the user still sees it by its own name,
+   Krad's Auto and Bypass, and `agent` asks before writing in Copilot but wrote without asking in
+   codex-acp 1.4.0. When a common word means different things, match the longer id the agent sends. An id you cannot match stays unmapped: the user still sees it by its own name,
    whereas a wrong match gives an agent more permission than the user chose. With no match for the mode
    the user picked, the agent stays in its own default, so check what that default does without asking.
 4. The web keeps its own copy: `BUILT_IN_ACP`, `MARK_ICON` and `MARK_TONE` in

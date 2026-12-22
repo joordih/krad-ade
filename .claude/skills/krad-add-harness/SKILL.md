@@ -20,6 +20,9 @@ has: `BUILT_IN_ACP_AGENTS` in `crates/krad-domain/src/acp.rs` and `AgentPreset` 
 If it is not installed, assess from its official docs and source, mark every such fact `docs only`, and
 ask before installing anything.
 
+The ACP registry (`https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`) gives the
+current version, package and ACP arguments of the agents listed in it.
+
 Compare the installed version with the vendor's current release. The program on the user's `PATH` can be
 an abandoned one: Kimi's old Python CLI and its replacement are both called `kimi`. Assess the version
 Krad would support, and say which facts come from the installed one.
@@ -37,6 +40,9 @@ Krad deleted a complete headless chat for Antigravity over its terms (commit `42
 2026), and Google's terms have permitted headless use since about a day later. A reason in the git
 history was true on its date. Usage rules may also allow chats and bar unattended runs; that affects
 Krad's automations, so report the two apart.
+
+Read in the same pages whether the vendor trains on what the user sends, and how to opt out. Put it at
+the top of the report when it does: the user is about to point the agent at private code.
 
 Done when each interface is `allowed`, `forbidden` or `not found`, with its source. `not found` is an
 honest answer that the user has to weigh; say it rather than inferring permission.
