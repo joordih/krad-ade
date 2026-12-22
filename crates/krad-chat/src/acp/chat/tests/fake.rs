@@ -326,6 +326,8 @@ impl AcpClient for SilentClient {
 
     fn cancel_request(&mut self, _: CancelRequestNotification) {}
 
+    fn replay_ended(&mut self) {}
+
     fn closed(&mut self) {}
 }
 

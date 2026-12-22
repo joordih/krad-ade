@@ -1,6 +1,6 @@
 mod elicitation;
 
-use krad_domain::{AcpPermissionOption, ToolCall};
+use krad_domain::{AcpPermissionKind, AcpPermissionOption, AskOutcome, AskVerdict, ToolCall};
 use std::collections::HashMap;
 use tracing::debug;
 
@@ -64,7 +64,7 @@ impl Waiting {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum AnswerOutcome {
-    Done,
+    Done(AskOutcome),
     Invalid(Box<ToolAsk>),
 }
 
@@ -98,6 +98,36 @@ fn outcome(kind: &AskKind, answer: &AskAnswer) -> RequestPermissionOutcome {
         | AskAnswer::Deny { .. }
         | AskAnswer::ApprovePlan { .. }
         | AskAnswer::Answers(_) => RequestPermissionOutcome::Cancelled,
+    }
+}
+
+fn permission_verdict(kind: &AskKind, reply: &RequestPermissionOutcome) -> AskVerdict {
+    match reply {
+        RequestPermissionOutcome::Cancelled => AskVerdict::Cancelled,
+        RequestPermissionOutcome::Selected { option_id } => {
+            let AskKind::AcpPermission { options, .. } = kind else {
+                return AskVerdict::Cancelled;
+            };
+            match options
+                .iter()
+                .find(|option| &option.id == option_id)
+                .map(|option| option.kind)
+            {
+                Some(AcpPermissionKind::AllowOnce) => AskVerdict::Allowed,
+                Some(AcpPermissionKind::AllowAlways) => AskVerdict::AllowedAlways,
+                Some(AcpPermissionKind::RejectOnce | AcpPermissionKind::RejectAlways) | None => {
+                    AskVerdict::Denied
+                }
+            }
+        }
+    }
+}
+
+fn elicitation_verdict(response: &CreateElicitationResponse) -> AskVerdict {
+    match response {
+        CreateElicitationResponse::Accept { .. } => AskVerdict::Answered,
+        CreateElicitationResponse::Decline => AskVerdict::Denied,
+        CreateElicitationResponse::Cancel => AskVerdict::Cancelled,
     }
 }
 
@@ -168,32 +198,35 @@ impl Asks {
 
     pub(super) fn answer(&mut self, ask: &ToolAsk, answer: &AskAnswer) -> AnswerOutcome {
         let Responder::Acp { ask: id, .. } = ask.responder else {
-            return AnswerOutcome::Done;
+            return AnswerOutcome::Done(ask.kind.outcome(AskVerdict::Cancelled));
         };
         let Some(waiting) = self.waiting.remove(&id) else {
             debug!(
                 ask = id,
                 "an answer came for an ACP ask that is no longer open"
             );
-            return AnswerOutcome::Done;
+            return AnswerOutcome::Done(ask.kind.outcome(AskVerdict::Cancelled));
         };
         match waiting {
             Waiting::Permission { kind, reply, .. } => {
+                let reply_outcome = outcome(&kind, answer);
+                let verdict = permission_verdict(&kind, &reply_outcome);
                 reply.reply(&RequestPermissionResponse {
-                    outcome: outcome(&kind, answer),
+                    outcome: reply_outcome,
                 });
-                AnswerOutcome::Done
+                AnswerOutcome::Done(kind.outcome(verdict))
             }
             Waiting::Elicitation {
                 form,
+                kind,
                 reply,
                 owner,
                 request_id,
-                ..
             } => match form.answer(answer) {
                 Ok(response) => {
+                    let verdict = elicitation_verdict(&response);
                     reply.reply(&response);
-                    AnswerOutcome::Done
+                    AnswerOutcome::Done(kind.outcome(verdict))
                 }
                 Err(error) => {
                     let questions = form.reasked(&error);

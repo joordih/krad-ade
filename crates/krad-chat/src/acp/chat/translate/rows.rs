@@ -13,10 +13,8 @@ use crate::control::LiveEvent;
 use message::MessageState;
 use plan::PlanSlot;
 
-const ROW_PREFIX: &str = "krad-acp-";
-
 pub(super) fn row_id(kind: &str, key: &str) -> ToolUseId {
-    ToolUseId::from(format!("{ROW_PREFIX}{kind}-{key}").as_str())
+    ToolUseId::from(format!("{}{kind}-{key}", super::RESERVED_ROW_PREFIX).as_str())
 }
 
 #[derive(Debug)]
@@ -33,6 +31,7 @@ pub(super) struct Rows {
     messages: HashMap<MessageId, MessageState>,
     root: Option<SessionId>,
     titles: HashMap<SessionId, Option<String>>,
+    reopened: bool,
 }
 
 impl Rows {
@@ -40,8 +39,23 @@ impl Rows {
         Self::default()
     }
 
-    pub(super) fn session_opened(&mut self, root: SessionId) {
+    pub(super) fn session_opened(&mut self, root: SessionId, reopened: bool) -> bool {
+        let changed = self.root.as_ref() != Some(&root);
+        if changed {
+            self.states.clear();
+            self.compactions.clear();
+            self.plans.clear();
+            self.messages.clear();
+            self.titles.clear();
+        }
         self.root = Some(root);
+        self.reopened = reopened;
+        changed
+    }
+
+    pub(super) fn scoped_row_id(&self, kind: &str, key: &str) -> ToolUseId {
+        let scope = self.root.as_ref().map_or("", |root| root.0.as_str());
+        row_id(kind, &format!("{scope}-{key}"))
     }
 
     pub(super) fn sessions_cleared(&mut self) {
@@ -83,7 +97,11 @@ impl Rows {
                     emitted_output: None,
                 },
             );
-            vec![LiveEvent::Chat(ChatEvent::Tool(call))]
+            if self.reopened {
+                vec![LiveEvent::Chat(ChatEvent::ToolUpdated(call))]
+            } else {
+                vec![LiveEvent::Chat(ChatEvent::Tool(call))]
+            }
         }
     }
 
@@ -104,7 +122,7 @@ impl Rows {
         }))
     }
 
-    pub(super) fn notice(&mut self, notice: Notice) -> Vec<LiveEvent> {
+    pub(super) fn notice(notice: Notice) -> Vec<LiveEvent> {
         let id = row_id("notice", &krad_domain::new_uuid());
         let summary = notice.severity.word().to_owned();
         let call = ToolCall {
@@ -114,9 +132,13 @@ impl Rows {
             summary,
             edits: Vec::new(),
         };
-        let mut events = self.ensure(id.clone(), call);
-        let output = notice.description.map_or_default(shown_text_output);
-        events.extend(self.set_output(&id, output));
+        let mut events = vec![LiveEvent::Chat(ChatEvent::Tool(call))];
+        if let Some(description) = notice.description {
+            let output = shown_text_output(description);
+            if !output.text.is_empty() || output.truncated {
+                events.push(LiveEvent::Chat(ChatEvent::ToolOutput { tool: id, output }));
+            }
+        }
         events
     }
 }

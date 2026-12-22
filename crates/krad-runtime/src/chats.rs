@@ -24,8 +24,8 @@ mod workers;
 
 use krad_chat::{LiveChat, LiveSession};
 use krad_domain::{
-    AcpAuthMethodId, AgentPreset, AttentionKind, ChatMessage, CloudPlacement, CloudRunnerId,
-    GitObjectId, Host, McpProjectTrust, ModelOffer, Prompt, RewindPoint, UsageReport,
+    AcpAuthMethodId, AgentPreset, ChatMessage, CloudPlacement, CloudRunnerId, GitObjectId, Host,
+    McpProjectTrust, ModelOffer, Prompt, RewindPoint, UsageReport,
 };
 use krad_host::HostLink;
 use krad_protocol::{AgentRef, ChatCommand, ErrorCode, EventKind, Reply, UsageNews};
@@ -101,9 +101,8 @@ impl std::fmt::Debug for ChatStart {
 
 #[derive(Debug)]
 pub(crate) enum ChatEffect {
-    Raise {
+    Asks {
         chat: AgentRef,
-        kind: AttentionKind,
     },
     Usage {
         host: Host,
@@ -362,7 +361,11 @@ impl Chats {
             ChatCommand::Unqueue { index, .. } => self.unqueue(&id, index),
             ChatCommand::SendNow { index, .. } => self.send_now(&id, index, work.outbox),
             ChatCommand::ShowEarlier { .. } => self.show_earlier(&id, work.jobs),
-            ChatCommand::Interrupt { .. } => self.interrupt(&id, work.outbox),
+            ChatCommand::Interrupt { .. } => {
+                let reply = self.interrupt(&id, work.outbox);
+                work.effects.push(ChatEffect::Asks { chat: id.clone() });
+                reply
+            }
             ChatCommand::Rewind {
                 index,
                 prompt,

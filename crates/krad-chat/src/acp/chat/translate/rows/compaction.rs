@@ -1,9 +1,8 @@
 use krad_domain::{ToolCall, ToolKind as ShownKind, ToolOutput};
 
-use super::{row_id, Rows};
-use crate::acp::chat::output::shown_text_output;
-use crate::acp::chat::translate::text::blocks_text;
-use crate::acp::content::ContentBlock;
+use super::Rows;
+use crate::acp::chat::output::{shown_text_output, BoundedText};
+use crate::acp::chat::translate::text::message_text;
 use crate::acp::ids::CompactionId;
 use crate::acp::update::{CompactionStatus, CompactionSummaryChunk, CompactionUpdate, Patch};
 use crate::control::LiveEvent;
@@ -17,7 +16,7 @@ const COMPACTION: &str = "Context compaction";
 #[derive(Debug)]
 pub(super) struct CompactionState {
     status: CompactionStatus,
-    summary: Vec<ContentBlock>,
+    summary: BoundedText,
     error: Option<String>,
 }
 
@@ -25,7 +24,7 @@ impl CompactionState {
     fn new() -> Self {
         Self {
             status: CompactionStatus::InProgress,
-            summary: Vec::new(),
+            summary: BoundedText::default(),
             error: None,
         }
     }
@@ -41,7 +40,7 @@ impl CompactionState {
     }
 
     fn output(&self) -> ToolOutput {
-        let mut text = blocks_text(&self.summary);
+        let mut text = self.summary.as_str().to_owned();
         if let Some(error) = self.error.as_deref().filter(|error| !error.is_empty()) {
             if !text.is_empty() {
                 text.push('\n');
@@ -70,10 +69,11 @@ impl Rows {
             Patch::Unchanged => {}
             Patch::Cleared => state.summary.clear(),
             Patch::Set(blocks) => {
-                if blocks.is_empty() {
-                    state.summary.clear();
-                } else {
-                    state.summary = blocks;
+                state.summary.clear();
+                for block in &blocks {
+                    if let Some(piece) = message_text(block) {
+                        state.summary.push(&piece);
+                    }
                 }
             }
         }
@@ -87,13 +87,15 @@ impl Rows {
 
     pub(in crate::acp::chat) fn compaction_chunk(
         &mut self,
-        chunk: CompactionSummaryChunk,
+        chunk: &CompactionSummaryChunk,
     ) -> Vec<LiveEvent> {
         let state = self
             .compactions
             .entry(chunk.compaction_id.clone())
             .or_insert_with(CompactionState::new);
-        state.summary.push(chunk.content);
+        if let Some(piece) = message_text(&chunk.content) {
+            state.summary.push(&piece);
+        }
         self.show_compaction(&chunk.compaction_id)
     }
 
@@ -103,7 +105,7 @@ impl Rows {
         };
         let name = state.title().to_owned();
         let output = state.output();
-        let row = row_id("compaction", &id.0);
+        let row = self.scoped_row_id("compaction", &id.0);
         let call = ToolCall {
             id: Some(row.clone()),
             name,

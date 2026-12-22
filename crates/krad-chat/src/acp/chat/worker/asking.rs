@@ -2,6 +2,7 @@ use tracing::debug;
 
 use super::{Flow, Worker};
 use crate::acp::chat::asks::Form;
+use crate::acp::chat::opening::Opening;
 use crate::acp::chat::trusted::trusted_answer;
 use crate::acp::connection::AgentRequest;
 use crate::acp::elicitation::{CreateElicitationResponse, ElicitationScope};
@@ -16,8 +17,19 @@ enum Owner {
 }
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
-    fn session_owner(&self, session: &SessionId) -> Owner {
+    fn is_parent_session(&self, session: &SessionId) -> bool {
         if self.session.as_ref() == Some(session) {
+            return true;
+        }
+        match self.signing_in.as_ref() {
+            Some(Opening::Load(id) | Opening::Resume(id)) => id == session,
+            Some(Opening::Fork { from, .. }) => from == session,
+            Some(Opening::New) | None => false,
+        }
+    }
+
+    fn session_owner(&self, session: &SessionId) -> Owner {
+        if self.is_parent_session(session) {
             return Owner::Parent;
         }
         self.children
@@ -98,6 +110,17 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         asked: crate::acp::permission::RequestPermissionRequest,
         reply: crate::acp::connection::Responder<RequestPermissionResponse>,
     ) {
+        let (owner, label) = match self.session_owner(&asked.session_id) {
+            Owner::Parent => (None, None),
+            Owner::Child { id, label } => (Some(id), Some(label)),
+            Owner::Unknown => {
+                debug!("declined a permission request for another session");
+                reply.reply(&RequestPermissionResponse {
+                    outcome: RequestPermissionOutcome::Cancelled,
+                });
+                return;
+            }
+        };
         let trusted = trusted_answer(&asked.tool_call, &asked.options, &self.launch.trusted);
         if let Some(option_id) = trusted {
             reply.reply(&RequestPermissionResponse {
@@ -105,10 +128,6 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             });
             return;
         }
-        let (owner, label) = match self.session_owner(&asked.session_id) {
-            Owner::Parent | Owner::Unknown => (None, None),
-            Owner::Child { id, label } => (Some(id), Some(label)),
-        };
         let tool = if let Some(label) = &label {
             self.translator.asked_child_tool(&asked.tool_call, label)
         } else {

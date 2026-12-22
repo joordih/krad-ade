@@ -73,7 +73,6 @@ pub fn fold_entry(messages: &mut Vec<ChatMessage>, entry: &ChatEntry) -> Option<
         ChatEntry::Event(ChatEvent::ToolOutput { tool, output }) => {
             place_output(messages, tool, output)
         }
-        ChatEntry::Event(ChatEvent::Tool(call)) => place_tool(messages, call),
         ChatEntry::Event(ChatEvent::ToolUpdated(call)) => place_tool_update(messages, call),
         ChatEntry::Event(ChatEvent::Prompted(point)) => {
             let asked = last_user(messages)?;
@@ -192,7 +191,7 @@ fn find_tool<'a>(
     id: &ToolUseId,
 ) -> Option<(usize, &'a mut ToolCall)> {
     for (index, message) in messages.iter_mut().enumerate().rev() {
-        let call = message.parts.iter_mut().rev().find_map(|part| match part {
+        let call = message.parts.iter_mut().find_map(|part| match part {
             AnswerPart::Tool(call) if call.id.as_ref() == Some(id) => Some(call),
             _ => None,
         });
@@ -201,16 +200,6 @@ fn find_tool<'a>(
         }
     }
     None
-}
-
-fn place_tool(messages: &mut [ChatMessage], call: &ToolCall) -> Option<usize> {
-    if let Some(id) = &call.id {
-        if let Some((index, shown)) = find_tool(messages, id) {
-            shown.clone_from(call);
-            return Some(index);
-        }
-    }
-    fold_into_answer(messages, &ChatEvent::Tool(call.clone()))
 }
 
 fn place_tool_update(messages: &mut [ChatMessage], call: &ToolCall) -> Option<usize> {

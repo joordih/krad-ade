@@ -130,6 +130,10 @@ impl AcpClient for Forward {
         self.send(Inbound::CancelRequest(notification));
     }
 
+    fn replay_ended(&mut self) {
+        self.send(Inbound::Loaded);
+    }
+
     fn closed(&mut self) {
         self.send(Inbound::Closed);
     }

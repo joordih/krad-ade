@@ -1,4 +1,5 @@
 mod asking;
+mod child_log;
 mod child_updates;
 mod children;
 mod choosing;
@@ -109,6 +110,7 @@ pub(super) struct Worker<S> {
     prompts: usize,
     gone: bool,
     stop_requested: bool,
+    reopened: bool,
 }
 
 const fn is_replayed(update: &SessionUpdate) -> bool {
@@ -177,6 +179,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             prompts: 0,
             gone: false,
             stop_requested: false,
+            reopened: false,
         }
     }
 
@@ -203,6 +206,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     #[tracing::instrument(skip_all, fields(agent = %self.launch.agent))]
     pub(super) fn run(mut self, session: &LiveSession, inbox: &Receiver<Inbound>) {
         self.prompts = usize::from(session.history().is_some());
+        self.reopened = matches!(session, LiveSession::Resume(_) | LiveSession::Cut(_))
+            && !self.launch.import_history;
         if self.initialize() == Flow::Go {
             let flow = match opening_for(
                 session,
@@ -325,7 +330,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             debug!("the ACP session id cannot be kept as a resume id");
         }
         self.clear_children();
-        self.translator.session_opened(opened.id.clone());
+        let reopened = std::mem::take(&mut self.reopened);
+        self.translator.session_opened(opened.id.clone(), reopened);
         self.session = Some(opened.id);
         if opened.instructed {
             self.launch.instructions = None;
@@ -340,10 +346,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         if opened.replays {
             self.replaying = true;
             self.importing = self.launch.import_history;
-            if self.inbound.send(Inbound::Loaded).is_err() {
-                self.replaying = false;
-                self.importing = false;
-            }
+        } else {
+            self.replaying = false;
+            self.importing = false;
         }
         (self.sink)(LiveEvent::Ready(self.translator.catalog().clone()));
         if let Some(model) = self.wanted_model.take() {
@@ -519,13 +524,14 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.set_title(title, request);
             }
             Order::Answer(ask, answer) if matches!(ask.kind, AskKind::Plan { .. }) => {
+                let outcome = ask.kind.outcome(answer.verdict(&ask.kind));
+                (self.sink)(LiveEvent::Answered(outcome));
                 self.plan_answered(&answer);
             }
-            Order::Answer(ask, answer) => {
-                if let AnswerOutcome::Invalid(again) = self.asks.answer(&ask, &answer) {
-                    (self.sink)(LiveEvent::Ask(again));
-                }
-            }
+            Order::Answer(ask, answer) => match self.asks.answer(&ask, &answer) {
+                AnswerOutcome::Done(outcome) => (self.sink)(LiveEvent::Answered(outcome)),
+                AnswerOutcome::Invalid(again) => (self.sink)(LiveEvent::Ask(again)),
+            },
             Order::Rewind(request) => {
                 let outcome = self.rewind(&request);
                 (self.sink)(LiveEvent::Rewound(outcome));
@@ -647,6 +653,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         for ask in withdrawn {
             (self.sink)(LiveEvent::Withdrawn(Box::new(ask)));
         }
+        self.flush_all_children();
         self.refresh_terminals();
         for event in self.translator.turn_ended() {
             (self.sink)(event);

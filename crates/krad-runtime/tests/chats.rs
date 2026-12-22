@@ -22,7 +22,7 @@ use krad_domain::{
     AttentionKind, ChatEntry, ChatEvent, Prompt, ResumeId, Speaker,
 };
 use krad_protocol::{
-    AgentRef, ChatAskId, ChatCommand, ChatMirror, Command, ErrorCode, EventKind, Reply,
+    AgentRef, ChatAskId, ChatCommand, ChatMirror, Command, ErrorCode, EventKind, Reply, Scope,
 };
 use krad_runtime::ChatLaunch;
 use std::path::{Path, PathBuf};
@@ -39,6 +39,8 @@ const PROJECTS: &str = ".claude/projects/fake-project";
 const CONVERSATION_EXTENSION: &str = "jsonl";
 const ACP_AGENT: &str = "tests/fixtures/fake-harness/acp-agent";
 const ACP_ASK_AGENT: &str = "tests/fixtures/fake-harness/acp-ask";
+const ACP_CANCEL_AGENT: &str = "tests/fixtures/fake-harness/acp-cancel";
+const ACP_CANCEL_MANY_AGENT: &str = "tests/fixtures/fake-harness/acp-cancel-many";
 const ACP_ANSWER: &str = "pong in code mode";
 const CONFIG_HOME_VAR: &str = "XDG_CONFIG_HOME";
 const NO_AGENT_ID: &str = "the fake agent id is valid";
@@ -352,6 +354,39 @@ fn acp_ask_start() -> Result<krad_runtime::ChatStart, Box<dyn std::error::Error>
     ))
 }
 
+fn acp_script_start(relative: &str) -> Result<krad_runtime::ChatStart, Box<dyn std::error::Error>> {
+    let agent = AcpAgent {
+        id: "fake".parse().map_err(|_| NO_AGENT_ID)?,
+        name: "Fake".to_owned(),
+        program: "acp-agent".to_owned(),
+        args: Vec::new(),
+        env: Vec::new(),
+        terminal: None,
+    };
+    let harness = AgentPreset::Acp(agent.id);
+    let config = AcpConfig {
+        runner: fake_runner(relative),
+        agent: AcpAgentStart {
+            agent,
+            secrets: std::collections::HashMap::new(),
+        },
+        cwd: std::env::temp_dir(),
+        mcp: Vec::new(),
+        bus_vars: BusVars::default(),
+        buffers: Arc::new(NoBuffers),
+        model: None,
+        wanted: AcpWanted::default(),
+        system_prompt: None,
+        trusted_commands: Vec::new(),
+        import_history: false,
+    };
+    Ok(start_with(
+        harness,
+        ChatLaunch::Acp(Box::new(config)),
+        LiveSession::Start(new_session_id()),
+    ))
+}
+
 #[test]
 fn interrupting_a_non_acp_chat_keeps_its_ask() -> TestResult {
     let runtime = start_runtime()?;
@@ -552,5 +587,109 @@ fn dropping_the_runtime_kills_several_stubborn_acp_agents_within_one_budget() ->
         "the teardown took {elapsed:?}"
     );
     std::fs::remove_dir_all(&root).ok();
+    Ok(())
+}
+
+#[test]
+fn an_ask_withdrawn_before_its_answer_leaves_no_stale_attention() -> TestResult {
+    let runtime = start_runtime()?;
+    let mut feed = ChatFeed::follow(&runtime)?;
+    let id = chat(35);
+    runtime.open_chat(id.clone(), acp_script_start(ACP_CANCEL_AGENT)?);
+    assert_eq!(runtime.send_now(send(&id, "go"))?, Reply::Accepted);
+    feed.until_chat(&id, |mirror| mirror.state.working)?;
+    let EventKind::ChatAsk(ask) = feed.until(|event| matches!(event, EventKind::ChatAsk(_)))?
+    else {
+        unreachable!("the awaited event is an ask");
+    };
+    feed.until(|event| {
+        matches!(
+            event,
+            EventKind::ChatAskSettled { ask: settled, .. } if *settled == ask.ask
+        )
+    })?;
+    feed.until_chat(&id, |mirror| mirror.asks.is_empty())?;
+    let snapshot = futures::executor::block_on(runtime.snapshot(Scope::Runtime))?;
+    assert!(
+        snapshot.attention.waiting.is_empty(),
+        "{:?}",
+        snapshot.attention
+    );
+    Ok(())
+}
+
+#[test]
+fn withdrawing_one_ask_keeps_attention_for_the_ask_that_remains() -> TestResult {
+    let runtime = start_runtime()?;
+    let mut feed = ChatFeed::follow(&runtime)?;
+    let id = chat(36);
+    runtime.open_chat(id.clone(), acp_script_start(ACP_CANCEL_MANY_AGENT)?);
+    assert_eq!(runtime.send_now(send(&id, "go"))?, Reply::Accepted);
+    feed.until_chat(&id, |mirror| mirror.state.working)?;
+    let EventKind::ChatAsk(first) = feed.until(|event| matches!(event, EventKind::ChatAsk(_)))?
+    else {
+        unreachable!("the awaited event is an ask");
+    };
+    let EventKind::ChatAsk(second) = feed.until(|event| matches!(event, EventKind::ChatAsk(_)))?
+    else {
+        unreachable!("the awaited event is an ask");
+    };
+    assert!(matches!(first.kind, AskKind::Questions(_)));
+    assert!(matches!(second.kind, AskKind::AcpPermission { .. }));
+    feed.until(|event| {
+        matches!(
+            event,
+            EventKind::ChatAskSettled { ask: settled, .. } if *settled == second.ask
+        )
+    })?;
+    feed.until_chat(&id, |mirror| mirror.asks.len() == 1)?;
+    let snapshot = futures::executor::block_on(runtime.snapshot(Scope::Runtime))?;
+    let kinds: Vec<AttentionKind> = snapshot
+        .attention
+        .waiting
+        .iter()
+        .map(|entry| entry.kind)
+        .collect();
+    assert_eq!(kinds, [AttentionKind::Ask]);
+    Ok(())
+}
+
+#[test]
+fn an_answered_acp_elicitation_records_the_verdict_the_worker_sent() -> TestResult {
+    let runtime = start_runtime()?;
+    let mut feed = ChatFeed::follow(&runtime)?;
+    let id = chat(37);
+    runtime.open_chat(id.clone(), acp_ask_start()?);
+    assert_eq!(runtime.send_now(send(&id, "hello"))?, Reply::Accepted);
+    let EventKind::ChatAsk(ask) = feed.until(|event| matches!(event, EventKind::ChatAsk(_)))?
+    else {
+        unreachable!("the awaited event is an ask");
+    };
+    let AskKind::Questions(questions) = &ask.kind else {
+        unreachable!("expected questions, got {:?}", ask.kind);
+    };
+    let answer = AskAnswer::Answers(vec![krad_domain::PickedAnswer {
+        question: questions[0].text.clone(),
+        labels: vec!["Ada".to_owned()],
+    }]);
+    assert_eq!(
+        runtime.send_now(Command::Chat(ChatCommand::AnswerAsk {
+            chat: id.clone(),
+            ask: ask.ask,
+            answer,
+        }))?,
+        Reply::Accepted
+    );
+    feed.until_chat(&id, |mirror| {
+        mirror.asks.is_empty()
+            && mirror.messages.iter().any(|message| {
+                message.parts.iter().any(|part| {
+                    matches!(
+                        part,
+                        AnswerPart::Ask(outcome) if outcome.verdict == AskVerdict::Answered
+                    )
+                })
+            })
+    })?;
     Ok(())
 }

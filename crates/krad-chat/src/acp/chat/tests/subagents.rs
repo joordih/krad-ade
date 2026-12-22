@@ -445,15 +445,19 @@ fn loading_a_session_drops_the_historical_state_of_its_children() {
     );
     started.agent.reply(&load, &json!({}));
     let before = started.until(is_ready);
-    assert!(!before
-        .iter()
-        .any(|event| matches!(event, LiveEvent::Chat(ChatEvent::Tool(_)))));
-    let historical = started.until(
-        |event| matches!(event, LiveEvent::Chat(ChatEvent::Tool(call)) if call.name == "Old"),
-    );
+    assert!(!before.iter().any(|event| matches!(
+        event,
+        LiveEvent::Chat(ChatEvent::Tool(_) | ChatEvent::ToolUpdated(_))
+    )));
+    let historical = started.until(|event| {
+        matches!(
+            event,
+            LiveEvent::Chat(ChatEvent::ToolUpdated(call)) if call.name == "Old"
+        )
+    });
     assert!(matches!(
         historical.last(),
-        Some(LiveEvent::Chat(ChatEvent::Tool(call))) if call.summary.is_empty()
+        Some(LiveEvent::Chat(ChatEvent::ToolUpdated(call))) if call.summary.is_empty()
     ));
     assert!(!historical.iter().any(|event| matches!(
         event,
@@ -498,4 +502,137 @@ fn a_child_that_was_running_becomes_unknown_when_the_connection_ends() {
         event,
         LiveEvent::Chat(ChatEvent::ToolUpdated(call)) if call.summary == "Investigates · Unknown"
     )));
+}
+
+#[test]
+fn a_permission_of_an_unknown_session_is_cancelled_even_for_a_trusted_command() {
+    let mut started = opened();
+    started.agent.ask(
+        "perm-stranger",
+        "session/request_permission",
+        &json!({
+            "sessionId": "stranger",
+            "toolCall": {
+                "toolCallId": "t1",
+                "title": "krad-ade-agents",
+                "kind": "execute",
+                "rawInput": {"CommandLine": "krad-ade-agents spawn --agent claude \"hi\""}
+            },
+            "options": [
+                {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "no", "name": "Reject", "kind": "reject_once"}
+            ]
+        }),
+    );
+    let answer = started.agent.next();
+    assert_eq!(answer["id"], "perm-stranger");
+    assert_eq!(
+        answer["result"],
+        json!({"outcome": {"outcome": "cancelled"}})
+    );
+    assert!(started.events.recv_timeout(QUIET).is_err());
+}
+
+#[test]
+fn a_parent_permission_while_the_session_is_opening_is_still_the_parents() {
+    let mut started = start(&LiveSession::Resume(super::resume_id(SESSION)));
+    started
+        .agent
+        .initialized(&json!({"loadSession": true}), &json!([]));
+    let load = started.agent.expect("session/load");
+    started.agent.ask(
+        "perm-open",
+        "session/request_permission",
+        &json!({
+            "sessionId": SESSION,
+            "toolCall": {
+                "toolCallId": "t1",
+                "title": "krad-ade-agents",
+                "kind": "execute",
+                "rawInput": {"CommandLine": "krad-ade-agents spawn --agent claude \"hi\""}
+            },
+            "options": [
+                {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "no", "name": "Reject", "kind": "reject_once"}
+            ]
+        }),
+    );
+    started.agent.reply(&load, &json!({}));
+    let answer = started.agent.next();
+    assert_eq!(answer["id"], "perm-open");
+    assert_eq!(
+        answer["result"],
+        json!({"outcome": {"outcome": "selected", "optionId": "yes"}})
+    );
+}
+
+#[test]
+fn a_live_elicitation_during_a_load_is_served_not_cancelled() {
+    let mut started = start(&LiveSession::Resume(super::resume_id(SESSION)));
+    started
+        .agent
+        .initialized(&json!({"loadSession": true}), &json!([]));
+    let load = started.agent.expect("session/load");
+    started.agent.update(&json!({
+        "sessionUpdate": "subagent_update", "sessionId": "child_1",
+        "title": "Test investigator", "state": {"state": "running"}
+    }));
+    started.agent.ask(
+        "el-load",
+        "elicitation/create",
+        &json!({
+            "message": "Choose",
+            "mode": "form",
+            "sessionId": "child_1",
+            "requestedSchema": {
+                "type": "object",
+                "properties": {"name": {"type": "string", "title": "Name"}},
+                "required": ["name"]
+            }
+        }),
+    );
+    started.agent.reply(&load, &json!({}));
+    let ask = next_ask(&started);
+    let AskKind::Questions(questions) = &ask.kind else {
+        unreachable!("expected questions, got {:?}", ask.kind);
+    };
+    let header = questions[0].header.as_deref().unwrap_or_default();
+    assert!(header.contains("Test investigator"), "{header}");
+    order(
+        &started,
+        Order::Answer(
+            ask,
+            AskAnswer::Deny {
+                message: String::new(),
+            },
+        ),
+    );
+    let answer = started.agent.next();
+    assert_eq!(answer["id"], "el-load");
+    assert_eq!(answer["result"], json!({"action": "decline"}));
+}
+
+#[test]
+fn a_live_update_right_after_a_load_response_is_not_historical() {
+    let mut started = start(&LiveSession::Resume(super::resume_id(SESSION)));
+    started
+        .agent
+        .initialized(&json!({"loadSession": true}), &json!([]));
+    let load = started.agent.expect("session/load");
+    started.agent.reply(&load, &json!({}));
+    started.agent.update(&json!({
+        "sessionUpdate": "subagent_update", "sessionId": "child_1",
+        "title": "Live", "description": "Now", "state": {"state": "running"}
+    }));
+    let events = started.until(|event| {
+        matches!(
+            event,
+            LiveEvent::Chat(ChatEvent::ToolUpdated(call)) if call.name == "Live"
+        )
+    });
+    assert!(matches!(
+        events.last(),
+        Some(LiveEvent::Chat(ChatEvent::ToolUpdated(call)))
+            if call.summary == "Now · Running"
+    ));
 }

@@ -13,7 +13,7 @@ pub use plan::{PlanRemoved, PlanUpdate, PlanUpdateContent};
 pub use subagent::{StateUpdate, SubagentState, SubagentStopReason, SubagentUpdate};
 
 use krad_domain::UsdCost;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -69,7 +69,7 @@ pub struct ToolCall {
     pub title: String,
     #[serde(default)]
     pub kind: ToolKind,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_tool_status")]
     pub status: ToolCallStatus,
     #[serde(default, deserialize_with = "readable_items")]
     pub content: Vec<ToolCallContent>,
@@ -89,7 +89,11 @@ pub struct ToolCallUpdate {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<ToolKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "optional_tool_status",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub status: Option<ToolCallStatus>,
     #[serde(
         default,
@@ -175,8 +179,63 @@ pub struct Plan {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanEntry {
     pub content: String,
+    #[serde(deserialize_with = "lenient_plan_priority")]
     pub priority: PlanEntryPriority,
+    #[serde(deserialize_with = "lenient_plan_status")]
     pub status: PlanEntryStatus,
+}
+
+fn known_tool_status(value: &str) -> Option<ToolCallStatus> {
+    match value {
+        "pending" => Some(ToolCallStatus::Pending),
+        "in_progress" => Some(ToolCallStatus::InProgress),
+        "completed" => Some(ToolCallStatus::Completed),
+        "failed" => Some(ToolCallStatus::Failed),
+        _ => None,
+    }
+}
+
+fn lenient_tool_status<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<ToolCallStatus, D::Error> {
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(value
+        .as_ref()
+        .and_then(Value::as_str)
+        .and_then(known_tool_status)
+        .unwrap_or_default())
+}
+
+fn optional_tool_status<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ToolCallStatus>, D::Error> {
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(value
+        .as_ref()
+        .and_then(Value::as_str)
+        .and_then(known_tool_status))
+}
+
+fn lenient_plan_priority<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<PlanEntryPriority, D::Error> {
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value.as_ref().and_then(Value::as_str) {
+        Some("high") => PlanEntryPriority::High,
+        Some("low") => PlanEntryPriority::Low,
+        _ => PlanEntryPriority::Medium,
+    })
+}
+
+fn lenient_plan_status<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<PlanEntryStatus, D::Error> {
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value.as_ref().and_then(Value::as_str) {
+        Some("in_progress") => PlanEntryStatus::InProgress,
+        Some("completed") => PlanEntryStatus::Completed,
+        _ => PlanEntryStatus::Pending,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

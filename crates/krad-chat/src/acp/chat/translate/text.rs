@@ -36,10 +36,6 @@ pub(super) fn content_text(
     Some(texts.join(TEXT_BLOCK_SEPARATOR))
 }
 
-pub(crate) fn blocks_text(blocks: &[ContentBlock]) -> String {
-    blocks.iter().filter_map(message_text).collect()
-}
-
 fn escape_label(label: &str) -> String {
     let mut escaped = String::with_capacity(label.len());
     for ch in label.chars() {

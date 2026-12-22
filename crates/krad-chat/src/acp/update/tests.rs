@@ -302,3 +302,60 @@ fn session_messages_read_patches_and_chunks() {
     };
     assert_eq!(chunk.message_id, MessageId("m1".to_owned()));
 }
+
+#[test]
+fn an_unknown_tool_status_is_ignored_instead_of_dropping_the_update() {
+    let call = update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "c1", "title": "Read", "status": "teleport"
+    }));
+    let SessionUpdate::ToolCall(call) = call else {
+        unreachable!("a tool call reads");
+    };
+    assert_eq!(call.status, ToolCallStatus::Pending);
+    let patch = update(json!({
+        "sessionUpdate": "tool_call_update", "toolCallId": "c1", "title": "Read again",
+        "status": "teleport"
+    }));
+    let SessionUpdate::ToolCallUpdate(patch) = patch else {
+        unreachable!("a tool update reads");
+    };
+    assert_eq!(patch.status, None);
+    assert_eq!(patch.title.as_deref(), Some("Read again"));
+    let known = update(json!({
+        "sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed"
+    }));
+    let SessionUpdate::ToolCallUpdate(known) = known else {
+        unreachable!("a tool update reads");
+    };
+    assert_eq!(known.status, Some(ToolCallStatus::Completed));
+}
+
+#[test]
+fn plan_entries_with_unknown_priority_or_status_are_kept() {
+    let SessionUpdate::PlanUpdate(plan) = update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "items", "planId": "p1", "entries": [
+            {"content": "Future", "priority": "urgent", "status": "blocked"},
+            {"content": "Known", "priority": "high", "status": "completed"}
+        ]}
+    })) else {
+        unreachable!("a plan update reads");
+    };
+    let PlanUpdateContent::Items { entries, .. } = plan.plan else {
+        unreachable!("an items plan reads");
+    };
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].content, "Future");
+    assert_eq!(entries[0].status, PlanEntryStatus::Pending);
+    assert_eq!(entries[0].priority, PlanEntryPriority::Medium);
+    assert_eq!(entries[1].status, PlanEntryStatus::Completed);
+    assert_eq!(entries[1].priority, PlanEntryPriority::High);
+    let SessionUpdate::Plan(plan) = update(json!({
+        "sessionUpdate": "plan",
+        "entries": [{"content": "Future", "priority": "urgent", "status": "blocked"}]
+    })) else {
+        unreachable!("a plan reads");
+    };
+    assert_eq!(plan.entries.len(), 1);
+    assert_eq!(plan.entries[0].status, PlanEntryStatus::Pending);
+}

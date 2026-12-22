@@ -88,7 +88,7 @@ impl<C: AcpClient> Router<C> {
         }
     }
 
-    fn settle(&self, id: &RequestId, answer: Answer) {
+    fn settle(&mut self, id: &RequestId, answer: Answer) {
         let RequestId::Number(number) = id else {
             debug!(
                 ?id,
@@ -96,18 +96,25 @@ impl<C: AcpClient> Router<C> {
             );
             return;
         };
-        let waiter = u64::try_from(*number).ok().and_then(|number| {
+        let settled = u64::try_from(*number).ok().map(|number| {
             self.waiters
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .settle(number, &answer)
         });
-        let Some(waiter) = waiter else {
+        let Some(settled) = settled else {
             debug!(?id, "skipped an ACP answer nobody waits for");
             return;
         };
-        if waiter.send(answer).is_err() {
-            debug!(?id, "an ACP answer came after its caller left");
+        if let Some(waiter) = settled.waiter {
+            if waiter.send(answer).is_err() {
+                debug!(?id, "an ACP answer came after its caller left");
+            }
+        } else {
+            debug!(?id, "skipped an ACP answer nobody waits for");
+        }
+        if settled.replay_ended {
+            self.client.replay_ended();
         }
     }
 

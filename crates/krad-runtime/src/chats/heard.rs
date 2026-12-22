@@ -72,6 +72,9 @@ fn retry(
     chat.closes_turn(true);
     chat.cancel_asks(work.outbox, true);
     chat.fold(&ChatEntry::Event(failure), work.outbox);
+    work.effects.push(ChatEffect::Asks {
+        chat: chat.id.clone(),
+    });
 }
 
 fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWork<'_>) -> Outcome {
@@ -110,14 +113,21 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
                 kind: kind.clone(),
                 can_allow_always: held.can_allow_always(),
             }));
-            work.effects.push(ChatEffect::Raise {
+            work.effects.push(ChatEffect::Asks {
                 chat: chat.id.clone(),
-                kind: kind.attention(),
             });
             chat.asks.insert(ask, *held);
             return Outcome::Asked;
         }
-        LiveEvent::Withdrawn(ask) => withdrawn(chat, &ask, work.outbox),
+        LiveEvent::Withdrawn(ask) => {
+            let _ = withdrawn(chat, &ask, work.outbox);
+            work.effects.push(ChatEffect::Asks {
+                chat: chat.id.clone(),
+            });
+        }
+        LiveEvent::Answered(outcome) => {
+            chat.fold(&ChatEntry::Asked(outcome), work.outbox);
+        }
         LiveEvent::Spent(report) => {
             let report = Chats::spent(chat, report);
             work.outbox.push(EventKind::ChatSpent {
@@ -142,16 +152,16 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
     Outcome::Applied
 }
 
-fn withdrawn(chat: &mut Chat, ask: &ToolAsk, outbox: &mut Vec<EventKind>) {
+fn withdrawn(chat: &mut Chat, ask: &ToolAsk, outbox: &mut Vec<EventKind>) -> bool {
     let Some(found) = chat
         .asks
         .iter()
         .find_map(|(id, held)| held.same_request(ask).then_some(*id))
     else {
-        return;
+        return false;
     };
     let Some(held) = chat.asks.remove(&found) else {
-        return;
+        return false;
     };
     chat.fold(
         &ChatEntry::Asked(held.kind.outcome(AskVerdict::Cancelled)),
@@ -161,6 +171,7 @@ fn withdrawn(chat: &mut Chat, ask: &ToolAsk, outbox: &mut Vec<EventKind>) {
         chat: chat.id.clone(),
         ask: found,
     });
+    true
 }
 
 fn hear_chat(
@@ -190,6 +201,9 @@ fn hear_chat(
             if chat.closes_turn(ended) {
                 chat.cancel_asks(work.outbox, ended);
                 chat.fold(&ChatEntry::Event(event), work.outbox);
+                work.effects.push(ChatEffect::Asks {
+                    chat: chat.id.clone(),
+                });
                 super::quota::turn_ended(chat, failed, work);
             } else if let ChatEvent::Error(error) = event {
                 chat.problem = Some(error);

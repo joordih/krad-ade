@@ -351,24 +351,89 @@ fn an_updated_tool_with_no_known_id_keeps_landing_on_the_last_answer() {
 }
 
 #[test]
-fn a_tool_with_an_id_already_shown_updates_that_row() {
-    let call = |name: &str| ToolCall {
-        id: Some(ToolUseId::from("row")),
-        name: name.to_owned(),
-        kind: crate::tool_kind::ToolKind::Plan,
-        summary: String::new(),
+fn tools_with_the_same_id_all_append_as_codex_file_changes_do() {
+    let call = |summary: &str| ToolCall {
+        id: Some(ToolUseId::from("item_1")),
+        name: "Edit".to_owned(),
+        kind: crate::tool_kind::ToolKind::Edit,
+        summary: summary.to_owned(),
         edits: Vec::new(),
     };
     let mut messages = Vec::new();
     for entry in [
-        user("One"),
-        event(ChatEvent::Tool(call("Plan"))),
-        event(ChatEvent::Done),
-        user("Two"),
-        event(ChatEvent::Tool(call("Plan removed"))),
+        user("Edit both"),
+        event(ChatEvent::Tool(call("a.rs"))),
+        event(ChatEvent::Tool(call("b.rs"))),
     ] {
         fold_entry(&mut messages, &entry);
     }
-    assert_eq!(messages[1].parts, [AnswerPart::Tool(call("Plan removed"))]);
-    assert_eq!(messages[3].parts.len(), 0);
+    assert_eq!(
+        messages[1].parts,
+        [
+            AnswerPart::Tool(call("a.rs")),
+            AnswerPart::Tool(call("b.rs")),
+        ]
+    );
+}
+
+#[test]
+fn an_updated_tool_with_several_rows_of_the_same_id_changes_the_first() {
+    let call = |summary: &str| ToolCall {
+        id: Some(ToolUseId::from("item_1")),
+        name: "Edit".to_owned(),
+        kind: crate::tool_kind::ToolKind::Edit,
+        summary: summary.to_owned(),
+        edits: Vec::new(),
+    };
+    let mut messages = Vec::new();
+    for entry in [
+        user("Edit both"),
+        event(ChatEvent::Tool(call("a.rs"))),
+        event(ChatEvent::Tool(call("b.rs"))),
+        event(ChatEvent::ToolUpdated(call("a-renamed.rs"))),
+    ] {
+        fold_entry(&mut messages, &entry);
+    }
+    assert_eq!(
+        messages[1].parts,
+        [
+            AnswerPart::Tool(call("a-renamed.rs")),
+            AnswerPart::Tool(call("b.rs")),
+        ]
+    );
+}
+
+#[test]
+fn a_tool_output_with_several_rows_of_the_same_id_lands_on_their_message() {
+    let tool = ToolUseId::from("item_1");
+    let call = |summary: &str| ToolCall {
+        id: Some(tool.clone()),
+        name: "Edit".to_owned(),
+        kind: crate::tool_kind::ToolKind::Edit,
+        summary: summary.to_owned(),
+        edits: Vec::new(),
+    };
+    let mut messages = Vec::new();
+    for entry in [
+        user("Edit both"),
+        event(ChatEvent::Tool(call("a.rs"))),
+        event(ChatEvent::Tool(call("b.rs"))),
+        event(ChatEvent::ToolOutput {
+            tool: tool.clone(),
+            output: ToolOutput {
+                text: "done".to_owned(),
+                ..ToolOutput::default()
+            },
+        }),
+    ] {
+        fold_entry(&mut messages, &entry);
+    }
+    assert_eq!(messages[1].parts.len(), 2);
+    assert_eq!(
+        messages[1]
+            .tool_outputs
+            .get(&tool)
+            .map(|shown| shown.text.as_str()),
+        Some("done")
+    );
 }

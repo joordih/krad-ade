@@ -102,6 +102,8 @@ impl AcpClient for Served {
 
     fn cancel_request(&mut self, _notification: crate::acp::CancelRequestNotification) {}
 
+    fn replay_ended(&mut self) {}
+
     fn closed(&mut self) {}
 }
 

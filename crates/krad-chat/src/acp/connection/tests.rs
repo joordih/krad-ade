@@ -26,6 +26,7 @@ enum Seen {
     Update(SessionNotification),
     Request(AgentRequest),
     CancelRequest(CancelRequestNotification),
+    ReplayEnded,
     Closed,
 }
 
@@ -69,6 +70,10 @@ impl AcpClient for FakeClient {
         self.seen
             .send(Seen::CancelRequest(notification))
             .unwrap_or_default();
+    }
+
+    fn replay_ended(&mut self) {
+        self.seen.send(Seen::ReplayEnded).unwrap_or_default();
     }
 
     fn closed(&mut self) {
@@ -688,5 +693,102 @@ fn a_cancelled_answer_is_reported_as_cancelled_not_refused() -> TestResult {
         pending.wait_timeout(WAIT),
         Err(AcpError::Cancelled)
     ));
+    Ok(())
+}
+
+#[test]
+fn a_successful_load_ends_the_replay_between_the_updates_it_reads() -> TestResult {
+    let (connection, mut agent, events) = connect()?;
+    let pending = connection.load_session(&LoadSessionRequest {
+        session_id: session(),
+        cwd: PathBuf::from("/home/user/project"),
+        mcp_servers: Vec::<McpServer>::new(),
+        config_options: Vec::new(),
+    });
+    let load = agent.receive()?;
+    assert_eq!(load["method"], "session/load");
+    agent.send(
+        r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess_abc123def456","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old"}}}}"#,
+    )?;
+    agent.send(&format!(
+        r#"{{"jsonrpc":"2.0","id":{},"result":{{}}}}"#,
+        load["id"]
+    ))?;
+    agent.send(
+        r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess_abc123def456","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"new"}}}}"#,
+    )?;
+    assert!(pending.wait_timeout(WAIT).is_ok());
+    assert!(matches!(events.recv_timeout(WAIT)?, Seen::Update(_)));
+    assert!(matches!(events.recv_timeout(WAIT)?, Seen::ReplayEnded));
+    assert!(matches!(events.recv_timeout(WAIT)?, Seen::Update(_)));
+    Ok(())
+}
+
+#[test]
+fn a_failed_load_does_not_end_a_replay() -> TestResult {
+    let (connection, mut agent, events) = connect()?;
+    let pending = connection.load_session(&LoadSessionRequest {
+        session_id: session(),
+        cwd: PathBuf::from("/home/user/project"),
+        mcp_servers: Vec::<McpServer>::new(),
+        config_options: Vec::new(),
+    });
+    let load = agent.receive()?;
+    agent.send(&format!(
+        r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32002,"message":"missing"}}}}"#,
+        load["id"]
+    ))?;
+    assert!(pending.wait_timeout(WAIT).is_err());
+    assert!(events.recv_timeout(QUIET).is_err());
+    Ok(())
+}
+
+#[test]
+fn dropping_an_answered_but_unread_request_sends_no_cancel() {
+    let waiters = Arc::new(Mutex::new(Waiters::default()));
+    let (answered, answer) = sync_channel(1);
+    waiters
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .wait_for(1, answered);
+    let (outbox, lines) = sync_channel(1);
+    let pending = Pending::<Value>::new(1, answer, Arc::clone(&waiters), outbox);
+    let settled = waiters
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .settle(1, &Ok(json!({})));
+    settled
+        .waiter
+        .unwrap_or_else(|| unreachable!("the waiter was pending"))
+        .send(Ok(json!({})))
+        .unwrap_or_else(|_| unreachable!("the pending answer is open"));
+    drop(pending);
+    assert!(lines.recv_timeout(QUIET).is_err());
+}
+
+#[test]
+fn dropping_a_pending_request_does_not_block_on_a_full_outbox() -> TestResult {
+    let waiters = Arc::new(Mutex::new(Waiters::default()));
+    let (answered, answer) = sync_channel(1);
+    waiters
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .wait_for(1, answered);
+    let (outbox, lines) = sync_channel(1);
+    outbox
+        .try_send(Outgoing::Line("busy".to_owned()))
+        .unwrap_or_else(|_| unreachable!("the outbox starts empty"));
+    let pending = Pending::<Value>::new(1, answer, Arc::clone(&waiters), outbox);
+    let (done, dropped) = sync_channel(1);
+    thread::spawn(move || {
+        drop(pending);
+        done.send(()).unwrap_or_default();
+    });
+    dropped.recv_timeout(WAIT)?;
+    match lines.recv_timeout(QUIET)? {
+        Outgoing::Line(line) => assert_eq!(line, "busy"),
+        Outgoing::Flush(_) => unreachable!("only a busy line was queued"),
+    }
+    assert!(lines.recv_timeout(QUIET).is_err());
     Ok(())
 }

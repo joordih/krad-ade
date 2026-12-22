@@ -225,6 +225,26 @@ impl Runtime {
         });
     }
 
+    fn reconcile_asks(&mut self, chat: AgentRef) {
+        let waiting = self
+            .bus
+            .as_ref()
+            .and_then(|bus| bus.front_ask(&chat))
+            .or_else(|| self.chats.turn(&chat).and_then(|turn| turn.waiting));
+        let Some(waiting) = waiting else {
+            let target = AttentionTarget::new(chat.environment.clone(), chat.terminal);
+            if matches!(
+                self.attention.kind_of(&target),
+                Some(AttentionKind::Ask | AttentionKind::Permission)
+            ) {
+                let command = AttentionCommand::Dismiss { target };
+                self.attention.execute(&command, &mut self.outbox);
+            }
+            return;
+        };
+        self.raise_attention(chat, waiting);
+    }
+
     pub(super) fn raise_attention(&mut self, agent: AgentRef, kind: AttentionKind) {
         let title = self.environments.node_title(&agent).unwrap_or_default();
         let command = AttentionCommand::Raise {
@@ -314,8 +334,8 @@ impl Runtime {
                 }
                 return;
             }
-            ChatEffect::Raise { chat, kind } => {
-                self.raise_attention(chat, kind);
+            ChatEffect::Asks { chat } => {
+                self.reconcile_asks(chat);
                 return;
             }
             ChatEffect::Usage {

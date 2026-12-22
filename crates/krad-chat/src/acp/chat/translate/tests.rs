@@ -1,6 +1,6 @@
 use super::*;
 use crate::acp::ids::SessionId;
-use krad_domain::{ChecklistItem, ChecklistStatus};
+use krad_domain::{ChecklistItem, ChecklistStatus, FileEdit};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -626,7 +626,7 @@ fn item_plans_concatenate_and_markdown_plans_become_plan_rows() {
 #[test]
 fn session_messages_become_rows_named_by_their_other_session() {
     let mut translator = translator();
-    translator.session_opened(SessionId("root".to_owned()));
+    translator.session_opened(SessionId("root".to_owned()), false);
     translator.session_titled(
         &SessionId("child".to_owned()),
         Some("Test investigator".to_owned()),
@@ -709,4 +709,127 @@ fn a_subagent_row_and_its_output_survive_the_end_of_a_turn() {
         },
     );
     assert_eq!(outputs(&output)[0].1.text, "hello");
+}
+
+#[test]
+fn agent_tools_named_like_synthetic_rows_are_escaped_consistently() {
+    let mut translator = translator();
+    let plan = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "markdown", "planId": "1", "content": "Doc"}
+    })));
+    let synthetic = tools(&plan)[0]
+        .id
+        .clone()
+        .unwrap_or_else(|| unreachable!("a plan row has an id"));
+    let named = synthetic.as_str().to_owned();
+    let called = translator.translate(update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": named, "title": "run",
+        "kind": "execute", "status": "in_progress",
+        "content": [
+            {"type": "content", "content": {"type": "text", "text": "out"}},
+            {"type": "terminal", "terminalId": "term-1"}
+        ]
+    })));
+    let tool = tools(&called)[0];
+    let escaped = tool
+        .id
+        .clone()
+        .unwrap_or_else(|| unreachable!("a tool has an id"));
+    assert_ne!(escaped, synthetic);
+    assert!(escaped.as_str().starts_with("krad-acp-agent-"));
+    let terminals = translator.take_terminals();
+    assert_eq!(terminals[0].0, escaped);
+    let ordinary = translator.translate(update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "t1", "title": "run",
+        "kind": "execute", "status": "completed"
+    })));
+    assert_eq!(
+        tools(&ordinary)[0].id.as_ref().map(ToolUseId::as_str),
+        Some("t1")
+    );
+    let output = translator.translate(update(json!({
+        "sessionUpdate": "tool_call_update", "toolCallId": named, "status": "completed"
+    })));
+    assert_eq!(outputs(&output).len(), 0);
+    let edited = translator.translate(update(json!({
+        "sessionUpdate": "tool_call_update", "toolCallId": named,
+        "content": [
+            {"type": "diff", "path": "/w/a.rs", "newText": "x\n"},
+            {"type": "terminal", "terminalId": "term-1"}
+        ]
+    })));
+    assert!(edited.iter().any(|event| matches!(
+        event,
+        LiveEvent::Chat(ChatEvent::Edited { tool, .. }) if tool == &escaped
+    )));
+    let written = translator.written(FileEdit {
+        path: "a.rs".to_owned(),
+        lines: Vec::new(),
+    });
+    let standalone = tools(&written)[0]
+        .id
+        .clone()
+        .unwrap_or_else(|| unreachable!("a write has an id"));
+    assert_ne!(standalone, escaped);
+    assert_ne!(standalone, synthetic);
+    assert!(standalone.as_str().starts_with("krad-acp-"));
+}
+
+#[test]
+fn a_new_session_resets_the_row_caches_and_scopes_its_ids() {
+    let mut translator = translator();
+    let first = SessionId("s1".to_owned());
+    let second = SessionId("s2".to_owned());
+    translator.session_opened(first.clone(), false);
+    let plan = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "markdown", "planId": "p", "content": "First"}
+    })));
+    let old_plan = tools(&plan)[0]
+        .id
+        .clone()
+        .unwrap_or_else(|| unreachable!("a plan row has an id"));
+    let compacted = translator.translate(update(json!({
+        "sessionUpdate": "compaction_summary_chunk", "compactionId": "c",
+        "content": {"type": "text", "text": "First"}
+    })));
+    let old_compaction = tools(&compacted)[0]
+        .id
+        .clone()
+        .unwrap_or_else(|| unreachable!("a compaction row has an id"));
+    let message = translator.translate(update(json!({
+        "sessionUpdate": "session_message", "messageId": "m",
+        "senderSessionId": "s1", "recipientSessionId": "s2",
+        "content": [{"type": "text", "text": "First"}]
+    })));
+    let old_message = tools(&message)[0]
+        .id
+        .clone()
+        .unwrap_or_else(|| unreachable!("a message row has an id"));
+    translator.session_opened(second, false);
+    let plan = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "markdown", "planId": "p", "content": "Second"}
+    })));
+    let new_plan = tools(&plan)[0]
+        .id
+        .clone()
+        .unwrap_or_else(|| unreachable!("a plan row has an id"));
+    assert_eq!(tools(&plan).len(), 1);
+    assert_ne!(new_plan, old_plan);
+    let compacted = translator.translate(update(json!({
+        "sessionUpdate": "compaction_summary_chunk", "compactionId": "c",
+        "content": {"type": "text", "text": "Second"}
+    })));
+    assert_eq!(tools(&compacted).len(), 1);
+    assert_ne!(tools(&compacted)[0].id.as_ref(), Some(&old_compaction));
+    let message = translator.translate(update(json!({
+        "sessionUpdate": "session_message", "messageId": "m",
+        "senderSessionId": "s1", "recipientSessionId": "s2",
+        "content": [{"type": "text", "text": "Second"}]
+    })));
+    assert_eq!(tools(&message).len(), 1);
+    assert_ne!(tools(&message)[0].id.as_ref(), Some(&old_message));
+    assert_eq!(outputs(&message)[0].1.text, "Second");
 }

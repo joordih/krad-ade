@@ -1,6 +1,6 @@
 use krad_domain::{
-    AcpAuthMethod, AcpConfigOption, AcpModels, AcpModes, AcpPermissionKind, ChatEvent, LimitAlert,
-    ModelId, PermissionMode, PlanUsage, RewindId, ToolKind, UsageReport,
+    AcpAuthMethod, AcpConfigOption, AcpModels, AcpModes, AcpPermissionKind, AskOutcome, ChatEvent,
+    LimitAlert, ModelId, PermissionMode, PlanUsage, RewindId, ToolKind, UsageReport,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -44,6 +44,7 @@ pub enum LiveEvent {
     Chat(ChatEvent),
     Ask(Box<ToolAsk>),
     Withdrawn(Box<ToolAsk>),
+    Answered(AskOutcome),
     Ready(Catalog),
     Usage(PlanUsage),
     Limit(Option<LimitAlert>),

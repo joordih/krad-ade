@@ -32,7 +32,7 @@ use super::setup::{
 use super::update::SessionNotification;
 use crate::cloud::HarnessLines;
 use crate::control::json_line;
-use pending::Waiters;
+use pending::{OpeningKind, Waiters};
 use router::Router;
 
 const OUTBOX_CAPACITY: usize = 64;
@@ -61,6 +61,7 @@ pub trait AcpClient: Send + 'static {
     fn session_update(&mut self, notification: SessionNotification);
     fn request(&mut self, request: AgentRequest, session: SessionState);
     fn cancel_request(&mut self, notification: CancelRequestNotification);
+    fn replay_ended(&mut self);
     fn closed(&mut self);
 }
 
@@ -108,19 +109,19 @@ impl AcpConnection {
     }
 
     pub fn new_session(&self, request: &NewSessionRequest) -> Pending<NewSessionResponse> {
-        self.open_session(methods::SESSION_NEW, request)
+        self.open_session(methods::SESSION_NEW, request, OpeningKind::New)
     }
 
     pub fn load_session(&self, request: &LoadSessionRequest) -> Pending<LoadSessionResponse> {
-        self.open_session(methods::SESSION_LOAD, request)
+        self.open_session(methods::SESSION_LOAD, request, OpeningKind::Load)
     }
 
     pub fn resume_session(&self, request: &LoadSessionRequest) -> Pending<LoadSessionResponse> {
-        self.open_session(methods::SESSION_RESUME, request)
+        self.open_session(methods::SESSION_RESUME, request, OpeningKind::Resume)
     }
 
     pub fn fork_session(&self, request: &ForkSessionRequest) -> Pending<NewSessionResponse> {
-        self.open_session(methods::SESSION_FORK, request)
+        self.open_session(methods::SESSION_FORK, request, OpeningKind::Fork)
     }
 
     pub fn prompt(&self, request: &PromptRequest) -> Pending<PromptResponse> {
@@ -205,12 +206,17 @@ impl AcpConnection {
         self.call_as(self.next_id(), method, params)
     }
 
-    fn open_session<P: Serialize, R>(&self, method: &'static str, params: &P) -> Pending<R> {
+    fn open_session<P: Serialize, R>(
+        &self,
+        method: &'static str,
+        params: &P,
+        kind: OpeningKind,
+    ) -> Pending<R> {
         let id = self.next_id();
         self.waiters
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .opens_session(id);
+            .opens_session(id, kind);
         self.call_as(id, method, params)
     }
 

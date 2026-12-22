@@ -19,13 +19,42 @@ pub(super) type Answer = Result<Value, RpcError>;
 pub enum SessionState {
     #[default]
     Unopened,
+    Loading,
     Open,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OpeningKind {
+    New,
+    Load,
+    Resume,
+    Fork,
+}
+
+impl OpeningKind {
+    const fn state(self) -> SessionState {
+        match self {
+            Self::Load | Self::Resume => SessionState::Loading,
+            Self::New | Self::Fork => SessionState::Unopened,
+        }
+    }
+
+    const fn replays(self) -> bool {
+        matches!(self, Self::Load)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Opening {
     id: u64,
     before: SessionState,
+    kind: OpeningKind,
+}
+
+#[derive(Debug)]
+pub(super) struct Settled {
+    pub(super) waiter: Option<SyncSender<Answer>>,
+    pub(super) replay_ended: bool,
 }
 
 #[derive(Debug, Default)]
@@ -45,34 +74,41 @@ impl Waiters {
         true
     }
 
-    pub(super) fn opens_session(&mut self, id: u64) {
+    pub(super) fn opens_session(&mut self, id: u64, kind: OpeningKind) {
         self.opening = Some(Opening {
             id,
             before: self.session,
+            kind,
         });
-        self.session = SessionState::Unopened;
+        self.session = kind.state();
     }
 
     pub(super) const fn session(&self) -> SessionState {
         self.session
     }
 
-    pub(super) fn forget(&mut self, id: u64) {
-        self.waiting.remove(&id);
+    pub(super) fn forget(&mut self, id: u64) -> bool {
+        let pending = self.waiting.remove(&id).is_some();
         if let Some(opening) = self.opening.take_if(|opening| opening.id == id) {
             self.session = opening.before;
         }
+        pending
     }
 
-    pub(super) fn settle(&mut self, id: u64, answer: &Answer) -> Option<SyncSender<Answer>> {
+    pub(super) fn settle(&mut self, id: u64, answer: &Answer) -> Settled {
+        let mut replay_ended = false;
         if let Some(opening) = self.opening.take_if(|opening| opening.id == id) {
-            self.session = if answer.is_ok() {
-                SessionState::Open
+            if answer.is_ok() {
+                self.session = SessionState::Open;
+                replay_ended = opening.kind.replays();
             } else {
-                opening.before
-            };
+                self.session = opening.before;
+            }
         }
-        self.waiting.remove(&id)
+        Settled {
+            waiter: self.waiting.remove(&id),
+            replay_ended,
+        }
     }
 
     pub(super) fn close(&mut self) {
@@ -92,7 +128,6 @@ pub struct Pending<R> {
     answer: Receiver<Answer>,
     waiters: Arc<Mutex<Waiters>>,
     outbox: SyncSender<Outgoing>,
-    finished: bool,
     answer_type: PhantomData<fn() -> R>,
 }
 
@@ -108,7 +143,6 @@ impl<R> Pending<R> {
             answer,
             waiters,
             outbox,
-            finished: false,
             answer_type: PhantomData,
         }
     }
@@ -123,8 +157,8 @@ impl<R> Pending<R> {
                 request_id: RequestId::Number(number),
             },
         ));
-        if self.outbox.send(Outgoing::Line(line)).is_err() {
-            debug!("the ACP agent is gone before a cancel request");
+        if self.outbox.try_send(Outgoing::Line(line)).is_err() {
+            debug!("the ACP agent is gone or full before a cancel request");
         }
     }
 }
@@ -134,41 +168,34 @@ impl<R: DeserializeOwned> Pending<R> {
     ///
     /// Returns [`AcpError::Refused`] when the agent answers with an error, [`AcpError::Gone`] when
     /// its output ends first and [`AcpError::Shape`] when the answer does not read as `R`.
-    pub fn wait(mut self) -> Result<R, AcpError> {
-        let Ok(answer) = self.answer.recv() else {
-            self.finished = true;
-            return Err(AcpError::Gone);
-        };
-        self.finished = true;
+    pub fn wait(self) -> Result<R, AcpError> {
+        let answer = self.answer.recv().map_err(|_| AcpError::Gone)?;
         read_answer(answer)
     }
 
     /// # Errors
     ///
     /// As [`Pending::wait`], and [`AcpError::Timeout`] when no answer comes within `timeout`.
-    pub fn wait_timeout(mut self, timeout: Duration) -> Result<R, AcpError> {
-        let answer = match self.answer.recv_timeout(timeout) {
-            Ok(answer) => {
-                self.finished = true;
-                answer
-            }
-            Err(RecvTimeoutError::Timeout) => return Err(AcpError::Timeout),
-            Err(RecvTimeoutError::Disconnected) => {
-                self.finished = true;
-                return Err(AcpError::Gone);
-            }
-        };
+    pub fn wait_timeout(self, timeout: Duration) -> Result<R, AcpError> {
+        let answer = self
+            .answer
+            .recv_timeout(timeout)
+            .map_err(|error| match error {
+                RecvTimeoutError::Timeout => AcpError::Timeout,
+                RecvTimeoutError::Disconnected => AcpError::Gone,
+            })?;
         read_answer(answer)
     }
 }
 
 impl<R> Drop for Pending<R> {
     fn drop(&mut self) {
-        self.waiters
+        let pending = self
+            .waiters
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .forget(self.id);
-        if !self.finished {
+        if pending {
             self.cancel_request();
         }
     }

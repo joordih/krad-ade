@@ -3,7 +3,7 @@ use krad_domain::{AskAnswer, ChatEntry, Effort, ModelId, PermissionMode, Prompt,
 use krad_protocol::{AgentRef, ChatAskId, ErrorCode, EventKind, Reply};
 
 use super::chat::{Batch, Rewinding};
-use super::{ChatWork, Chats, UNKNOWN_CHAT};
+use super::{ChatEffect, ChatWork, Chats, UNKNOWN_CHAT};
 use crate::runtime::refused;
 
 const ALREADY_ANSWERED: &str = "this ask was already answered";
@@ -165,15 +165,27 @@ impl Chats {
                 refused(ErrorCode::NotFound, UNKNOWN_ASK)
             };
         };
-        if let Some(live) = chat.live() {
+        let acp = chat.harness.acp_agent().is_some();
+        let sent = if let Some(live) = chat.live() {
             live.answer(&held, answer);
+            true
+        } else {
+            false
+        };
+        if !acp {
+            let outcome = held.kind.outcome(answer.verdict(&held.kind));
+            chat.fold(&ChatEntry::Asked(outcome), work.outbox);
+        } else if !sent {
+            chat.fold(
+                &ChatEntry::Asked(held.kind.outcome(krad_domain::AskVerdict::Cancelled)),
+                work.outbox,
+            );
         }
-        let outcome = held.kind.outcome(answer.verdict(&held.kind));
-        chat.fold(&ChatEntry::Asked(outcome), work.outbox);
         work.outbox.push(EventKind::ChatAskSettled {
             chat: id.clone(),
             ask,
         });
+        work.effects.push(ChatEffect::Asks { chat: id.clone() });
         Reply::Accepted
     }
 }

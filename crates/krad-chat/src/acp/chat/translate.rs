@@ -24,6 +24,18 @@ use crate::agent_call::{agent_tool_kind, agent_tool_summary, agent_tool_titled};
 use crate::control::{Catalog, CommandOffer, LiveEvent};
 use crate::parse::tool_summary;
 
+pub(super) const RESERVED_ROW_PREFIX: &str = "krad-acp-";
+const ESCAPED_AGENT_PREFIX: &str = "krad-acp-agent-";
+
+pub(super) fn agent_tool_use_id(id: &ToolCallId) -> ToolUseId {
+    let raw = id.0.as_str();
+    if raw.starts_with(RESERVED_ROW_PREFIX) {
+        ToolUseId::from(format!("{ESCAPED_AGENT_PREFIX}{raw}").as_str())
+    } else {
+        ToolUseId::from(raw)
+    }
+}
+
 fn usage_spent(usage: &UsageUpdate) -> Option<LiveEvent> {
     let cost = usage.cost.as_ref()?.dollars()?;
     Some(LiveEvent::Spent(UsageReport::RunningTotal(ReportedUsage {
@@ -59,7 +71,6 @@ pub(super) struct Translator {
     rows: Rows,
     catalog: Catalog,
     watching: Vec<(ToolUseId, TerminalId)>,
-    written: u64,
     reports_cost: bool,
 }
 
@@ -144,7 +155,6 @@ impl Translator {
             rows: Rows::new(),
             catalog: Catalog::default(),
             watching: Vec::new(),
-            written: 0,
             reports_cost: false,
         }
     }
@@ -157,8 +167,12 @@ impl Translator {
         self.reports_cost
     }
 
-    pub(super) fn session_opened(&mut self, id: SessionId) {
-        self.rows.session_opened(id);
+    pub(super) fn session_opened(&mut self, id: SessionId, reopened: bool) {
+        if self.rows.session_opened(id, reopened) {
+            self.tools.clear();
+            self.watching.clear();
+            self.thought.clear();
+        }
     }
 
     pub(super) fn sessions_cleared(&mut self) {
@@ -220,19 +234,19 @@ impl Translator {
                 events.extend(self.rows.plan_removed(&removed, &self.paths));
             }
             SessionUpdate::Notice(notice) => {
-                events.extend(self.rows.notice(notice));
+                events.extend(Rows::notice(notice));
             }
             SessionUpdate::CompactionUpdate(update) => {
                 events.extend(self.rows.compaction_update(update));
             }
             SessionUpdate::CompactionSummaryChunk(chunk) => {
-                events.extend(self.rows.compaction_chunk(chunk));
+                events.extend(self.rows.compaction_chunk(&chunk));
             }
             SessionUpdate::SessionMessage(message) => {
                 events.extend(self.rows.session_message(message));
             }
             SessionUpdate::SessionMessageChunk(chunk) => {
-                events.extend(self.rows.session_message_chunk(chunk));
+                events.extend(self.rows.session_message_chunk(&chunk));
             }
             SessionUpdate::AvailableCommandsUpdate(update) => {
                 self.catalog.commands = update
@@ -338,7 +352,7 @@ impl Translator {
         };
         let mut events = Vec::new();
         if before != after {
-            let tool = ToolUseId::from(id.0.as_str());
+            let tool = agent_tool_use_id(id);
             match changed_edits(&before, &after) {
                 Some(edits) => events.extend(edits.into_iter().map(|edit| {
                     LiveEvent::Chat(ChatEvent::Edited {
@@ -402,7 +416,7 @@ impl Translator {
         }
         state.emitted_output = Some(output.clone());
         Some(LiveEvent::Chat(ChatEvent::ToolOutput {
-            tool: ToolUseId::from(id.0.as_str()),
+            tool: agent_tool_use_id(id),
             output,
         }))
     }
@@ -454,7 +468,7 @@ fn tool_call(id: &ToolCallId, state: &ToolState) -> ToolCall {
     let kind = shown_kind(state.kind);
     let agent_tool = agent_tool_titled(&state.title).filter(|_| kind == ShownKind::Other);
     ToolCall {
-        id: Some(ToolUseId::from(id.0.as_str())),
+        id: Some(agent_tool_use_id(id)),
         name: agent_tool.map_or_else(|| state.title.clone(), AgentTool::mcp_name),
         kind: agent_tool.map_or(kind, agent_tool_kind),
         summary: shown_summary(state),

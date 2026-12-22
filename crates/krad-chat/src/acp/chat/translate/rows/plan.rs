@@ -2,7 +2,7 @@ use krad_domain::{
     Checklist, ChecklistItem, ChecklistStatus, ToolCall, ToolKind as ShownKind, ToolOutput,
 };
 
-use super::{row_id, Rows};
+use super::Rows;
 use crate::acp::chat::output::shown_text_output;
 use crate::acp::ids::PlanId;
 use crate::acp::paths::AgentPaths;
@@ -157,7 +157,7 @@ impl Rows {
         summary: &str,
         content: String,
     ) -> Vec<LiveEvent> {
-        let row = row_id("plan", &id.0);
+        let row = self.scoped_row_id("plan", &id.0);
         let call = ToolCall {
             id: Some(row.clone()),
             name: name.to_owned(),

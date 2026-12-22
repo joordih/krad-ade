@@ -2,8 +2,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tracing::debug;
 
-use crate::acp::chat::output::OutputLog;
-use crate::acp::ids::{SessionId, ToolCallId};
+use crate::acp::ids::{MessageId, SessionId, ToolCallId};
+
+use super::child_log::ChildLog;
 use crate::acp::update::{Patch, StateUpdate, SubagentState, SubagentStopReason, SubagentUpdate};
 
 const SUBAGENT_NAME: &str = "Subagent";
@@ -24,9 +25,11 @@ pub(super) struct Child {
     pub(super) state: Option<StateUpdate>,
     pub(super) cwd: Option<PathBuf>,
     pub(super) additional_directories: Option<Vec<String>>,
-    pub(super) log: OutputLog,
+    pub(super) log: ChildLog,
     pub(super) pending_output: bool,
+    pub(super) pending_bytes: usize,
     pub(super) current_message: Option<String>,
+    pub(super) current_session: Option<MessageId>,
     pub(super) tools: HashMap<ToolCallId, String>,
 }
 
@@ -40,23 +43,18 @@ impl Child {
             state: None,
             cwd: None,
             additional_directories: None,
-            log: OutputLog::default(),
+            log: ChildLog::default(),
             pending_output: false,
+            pending_bytes: 0,
             current_message: None,
+            current_session: None,
             tools: HashMap::new(),
         }
     }
 
-    pub(super) fn push_line(&mut self, piece: &str) {
-        if !self.log.is_empty() {
-            self.log.push("\n");
-        }
-        self.log.push(piece);
-    }
-
-    pub(super) fn push_text(&mut self, piece: &str) {
-        self.log.push(piece);
+    pub(super) fn changed(&mut self, bytes: usize) {
         self.pending_output = true;
+        self.pending_bytes = self.pending_bytes.saturating_add(bytes);
     }
 
     pub(super) fn label(&self, id: &SessionId) -> String {
@@ -90,18 +88,7 @@ impl Child {
         }
     }
 
-    fn cancellable_idle(&self) -> bool {
-        matches!(
-            &self.state,
-            Some(StateUpdate {
-                state: SubagentState::Idle,
-                stop_reason: Some(SubagentStopReason::Cancelled),
-                ..
-            })
-        )
-    }
-
-    fn active(&self) -> bool {
+    pub(super) fn active(&self) -> bool {
         matches!(
             self.state.as_ref().map(|state| &state.state),
             Some(SubagentState::Running | SubagentState::RequiresAction)
@@ -235,6 +222,15 @@ impl Children {
                 .insert(child_id.clone(), Child::new(parent.clone()));
             true
         };
+        let reports_cancelled = !historical
+            && matches!(
+                &update.state,
+                Patch::Set(StateUpdate {
+                    state: SubagentState::Idle,
+                    stop_reason: Some(SubagentStopReason::Cancelled),
+                    ..
+                })
+            );
         let child = self.entries.get_mut(&child_id)?;
         let old_state = child.state.clone();
         apply_patch(&mut child.title, update.title);
@@ -260,7 +256,7 @@ impl Children {
             "ACP subagent announced"
         );
         let state_changed = old_state != child.state;
-        let cancelled = !historical && child.cancellable_idle();
+        let cancelled = reports_cancelled;
         Some(Announced {
             child: child_id,
             title: child.title.clone(),
@@ -309,26 +305,23 @@ impl Children {
             .collect()
     }
 
-    pub(super) fn active_ids(&self) -> Vec<SessionId> {
-        self.entries
-            .iter()
-            .filter(|(_, child)| child.active())
-            .map(|(id, _)| id.clone())
-            .collect()
+    pub(super) fn ids(&self) -> Vec<SessionId> {
+        self.entries.keys().cloned().collect()
     }
 
-    pub(super) fn mark_unknown(&mut self, id: &SessionId) {
+    pub(super) fn mark_unknown(&mut self, id: &SessionId) -> bool {
         let Some(child) = self.entries.get_mut(id) else {
-            return;
+            return false;
         };
         if !child.active() {
-            return;
+            return false;
         }
         child.state = Some(StateUpdate {
             state: SubagentState::Unknown,
             stop_reason: None,
             error: None,
         });
+        true
     }
 
     pub(super) fn row_text(&self, id: &SessionId) -> Option<(String, String)> {

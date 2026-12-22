@@ -12,6 +12,7 @@ fn chat(events: Vec<LiveEvent>) -> Vec<ChatEvent> {
             LiveEvent::Chat(event) => Some(event),
             LiveEvent::Ask(_)
             | LiveEvent::Withdrawn(_)
+            | LiveEvent::Answered(_)
             | LiveEvent::Ready(_)
             | LiveEvent::Usage(_)
             | LiveEvent::Limit(_)

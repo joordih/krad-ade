@@ -1,6 +1,6 @@
 use krad_domain::{ToolCall, ToolKind as ShownKind, ToolOutput};
 
-use super::{row_id, Rows};
+use super::Rows;
 use crate::acp::ids::SessionId;
 use crate::control::LiveEvent;
 
@@ -11,7 +11,7 @@ impl Rows {
         name: &str,
         summary: &str,
     ) -> Vec<LiveEvent> {
-        let id = row_id("subagent", &child.0);
+        let id = self.scoped_row_id("subagent", &child.0);
         let call = ToolCall {
             id: Some(id.clone()),
             name: name.to_owned(),
@@ -27,7 +27,7 @@ impl Rows {
         child: &SessionId,
         output: ToolOutput,
     ) -> Vec<LiveEvent> {
-        let id = row_id("subagent", &child.0);
+        let id = self.scoped_row_id("subagent", &child.0);
         self.set_output(&id, output).into_iter().collect()
     }
 }

@@ -5,12 +5,12 @@ use crate::acp::terminals::TerminalOutputResponse;
 pub(crate) const SHOWN_OUTPUT_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Default)]
-pub(crate) struct OutputLog {
+pub(crate) struct BoundedText {
     text: String,
     truncated: bool,
 }
 
-impl OutputLog {
+impl BoundedText {
     pub(crate) fn push(&mut self, piece: &str) {
         self.text.push_str(piece);
         let over = self.text.len().saturating_sub(SHOWN_OUTPUT_BYTES);
@@ -25,6 +25,15 @@ impl OutputLog {
         self.truncated = true;
     }
 
+    pub(crate) fn clear(&mut self) {
+        self.text.clear();
+        self.truncated = false;
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.text
+    }
+
     pub(crate) fn output(&self) -> ToolOutput {
         ToolOutput {
             text: self.text.clone(),
@@ -32,10 +41,6 @@ impl OutputLog {
             exit_code: None,
             signal: None,
         }
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.text.is_empty()
     }
 }
 
