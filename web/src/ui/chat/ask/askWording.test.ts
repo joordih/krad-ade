@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { AcpPermissionOption } from "../../../protocol/AcpPermissionOption";
-import { isOtherLabel, sortAcpOptions, toolQuestion } from "./askWording";
+import { isOtherLabel, linkHost, sortAcpOptions, toolQuestion } from "./askWording";
 
 function option(id: string, kind: AcpPermissionOption["kind"]): AcpPermissionOption {
   return { id, name: id, kind };
 }
 
 describe("ask wording", () => {
+  it("tells the host of a link and none for one the browser cannot read", () => {
+    expect(linkHost("https://login.example.test/connect?token=abc")).toBe("login.example.test");
+    expect(linkHost("https://example.test:+443/")).toBeUndefined();
+  });
+
   it("names the tool a permission asks about", () => {
     expect(toolQuestion("Bash", "Shell")).toBe("Allow this command?");
     expect(toolQuestion("Read", "Read")).toBe("Allow reading this file?");

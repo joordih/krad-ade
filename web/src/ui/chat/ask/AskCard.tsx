@@ -1,6 +1,6 @@
 import type { ChatAsk } from "../../../protocol/ChatAsk";
 import { answerAskCommand } from "../../../state/commands/chat";
-import { DENIED_TEXT, toolQuestion, sortAcpOptions } from "./askWording";
+import { DENIED_TEXT, linkHost, toolQuestion, sortAcpOptions } from "./askWording";
 import { PermissionAsk } from "./PermissionAsk";
 import { PlanAsk } from "./PlanAsk";
 import { QuestionsAsk } from "./QuestionsAsk";
@@ -14,12 +14,13 @@ export function AskCard({ ask, send, wide }: { ask: ChatAsk; send: Send; wide: b
   if ("plan" in kind) return <PlanAsk {...props} plan={kind.plan.plan} />;
   if ("url" in kind) {
     const link = kind.url;
+    const host = linkHost(link.url);
     return (
       <div className="ask-card">
         <span className="title">{link.agent} wants to open a link</span>
         <pre>{link.message}</pre>
         <div className="ask-detail">
-          <strong>Host: {new URL(link.url).host}</strong>
+          {host && <strong>Host: {host}</strong>}
           <pre>{link.url}</pre>
         </div>
         <div className="choices">

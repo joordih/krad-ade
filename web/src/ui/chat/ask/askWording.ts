@@ -34,3 +34,7 @@ export function sortAcpOptions(options: readonly AcpPermissionOption[]): AcpPerm
 export function isOtherLabel(label: string): boolean {
   return label.trim().replace(/[.…]+$/, "").toLowerCase() === OTHER_LABEL.toLowerCase();
 }
+
+export function linkHost(url: string): string | undefined {
+  return URL.canParse(url) ? new URL(url).hostname : undefined;
+}

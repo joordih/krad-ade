@@ -585,3 +585,30 @@ fn a_font_is_picked_from_the_bundled_and_installed_families() -> Result<(), &'st
         .any(|family| family == fonts::OPEN_MONO));
     Ok(())
 }
+
+#[test]
+fn the_answer_fills_in_a_status_whose_event_was_missed_but_never_replaces_a_newer_one(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use krad_protocol::AcpAuthListing;
+
+    let mut model = live(Settings::default());
+    let missed: krad_domain::AcpAgentId = "claude-code-acp".parse()?;
+    let heard: krad_domain::AcpAgentId = "codex-acp".parse()?;
+    let newer = AcpAuthListing::Read {
+        status: None,
+        can_logout: true,
+    };
+    model.apply(Update::AcpAuth(heard, newer.clone()));
+    for agent in [missed, heard] {
+        model.apply(Update::AcpAuthAnswered(
+            agent,
+            Some(AcpAuthListing::NotInstalled),
+        ));
+    }
+    assert_eq!(
+        model.acp_auth.get(&missed),
+        Some(&AcpAuthListing::NotInstalled)
+    );
+    assert_eq!(model.acp_auth.get(&heard), Some(&newer));
+    Ok(())
+}

@@ -174,9 +174,13 @@ impl AuthAsk {
     }
 
     pub(crate) fn poll(&mut self) -> Option<Update> {
-        (&mut self.answer)
-            .now_or_never()
-            .map(|_| Update::AcpAuthAnswered(self.agent, None))
+        let answer = (&mut self.answer).now_or_never()?;
+        let listing = match answer {
+            Ok(Answer::AcpAuth(listing)) => Some(*listing),
+            Ok(Answer::Failed { message, .. }) => Some(AcpAuthListing::Failed { error: message }),
+            _ => None,
+        };
+        Some(Update::AcpAuthAnswered(self.agent, listing))
     }
 }
 

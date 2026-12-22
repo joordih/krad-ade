@@ -1,15 +1,31 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
 
 const REDACTED_URL: &str = "[REDACTED]";
 const HTTPS_PREFIX: &str = "https://";
 const HTTP_PREFIX: &str = "http://";
 const LOOPBACK_HOST: &str = "localhost";
+const HEX_PREFIX: &str = "0x";
+const UPPER_HEX_PREFIX: &str = "0X";
 
 struct Authority {
     host: String,
     bracketed: bool,
+}
+
+fn is_port(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_digit()) && text.parse::<u16>().is_ok()
+}
+
+fn reads_as_address(host: &str) -> bool {
+    let last = host.rsplit('.').next().unwrap_or(host);
+    let hex = last
+        .strip_prefix(HEX_PREFIX)
+        .or_else(|| last.strip_prefix(UPPER_HEX_PREFIX))
+        .is_some_and(|digits| digits.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    hex || last.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn split_authority(authority: &str) -> Option<Authority> {
@@ -24,7 +40,7 @@ fn split_authority(authority: &str) -> Option<Authority> {
         match after {
             "" => {}
             port => {
-                port.strip_prefix(':')?.parse::<u16>().ok()?;
+                port.strip_prefix(':').filter(|port| is_port(port))?;
             }
         }
         return Some(Authority {
@@ -37,7 +53,7 @@ fn split_authority(authority: &str) -> Option<Authority> {
     }
     let host = match authority.rsplit_once(':') {
         Some((host, port)) => {
-            if host.contains(':') || port.parse::<u16>().is_err() {
+            if host.contains(':') || !is_port(port) {
                 return None;
             }
             host
@@ -51,6 +67,7 @@ fn split_authority(authority: &str) -> Option<Authority> {
         || !host
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '.'))
+        || (reads_as_address(host) && host.parse::<Ipv4Addr>().is_err())
     {
         return None;
     }
@@ -62,10 +79,10 @@ fn split_authority(authority: &str) -> Option<Authority> {
 
 fn loopback(authority: &Authority) -> Option<bool> {
     if authority.bracketed {
-        let address = authority.host.parse::<std::net::Ipv6Addr>().ok()?;
+        let address = authority.host.parse::<Ipv6Addr>().ok()?;
         return Some(address.is_loopback());
     }
-    if let Ok(address) = authority.host.parse::<std::net::Ipv4Addr>() {
+    if let Ok(address) = authority.host.parse::<Ipv4Addr>() {
         return Some(address.is_loopback());
     }
     Some(authority.host.eq_ignore_ascii_case(LOOPBACK_HOST))
@@ -191,6 +208,12 @@ mod tests {
             "https://example.test:notaport/x",
             "https://example.test:70000/x",
             "https://example.test:/x",
+            "https://example.test:+443/x",
+            "https://[::1]:+443/x",
+            "https://2130706433/x",
+            "https://127.1/x",
+            "https://256.1.1.1/x",
+            "https://example.0x7f/x",
             "https://[::1/x",
             "https://[gg::1]/x",
             "https://example.test\\x",

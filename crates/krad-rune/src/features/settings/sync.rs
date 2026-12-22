@@ -112,7 +112,7 @@ impl Model {
             }
             Update::AcpAuthAnswered(agent, listing) => {
                 if let Some(listing) = listing {
-                    self.acp_auth.insert(agent, listing);
+                    self.acp_auth.entry(agent).or_insert(listing);
                 }
                 if self.acp_auth_in_flight == Some(agent) {
                     self.acp_auth_in_flight = None;
