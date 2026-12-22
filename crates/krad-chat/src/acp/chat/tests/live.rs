@@ -104,6 +104,7 @@ fn a_built_in_acp_agent_opens_a_session_switches_mode_and_answers_a_prompt() {
             buffers: Arc::new(NoBuffers),
             model: None,
             wanted: AcpWanted::default(),
+            permission: None,
             system_prompt: None,
             trusted_commands: Vec::new(),
             import_history: false,
@@ -171,6 +172,15 @@ fn antigravity(
     mode: Option<&str>,
     session: &LiveSession,
 ) -> (AcpChat, Receiver<LiveEvent>) {
+    antigravity_permitted(cwd, mode, None, session)
+}
+
+fn antigravity_permitted(
+    cwd: &Path,
+    mode: Option<&str>,
+    permission: Option<PermissionMode>,
+    session: &LiveSession,
+) -> (AcpChat, Receiver<LiveEvent>) {
     let (sender, events) = channel();
     let chat = spawn_acp(
         AcpConfig {
@@ -186,6 +196,7 @@ fn antigravity(
                 effort: Some(Effort::Low),
                 ..AcpWanted::default()
             },
+            permission,
             system_prompt: None,
             trusted_commands: Vec::new(),
             import_history: false,
@@ -351,5 +362,33 @@ fn antigravity_hears_a_message_mid_turn_and_rewinds_to_it() {
         answer.contains("mango") && !answer.contains("leek"),
         "{answer}"
     );
+    chat.stop();
+}
+
+#[test]
+#[ignore = "runs the real Antigravity CLI and two model turns"]
+fn antigravity_follows_the_permission_of_the_selector() {
+    let cwd = std::env::temp_dir().join(format!("krad-agy-permission-{}", std::process::id()));
+    std::fs::create_dir_all(&cwd)
+        .unwrap_or_else(|error| unreachable!("no scratch folder: {error}"));
+    let plan = Some(PermissionMode::Plan);
+    let (chat, events) = antigravity_permitted(&cwd, None, plan, &fresh());
+    chat.order(Order::Send(Prompt::from(
+        "Plan in 3 short steps how to add hello.txt saying hi. Explore nothing.",
+    )));
+    let (_, plan) = proposed(&events);
+    assert!(plan.contains("hello.txt"), "{plan}");
+    chat.stop();
+    let (chat, events) = antigravity_permitted(&cwd, None, None, &fresh());
+    chat.order(Order::Mode(PermissionMode::AcceptEdits));
+    chat.order(Order::Send(Prompt::from(
+        "Create the file direct.txt in this folder saying hi. Run no commands.",
+    )));
+    let turn = next_until(&events, is_over);
+    assert!(
+        matches!(turn.last(), Some(LiveEvent::Chat(ChatEvent::Done))),
+        "{turn:?}"
+    );
+    assert!(cwd.join("direct.txt").exists());
     chat.stop();
 }

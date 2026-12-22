@@ -141,6 +141,24 @@ pub(crate) fn handoff(
     }
 }
 
+fn chosen(current: &ChatChoice, command: &ChatCommand) -> Option<ChatChoice> {
+    let mut choice = current.clone();
+    match command {
+        ChatCommand::SetModel { model, .. } => choice.model = Some(model.clone()),
+        ChatCommand::SetEffort { effort, .. } => choice.effort = Some(*effort),
+        ChatCommand::SetPermissionMode { mode, .. } => {
+            choice.mode = Some(*mode);
+            choice.agent_mode = None;
+        }
+        ChatCommand::SetAcpMode { mode, .. } => {
+            choice.mode = mode.permission();
+            choice.agent_mode = Some(mode.clone());
+        }
+        _ => return None,
+    }
+    Some(choice)
+}
+
 pub(crate) fn configure(
     client: &InProcess,
     environments: &mut [EnvironmentData],
@@ -155,13 +173,9 @@ pub(crate) fn configure(
         .ok_or(MISSING)?;
     let terminal = chat.terminal;
     let node = runtime_node(env, terminal)?;
-    let mut choice = node.choice.clone();
-    match &command {
-        ChatCommand::SetModel { model, .. } => choice.model = Some(model.clone()),
-        ChatCommand::SetEffort { effort, .. } => choice.effort = Some(*effort),
-        ChatCommand::SetPermissionMode { mode, .. } => choice.mode = Some(*mode),
-        _ => return submit(client, command),
-    }
+    let Some(choice) = chosen(&node.choice, &command) else {
+        return submit(client, command);
+    };
     submit(client, command)?;
     if node.choice == choice {
         return Ok(());
@@ -346,6 +360,37 @@ mod tests {
         assert_eq!(draft.chat_choice().model, Some(model));
         assert_eq!(draft.chat_choice().mode, Some(PermissionMode::Manual));
         assert!(runtime_node(&env, TerminalId(99)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_mode_of_an_agent_is_saved_and_reopened_until_a_permission_replaces_it() -> TestResult {
+        let chat = AgentRef {
+            environment: EnvironmentName::new("workspace".into()),
+            terminal: CHAT,
+        };
+        let plan = krad_domain::AcpModeId("plan".to_owned());
+        let picked = ChatCommand::SetAcpMode {
+            chat: chat.clone(),
+            mode: plan.clone(),
+        };
+        let saved = chosen(&ChatChoice::default(), &picked).ok_or("nothing was chosen")?;
+        assert_eq!(saved.mode, Some(PermissionMode::Plan));
+        let mut env = environment()?;
+        env.nodes[0].choice = saved.clone();
+        let defaults = ChatChoice {
+            mode: Some(PermissionMode::Manual),
+            ..ChatChoice::default()
+        };
+        let start = opening(&env.nodes[0], Some(&defaults), Conversation::Existing);
+        assert_eq!(start.acp.mode, Some(plan));
+        let permission = ChatCommand::SetPermissionMode {
+            chat,
+            mode: PermissionMode::Auto,
+        };
+        let replaced = chosen(&saved, &permission).ok_or("nothing was chosen")?;
+        assert_eq!(replaced.mode, Some(PermissionMode::Auto));
+        assert_eq!(replaced.agent_mode, None);
         Ok(())
     }
 

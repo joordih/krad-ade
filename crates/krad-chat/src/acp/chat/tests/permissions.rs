@@ -1,0 +1,86 @@
+use krad_domain::{ChatEvent, Effort, PermissionMode};
+use serde_json::{json, Value};
+
+use super::fake::{order, start, start_permitted, Started, SESSION};
+use super::{fresh, opened, prompted};
+use crate::control::LiveEvent;
+use crate::live::Order;
+
+fn session() -> Value {
+    json!({"sessionId": SESSION,
+        "modes": {"currentModeId": "default", "availableModes": [
+            {"id": "default", "name": "Default"},
+            {"id": "autoEdit", "name": "Accept edits"},
+            {"id": "plan", "name": "Plan"}]},
+        "configOptions": [{"id": "effort", "name": "Effort", "category": "thought_level", "type": "select",
+            "currentValue": "low", "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]}]})
+}
+
+fn sets_mode(started: &mut Started, mode: &str) {
+    let set = started.agent.expect("session/set_mode");
+    assert_eq!(set["params"], json!({"sessionId": SESSION, "modeId": mode}));
+    started.agent.reply(&set, &json!({}));
+}
+
+fn finishes_a_turn(started: &mut Started) {
+    let prompt = prompted(started, "hi");
+    started
+        .agent
+        .reply(&prompt, &json!({"stopReason": "end_turn"}));
+    started.until(|event| matches!(event, LiveEvent::Chat(ChatEvent::Done)));
+}
+
+#[test]
+fn a_permission_becomes_the_mode_the_agent_has_for_it() {
+    let mut started = start(&fresh());
+    opened(&mut started, &session());
+    order(&started, Order::Mode(PermissionMode::Plan));
+    sets_mode(&mut started, "plan");
+    order(&started, Order::Mode(PermissionMode::AcceptEdits));
+    sets_mode(&mut started, "autoEdit");
+}
+
+#[test]
+fn a_permission_the_agent_lacks_changes_nothing() {
+    let mut started = start(&fresh());
+    opened(&mut started, &session());
+    order(&started, Order::Mode(PermissionMode::BypassPermissions));
+    finishes_a_turn(&mut started);
+}
+
+#[test]
+fn a_chat_starts_in_the_mode_of_its_permission() {
+    let mut started = start_permitted(&fresh(), PermissionMode::Plan);
+    started.agent.initialized(&json!({}), &json!([]));
+    let new = started.agent.expect("session/new");
+    started.agent.reply(&new, &session());
+    sets_mode(&mut started, "plan");
+}
+
+#[test]
+fn choices_made_before_the_session_opens_are_kept_for_it() {
+    let mut started = start(&fresh());
+    started.agent.initialized(&json!({}), &json!([]));
+    let new = started.agent.expect("session/new");
+    order(&started, Order::Mode(PermissionMode::Plan));
+    order(&started, Order::Effort(Effort::High));
+    started.agent.reply(&new, &session());
+    sets_mode(&mut started, "plan");
+    let set = started.agent.expect("session/set_config_option");
+    assert_eq!(
+        set["params"],
+        json!({"sessionId": SESSION, "configId": "effort", "value": "high"})
+    );
+}
+
+#[test]
+fn an_effort_sets_the_option_of_the_agent() {
+    let mut started = start(&fresh());
+    opened(&mut started, &session());
+    order(&started, Order::Effort(Effort::High));
+    let set = started.agent.expect("session/set_config_option");
+    assert_eq!(
+        set["params"],
+        json!({"sessionId": SESSION, "configId": "effort", "value": "high"})
+    );
+}

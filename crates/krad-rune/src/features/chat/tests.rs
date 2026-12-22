@@ -624,6 +624,52 @@ fn workers_strip_and_composer_pickers_record_actions() {
     );
 }
 
+fn agent_modes() -> &'static krad_domain::AcpModes {
+    static MODES: std::sync::LazyLock<krad_domain::AcpModes> = std::sync::LazyLock::new(|| {
+        let mode = |id: &str, name: &str| krad_domain::AcpMode {
+            id: krad_domain::AcpModeId(id.to_owned()),
+            name: name.to_owned(),
+            description: None,
+        };
+        krad_domain::AcpModes {
+            current: krad_domain::AcpModeId("default".to_owned()),
+            available: vec![mode("default", "Default"), mode("research", "Research")],
+        }
+    });
+    &MODES
+}
+
+#[test]
+fn the_mode_picker_of_an_acp_chat_offers_the_modes_of_its_agent() {
+    let mut rt = rune::Runtime::new(
+        State::default(),
+        |s, _| {
+            let meta = Meta {
+                agent_modes: Some(agent_modes()),
+                ..Meta::default()
+            };
+            view_with_meta(&s.home.chat, &[], false, None, &[], &meta)
+        },
+        (420., 400.),
+        rune::Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    crate::test_support::press(&mut rt, "chat-mode");
+    rt.frame(0.);
+    assert!(rt.find("chat-mode-option-1").is_some());
+    assert!(rt.find("chat-mode-option-2").is_none());
+    crate::test_support::press(&mut rt, "chat-mode-option-1");
+    assert_eq!(
+        rt.state.home.chat.take_action(),
+        Some(ComposerAction::SetAgentMode(krad_domain::AcpModeId(
+            "research".to_owned()
+        )))
+    );
+}
+
 #[test]
 fn multiline_input_is_preserved_when_not_connected() {
     let mut rt = rune::Runtime::new(

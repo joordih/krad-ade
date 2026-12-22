@@ -10,6 +10,8 @@ mod acp_import;
 mod acp_import_replay;
 #[path = "chats/acp_import_state.rs"]
 mod acp_import_state;
+#[path = "chats/acp_modes.rs"]
+mod acp_modes;
 #[path = "chats/acp_reopen.rs"]
 mod acp_reopen;
 #[path = "chats/acp_sessions.rs"]
@@ -322,6 +324,7 @@ fn acp_start() -> Result<krad_runtime::ChatStart, Box<dyn std::error::Error>> {
         buffers: Arc::new(NoBuffers),
         model: None,
         wanted: AcpWanted::default(),
+        permission: None,
         system_prompt: None,
         trusted_commands: Vec::new(),
         import_history: false,
@@ -355,6 +358,7 @@ fn acp_ask_start() -> Result<krad_runtime::ChatStart, Box<dyn std::error::Error>
         buffers: Arc::new(NoBuffers),
         model: None,
         wanted: AcpWanted::default(),
+        permission: None,
         system_prompt: None,
         trusted_commands: Vec::new(),
         import_history: false,
@@ -388,6 +392,7 @@ fn acp_script_start(relative: &str) -> Result<krad_runtime::ChatStart, Box<dyn s
         buffers: Arc::new(NoBuffers),
         model: None,
         wanted: AcpWanted::default(),
+        permission: None,
         system_prompt: None,
         trusted_commands: Vec::new(),
         import_history: false,
@@ -550,6 +555,7 @@ fn dropping_the_runtime_kills_several_stubborn_acp_agents_within_one_budget() ->
             buffers: Arc::new(NoBuffers),
             model: None,
             wanted: AcpWanted::default(),
+            permission: None,
             system_prompt: None,
             trusted_commands: Vec::new(),
             import_history: false,

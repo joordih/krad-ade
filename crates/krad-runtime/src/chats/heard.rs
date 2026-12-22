@@ -308,7 +308,11 @@ fn acp_heard(chat: &mut Chat, event: AcpEvent, work: &mut ChatWork<'_>) {
         return;
     };
     let models = matches!(event, AcpEvent::Models(_));
+    let modes = matches!(event, AcpEvent::Modes(_));
     let early = acp.reported(event);
+    if let Some(permission) = acp.permission().filter(|_| modes && early.is_empty()) {
+        chat.choices.permission_mode = Some(permission);
+    }
     let offered = models.then(|| acp.models());
     if let Some(live) = chat.live() {
         for choice in early {

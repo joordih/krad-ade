@@ -2,7 +2,8 @@ use agent_client_protocol_schema::v1::{
     AuthenticateRequest, SetSessionConfigOptionRequest, SetSessionModeRequest,
 };
 use krad_domain::{
-    AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpEffort, AcpModeId, AcpModelId,
+    AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpEffort, AcpModeId, AcpModelId, Effort,
+    PermissionMode,
 };
 use tracing::{debug, info};
 
@@ -35,7 +36,11 @@ use crate::control::{AcpEvent, LiveEvent};
 impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn choose_wanted(&mut self) -> usize {
         let wanted = std::mem::take(&mut self.wanted);
-        let mode = wanted.mode.filter(|mode| self.choose_mode(mode.clone()));
+        let permission = self.wanted_permission.take();
+        let mode = wanted
+            .mode
+            .or_else(|| self.mode_for(permission?))
+            .filter(|mode| self.choose_mode(mode.clone()));
         let mut asked = wanted.options;
         let effort = wanted
             .effort
@@ -56,6 +61,35 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         };
         self.overlay_in_flight();
         usize::from(self.in_flight.mode.is_some()) + self.in_flight.options.len()
+    }
+
+    fn mode_for(&self, permission: PermissionMode) -> Option<AcpModeId> {
+        let modes = self.choices.modes.as_ref()?;
+        modes.offer.for_permission(permission).cloned()
+    }
+
+    pub(super) fn choose_permission(&mut self, permission: PermissionMode) {
+        if self.session.is_none() {
+            self.wanted.mode = None;
+            self.wanted_permission = Some(permission);
+            return;
+        }
+        match self.mode_for(permission) {
+            Some(mode) => {
+                self.choose_mode(mode);
+            }
+            None => debug!("the ACP agent has no mode for that permission"),
+        }
+    }
+
+    pub(super) fn choose_effort(&mut self, effort: Effort) {
+        if self.session.is_none() {
+            self.wanted.effort = Some(effort);
+            return;
+        }
+        for (option, value) in AcpEffort::choose(&self.choices.others, effort) {
+            self.choose_option(&option, value);
+        }
     }
 
     pub(super) fn overlay_in_flight(&mut self) {

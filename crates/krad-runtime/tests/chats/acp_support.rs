@@ -174,6 +174,7 @@ pub(super) fn acp_start(
         buffers: Arc::new(NoBuffers),
         model: None,
         wanted: AcpWanted::default(),
+        permission: None,
         system_prompt: None,
         trusted_commands: Vec::new(),
         import_history: false,

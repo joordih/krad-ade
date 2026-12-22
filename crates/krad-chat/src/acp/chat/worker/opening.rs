@@ -163,9 +163,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         opening: &Opening,
     ) -> Result<Vec<agent_client_protocol_schema::v1::InitialSessionConfigOption>, OpenError> {
         let model = self.launch.model.clone();
-        let wanted = self.wanted.clone();
+        let mut wanted = self.wanted.clone();
         if !self.capabilities.session_capabilities.options.is_offered()
             || (wanted.mode.is_none()
+                && self.wanted_permission.is_none()
                 && wanted.options.is_empty()
                 && wanted.effort.is_none()
                 && model.is_none())
@@ -186,13 +187,15 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Err(OpenError::Acp(_)) => return Ok(Vec::new()),
         };
         let config_options = options.config_options.unwrap_or_default();
-        Ok(
-            Choices::reported(options.modes, None, &config_options).initial_config_options(
-                &config_options,
-                &wanted,
-                model.as_ref(),
-            ),
-        )
+        let choices = Choices::reported(options.modes, None, &config_options);
+        let modes = choices.modes.as_ref();
+        wanted.mode = wanted.mode.or_else(|| {
+            modes?
+                .offer
+                .for_permission(self.wanted_permission?)
+                .cloned()
+        });
+        Ok(choices.initial_config_options(&config_options, &wanted, model.as_ref()))
     }
 
     pub(super) fn wait_open<R: DeserializeOwned>(

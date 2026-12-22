@@ -56,7 +56,10 @@ impl ChatChoice {
             model: self.model.or_else(|| fallback.model.clone()),
             effort: self.effort.or(fallback.effort),
             mode: self.mode.or(fallback.mode),
-            agent_mode: self.agent_mode.or_else(|| fallback.agent_mode.clone()),
+            agent_mode: match (&self.agent_mode, self.mode) {
+                (None, None) => fallback.agent_mode.clone(),
+                _ => self.agent_mode,
+            },
         }
     }
 }

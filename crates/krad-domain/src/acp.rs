@@ -7,6 +7,7 @@ mod id;
 mod link;
 mod offers;
 mod package;
+mod permission;
 mod secrets;
 mod sessions;
 mod settings;

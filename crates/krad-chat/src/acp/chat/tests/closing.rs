@@ -171,6 +171,7 @@ fn dropping_a_chat_kills_an_agent_that_ignores_stdin_eof() {
             buffers: std::sync::Arc::new(NoBuffers),
             model: None,
             wanted: AcpWanted::default(),
+            permission: None,
             system_prompt: None,
             trusted_commands: Vec::new(),
             import_history: false,

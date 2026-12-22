@@ -7,7 +7,7 @@ use crate::{
     ui::tokens::{icon, ink, label, DIM, FG, RAISED, SOFT},
     State,
 };
-use krad_domain::{AskKind, Effort, PermissionMode};
+use krad_domain::{AskKind, Effort};
 use krad_protocol::ChatAsk;
 use rune::{col, el, row, spacer, text_input, El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx};
 
@@ -27,24 +27,6 @@ const PLUS: &str = "M8 3v10M3 8h10";
 const SEND_ARROW: &str = "M7 11.5v-9M3 6.5l4-4 4 4";
 const PLACEHOLDER: &str = "Ask anything, / for commands, @ for context...";
 pub(crate) const DRAFT: &str = "chat-draft";
-pub(super) const PERMISSION_MODES: [PermissionMode; 4] = [
-    PermissionMode::Manual,
-    PermissionMode::AcceptEdits,
-    PermissionMode::Plan,
-    PermissionMode::Auto,
-];
-
-pub(super) fn permission_mode_label(mode: PermissionMode) -> &'static str {
-    match mode {
-        PermissionMode::Manual => "Manual",
-        PermissionMode::AcceptEdits => "Accept edits",
-        PermissionMode::Plan => "Plan",
-        PermissionMode::Auto => "Auto",
-        PermissionMode::DontAsk => "Don't ask",
-        PermissionMode::BypassPermissions => "Bypass",
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 struct Readiness {
     busy: bool,
@@ -278,15 +260,7 @@ fn effort_mark(position: usize) -> El {
     mark
 }
 
-const fn mode_mark(mode: PermissionMode) -> &'static str {
-    match mode {
-        PermissionMode::Plan => "M4 3H12M4 8H12M4 13H9",
-        PermissionMode::AcceptEdits => "M10.5 3L13 5.5L6 12.5L3 13L3.5 10Z",
-        _ => "M8 2L13 4V8C13 11 11 13 8 14C5 13 3 11 3 8V4Z",
-    }
-}
-
-fn picker_face(item: El, tight: bool, mark: El, name: &'static str) -> El {
+fn picker_face(item: El, tight: bool, mark: El, name: &str) -> El {
     if tight {
         return item.w(TIGHT_CONTROL).px(0.).center().child(mark);
     }
@@ -324,48 +298,18 @@ fn effort_control(m: &Model, effort: Effort, tight: bool) -> El {
     })
 }
 
-fn mode_control(m: &Model, mode: PermissionMode, tight: bool) -> El {
-    let initial = PERMISSION_MODES
-        .iter()
-        .position(|candidate| *candidate == mode)
-        .unwrap_or_default();
-    picker_face(
-        toolbar_button(
-            "chat-mode",
-            "Permission mode",
-            matches!(m.picker, Some(Picker::Mode(_))),
-        )
-        .help(format!("Permission mode: {}", permission_mode_label(mode))),
-        tight,
-        icon(mode_mark(mode), 16., SOFT),
-        permission_mode_label(mode),
-    )
-    .on_press(move |s: &mut State| {
-        let open = !matches!(s.home.chat.picker, Some(Picker::Mode(_)));
-        s.home.chat.close_popovers();
-        if open {
-            s.home.chat.picker = Some(Picker::Mode(initial));
-        }
-    })
-}
-
 fn tight_toolbar(meta: &Meta<'_>) -> bool {
     let Some(width) = meta.panel_width else {
         return false;
     };
-    if meta.harness.is_none() && meta.effort.is_none() && meta.permission_mode.is_none() {
+    if meta.harness.is_none() && meta.effort.is_none() && !modes::offers(meta) {
         return false;
     }
     let mut needed = 280.;
     if meta.effort.is_some() {
         needed += 92.;
     }
-    if let Some(mode) = meta.permission_mode {
-        needed += match mode {
-            PermissionMode::AcceptEdits => 114.,
-            _ => 92.,
-        };
-    }
+    needed += modes::width(meta);
     if model_name(meta, selected_model(meta)).chars().count() > 12 {
         needed += 100.;
     }
@@ -429,8 +373,7 @@ fn composer_toolbar(m: &Model, busy: bool, meta: &Meta<'_>) -> El {
             picker
         });
     }
-    if let Some(mode) = meta.permission_mode {
-        let picker = mode_control(m, mode, tight);
+    if let Some(picker) = modes::control(m, meta, tight) {
         bar = bar.child(if compact && !tight {
             picker.px(4.).gap(3.).min_w(0.).shrink()
         } else {
@@ -661,6 +604,7 @@ pub(super) fn dock(m: &Model, busy: bool, asks: &[ChatAsk], meta: &Meta<'_>) -> 
 }
 
 mod attach;
+mod modes;
 mod picker;
 pub(crate) use attach::{
     format_label, pasted, pick_images, Offer, ATTACH_HELP, ATTACH_LABEL, IMAGE_EXTENSIONS,

@@ -112,6 +112,9 @@ impl Chats {
         if let Some(live) = chat.live() {
             live.set_permission_mode(mode);
         }
+        if let Some(acp) = chat.acp.as_mut() {
+            acp.follow_permission(mode);
+        }
         chat.choices.permission_mode = Some(mode);
         Reply::Accepted
     }

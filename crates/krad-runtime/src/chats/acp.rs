@@ -1,5 +1,5 @@
 use krad_chat::{AcpConfig, AcpEvent, AcpWanted, ChatBackend, LiveChat, ModelOffer};
-use krad_domain::{AcpConfigOptionId, AcpConfigValue, AcpModeId};
+use krad_domain::{AcpConfigOptionId, AcpConfigValue, AcpModeId, PermissionMode};
 use krad_protocol::{AcpShown, AcpSignInAsk, AgentRef};
 use krad_store::AcpSecrets;
 
@@ -54,6 +54,35 @@ impl AcpChat {
         }
     }
 
+    pub(super) fn wanted_now(&self) -> AcpWanted {
+        if !self.shown.reported {
+            return self.wanted.clone();
+        }
+        AcpWanted {
+            mode: self.shown.modes.as_ref().map(|modes| modes.current.clone()),
+            options: self
+                .shown
+                .options
+                .iter()
+                .map(|option| (option.id.clone(), option.current.clone()))
+                .collect(),
+            effort: None,
+        }
+    }
+
+    pub(super) fn follow_permission(&mut self, permission: PermissionMode) {
+        self.wanted.mode = None;
+        if let Some(modes) = self.shown.modes.as_mut() {
+            if let Some(mode) = modes.for_permission(permission).cloned() {
+                modes.current = mode;
+            }
+        }
+    }
+
+    pub(super) fn permission(&self) -> Option<PermissionMode> {
+        self.shown.modes.as_ref()?.current.permission()
+    }
+
     pub(super) fn prepared(
         &mut self,
         mut config: AcpConfig,
@@ -63,7 +92,7 @@ impl AcpChat {
         match &self.secrets {
             Secrets::Read(Ok(secrets)) => {
                 config.agent.secrets.clone_from(secrets);
-                config.wanted = self.wanted.clone();
+                config.wanted = self.wanted_now();
                 Ok(ChatBackend::Acp(Box::new(config)))
             }
             Secrets::Read(Err(problem)) => Err(Unready::Problem(problem.clone())),

@@ -11,7 +11,8 @@ mod titling;
 mod watching;
 
 use krad_domain::{
-    AcpModelId, ChatEvent, ModelId, Prompt, ReportedUsage, ResumeId, RewindId, UsageReport,
+    AcpModelId, ChatEvent, ModelId, PermissionMode, Prompt, ReportedUsage, ResumeId, RewindId,
+    UsageReport,
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -141,6 +142,7 @@ pub(super) struct Worker<S> {
     pending_user: Option<(Option<agent_client_protocol_schema::v1::MessageId>, String)>,
     wanted_model: Option<WantedModel>,
     wanted: AcpWanted,
+    wanted_permission: Option<PermissionMode>,
     in_flight: AcpWanted,
     settling: usize,
     planning: Planning,
@@ -187,6 +189,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             wish: ModelWish::Preferred,
         });
         let wanted = launch.wanted.clone();
+        let wanted_permission = launch.permission;
         Self {
             sink,
             launch,
@@ -215,6 +218,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             pending_user: None,
             wanted_model,
             wanted,
+            wanted_permission,
             in_flight: AcpWanted::default(),
             settling: 0,
             planning: Planning::default(),
@@ -634,9 +638,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 }
                 (self.sink)(LiveEvent::Rewound(outcome));
             }
-            Order::Effort(_) | Order::Mode(_) => {
-                debug!("an ACP agent keeps its own modes and efforts");
-            }
+            Order::Effort(effort) => self.choose_effort(effort),
+            Order::Mode(permission) => self.choose_permission(permission),
         }
         Flow::Go
     }

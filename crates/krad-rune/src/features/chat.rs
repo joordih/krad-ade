@@ -64,6 +64,7 @@ pub(crate) enum ComposerAction {
     SetModel(ModelId),
     SetEffort(Effort),
     SetPermissionMode(PermissionMode),
+    SetAgentMode(krad_domain::AcpModeId),
     AttachmentError(String),
 }
 
@@ -95,6 +96,7 @@ pub(crate) struct Meta<'a> {
     pub(crate) listing_hint: Option<&'a str>,
     pub(crate) effort: Option<Effort>,
     pub(crate) permission_mode: Option<PermissionMode>,
+    pub(crate) agent_modes: Option<&'a krad_domain::AcpModes>,
     pub(crate) workers: &'a [WorkerInfo],
     pub(crate) subagent_ask: Option<SubagentAsk<'a>>,
     pub(crate) can_attach: bool,

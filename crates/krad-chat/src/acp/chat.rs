@@ -11,7 +11,9 @@ mod trusted;
 mod worker;
 
 pub use krad_domain::AcpWanted;
-use krad_domain::{AcpAgentStart, AcpAuthStatus, AcpModeId, AcpModelId, ChatEvent, McpServerStart};
+use krad_domain::{
+    AcpAgentStart, AcpAuthStatus, AcpModeId, AcpModelId, ChatEvent, McpServerStart, PermissionMode,
+};
 use krad_host::HostLink;
 use std::io;
 use std::path::PathBuf;
@@ -53,6 +55,7 @@ pub struct AcpConfig {
     pub buffers: Arc<dyn OpenBuffers>,
     pub model: Option<AcpModelId>,
     pub wanted: AcpWanted,
+    pub permission: Option<PermissionMode>,
     pub system_prompt: Option<String>,
     pub trusted_commands: Vec<String>,
     pub import_history: bool,
@@ -182,6 +185,7 @@ struct Launch {
     mcp: Vec<McpServerStart>,
     model: Option<AcpModelId>,
     wanted: AcpWanted,
+    permission: Option<PermissionMode>,
     instructions: Option<String>,
     trusted: Vec<String>,
     import_history: bool,
@@ -305,6 +309,7 @@ pub(crate) fn spawn_acp(
         mcp: config.mcp.clone(),
         model: config.model.clone(),
         wanted: config.wanted.clone(),
+        permission: config.permission,
         instructions: config.system_prompt.clone(),
         trusted: config.trusted_commands.clone(),
         import_history: config.import_history,

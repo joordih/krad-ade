@@ -1,4 +1,4 @@
-use krad_domain::AcpModelId;
+use krad_domain::{AcpModelId, PermissionMode};
 use krad_host::HostLink;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -194,6 +194,18 @@ pub(super) fn start_choosing(
     start_with(session, model, wanted, None)
 }
 
+pub(super) fn start_permitted(session: &LiveSession, permission: PermissionMode) -> Started {
+    start_with_runner(
+        Runner::Native(PathBuf::from("fake-agent")),
+        session,
+        None,
+        AcpWanted::default(),
+        Some(permission),
+        None,
+        false,
+    )
+}
+
 pub(super) fn start_instructed(session: &LiveSession, instructions: &str) -> Started {
     start_with(
         session,
@@ -209,6 +221,7 @@ pub(super) fn start_importing(session: &LiveSession) -> Started {
         session,
         None,
         AcpWanted::default(),
+        None,
         None,
         true,
     )
@@ -240,6 +253,7 @@ pub(super) fn start_cloud(session: &LiveSession) -> Started {
         None,
         AcpWanted::default(),
         None,
+        None,
         false,
     )
 }
@@ -255,6 +269,7 @@ fn start_with(
         session,
         model,
         wanted,
+        None,
         instructions,
         false,
     )
@@ -265,6 +280,7 @@ fn start_with_runner(
     session: &LiveSession,
     model: Option<AcpModelId>,
     wanted: AcpWanted,
+    permission: Option<PermissionMode>,
     instructions: Option<String>,
     import_history: bool,
 ) -> Started {
@@ -289,6 +305,7 @@ fn start_with_runner(
         mcp: Vec::new(),
         model,
         wanted,
+        permission,
         instructions,
         trusted: vec![TRUSTED_COMMAND.to_owned()],
         import_history,

@@ -17,6 +17,9 @@ impl Chats {
                 start.brief.model = left.choices.model;
                 start.brief.effort = left.choices.effort;
                 start.brief.permission_mode = left.choices.permission_mode;
+                if let Some(acp) = &left.acp {
+                    start.brief.acp = acp.wanted_now();
+                }
             }
             tracing::info!("the chat's local process stopped so it goes on in the cloud");
         }

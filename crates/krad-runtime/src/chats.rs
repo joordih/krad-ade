@@ -456,6 +456,9 @@ impl Chats {
             return refused(ErrorCode::Unsupported, NOT_ACP);
         };
         acp.chose(&choice);
+        if let AcpChoice::Mode(mode) = &choice {
+            chat.choices.permission_mode = mode.permission();
+        }
         if let Some(live) = chat.live.as_ref().filter(|live| live.is_alive()) {
             acp::tell(live, choice);
         }
