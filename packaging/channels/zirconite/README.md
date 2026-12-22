@@ -1,0 +1,22 @@
+# Krad Zirconite
+
+Private test channel of Krad, one step before Beta. This repository follows the `beta` branch of
+the public `joordih/krad-ade`; everything that exists only here lives in this folder.
+
+| Task | Command |
+|---|---|
+| Build the macOS app into `dist/zirconite` | `packaging/channels/zirconite/build.sh` |
+| Bring in what is new in Beta | `git fetch upstream && git merge upstream/beta` |
+| Regenerate the icons (Inkscape 1.2+, Pillow) | `python3 packaging/channels/zirconite/packaging/icon/generate_zirconite.py` |
+
+`upstream` only reads: pushing to it is disabled. To move a tested change to Beta, commit it apart
+from any Zirconite file and cherry-pick it from a checkout of `krad-ade`:
+
+```bash
+git fetch ../krad-zirconite main
+git cherry-pick <commit>
+git show --stat HEAD
+git push origin beta
+```
+
+GitHub Actions are off in this repository, so the workflows inherited from Beta never run here.
