@@ -1,8 +1,8 @@
+use agent_client_protocol_schema::v1::{
+    CreateTerminalRequest, EnvVariable, ReadTextFileRequest, SessionId, WriteTextFileRequest,
+};
+
 use super::*;
-use crate::acp::files::{ReadTextFileRequest, WriteTextFileRequest};
-use crate::acp::ids::SessionId;
-use crate::acp::setup::EnvVariable;
-use crate::acp::terminals::CreateTerminalRequest;
 use krad_domain::LineChange;
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -100,12 +100,9 @@ fn files() -> Files {
 }
 
 fn read(path: PathBuf, line: Option<u32>, limit: Option<u32>) -> ReadTextFileRequest {
-    ReadTextFileRequest {
-        session_id: SessionId(SESSION.to_owned()),
-        path,
-        line,
-        limit,
-    }
+    ReadTextFileRequest::new(SessionId::new(SESSION), path)
+        .line(line)
+        .limit(limit)
 }
 
 #[test]
@@ -160,14 +157,14 @@ fn a_missing_file_is_reported_as_not_found() {
 fn a_write_lands_on_disk_reports_its_edit_and_tells_the_tab() -> TestResult {
     let files = files();
     let path = files.scratch.file("a.txt", "old\n");
-    files.host.write(WriteTextFileRequest {
-        session_id: SessionId(SESSION.to_owned()),
-        path: path.clone(),
-        content: "new\n".to_owned(),
-    })?;
+    files.host.write(WriteTextFileRequest::new(
+        SessionId::new(SESSION),
+        path.clone(),
+        "new\n",
+    ))?;
     assert_eq!(std::fs::read_to_string(&path)?, "new\n");
     let written = files.written.recv_timeout(WAIT)?;
-    assert_eq!(written.session_id.0, SESSION);
+    assert_eq!(written.session_id.0.as_ref(), SESSION);
     assert_eq!(written.path, path);
     assert_eq!(written.edit.path, "a.txt");
     assert_eq!(written.edit.counts(), (1, 1));
@@ -190,11 +187,11 @@ fn a_write_lands_on_disk_reports_its_edit_and_tells_the_tab() -> TestResult {
 fn a_write_creates_missing_folders() -> TestResult {
     let files = files();
     let path = files.scratch.0.join("deep/down/new.txt");
-    files.host.write(WriteTextFileRequest {
-        session_id: SessionId(SESSION.to_owned()),
-        path: path.clone(),
-        content: "hello\n".to_owned(),
-    })?;
+    files.host.write(WriteTextFileRequest::new(
+        SessionId::new(SESSION),
+        path.clone(),
+        "hello\n",
+    ))?;
     assert_eq!(std::fs::read_to_string(&path)?, "hello\n");
     assert_eq!(files.written.recv_timeout(WAIT)?.edit.counts(), (1, 0));
     Ok(())
@@ -207,11 +204,11 @@ fn relative_paths_are_invalid_params() {
     let read = files.host.read(&read(relative.clone(), None, None)).err();
     let write = files
         .host
-        .write(WriteTextFileRequest {
-            session_id: SessionId(SESSION.to_owned()),
-            path: relative,
-            content: String::new(),
-        })
+        .write(WriteTextFileRequest::new(
+            SessionId::new(SESSION),
+            relative,
+            String::new(),
+        ))
         .err();
     assert_eq!(
         read.map(|error| error.code),
@@ -225,17 +222,11 @@ fn relative_paths_are_invalid_params() {
 }
 
 fn create(command: &str, cwd: Option<PathBuf>, limit: Option<u64>) -> CreateTerminalRequest {
-    CreateTerminalRequest {
-        session_id: SessionId(SESSION.to_owned()),
-        command: "sh".to_owned(),
-        args: vec!["-c".to_owned(), command.to_owned()],
-        env: vec![EnvVariable {
-            name: "KRAD_ACP_VALUE".to_owned(),
-            value: "from-env".to_owned(),
-        }],
-        cwd,
-        output_byte_limit: limit,
-    }
+    CreateTerminalRequest::new(SessionId::new(SESSION), "sh")
+        .args(vec!["-c".to_owned(), command.to_owned()])
+        .env(vec![EnvVariable::new("KRAD_ACP_VALUE", "from-env")])
+        .cwd(cwd)
+        .output_byte_limit(limit)
 }
 
 #[test]

@@ -50,7 +50,7 @@ pub use code_hosts::{
     gitlab_token_saver, origin_repo, repo_of_remote, HostClient, HostError, HostLogin, HostRepo,
 };
 pub use environments::{layout_opening_state, EnvironmentsSetup};
-pub use handle::{EventReceiver, Pending, RuntimeHandle, RuntimeStopped, WaitError};
+pub use handle::{EventReceiver, Pending, RuntimeHandle, RuntimeStopped, WaitError, STOP_WAIT};
 pub use hosts::{bundled_cli, remote_caller_vars, HostTools};
 pub use krad_session::KeyModifiers;
 pub use kraddies::{Clock, KraddiesSetup};

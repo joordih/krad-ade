@@ -192,3 +192,77 @@ fn a_replayed_claude_journal_shows_only_the_asks_still_pending() {
         Some(&LiveEvent::Chat(ChatEvent::Text("new".to_owned())))
     );
 }
+
+struct Probe {
+    stops: Arc<std::sync::atomic::AtomicUsize>,
+    dropped: Arc<AtomicBool>,
+    deferred: bool,
+}
+
+impl LiveHarness for Probe {
+    fn order(&self, _: Order) {}
+
+    fn is_alive(&self) -> bool {
+        true
+    }
+
+    fn stop(&self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn deferred_cleanup(&self) -> bool {
+        self.deferred
+    }
+}
+
+impl Drop for Probe {
+    fn drop(&mut self) {
+        self.dropped.store(true, Ordering::SeqCst);
+    }
+}
+
+fn probe(
+    deferred: bool,
+) -> (
+    LiveChat,
+    Arc<std::sync::atomic::AtomicUsize>,
+    Arc<AtomicBool>,
+) {
+    let stops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let dropped = Arc::new(AtomicBool::new(false));
+    (
+        LiveChat {
+            harness: Box::new(Probe {
+                stops: Arc::clone(&stops),
+                dropped: Arc::clone(&dropped),
+                deferred,
+            }),
+            finished: AtomicBool::new(false),
+        },
+        stops,
+        dropped,
+    )
+}
+
+#[test]
+fn retiring_stops_the_chat_and_drops_a_harness_without_deferred_cleanup() {
+    let (chat, stops, dropped) = probe(false);
+    let retired = chat.retire();
+    assert!(retired.is_none());
+    assert_eq!(stops.load(Ordering::SeqCst), 1);
+    assert!(dropped.load(Ordering::SeqCst));
+}
+
+#[test]
+fn retiring_keeps_a_deferred_harness_after_stopping_it() {
+    let (chat, stops, dropped) = probe(true);
+    let retired = chat
+        .retire()
+        .unwrap_or_else(|| unreachable!("the deferred harness is kept"));
+    assert_eq!(stops.load(Ordering::SeqCst), 1);
+    assert!(!dropped.load(Ordering::SeqCst));
+    retired.shutdown(Instant::now());
+    assert_eq!(stops.load(Ordering::SeqCst), 2);
+    drop(retired);
+    assert!(dropped.load(Ordering::SeqCst));
+}

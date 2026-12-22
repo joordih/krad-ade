@@ -56,6 +56,7 @@ export function QuestionsAsk({ chat, ask, send, wide, questions }: AskProps & { 
 
   return (
     <div className="ask-card">
+      {question.header && <div className="ask-detail">{question.header}</div>}
       <div className="ask-question">
         <span className="title">{question.question}</span>
         {count > 1 && <span className="ask-count">{`${at + 1} of ${count}`}</span>}

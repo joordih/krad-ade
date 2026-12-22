@@ -127,15 +127,16 @@ describe("acp controls", () => {
         options: [flavor],
         reported: true,
         sign_in: null,
+        status: null,
       },
       seed,
     );
     expect(shown.modes?.current).toBe("act");
     expect(shown.options).toEqual([flavor]);
     expect(shown.effort).toBeNull();
-    expect(acpControls({ modes: null, models: null, options: [], reported: true, sign_in: null }, undefined).modes).toBeNull();
-    expect(acpControls({ modes: null, models: null, options: [], reported: true, sign_in: null }, seed).options).toEqual([]);
-    expect(acpControls({ modes: null, models: null, options: [], reported: false, sign_in: null }, seed).options).toEqual([flavor]);
+    expect(acpControls({ modes: null, models: null, options: [], reported: true, sign_in: null, status: null }, undefined).modes).toBeNull();
+    expect(acpControls({ modes: null, models: null, options: [], reported: true, sign_in: null, status: null }, seed).options).toEqual([]);
+    expect(acpControls({ modes: null, models: null, options: [], reported: false, sign_in: null, status: null }, seed).options).toEqual([flavor]);
   });
 
   it("labels the current mode and option", () => {

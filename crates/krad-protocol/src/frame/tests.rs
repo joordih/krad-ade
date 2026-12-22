@@ -1,9 +1,10 @@
 use super::*;
 use crate::bus::AgentRef;
+use crate::chats::{ChatAskId, ChatPage, ChatState, ChatSummary};
 use crate::command::{ErrorCode, RuntimeCommand};
 use crate::event::{Event, EventKind, Scope, Snapshot};
 use crate::ids::Seq;
-use krad_domain::{EnvironmentName, TerminalId};
+use krad_domain::{AgentPreset, AskKind, EnvironmentName, TerminalId};
 use std::io::Cursor;
 
 fn terminal_ref(environment: &str, terminal: u64) -> AgentRef {
@@ -208,5 +209,79 @@ fn a_message_for_a_runner_carries_the_wrapped_message() -> serde_json::Result<()
         r#"{"type":"via_runner","runner":2,"message":{"type":"subscribe"}}"#
     );
     assert_eq!(serde_json::from_str::<Message>(&json)?, via);
+    Ok(())
+}
+
+#[test]
+fn an_older_peer_is_not_sent_the_link_asks_it_cannot_read() -> Result<(), Box<dyn std::error::Error>>
+{
+    const OLDER: ProtocolRevision = ProtocolRevision(10);
+    let asked = |ask: u64, kind: AskKind| ChatAsk {
+        chat: terminal_ref("main", 1),
+        ask: ChatAskId(ask),
+        kind,
+        can_allow_always: false,
+    };
+    let link = asked(
+        1,
+        AskKind::Url {
+            agent: "Claude Code".to_owned(),
+            message: "Authorize".to_owned(),
+            url: "https://login.example.test/x".parse()?,
+        },
+    );
+    let plan = asked(
+        2,
+        AskKind::Plan {
+            plan: "# Plan".to_owned(),
+        },
+    );
+    let event = |ask: &ChatAsk| {
+        Message::Feed(Box::new(Feed::Event(Event {
+            seq: Seq(3),
+            kind: EventKind::ChatAsk(ask.clone()),
+        })))
+    };
+    let via = |message: Message| Message::ViaRunner {
+        runner: CloudRunnerId(2),
+        message: Box::new(message),
+    };
+    assert_eq!(event(&link).readable_by(OLDER), None);
+    assert_eq!(via(event(&link)).readable_by(OLDER), None);
+    for kept in [event(&plan), via(event(&plan))] {
+        assert_eq!(kept.clone().readable_by(OLDER), Some(kept));
+    }
+    let current = event(&link);
+    assert_eq!(
+        current.clone().readable_by(ProtocolRevision::CURRENT),
+        Some(current)
+    );
+
+    let empty: Snapshot = serde_json::from_str(r#"{"scope":"runtime","seq":2}"#)?;
+    let snapshot = |asks: Vec<ChatAsk>| Snapshot {
+        chats: vec![ChatSummary {
+            state: ChatState::new(AgentPreset::ClaudeCode),
+            tail: ChatPage {
+                chat: terminal_ref("main", 1),
+                len: 0,
+                from: 0,
+                messages: Vec::new(),
+            },
+            asks,
+        }],
+        ..empty.clone()
+    };
+    for wrap in [
+        |snapshot| Message::Feed(Box::new(Feed::Snapshot(snapshot))),
+        |snapshot| Message::Snapshot {
+            id: RequestId(4),
+            snapshot: Box::new(snapshot),
+        },
+    ] {
+        assert_eq!(
+            wrap(snapshot(vec![link.clone(), plan.clone()])).readable_by(OLDER),
+            Some(wrap(snapshot(vec![plan.clone()])))
+        );
+    }
     Ok(())
 }

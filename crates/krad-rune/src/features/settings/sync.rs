@@ -1,4 +1,5 @@
 use super::{
+    accounts::Accounts,
     adapter::{Integration, Update},
     edit_settings, Action, Model, SaveStatus, HARNESSES,
 };
@@ -58,6 +59,7 @@ impl Model {
                 if self.current_section() == Some(HARNESSES) {
                     self.request_integration_status();
                     self.request_models();
+                    self.request_acp_auth();
                 }
             }
             Update::Changed(settings) => {
@@ -106,6 +108,10 @@ impl Model {
             Update::Integration(state) => self.integration = IntegrationView::Known(state),
             Update::Models(harness, models) => self.listed(harness, models),
             Update::Agents(agents) => self.defaults.agents = agents,
+            Update::AcpAuth(agent, listing) => {
+                self.accounts.listed.insert(agent, listing);
+            }
+            Update::AcpAuthAnswered(agent, listing) => self.acp_auth_answered(agent, listing),
         }
     }
 
@@ -116,6 +122,7 @@ impl Model {
         self.submitted = None;
         self.checking_health = false;
         self.integration = IntegrationView::Unknown;
+        *self.accounts = Accounts::default();
         self.defaults.chooser = None;
         self.defaults.asked.clear();
         self.clear_confirmation();
@@ -127,6 +134,7 @@ impl Model {
         self.problem = None;
         self.clear_confirmation();
         self.defaults.asked.clear();
+        *self.accounts = Accounts::default();
         self.pending.clear();
         self.pending.push_back(Action::Subscribe);
     }

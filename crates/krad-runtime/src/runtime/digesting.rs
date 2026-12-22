@@ -187,11 +187,11 @@ impl Runtime {
     }
 
     pub(super) fn digest_heard(&mut self, chat: &AgentRef, reply: DigestReply) {
-        let Some(writer) = self.kraddies.digests.writing.remove(chat) else {
+        let Some(mut writer) = self.kraddies.digests.writing.remove(chat) else {
             return;
         };
-        if let Some(live) = &writer.live {
-            live.stop();
+        if let Some(live) = writer.live.take() {
+            self.chats.retire(live);
         }
         let text = match reply {
             DigestReply::Text(text) => text,

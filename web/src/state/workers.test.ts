@@ -10,6 +10,8 @@ import {
   CLOSED_LABEL,
   STARTING_LABEL,
   STOP_WARNING,
+  askChoices,
+  askPhrase,
   delegationState,
   formatTokens,
   formatUsd,
@@ -195,6 +197,25 @@ describe("spawn rows in a lead's transcript", () => {
   it("does not replace other shell commands", () => {
     const call = { id: "tool-1", name: "Bash", kind: "Shell" as const, summary: "bun test" };
     expect(workerCardSpots(message([{ tool: call }]), cards)).toEqual([]);
+  });
+});
+
+describe("link requests", () => {
+  it("names the link request without its url and offers to decline it", () => {
+    const urlAsk = ask({
+      kind: {
+        url: {
+          agent: "Claude Code",
+          message: "Authorize access",
+          url: "https://login.example.test/connect?token=secret-token",
+        },
+      },
+    });
+    expect(askPhrase(urlAsk)).toBe("Claude Code wants to open a link");
+    expect(askPhrase(urlAsk)).not.toContain("secret-token");
+    expect(askChoices(urlAsk)).toEqual([
+      { label: "Deny", answer: { deny: { message: "Denied from the workers view." } }, rejecting: true },
+    ]);
   });
 });
 

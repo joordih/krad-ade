@@ -16,14 +16,24 @@ pub enum RequestId {
 pub struct ErrorCode(pub i32);
 
 impl ErrorCode {
-    pub const PARSE_ERROR: Self = Self(-32700);
-    pub const INVALID_REQUEST: Self = Self(-32600);
     pub const METHOD_NOT_FOUND: Self = Self(-32601);
     pub const INVALID_PARAMS: Self = Self(-32602);
     pub const INTERNAL_ERROR: Self = Self(-32603);
     pub const REQUEST_CANCELLED: Self = Self(-32800);
     pub const AUTH_REQUIRED: Self = Self(-32000);
     pub const RESOURCE_NOT_FOUND: Self = Self(-32002);
+}
+
+pub(super) fn wire_request_id(
+    id: agent_client_protocol_schema::v1::RequestId,
+) -> Option<RequestId> {
+    match id {
+        agent_client_protocol_schema::v1::RequestId::Number(number) => {
+            Some(RequestId::Number(number))
+        }
+        agent_client_protocol_schema::v1::RequestId::Str(text) => Some(RequestId::Text(text)),
+        agent_client_protocol_schema::v1::RequestId::Null => None,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Error)]

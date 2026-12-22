@@ -1,31 +1,44 @@
+use agent_client_protocol_schema::v1::{
+    AuthStatusUpdateNotification, CancelRequestNotification, CompleteElicitationNotification,
+    CreateTerminalRequest,
+};
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde_json::Value;
 use std::io::Read;
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, PoisonError};
 use tracing::{debug, trace};
 
-use super::pending::{Answer, Waiters};
+use super::pending::{Answer, SessionState, Waiters};
 use super::responder::{AgentRequest, ReplyTo};
 use super::AcpClient;
+use super::Outgoing;
+use crate::acp::elicitation::CreateElicitationRequest;
+use crate::acp::lenient::{clean_config_options, read_notification};
 use crate::acp::methods;
 use crate::acp::rpc::{ErrorCode, Incoming, RequestId, RpcError};
-use crate::acp::update::{SessionNotification, SessionUpdate};
+use crate::acp::secrets::Redacted;
 use crate::cloud::{HarnessLines, LineOrigin};
 
 const UPDATE_KIND_POINTER: &str = "/update/sessionUpdate";
 const UNKNOWN_METHOD_TEXT: &str = "Krad ADE does not handle this method";
 
+#[derive(Deserialize)]
+struct ElicitationEnvelope {
+    params: CreateElicitationRequest,
+}
+
 pub(super) struct Router<C> {
     waiters: Arc<Mutex<Waiters>>,
-    outbox: SyncSender<String>,
+    outbox: SyncSender<Outgoing>,
     client: C,
 }
 
 impl<C: AcpClient> Router<C> {
     pub(super) const fn new(
         waiters: Arc<Mutex<Waiters>>,
-        outbox: SyncSender<String>,
+        outbox: SyncSender<Outgoing>,
         client: C,
     ) -> Self {
         Self {
@@ -69,14 +82,20 @@ impl<C: AcpClient> Router<C> {
             return;
         }
         match incoming {
-            Incoming::Success { id, result } => self.settle(&id, Ok(result)),
+            Incoming::Success { id, mut result } => {
+                clean_config_options(&mut result);
+                self.settle(&id, Ok(result));
+            }
             Incoming::Failure { id, error } => self.settle(&id, Err(error)),
             Incoming::Notification { method, params } => self.notified(&method, params),
+            Incoming::Request { id, method, .. } if method == methods::ELICITATION_CREATE => {
+                self.requested_elicitation(id, line);
+            }
             Incoming::Request { id, method, params } => self.requested(id, &method, params),
         }
     }
 
-    fn settle(&self, id: &RequestId, answer: Answer) {
+    fn settle(&mut self, id: &RequestId, answer: Answer) {
         let RequestId::Number(number) = id else {
             debug!(
                 ?id,
@@ -84,22 +103,59 @@ impl<C: AcpClient> Router<C> {
             );
             return;
         };
-        let waiter = u64::try_from(*number).ok().and_then(|number| {
+        let settled = u64::try_from(*number).ok().map(|number| {
             self.waiters
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .settle(number)
+                .settle(number, &answer)
         });
-        let Some(waiter) = waiter else {
+        let Some(settled) = settled else {
             debug!(?id, "skipped an ACP answer nobody waits for");
             return;
         };
-        if waiter.send(answer).is_err() {
-            debug!(?id, "an ACP answer came after its caller left");
+        if let Some(waiter) = settled.waiter {
+            if waiter.send(answer).is_err() {
+                debug!(?id, "an ACP answer came after its caller left");
+            }
+        } else {
+            debug!(?id, "skipped an ACP answer nobody waits for");
+        }
+        if settled.replay_ended {
+            self.client.replay_ended();
         }
     }
 
     fn notified(&mut self, method: &str, params: Value) {
+        if method == methods::CANCEL_REQUEST {
+            match serde_json::from_value::<CancelRequestNotification>(params) {
+                Ok(notification) => self.client.cancel_request(notification),
+                Err(error) => debug!(
+                    category = ?error.classify(),
+                    "skipped an ACP cancel request the app cannot read"
+                ),
+            }
+            return;
+        }
+        if method == methods::AUTH_STATUS_UPDATE {
+            match serde_json::from_value::<AuthStatusUpdateNotification>(params) {
+                Ok(notification) => self.client.auth_status_update(notification),
+                Err(error) => debug!(
+                    category = ?error.classify(),
+                    "skipped an ACP auth status update the app cannot read"
+                ),
+            }
+            return;
+        }
+        if method == methods::ELICITATION_COMPLETE {
+            match serde_json::from_value::<CompleteElicitationNotification>(params) {
+                Ok(notification) => self.client.elicitation_completed(notification),
+                Err(error) => debug!(
+                    category = ?error.classify(),
+                    "skipped an ACP elicitation completion the app cannot read"
+                ),
+            }
+            return;
+        }
         if method != methods::SESSION_UPDATE {
             debug!(
                 method,
@@ -111,11 +167,7 @@ impl<C: AcpClient> Router<C> {
             .pointer(UPDATE_KIND_POINTER)
             .and_then(Value::as_str)
             .map(str::to_owned);
-        match serde_json::from_value::<SessionNotification>(params) {
-            Ok(SessionNotification {
-                update: SessionUpdate::Unknown,
-                ..
-            }) => debug!(?kind, "skipped an ACP session update the app does not know"),
+        match read_notification(params) {
             Ok(notification) => {
                 trace!(?kind, "ACP session update");
                 self.client.session_update(notification);
@@ -128,13 +180,40 @@ impl<C: AcpClient> Router<C> {
         }
     }
 
+    fn session(&self) -> SessionState {
+        self.waiters
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .session()
+    }
+
     fn requested(&mut self, id: RequestId, method: &str, params: Value) {
         let reply_to = ReplyTo::new(id, self.outbox.clone());
         match read_request(method, params, &reply_to) {
-            Ok(request) => self.client.request(request),
+            Ok(request) => {
+                let session = self.session();
+                self.client.request(request, session);
+            }
             Err(error) => {
                 debug!(method, code = error.code.0, "refused an ACP request");
                 reply_to.send_error(&error);
+            }
+        }
+    }
+
+    fn requested_elicitation(&mut self, id: RequestId, line: &str) {
+        let reply_to = ReplyTo::new(id, self.outbox.clone());
+        match serde_json::from_str::<ElicitationEnvelope>(line) {
+            Ok(ElicitationEnvelope { params }) => {
+                let session = self.session();
+                self.client.request(
+                    AgentRequest::Elicitation(params, reply_to.responder()),
+                    session,
+                );
+            }
+            Err(error) => {
+                debug!(code = ErrorCode::INVALID_PARAMS.0, "refused an ACP request");
+                reply_to.send_error(&RpcError::new(ErrorCode::INVALID_PARAMS, error.to_string()));
             }
         }
     }
@@ -143,7 +222,7 @@ impl<C: AcpClient> Router<C> {
 fn read_request(method: &str, params: Value, reply_to: &ReplyTo) -> Result<AgentRequest, RpcError> {
     Ok(match method {
         methods::SESSION_REQUEST_PERMISSION => {
-            AgentRequest::RequestPermission(read_params(params)?, reply_to.responder())
+            AgentRequest::RequestPermission(Box::new(read_params(params)?), reply_to.responder())
         }
         methods::FS_READ_TEXT_FILE => {
             AgentRequest::ReadTextFile(read_params(params)?, reply_to.responder())
@@ -151,9 +230,10 @@ fn read_request(method: &str, params: Value, reply_to: &ReplyTo) -> Result<Agent
         methods::FS_WRITE_TEXT_FILE => {
             AgentRequest::WriteTextFile(read_params(params)?, reply_to.responder())
         }
-        methods::TERMINAL_CREATE => {
-            AgentRequest::CreateTerminal(read_params(params)?, reply_to.responder())
-        }
+        methods::TERMINAL_CREATE => AgentRequest::CreateTerminal(
+            Redacted::new(read_params::<CreateTerminalRequest>(params)?),
+            reply_to.responder(),
+        ),
         methods::TERMINAL_OUTPUT => {
             AgentRequest::TerminalOutput(read_params(params)?, reply_to.responder())
         }

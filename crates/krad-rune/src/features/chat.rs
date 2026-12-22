@@ -64,6 +64,7 @@ pub(crate) enum ComposerAction {
     SetModel(ModelId),
     SetEffort(Effort),
     SetPermissionMode(PermissionMode),
+    SetAgentMode(krad_domain::AcpModeId),
     AttachmentError(String),
 }
 
@@ -95,6 +96,7 @@ pub(crate) struct Meta<'a> {
     pub(crate) listing_hint: Option<&'a str>,
     pub(crate) effort: Option<Effort>,
     pub(crate) permission_mode: Option<PermissionMode>,
+    pub(crate) agent_modes: Option<&'a krad_domain::AcpModes>,
     pub(crate) workers: &'a [WorkerInfo],
     pub(crate) subagent_ask: Option<SubagentAsk<'a>>,
     pub(crate) can_attach: bool,
@@ -461,7 +463,9 @@ pub(crate) use composer::DRAFT;
 use conversation::tool_group_summary;
 pub(crate) use conversation::{adjacent_message, assistant_text, Place};
 use permission::permission;
-pub(crate) use permission::{ask_details, permission_commands, valid_answer};
+pub(crate) use permission::{
+    agent_options, ask_details, open_link, permission_commands, valid_answer, Weight,
+};
 
 #[cfg(test)]
 pub(crate) fn view(

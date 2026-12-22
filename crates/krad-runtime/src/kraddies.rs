@@ -24,6 +24,7 @@ pub(crate) use memory::{chat_owner, memory_answer};
 pub(crate) use schedule::WakeOrder;
 use writer::{ShelfWrite, ShelfWriter};
 
+use crate::chats::Shutdown;
 use crate::input::Input;
 
 const SCHEDULE_CHECK: Duration = Duration::from_secs(15);
@@ -132,6 +133,14 @@ pub(crate) struct Kraddies {
 }
 
 impl Kraddies {
+    pub(crate) fn shutdown(&mut self, shutdown: &mut Shutdown) {
+        for (_, mut writer) in self.digests.writing.drain() {
+            if let Some(live) = writer.live.take() {
+                shutdown.retire(live);
+            }
+        }
+    }
+
     pub(crate) fn start(setup: KraddiesSetup, inbox: SyncSender<Input>) -> Self {
         let opened_at = setup.clock.now().at;
         let mut kraddies = Self {

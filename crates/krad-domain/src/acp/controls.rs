@@ -4,8 +4,8 @@ use crate::model::Effort;
 const ULTRACODE_OPTION: &str = "ultracode";
 const FAST_OPTION: &str = "fast";
 const PERSONA_OPTION: &str = "agent";
-const SWITCH_ON: &str = "on";
-const SWITCH_OFF: &str = "off";
+pub const SWITCH_ON: &str = "on";
+pub const SWITCH_OFF: &str = "off";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcpOptionRole {

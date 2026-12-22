@@ -1,8 +1,8 @@
 use krad_agents::{AgentKey, Caller, Incoming, Request};
-use krad_domain::{AppEvent, Edited, EnvironmentEdit, EnvironmentName, NodeEdit};
+use krad_domain::{AppEvent, Edited, EnvironmentEdit, EnvironmentName, NodeEdit, NodeField};
 use krad_protocol::{
-    runtime_catalog, AgentRef, Answer, BusCommand, Command, ErrorCode, EventKind, EventsCommand,
-    HookOrigin, HostCommand, Reply, RequestId, RuntimeCommand, UsageCommand,
+    runtime_catalog, AgentRef, Answer, AttentionCommand, BusCommand, Command, ErrorCode, EventKind,
+    EventsCommand, HookOrigin, HostCommand, Reply, RequestId, RuntimeCommand, UsageCommand,
 };
 
 use super::hooking::{agent_of, hook_report};
@@ -39,10 +39,14 @@ impl Runtime {
                     .execute(&command, &mut self.outbox)
                     .unwrap_or_else(|| refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND))
             }
-            Command::Attention(command) => self
-                .attention
-                .execute(&command, &mut self.outbox)
-                .unwrap_or_else(|| refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND)),
+            Command::Attention(command) => {
+                if let AttentionCommand::Dismiss { target } = &command {
+                    self.chats.dismiss_attention(target);
+                }
+                self.attention
+                    .execute(&command, &mut self.outbox)
+                    .unwrap_or_else(|| refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND))
+            }
             Command::Usage(UsageCommand::Place { spot }) => self.place_usage(spot.as_ref()),
             Command::Usage(command) => self
                 .usage
@@ -158,6 +162,15 @@ impl Runtime {
                 .edit(environment, &edit, Some(id), &mut self.outbox);
             return refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND);
         }
+        if let EnvironmentEdit::Node(NodeEdit::Open { node, .. }) = &edit {
+            if let Some(resume) = &node.resume {
+                if let Some(reply) =
+                    self.resume_refusal(&environment, Some(node.id), node.harness, resume)
+                {
+                    return reply;
+                }
+            }
+        }
         if let EnvironmentEdit::Group(krad_domain::GroupEdit::Remove { group }) = &edit {
             let workers: Vec<_> = self
                 .environments
@@ -188,10 +201,36 @@ impl Runtime {
             self.stop_cloud_node(&node);
             self.workers.closed(&node);
         }
-        match self
+        let title = match &edit {
+            EnvironmentEdit::Node(NodeEdit::Set {
+                terminal,
+                field: NodeField::Title(title),
+            }) => Some((*terminal, title.clone())),
+            _ => None,
+        };
+        let edited = self
             .environments
-            .edit(environment.clone(), &edit, Some(id), &mut self.outbox)
+            .edit(environment.clone(), &edit, Some(id), &mut self.outbox);
+        if let Some((terminal, title)) = title {
+            if edited.as_ref().is_some_and(Edited::applied) {
+                let chat = AgentRef {
+                    environment: environment.clone(),
+                    terminal,
+                };
+                self.chats.set_acp_title(&chat, &title);
+            }
+        }
+        if let EnvironmentEdit::Node(NodeEdit::Set {
+            terminal,
+            field: NodeField::Choice(_),
+        }) = &edit
         {
+            self.keep_running_mode(AgentRef {
+                environment: environment.clone(),
+                terminal: *terminal,
+            });
+        }
+        match edited {
             Some(Edited::Deleted(chats)) => {
                 self.forget_archived(environment, chats);
                 Reply::Accepted

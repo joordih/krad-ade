@@ -111,7 +111,11 @@ pub(super) fn reattaches(
         return None;
     }
     tracing::info!("attaching to the cloud chat again from the journal's start");
-    chat.live = None;
+    if chat.is_importing() {
+        chat.retry_import(work.outbox);
+    } else {
+        chat.retire_live(work.outbox);
+    }
     chat.outstanding = 0;
     chat.working = false;
     let batch = chat.last_batch.take().unwrap_or_default();

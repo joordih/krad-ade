@@ -1,0 +1,26 @@
+#!/bin/sh
+mode="default"
+modes='{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"plan","name":"Plan"},{"id":"auto","name":"Auto"},{"id":"locked","name":"Locked"}]}'
+answer() {
+    printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"
+}
+while IFS= read -r line; do
+    id="$(printf '%s' "$line" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p')"
+    case "$line" in
+        *'"method":"initialize"'*)
+            answer "$id" '{"protocolVersion":1,"agentCapabilities":{"loadSession":true},"authMethods":[]}' ;;
+        *'"method":"session/new"'*)
+            answer "$id" "{\"sessionId\":\"sess_modes\",\"modes\":$modes}" ;;
+        *'"method":"session/load"'*)
+            answer "$id" "{\"modes\":$modes}" ;;
+        *'"method":"session/set_mode"'*'"modeId":"locked"'*)
+            printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"locked"}}\n' "$id" ;;
+        *'"method":"session/set_mode"'*)
+            mode="$(printf '%s' "$line" | sed -n 's/.*"modeId":"\([^"]*\)".*/\1/p')"
+            answer "$id" '{}' ;;
+        *'"method":"session/prompt"'*)
+            printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess_modes","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"pong in %s mode"}}}}\n' "$mode"
+            answer "$id" '{"stopReason":"end_turn"}'
+            case "$line" in *leave*) exit 0 ;; esac ;;
+    esac
+done

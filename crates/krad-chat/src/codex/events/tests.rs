@@ -8,6 +8,8 @@ fn chat(events: Vec<LiveEvent>) -> Vec<ChatEvent> {
         .filter_map(|event| match event {
             LiveEvent::Chat(event) => Some(event),
             LiveEvent::Ask(_)
+            | LiveEvent::Withdrawn(_)
+            | LiveEvent::Answered { .. }
             | LiveEvent::Ready(_)
             | LiveEvent::Usage(_)
             | LiveEvent::Limit(_)
@@ -16,6 +18,8 @@ fn chat(events: Vec<LiveEvent>) -> Vec<ChatEvent> {
             | LiveEvent::Titled(_)
             | LiveEvent::Rewound(_)
             | LiveEvent::Refused(_)
+            | LiveEvent::UserMessage(_)
+            | LiveEvent::ReplayEnded
             | LiveEvent::Acp(_) => None,
         })
         .collect()

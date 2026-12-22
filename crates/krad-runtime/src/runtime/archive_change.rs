@@ -256,7 +256,8 @@ impl Runtime {
             }
         }
         for terminal in busy {
-            self.chats.stop_turn(&agent(name, terminal));
+            self.chats
+                .stop_turn(&agent(name, terminal), &mut self.outbox);
         }
         for terminal in linked {
             self.close_worker(&agent(name, *terminal), false);

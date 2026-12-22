@@ -40,7 +40,7 @@ impl Runtime {
         }
     }
 
-    fn acp_listing_runner(
+    pub(super) fn acp_listing_runner(
         &mut self,
         spotted: &Spotted,
         agent: &AcpAgent,

@@ -1,8 +1,9 @@
+use agent_client_protocol_schema::v1::{
+    CancelRequestNotification, SessionNotification, TerminalExitStatus, TerminalId,
+};
+
 use super::*;
-use crate::acp::connection::{AcpClient, AcpConnection};
-use crate::acp::ids::TerminalId;
-use crate::acp::terminals::TerminalExitStatus;
-use crate::acp::update::SessionNotification;
+use crate::acp::connection::{AcpClient, AcpConnection, SessionState};
 use serde_json::{json, Value};
 use std::io::{pipe, BufRead, BufReader, Write};
 use std::time::Instant;
@@ -16,13 +17,9 @@ fn a_terminal_runs_in_its_folder_with_its_env_and_reports_its_exit() -> TestResu
         .create(&create("ls; echo $KRAD_ACP_VALUE; exit 3", None, None))?
         .terminal_id;
     let exit = terminals.wait_for_exit(&id)?;
-    assert_eq!(
-        exit,
-        TerminalExitStatus {
-            exit_code: Some(3),
-            signal: None
-        }
-    );
+    let mut expected = TerminalExitStatus::new();
+    expected.exit_code = Some(3);
+    assert_eq!(exit, expected);
     let output = terminals.output(&id)?;
     assert_eq!(output.output, "marker.txt\nfrom-env\n");
     assert!(!output.truncated);
@@ -86,7 +83,7 @@ fn a_released_terminal_is_killed_and_forgotten_by_the_agent() -> TestResult {
         );
         thread::sleep(Duration::from_millis(20));
     }
-    let unknown = TerminalId("terminal-unknown".to_owned());
+    let unknown = TerminalId::new("terminal-unknown");
     assert!(terminals.kill(&unknown).is_err());
     Ok(())
 }
@@ -96,9 +93,25 @@ struct Served(ClientSide);
 impl AcpClient for Served {
     fn session_update(&mut self, _notification: SessionNotification) {}
 
-    fn request(&mut self, request: AgentRequest) {
+    fn request(&mut self, request: AgentRequest, _session: SessionState) {
         drop(self.0.serve(request));
     }
+
+    fn cancel_request(&mut self, _notification: CancelRequestNotification) {}
+
+    fn auth_status_update(
+        &mut self,
+        _: agent_client_protocol_schema::v1::AuthStatusUpdateNotification,
+    ) {
+    }
+
+    fn elicitation_completed(
+        &mut self,
+        _: agent_client_protocol_schema::v1::CompleteElicitationNotification,
+    ) {
+    }
+
+    fn replay_ended(&mut self) {}
 
     fn closed(&mut self) {}
 }

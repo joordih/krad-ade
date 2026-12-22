@@ -1,10 +1,10 @@
+use agent_client_protocol_schema::v1::{SessionUpdate, ToolCallStatus};
 use krad_domain::{AcpModeId, AskAnswer, ChatEvent, PermissionMode, Prompt};
 use serde::Deserialize;
 use std::path::PathBuf;
 use tracing::debug;
 
 use super::{Author, Queued, Worker};
-use crate::acp::update::{SessionUpdate, ToolCallStatus};
 use crate::control::LiveEvent;
 
 const PLAN_MODE: &str = "plan";
@@ -38,7 +38,7 @@ struct ArtifactMetadata {
 fn proposed_plan(update: &SessionUpdate) -> Option<PathBuf> {
     let (status, input) = match update {
         SessionUpdate::ToolCall(call) => (Some(call.status), &call.raw_input),
-        SessionUpdate::ToolCallUpdate(update) => (update.status, &update.raw_input),
+        SessionUpdate::ToolCallUpdate(update) => (update.fields.status, &update.fields.raw_input),
         _ => return None,
     };
     if status != Some(ToolCallStatus::Completed) {
@@ -63,7 +63,7 @@ const fn mode_after(approval: PermissionMode) -> &'static str {
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn watch_for_plan(&mut self, update: &SessionUpdate) {
-        if !self.capabilities.meta.is_antigravity() {
+        if self.replay.active() || !self.capabilities.agent_meta().is_antigravity() {
             return;
         }
         if let Some(path) = proposed_plan(update) {
@@ -116,7 +116,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 let mode = AcpModeId(mode_after(*mode).to_owned());
                 let changes =
                     self.choose_mode(mode) || self.choose_mode(AcpModeId(ASKING_MODE.to_owned()));
-                self.settling += usize::from(changes);
+                if changes {
+                    self.settling.push(self.pending.last);
+                }
                 APPROVED_PROMPT
             }
             AskAnswer::Deny { message } => message.trim(),

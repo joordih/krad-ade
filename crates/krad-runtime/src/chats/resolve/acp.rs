@@ -126,8 +126,10 @@ pub(in crate::chats) fn resolve_acp(
             .model()
             .map(|model| AcpModelId(model.as_str().to_owned())),
         wanted: AcpWanted::default(),
+        permission: choices.permission_mode,
         system_prompt,
         trusted_commands,
+        import_history: false,
     };
     let model_dropped = matches!(offered, Offered::Dropped(_));
     Ok(Resolved {

@@ -1,0 +1,36 @@
+#!/bin/sh
+answer() {
+    printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"
+}
+state=""
+reason() {
+    [ -n "$KRAD_ACP_STATE" ] && state="$(cat "$KRAD_ACP_STATE" 2>/dev/null || true)"
+}
+while IFS= read -r line; do
+    id="$(printf '%s' "$line" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p')"
+    case "$line" in
+        *'"method":"initialize"'*)
+            answer "$id" '{"protocolVersion":1,"agentCapabilities":{"auth":{"status":{},"logout":{}}},"authMethods":[]}' ;;
+        *'"method":"auth/status"'*)
+            reason
+            if [ "$state" = "unauthenticated" ]; then
+                current="unauthenticated"
+            else
+                current="authenticated"
+            fi
+            answer "$id" "{\"state\":\"$current\",\"accounts\":[{\"label\":\"Claude Max\",\"description\":\"Subscription\",\"active\":true,\"email\":\"ada@example.test\"}]}" ;;
+        *'"method":"logout"'*)
+            reason
+            case "$state" in
+                refuse)
+                    printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"Authentication required"}}\n' "$id" ;;
+                stale)
+                    answer "$id" '{}' ;;
+                fail)
+                    printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"logout broke"}}\n' "$id" ;;
+                *)
+                    [ -n "$KRAD_ACP_STATE" ] && printf 'unauthenticated' > "$KRAD_ACP_STATE"
+                    answer "$id" '{}' ;;
+            esac ;;
+    esac
+done

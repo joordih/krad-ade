@@ -1,4 +1,4 @@
-use super::{can_pick_model, permission_mode_label, Picker, DRAFT, PERMISSION_MODES};
+use super::{can_pick_model, modes, Picker, DRAFT};
 use crate::{
     features::chat::{
         count_f32, ComposerAction, Meta, Model, ModelChoice, DARK, DISABLED, ERROR, LIGHT, SURFACE,
@@ -14,7 +14,7 @@ use rune::{
 };
 
 const PICKER_WIDTH: f32 = 320.;
-const SMALL_PICKER_WIDTH: f32 = 180.;
+pub(super) const SMALL_PICKER_WIDTH: f32 = 180.;
 const PICKER_ITEM_HEIGHT: f32 = 32.;
 const PICKER_PADDING: f32 = 5.;
 const PICKER_CHROME: f32 = 12.;
@@ -30,7 +30,7 @@ const CUSTOM_NOTE: &str = "Enter to use this ID";
 const CUSTOM_USE: &str = "Use";
 pub(super) const CUSTOM_MODEL: &str = "chat-model-custom";
 
-fn popover_shell(key: &'static str, width: f32, count: usize) -> El {
+pub(super) fn popover_shell(key: &'static str, width: f32, count: usize) -> El {
     let mut shell = col()
         .hover_group_pointer()
         .w(width)
@@ -60,7 +60,7 @@ fn popover_height(count: usize) -> f32 {
     count_f32(count.min(PICKER_MAX_VISIBLE)) * PICKER_ITEM_HEIGHT + PICKER_CHROME
 }
 
-fn highlight(key: &'static str, width: f32, hover: usize) -> El {
+pub(super) fn highlight(key: &'static str, width: f32, hover: usize) -> El {
     el().key(key)
         .absolute(
             PICKER_PADDING - 1.,
@@ -73,7 +73,7 @@ fn highlight(key: &'static str, width: f32, hover: usize) -> El {
         .frame_motion(crate::ui::motion::INSTANT)
 }
 
-fn option(key: String, name: impl Into<String>) -> El {
+pub(super) fn option(key: String, name: impl Into<String>) -> El {
     row()
         .key(key)
         .label(name)
@@ -233,32 +233,6 @@ fn effort_popover(hover: usize) -> El {
     menu
 }
 
-fn mode_popover(hover: usize) -> El {
-    let clamped = hover.min(PERMISSION_MODES.len().saturating_sub(1));
-    let mut menu = popover_shell(
-        "chat-mode-picker",
-        SMALL_PICKER_WIDTH,
-        PERMISSION_MODES.len(),
-    )
-    .child(highlight(
-        "chat-mode-selection",
-        SMALL_PICKER_WIDTH,
-        clamped,
-    ));
-    for (index, mode) in PERMISSION_MODES.into_iter().enumerate() {
-        let name = permission_mode_label(mode);
-        menu = menu.child(
-            option(format!("chat-mode-option-{index}"), name)
-                .child(label(name, 14., FG))
-                .on_press(move |s: &mut State| {
-                    s.home.chat.pending_action = Some(ComposerAction::SetPermissionMode(mode));
-                    s.home.chat.close_popovers();
-                }),
-        );
-    }
-    menu
-}
-
 pub(super) fn picker(m: &Model, meta: &Meta<'_>) -> Option<El> {
     let (popup, control) = match m.picker? {
         Picker::Model(hover) if can_pick_model(meta) => (
@@ -271,7 +245,7 @@ pub(super) fn picker(m: &Model, meta: &Meta<'_>) -> Option<El> {
             "chat-model",
         ),
         Picker::Effort(hover) if meta.effort.is_some() => (effort_popover(hover), "chat-effort"),
-        Picker::Mode(hover) if meta.permission_mode.is_some() => (mode_popover(hover), "chat-mode"),
+        Picker::Mode(hover) if modes::offers(meta) => (modes::popover(meta, hover), modes::CONTROL),
         _ => return None,
     };
     let anchor = if meta.panel_width.is_some() {

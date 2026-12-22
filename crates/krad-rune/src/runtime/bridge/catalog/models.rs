@@ -1,5 +1,6 @@
 use krad_domain::{
-    model_label, split_context, AgentPreset, EnvironmentData, Host, ModelId, ModelOffer, Settings,
+    model_label, split_context, AcpAgentId, AgentPreset, EnvironmentData, Host, ModelId,
+    ModelOffer, Settings,
 };
 use krad_protocol::{AgentPlace, HostsSnapshot, LocalAgents};
 use std::collections::HashMap;
@@ -24,6 +25,7 @@ pub(in crate::runtime::bridge) enum Asked {
 pub(in crate::runtime::bridge) struct Listings {
     pub(super) runners: Vec<krad_domain::CloudRunner>,
     pub(super) configured: Vec<AgentPreset>,
+    pub(super) acp_agents: Vec<(AcpAgentId, String)>,
     found: HashMap<Host, Vec<AgentPreset>>,
     pub(super) appearance: Option<std::sync::Arc<crate::ui::theme::Source>>,
     pub(super) terminal: (krad_domain::CopyMode, krad_domain::FontChoice),
@@ -122,6 +124,12 @@ impl Listings {
             .harness_commands
             .iter()
             .filter_map(|(agent, cmd)| (!cmd.trim().is_empty()).then_some(*agent))
+            .collect();
+        self.acp_agents = settings
+            .acp
+            .all_agents()
+            .into_iter()
+            .map(|agent| (agent.id, agent.name))
             .collect();
         let family = |name: Option<&str>, fallback: &str| {
             name.map(str::trim)

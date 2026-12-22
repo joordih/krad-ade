@@ -31,6 +31,7 @@ mod streamed;
 mod subagents;
 mod usage;
 
+pub use acp::AcpAuthInfo;
 pub use acp::{
     acp_agent_env, acp_package_state, install_acp_package, install_managed_adapter,
     managed_adapter_program, managed_adapter_update_due, AcpConfig, AcpPackageError, AcpWanted,
@@ -70,7 +71,9 @@ pub use live::{
     new_session_id, start_chat, BusVars, ChatBackend, LiveChat, LiveConfig, LiveSession,
 };
 pub use message::SlashCommand;
-pub use models::{acp_offers, claude_models};
+pub use models::{
+    acp_auth_status, acp_delete_session, acp_list_sessions, acp_logout, acp_offers, claude_models,
+};
 pub use opencode::{
     new_opencode_password, new_opencode_session_id, opencode_cloud_process, opencode_models,
     prepare_opencode_session, read_opencode_transcript, read_opencode_usage,

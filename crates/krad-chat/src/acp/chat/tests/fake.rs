@@ -1,4 +1,4 @@
-use krad_domain::AcpModelId;
+use krad_domain::{AcpModelId, PermissionMode};
 use krad_host::HostLink;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -12,8 +12,10 @@ use std::time::Duration;
 
 use super::super::process::AgentProcess;
 use super::super::{spawn_worker, AcpChat, AcpWanted, Launch, Serving};
+use agent_client_protocol_schema::v1::{CancelRequestNotification, SessionNotification};
+
 use crate::acp::client_side::OpenBuffers;
-use crate::acp::connection::AcpConnection;
+use crate::acp::connection::{AcpClient, AcpConnection, AgentRequest, SessionState};
 use crate::control::LiveEvent;
 use crate::live::{LiveHarness, LiveSession};
 use crate::process::Runner;
@@ -48,7 +50,7 @@ impl OpenBuffers for FakeBuffers {
 
 pub(super) struct FakeAgent {
     lines: Receiver<Value>,
-    out: PipeWriter,
+    out: Option<PipeWriter>,
 }
 
 impl FakeAgent {
@@ -69,12 +71,18 @@ impl FakeAgent {
     }
 
     fn write(&mut self, line: &Value) {
+        let Some(out) = self.out.as_mut() else {
+            return;
+        };
         let mut text = line.to_string();
         text.push('\n');
-        self.out
-            .write_all(text.as_bytes())
-            .and_then(|()| self.out.flush())
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
             .unwrap_or_else(|error| unreachable!("the client stopped reading: {error}"));
+    }
+
+    pub(super) fn hang_up(&mut self) {
+        self.out = None;
     }
 
     pub(super) fn reply(&mut self, request: &Value, result: &Value) {
@@ -90,15 +98,35 @@ impl FakeAgent {
     }
 
     pub(super) fn update(&mut self, update: &Value) {
+        self.update_for(SESSION, update);
+    }
+
+    pub(super) fn update_for(&mut self, session: &str, update: &Value) {
         self.write(&json!({
             "jsonrpc": "2.0",
             "method": "session/update",
-            "params": {"sessionId": SESSION, "update": update}
+            "params": {"sessionId": session, "update": update}
         }));
     }
 
     pub(super) fn ask(&mut self, id: &str, method: &str, params: &Value) {
+        self.ask_id(&json!(id), method, params);
+    }
+
+    pub(super) fn ask_id(&mut self, id: &Value, method: &str, params: &Value) {
         self.write(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+    }
+
+    pub(super) fn notify(&mut self, method: &str, params: &Value) {
+        self.write(&json!({"jsonrpc": "2.0", "method": method, "params": params}));
+    }
+
+    pub(super) fn cancel_request(&mut self, request_id: &Value) {
+        self.write(&json!({
+            "jsonrpc": "2.0",
+            "method": "$/cancel_request",
+            "params": {"requestId": request_id}
+        }));
     }
 
     pub(super) fn initialized(&mut self, capabilities: &Value, auth_methods: &Value) -> Value {
@@ -166,6 +194,18 @@ pub(super) fn start_choosing(
     start_with(session, model, wanted, None)
 }
 
+pub(super) fn start_permitted(session: &LiveSession, permission: PermissionMode) -> Started {
+    start_with_runner(
+        Runner::Native(PathBuf::from("fake-agent")),
+        session,
+        None,
+        AcpWanted::default(),
+        Some(permission),
+        None,
+        false,
+    )
+}
+
 pub(super) fn start_instructed(session: &LiveSession, instructions: &str) -> Started {
     start_with(
         session,
@@ -175,11 +215,74 @@ pub(super) fn start_instructed(session: &LiveSession, instructions: &str) -> Sta
     )
 }
 
+pub(super) fn start_importing(session: &LiveSession) -> Started {
+    start_with_runner(
+        Runner::Native(PathBuf::from("fake-agent")),
+        session,
+        None,
+        AcpWanted::default(),
+        None,
+        None,
+        true,
+    )
+}
+
+pub(super) fn start_cloud(session: &LiveSession) -> Started {
+    let pairing = krad_domain::Pairing {
+        install: "0123456789abcdef"
+            .parse()
+            .unwrap_or_else(|error| unreachable!("a valid install id: {error}")),
+        token: "00112233445566778899aabbccddeeff"
+            .parse()
+            .unwrap_or_else(|error| unreachable!("a valid pairing token: {error}")),
+    };
+    let process = "chat-test"
+        .parse()
+        .unwrap_or_else(|error| unreachable!("a valid cloud process id: {error}"));
+    let run = crate::cloud::CloudRun::new(
+        HostLink::Local,
+        PathBuf::from("krad"),
+        pairing,
+        "fake-agent".to_owned(),
+        process,
+        krad_domain::JournalOffset::default(),
+    );
+    start_with_runner(
+        Runner::Cloud(run),
+        session,
+        None,
+        AcpWanted::default(),
+        None,
+        None,
+        false,
+    )
+}
+
 fn start_with(
     session: &LiveSession,
     model: Option<AcpModelId>,
     wanted: AcpWanted,
     instructions: Option<String>,
+) -> Started {
+    start_with_runner(
+        Runner::Native(PathBuf::from("fake-agent")),
+        session,
+        model,
+        wanted,
+        None,
+        instructions,
+        false,
+    )
+}
+
+fn start_with_runner(
+    runner: Runner,
+    session: &LiveSession,
+    model: Option<AcpModelId>,
+    wanted: AcpWanted,
+    permission: Option<PermissionMode>,
+    instructions: Option<String>,
+    import_history: bool,
 ) -> Started {
     let pipe = || std::io::pipe().unwrap_or_else(|error| unreachable!("no pipe: {error}"));
     let (agent_in, client_out) = pipe();
@@ -196,14 +299,16 @@ fn start_with(
     });
     let (sender, events) = channel();
     let launch = Launch {
-        runner: Runner::Native(PathBuf::from("fake-agent")),
+        runner,
         paths: crate::acp::paths::AgentPaths::on_host(PathBuf::from(CWD)),
         agent: "Fake (ACP)".to_owned(),
         mcp: Vec::new(),
         model,
         wanted,
+        permission,
         instructions,
         trusted: vec![TRUSTED_COMMAND.to_owned()],
+        import_history,
     };
     let buffers = Arc::new(FakeBuffers::default());
     let serving = Serving {
@@ -223,7 +328,7 @@ fn start_with(
         events,
         agent: FakeAgent {
             lines,
-            out: agent_out,
+            out: Some(agent_out),
         },
         buffers,
     }
@@ -231,4 +336,57 @@ fn start_with(
 
 pub(super) fn order(started: &Started, order: crate::live::Order) {
     started.chat.order(order);
+}
+
+struct SilentClient;
+
+impl AcpClient for SilentClient {
+    fn session_update(&mut self, _: SessionNotification) {}
+
+    fn request(&mut self, _: AgentRequest, _: SessionState) {}
+
+    fn cancel_request(&mut self, _: CancelRequestNotification) {}
+
+    fn auth_status_update(
+        &mut self,
+        _: agent_client_protocol_schema::v1::AuthStatusUpdateNotification,
+    ) {
+    }
+
+    fn elicitation_completed(
+        &mut self,
+        _: agent_client_protocol_schema::v1::CompleteElicitationNotification,
+    ) {
+    }
+
+    fn replay_ended(&mut self) {}
+
+    fn closed(&mut self) {}
+}
+
+pub(super) fn raw_connection() -> (AcpConnection, FakeAgent) {
+    connection_with(SilentClient)
+}
+
+pub(super) fn connection_with<C: AcpClient>(client: C) -> (AcpConnection, FakeAgent) {
+    let pipe = || std::io::pipe().unwrap_or_else(|error| unreachable!("no pipe: {error}"));
+    let (agent_in, client_out) = pipe();
+    let (client_in, agent_out) = pipe();
+    let (lines_sender, lines) = channel();
+    thread::spawn(move || {
+        for line in BufReader::new(agent_in).lines().map_while(Result::ok) {
+            if let Ok(value) = serde_json::from_str::<Value>(&line) {
+                if lines_sender.send(value).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    (
+        AcpConnection::start(client_in, client_out, client),
+        FakeAgent {
+            lines,
+            out: Some(agent_out),
+        },
+    )
 }

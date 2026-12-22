@@ -191,10 +191,10 @@ impl Runtime {
             }
             if result.is_err() {
                 if let Some(worker) = run.stage.worker() {
-                    self.chats.stop_turn(worker);
+                    self.chats.stop_turn(worker, &mut self.outbox);
                 }
                 if matches!(run.stage, Stage::Planning(_) | Stage::Reporting) {
-                    self.chats.stop_turn(&run.request.chat);
+                    self.chats.stop_turn(&run.request.chat, &mut self.outbox);
                 }
             }
             let _ = run

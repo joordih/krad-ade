@@ -9,10 +9,11 @@ use krad_protocol::{
 use krad_session::{AnsiPalette, SearchDirection};
 use krad_store::Secrets;
 use std::hash::{BuildHasher as _, RandomState};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::bus::{BusAccess, DelegationReceiver, DELEGATION_BUFFER};
 use crate::chats::{ChatStart, OfferedBuffers};
@@ -32,6 +33,23 @@ pub use waits::{EventReceiver, Pending, WaitError};
 
 const SUBSCRIBER_BUFFER: usize = 256;
 const BUILD: &str = env!("CARGO_PKG_VERSION");
+pub const STOP_WAIT: Duration = Duration::from_secs(5);
+pub(crate) const SHUTDOWN_BUDGET: Duration = Duration::from_secs(2);
+const STOP_POLL: Duration = Duration::from_millis(10);
+
+pub(crate) struct StopGuard(Arc<AtomicBool>);
+
+impl StopGuard {
+    pub(crate) const fn new(stopped: Arc<AtomicBool>) -> Self {
+        Self(stopped)
+    }
+}
+
+impl Drop for StopGuard {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
 
 fn fresh_run() -> RuntimeRun {
     RuntimeRun(RandomState::new().hash_one(SystemTime::now()))
@@ -42,12 +60,20 @@ fn fresh_run() -> RuntimeRun {
 pub struct RuntimeStopped;
 
 #[derive(Debug)]
-struct Alive(SyncSender<Input>);
+struct Alive {
+    inbox: SyncSender<Input>,
+    stopped: Arc<AtomicBool>,
+}
 
 impl Drop for Alive {
     fn drop(&mut self) {
-        if self.0.send(Input::Stop).is_err() {
+        if self.inbox.send(Input::Stop).is_err() {
             tracing::trace!("the runtime had already stopped");
+            return;
+        }
+        let deadline = Instant::now() + STOP_WAIT;
+        while !self.stopped.load(Ordering::Acquire) && Instant::now() < deadline {
+            thread::sleep(STOP_POLL);
         }
     }
 }
@@ -70,9 +96,13 @@ impl RuntimeHandle {
         inbox: SyncSender<Input>,
         bus: Option<Arc<BusAccess>>,
         (links, opencode, views, secrets): (HostLinks, OpencodeDirectory, LaunchedViews, Secrets),
+        stopped: Arc<AtomicBool>,
     ) -> Self {
         Self {
-            _alive: Arc::new(Alive(inbox.clone())),
+            _alive: Arc::new(Alive {
+                inbox: inbox.clone(),
+                stopped,
+            }),
             inbox,
             bus,
             links,
@@ -349,5 +379,23 @@ impl RuntimeHandle {
         if self.inbox.send(input).is_err() {
             tracing::debug!("input reached a stopped runtime");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_runtime_unwind_still_marks_it_stopped() {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let guard = StopGuard::new(Arc::clone(&stopped));
+        let thread = thread::spawn(move || {
+            let _guard = guard;
+            let zero = std::hint::black_box(0_u8);
+            let _ = 1_u8 / zero;
+        });
+        assert!(thread.join().is_err());
+        assert!(stopped.load(Ordering::Acquire));
     }
 }

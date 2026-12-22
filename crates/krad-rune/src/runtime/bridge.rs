@@ -22,6 +22,7 @@ use std::sync::mpsc::TryRecvError;
 use std::{
     collections::HashMap,
     sync::mpsc::{channel, Receiver, Sender},
+    thread::JoinHandle,
     time::Duration,
 };
 
@@ -149,6 +150,14 @@ enum Update {
 struct Link {
     send: Sender<Request>,
     receive: Receiver<Update>,
+    worker: Option<JoinHandle<()>>,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Running,
+    Quitting,
 }
 
 #[derive(Default)]
@@ -167,6 +176,7 @@ pub(crate) struct Bridge {
     pub(crate) inbox: notices::Inbox,
     wake: Option<Waker>,
     link: Option<Link>,
+    phase: Phase,
     offline: Option<String>,
     connected: bool,
     active: Option<AgentRef>,
@@ -180,6 +190,8 @@ pub(crate) struct Bridge {
     reading: Option<earlier::Reading>,
     attached: HashMap<AgentRef, images::Attached>,
     images_supported: bool,
+    #[cfg(test)]
+    archive_agents: Option<Vec<(krad_domain::AcpAgentId, String)>>,
 }
 
 impl Bridge {
@@ -248,9 +260,25 @@ impl Bridge {
                 }
             });
         match worker {
-            Ok(_) => self.link = Some(Link { send, receive }),
+            Ok(worker) => {
+                self.link = Some(Link {
+                    send,
+                    receive,
+                    worker: Some(worker),
+                });
+            }
             Err(error) => self.offline = Some(error.to_string()),
         }
+    }
+    pub(crate) fn give_up(&mut self) -> Option<JoinHandle<()>> {
+        self.phase = Phase::Quitting;
+        let Link {
+            send,
+            receive,
+            worker,
+        } = self.link.take()?;
+        drop((send, receive));
+        worker
     }
     pub(crate) fn keep_switch_draft(
         &mut self,
@@ -336,6 +364,10 @@ impl Bridge {
     }
     pub(crate) fn read_only(&self) -> bool {
         self.offline.is_some()
+    }
+    #[cfg(test)]
+    pub(crate) fn linked(&self) -> bool {
+        self.link.is_some()
     }
     pub(crate) fn answer(&mut self, key: Option<AgentRef>, command: ChatCommand) -> bool {
         let Some(key) = key.filter(|k| self.active.as_ref() == Some(k)) else {

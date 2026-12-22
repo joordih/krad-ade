@@ -1,16 +1,17 @@
 #[cfg(test)]
 mod tests;
 
-use krad_domain::{CloudRunnerId, EnvironmentName, TerminalId};
+use krad_domain::{AskKind, CloudRunnerId, EnvironmentName, TerminalId};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
 use crate::answers::Answer;
 use crate::bus::{AgentRef, DelegatedRequest};
+use crate::chats::ChatAsk;
 use crate::command::{Command, ErrorCode, Reply};
-use crate::event::{Feed, Scope, Snapshot};
+use crate::event::{EventKind, Feed, Scope, Snapshot};
 use crate::hello::{Hello, Welcome};
-use crate::ids::{RequestId, Seq};
+use crate::ids::{ProtocolRevision, RequestId, Seq};
 use crate::pairings::{PairingAnswer, PairingCommand};
 
 pub(crate) const LENGTH_BYTES: usize = 4;
@@ -90,6 +91,46 @@ pub enum Message {
     #[cfg_attr(feature = "ts", ts(skip))]
     #[serde(other)]
     Unknown,
+}
+
+fn is_link(ask: &ChatAsk) -> bool {
+    matches!(ask.kind, AskKind::Url { .. })
+}
+
+fn without_links(snapshot: &mut Snapshot) {
+    for chat in &mut snapshot.chats {
+        chat.asks.retain(|ask| !is_link(ask));
+    }
+}
+
+impl Message {
+    #[must_use]
+    pub fn readable_by(mut self, peer: ProtocolRevision) -> Option<Self> {
+        if peer >= ProtocolRevision::LINK_ASKS {
+            return Some(self);
+        }
+        match &mut self {
+            Self::Feed(feed) => match feed.as_mut() {
+                Feed::Snapshot(snapshot) => without_links(snapshot),
+                Feed::Event(event) => {
+                    if matches!(&event.kind, EventKind::ChatAsk(ask) if is_link(ask)) {
+                        return None;
+                    }
+                }
+            },
+            Self::Snapshot { snapshot, .. } => without_links(snapshot),
+            Self::ViaRunner { runner, message } => {
+                let runner = *runner;
+                let message = std::mem::replace(message.as_mut(), Self::Unknown);
+                return message.readable_by(peer).map(|message| Self::ViaRunner {
+                    runner,
+                    message: Box::new(message),
+                });
+            }
+            _ => {}
+        }
+        Some(self)
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]

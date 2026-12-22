@@ -1,5 +1,25 @@
 #![cfg(unix)]
 
+#[path = "chats/acp_auth.rs"]
+mod acp_auth;
+#[path = "chats/acp_delete_races.rs"]
+mod acp_delete_races;
+#[path = "chats/acp_import.rs"]
+mod acp_import;
+#[path = "chats/acp_import_replay.rs"]
+mod acp_import_replay;
+#[path = "chats/acp_import_state.rs"]
+mod acp_import_state;
+#[path = "chats/acp_modes.rs"]
+mod acp_modes;
+#[path = "chats/acp_reopen.rs"]
+mod acp_reopen;
+#[path = "chats/acp_sessions.rs"]
+mod acp_sessions;
+#[path = "chats/acp_support.rs"]
+mod acp_support;
+#[path = "chats/ask_attention.rs"]
+mod ask_attention;
 #[path = "chats/briefed.rs"]
 mod briefed;
 #[path = "support/chats.rs"]
@@ -10,17 +30,17 @@ use chat_support::{
     CLAUDE_HARNESS,
 };
 use krad_chat::acp::OpenBuffers;
-use krad_chat::{new_session_id, AcpConfig, AcpWanted, BusVars, LiveSession};
+use krad_chat::{new_session_id, AcpConfig, AcpWanted, BusVars, LiveSession, Runner};
 use krad_domain::{
     AcpAgent, AcpAgentStart, AcpModeId, AgentPreset, AnswerPart, AskAnswer, AskKind, AskVerdict,
     AttentionKind, ChatEntry, ChatEvent, Prompt, ResumeId, Speaker,
 };
 use krad_protocol::{
-    AgentRef, ChatAskId, ChatCommand, ChatMirror, Command, ErrorCode, EventKind, Reply,
+    AgentRef, ChatAskId, ChatCommand, ChatMirror, Command, ErrorCode, EventKind, Reply, Scope,
 };
 use krad_runtime::ChatLaunch;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 const ASK_HARNESS: &str = "tests/fixtures/fake-harness/claude-ask";
 const PROMPT: &str = "Why does it race?";
@@ -32,6 +52,9 @@ const RECORDED_TURN: &str = "../krad-chat/tests/fixtures/fake-harness/claude-tur
 const PROJECTS: &str = ".claude/projects/fake-project";
 const CONVERSATION_EXTENSION: &str = "jsonl";
 const ACP_AGENT: &str = "tests/fixtures/fake-harness/acp-agent";
+const ACP_ASK_AGENT: &str = "tests/fixtures/fake-harness/acp-ask";
+const ACP_CANCEL_AGENT: &str = "tests/fixtures/fake-harness/acp-cancel";
+const ACP_CANCEL_MANY_AGENT: &str = "tests/fixtures/fake-harness/acp-cancel-many";
 const ACP_ANSWER: &str = "pong in code mode";
 const CONFIG_HOME_VAR: &str = "XDG_CONFIG_HOME";
 const NO_AGENT_ID: &str = "the fake agent id is valid";
@@ -301,8 +324,78 @@ fn acp_start() -> Result<krad_runtime::ChatStart, Box<dyn std::error::Error>> {
         buffers: Arc::new(NoBuffers),
         model: None,
         wanted: AcpWanted::default(),
+        permission: None,
         system_prompt: None,
         trusted_commands: Vec::new(),
+        import_history: false,
+    };
+    Ok(start_with(
+        harness,
+        ChatLaunch::Acp(Box::new(config)),
+        LiveSession::Start(new_session_id()),
+    ))
+}
+
+fn acp_ask_start() -> Result<krad_runtime::ChatStart, Box<dyn std::error::Error>> {
+    let agent = AcpAgent {
+        id: "fake".parse().map_err(|_| NO_AGENT_ID)?,
+        name: "Fake".to_owned(),
+        program: "acp-agent".to_owned(),
+        args: Vec::new(),
+        env: Vec::new(),
+        terminal: None,
+    };
+    let harness = AgentPreset::Acp(agent.id);
+    let config = AcpConfig {
+        runner: fake_runner(ACP_ASK_AGENT),
+        agent: AcpAgentStart {
+            agent,
+            secrets: std::collections::HashMap::new(),
+        },
+        cwd: std::env::temp_dir(),
+        mcp: Vec::new(),
+        bus_vars: BusVars::default(),
+        buffers: Arc::new(NoBuffers),
+        model: None,
+        wanted: AcpWanted::default(),
+        permission: None,
+        system_prompt: None,
+        trusted_commands: Vec::new(),
+        import_history: false,
+    };
+    Ok(start_with(
+        harness,
+        ChatLaunch::Acp(Box::new(config)),
+        LiveSession::Start(new_session_id()),
+    ))
+}
+
+fn acp_script_start(relative: &str) -> Result<krad_runtime::ChatStart, Box<dyn std::error::Error>> {
+    let agent = AcpAgent {
+        id: "fake".parse().map_err(|_| NO_AGENT_ID)?,
+        name: "Fake".to_owned(),
+        program: "acp-agent".to_owned(),
+        args: Vec::new(),
+        env: Vec::new(),
+        terminal: None,
+    };
+    let harness = AgentPreset::Acp(agent.id);
+    let config = AcpConfig {
+        runner: fake_runner(relative),
+        agent: AcpAgentStart {
+            agent,
+            secrets: std::collections::HashMap::new(),
+        },
+        cwd: std::env::temp_dir(),
+        mcp: Vec::new(),
+        bus_vars: BusVars::default(),
+        buffers: Arc::new(NoBuffers),
+        model: None,
+        wanted: AcpWanted::default(),
+        permission: None,
+        system_prompt: None,
+        trusted_commands: Vec::new(),
+        import_history: false,
     };
     Ok(start_with(
         harness,
@@ -312,10 +405,66 @@ fn acp_start() -> Result<krad_runtime::ChatStart, Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn interrupting_a_non_acp_chat_keeps_its_ask() -> TestResult {
+    let runtime = start_runtime()?;
+    let id = chat(34);
+    runtime.open_chat(
+        id.clone(),
+        claude_start(
+            fake_runner(ASK_HARNESS),
+            LiveSession::Start(new_session_id()),
+        ),
+    );
+    runtime.send_now(send(&id, "List it"))?;
+    let _ = runtime.chat_snapshot(&id)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while runtime.chat_snapshot(&id)?.asks.is_empty() {
+        if std::time::Instant::now() >= deadline {
+            return Err("the non-ACP chat never asked".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(runtime.chat_snapshot(&id)?.asks.len(), 1);
+    let interrupt = Command::Chat(ChatCommand::Interrupt { chat: id.clone() });
+    assert_eq!(runtime.send_now(interrupt)?, Reply::Accepted);
+    assert_eq!(runtime.chat_snapshot(&id)?.asks.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn interrupting_outside_a_turn_drops_the_elicitation_ask() -> TestResult {
+    let runtime = start_runtime()?;
+    let mut feed = ChatFeed::follow(&runtime)?;
+    let id = chat(32);
+    runtime.open_chat(id.clone(), acp_ask_start()?);
+    assert_eq!(runtime.send_now(send(&id, "hello"))?, Reply::Accepted);
+    let EventKind::ChatAsk(ask) = feed.until(|event| matches!(event, EventKind::ChatAsk(_)))?
+    else {
+        unreachable!("the awaited event is an ask");
+    };
+    assert!(matches!(ask.kind, AskKind::Questions(_)));
+    assert_eq!(feed.mirror(&id)?.asks.len(), 1);
+    let interrupt = Command::Chat(ChatCommand::Interrupt { chat: id.clone() });
+    assert_eq!(runtime.send_now(interrupt)?, Reply::Accepted);
+    feed.until(|event| {
+        matches!(
+            event,
+            EventKind::ChatAskSettled { ask: settled, .. } if *settled == ask.ask
+        )
+    })?;
+    feed.until_chat(&id, |mirror| mirror.asks.is_empty())?;
+    assert!(!feed.mirror(&id)?.state.working);
+    Ok(())
+}
+
+#[test]
 fn an_acp_chat_sends_the_mode_chosen_early_reads_its_secrets_and_keeps_a_transcript() -> TestResult
 {
     let config_home = Home(std::env::temp_dir().join(format!("krad-acp-{}", std::process::id())));
-    std::env::set_var(CONFIG_HOME_VAR, &config_home.0);
+    let mut process_env = acp_support::PROCESS_ENV
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    acp_support::set_var(&mut process_env, CONFIG_HOME_VAR, &config_home.0);
     let runtime = start_runtime()?;
     let mut feed = ChatFeed::follow(&runtime)?;
     let id = chat(31);
@@ -355,6 +504,213 @@ fn an_acp_chat_sends_the_mode_chosen_early_reads_its_secrets_and_keeps_a_transcr
     runtime.open_chat(id.clone(), reopened);
     feed.until_chat(&id, |mirror| {
         mirror.messages.len() == 2 && mirror.messages[1].text == ACP_ANSWER
+    })?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn dropping_the_runtime_kills_several_stubborn_acp_agents_within_one_budget() -> TestResult {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::process::Command as StdCommand;
+    use std::time::{Duration, Instant};
+
+    const AGENTS: usize = 6;
+    let root =
+        std::env::temp_dir().join(format!("krad-runtime-shutdown-{}", krad_domain::new_uuid()));
+    std::fs::create_dir_all(&root)?;
+    let runtime = start_runtime()?;
+    let mut pid_files = Vec::new();
+    for index in 0..AGENTS {
+        let pid_file = root.join(format!("agent-{index}.pid"));
+        let script = root.join(format!("agent-{index}.sh"));
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho $$ > \"{}\"\nexec sleep 60\n",
+                pid_file.display()
+            ),
+        )?;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+        let agent = AcpAgent {
+            id: format!("stubborn-{index}")
+                .parse()
+                .map_err(|_| NO_AGENT_ID)?,
+            name: "Stubborn".to_owned(),
+            program: script.display().to_string(),
+            args: Vec::new(),
+            env: Vec::new(),
+            terminal: None,
+        };
+        let harness = AgentPreset::Acp(agent.id);
+        let config = AcpConfig {
+            runner: Runner::Native(script),
+            agent: AcpAgentStart {
+                agent,
+                secrets: std::collections::HashMap::new(),
+            },
+            cwd: root.clone(),
+            mcp: Vec::new(),
+            bus_vars: BusVars::default(),
+            buffers: Arc::new(NoBuffers),
+            model: None,
+            wanted: AcpWanted::default(),
+            permission: None,
+            system_prompt: None,
+            trusted_commands: Vec::new(),
+            import_history: false,
+        };
+        let id = chat(100 + u64::try_from(index).map_err(|_| "index overflow")?);
+        runtime.open_chat(
+            id.clone(),
+            start_with(
+                harness,
+                ChatLaunch::Acp(Box::new(config)),
+                LiveSession::Start(new_session_id()),
+            ),
+        );
+        runtime.send_now(send(&id, "hello"))?;
+        pid_files.push(pid_file);
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut pids = Vec::new();
+    for pid_file in &pid_files {
+        let pid = loop {
+            if let Ok(text) = std::fs::read_to_string(pid_file) {
+                if let Ok(pid) = text.trim().parse::<i32>() {
+                    break pid;
+                }
+            }
+            if Instant::now() >= deadline {
+                return Err("an agent never wrote its pid".into());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        pids.push(pid);
+    }
+    let alive = |pid: i32| {
+        StdCommand::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    };
+    assert!(pids.iter().copied().all(alive), "an agent did not start");
+    let began = Instant::now();
+    drop(runtime);
+    let elapsed = began.elapsed();
+    assert!(
+        pids.iter().copied().all(|pid| !alive(pid)),
+        "an agent survived the runtime's teardown"
+    );
+    assert!(
+        elapsed < Duration::from_secs(4),
+        "the teardown took {elapsed:?}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+    Ok(())
+}
+
+#[test]
+fn an_ask_withdrawn_before_its_answer_leaves_no_stale_attention() -> TestResult {
+    let runtime = start_runtime()?;
+    let mut feed = ChatFeed::follow(&runtime)?;
+    let id = chat(35);
+    runtime.open_chat(id.clone(), acp_script_start(ACP_CANCEL_AGENT)?);
+    assert_eq!(runtime.send_now(send(&id, "go"))?, Reply::Accepted);
+    feed.until_chat(&id, |mirror| mirror.state.working)?;
+    let EventKind::ChatAsk(ask) = feed.until(|event| matches!(event, EventKind::ChatAsk(_)))?
+    else {
+        unreachable!("the awaited event is an ask");
+    };
+    feed.until(|event| {
+        matches!(
+            event,
+            EventKind::ChatAskSettled { ask: settled, .. } if *settled == ask.ask
+        )
+    })?;
+    feed.until_chat(&id, |mirror| mirror.asks.is_empty())?;
+    let snapshot = futures::executor::block_on(runtime.snapshot(Scope::Runtime))?;
+    assert!(
+        snapshot.attention.waiting.is_empty(),
+        "{:?}",
+        snapshot.attention
+    );
+    Ok(())
+}
+
+#[test]
+fn withdrawing_one_ask_keeps_attention_for_the_ask_that_remains() -> TestResult {
+    let runtime = start_runtime()?;
+    let mut feed = ChatFeed::follow(&runtime)?;
+    let id = chat(36);
+    runtime.open_chat(id.clone(), acp_script_start(ACP_CANCEL_MANY_AGENT)?);
+    assert_eq!(runtime.send_now(send(&id, "go"))?, Reply::Accepted);
+    feed.until_chat(&id, |mirror| mirror.state.working)?;
+    let EventKind::ChatAsk(first) = feed.until(|event| matches!(event, EventKind::ChatAsk(_)))?
+    else {
+        unreachable!("the awaited event is an ask");
+    };
+    let EventKind::ChatAsk(second) = feed.until(|event| matches!(event, EventKind::ChatAsk(_)))?
+    else {
+        unreachable!("the awaited event is an ask");
+    };
+    assert!(matches!(first.kind, AskKind::Questions(_)));
+    assert!(matches!(second.kind, AskKind::AcpPermission { .. }));
+    feed.until(|event| {
+        matches!(
+            event,
+            EventKind::ChatAskSettled { ask: settled, .. } if *settled == second.ask
+        )
+    })?;
+    feed.until_chat(&id, |mirror| mirror.asks.len() == 1)?;
+    let snapshot = futures::executor::block_on(runtime.snapshot(Scope::Runtime))?;
+    let kinds: Vec<AttentionKind> = snapshot
+        .attention
+        .waiting
+        .iter()
+        .map(|entry| entry.kind)
+        .collect();
+    assert_eq!(kinds, [AttentionKind::Ask]);
+    Ok(())
+}
+
+#[test]
+fn an_answered_acp_elicitation_records_the_verdict_the_worker_sent() -> TestResult {
+    let runtime = start_runtime()?;
+    let mut feed = ChatFeed::follow(&runtime)?;
+    let id = chat(37);
+    runtime.open_chat(id.clone(), acp_ask_start()?);
+    assert_eq!(runtime.send_now(send(&id, "hello"))?, Reply::Accepted);
+    let EventKind::ChatAsk(ask) = feed.until(|event| matches!(event, EventKind::ChatAsk(_)))?
+    else {
+        unreachable!("the awaited event is an ask");
+    };
+    let AskKind::Questions(questions) = &ask.kind else {
+        unreachable!("expected questions, got {:?}", ask.kind);
+    };
+    let answer = AskAnswer::Answers(vec![krad_domain::PickedAnswer {
+        question: questions[0].text.clone(),
+        labels: vec!["Ada".to_owned()],
+    }]);
+    assert_eq!(
+        runtime.send_now(Command::Chat(ChatCommand::AnswerAsk {
+            chat: id.clone(),
+            ask: ask.ask,
+            answer,
+        }))?,
+        Reply::Accepted
+    );
+    feed.until_chat(&id, |mirror| {
+        mirror.asks.is_empty()
+            && mirror.messages.iter().any(|message| {
+                message.parts.iter().any(|part| {
+                    matches!(
+                        part,
+                        AnswerPart::Ask(outcome) if outcome.verdict == AskVerdict::Answered
+                    )
+                })
+            })
     })?;
     Ok(())
 }

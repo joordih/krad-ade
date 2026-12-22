@@ -1,8 +1,8 @@
 use futures::FutureExt as _;
 use krad_domain::{InstallId, PairingPermission, PairingPermissions};
 use krad_protocol::{
-    read_frame, write_frame, BusCommand, Command, ErrorCode, Frame, Hello, Message, Reply,
-    RequestId, Scope, Seq, TerminalCommand, Welcome,
+    read_frame, write_frame, BusCommand, Command, ErrorCode, Frame, Hello, Message,
+    ProtocolRevision, Reply, RequestId, Scope, Seq, TerminalCommand, Welcome,
 };
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::sync::Arc;
@@ -54,6 +54,13 @@ impl Peer {
     }
 }
 
+struct Greeted {
+    peer: Peer,
+    revision: ProtocolRevision,
+    welcome: Welcome,
+    _unpaired_slot: Option<UnpairedSlot>,
+}
+
 fn refused_message(code: ErrorCode, message: &str) -> Message {
     Message::Refused {
         code,
@@ -96,7 +103,13 @@ pub(crate) fn serve_connection_with_timeouts(
     let mut input = BufReader::new(reading);
     let mut initial = BufWriter::new(writing);
     let key = server.next_key();
-    let Some((peer, welcome, _unpaired_slot)) = greet(server, key, &mut input, &mut initial) else {
+    let Some(Greeted {
+        peer,
+        revision,
+        welcome,
+        _unpaired_slot,
+    }) = greet(server, key, &mut input, &mut initial)
+    else {
         return;
     };
     drop(initial);
@@ -108,7 +121,7 @@ pub(crate) fn serve_connection_with_timeouts(
         tracing::debug!(%error, "a runtime connection could not update its read timeout");
         return;
     }
-    let Some(outbox) = Outbox::start(stream) else {
+    let Some(outbox) = Outbox::start(stream, revision) else {
         return;
     };
     let Some(answers) = Answers::start(outbox.clone()) else {
@@ -147,7 +160,7 @@ fn greet(
     key: ConnectionKey,
     input: &mut impl Read,
     output: &mut impl Write,
-) -> Option<(Peer, Welcome, Option<UnpairedSlot>)> {
+) -> Option<Greeted> {
     let Ok(Some(Frame::Message(message))) = read_frame(input) else {
         let _ = write_initial(
             output,
@@ -182,7 +195,12 @@ fn greet(
             if !write_initial(output, Message::Welcome(welcome.clone())) {
                 return None;
             }
-            Some((peer, welcome, slot))
+            Some(Greeted {
+                peer,
+                revision: hello.revision,
+                welcome,
+                _unpaired_slot: slot,
+            })
         }
         Err(Reply::Refused { code, message }) => {
             let _ = write_initial(output, Message::Refused { code, message });

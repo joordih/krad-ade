@@ -38,7 +38,7 @@ import {
   type Chats,
   type ChatView,
 } from "./chats";
-import { seedOf, withSeed, type AcpSeeds } from "./acp";
+import { seedOf, withoutSeed, withSeed, type AcpSeeds } from "./acp";
 import { cloudAnswered, cloudOffered, cloudOpened, EMPTY_CLOUD, type CloudState } from "./cloud";
 import { withRunnerBus, withRunnerLogins, withRunnerShown, withoutRunnerShown } from "./cloudRunners";
 import { sessionChangesKey } from "./changes";
@@ -290,6 +290,9 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
     case "acp_offers":
       if (kind.listing.listing !== "offered") return view;
       return { ...view, acpSeeds: withSeed(view.acpSeeds, kind.host, kind.agent, seedOf(kind.listing.offered)) };
+    case "acp_auth":
+      if (kind.auth.listing !== "read" || kind.auth.status?.state !== "unauthenticated") return view;
+      return { ...view, acpSeeds: withoutSeed(view.acpSeeds, kind.host, kind.agent) };
     case "gateway_changed":
       return withSnapshot(view, (snapshot) => ({ ...snapshot, gateway: kind.state }));
     case "opencode_server":

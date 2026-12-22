@@ -270,3 +270,74 @@ fn docked_panel_wires_rich_actions_quiet_hours_and_earlier_today() {
         Some(AttentionAction::Close)
     );
 }
+
+fn acp_dock_data() -> (Vec<AttentionNotice>, Vec<ChatAsk>) {
+    let (mut notices, _, mut asks) = sample_dock_data();
+    notices.truncate(1);
+    asks.truncate(1);
+    let option = |id: &str, name: &str, kind| krad_domain::AcpPermissionOption {
+        id: krad_domain::AcpPermissionOptionId(id.into()),
+        name: name.into(),
+        kind,
+    };
+    asks[0].kind = AskKind::AcpPermission {
+        tool: krad_domain::ToolCall {
+            id: None,
+            name: "Shell".into(),
+            kind: ToolKind::Shell,
+            summary: "cargo test".into(),
+            edits: Vec::new(),
+        },
+        options: vec![
+            option(
+                "never",
+                "Always reject",
+                krad_domain::AcpPermissionKind::RejectAlways,
+            ),
+            option(
+                "once",
+                "Allow once",
+                krad_domain::AcpPermissionKind::AllowOnce,
+            ),
+        ],
+    };
+    (notices, asks)
+}
+
+#[test]
+fn the_card_of_an_acp_permission_offers_the_options_of_its_agent() {
+    let mut rt = Runtime::new(
+        State::default(),
+        |s, cx| {
+            let (width, _) = cx.window_size();
+            let (notices, asks) = acp_dock_data();
+            row().w_full().h_full().child(docked_view(
+                &s.home.inbox,
+                &notices,
+                &[],
+                &asks,
+                None,
+                QuietHours {
+                    enabled: true,
+                    blocked: None,
+                },
+                width,
+            ))
+        },
+        (440., 900.),
+        test_env(),
+    );
+    rt.set_strict_keys(true);
+    rt.frame(0.);
+    assert!(rt.find("notice-local-1-Permission-11-option-2").is_none());
+    press(&mut rt, "notice-local-1-Permission-11-option-1");
+    let (_, asks) = acp_dock_data();
+    assert_eq!(
+        rt.state.home.inbox.take_action(),
+        Some(AttentionAction::Answer(ChatCommand::AnswerAsk {
+            chat: asks[0].chat.clone(),
+            ask: asks[0].ask,
+            answer: AskAnswer::Chosen(krad_domain::AcpPermissionOptionId("never".into())),
+        }))
+    );
+}

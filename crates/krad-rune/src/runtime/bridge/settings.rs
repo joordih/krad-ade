@@ -8,6 +8,7 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 pub(super) struct Settings {
     watch: Option<adapter::Watch>,
     integration: Option<Receiver<Option<adapter::Update>>>,
+    auth: Option<adapter::AuthAsk>,
 }
 
 impl Settings {
@@ -21,8 +22,16 @@ impl Settings {
         match action {
             Action::Subscribe => {
                 self.watch = Some(adapter::watch(client));
+                self.auth = None;
                 None
             }
+            Action::AcpAuthStatus { agent } => match adapter::AuthAsk::send(client, agent) {
+                Ok(ask) => {
+                    self.auth = Some(ask);
+                    None
+                }
+                Err(refused) => Some(adapter::Update::AcpAuthAnswered(agent, Some(refused))),
+            },
             Action::IntegrationStatus | Action::InstallIntegration => {
                 if self.integration.is_some() {
                     return Some(adapter::Update::Refused(
@@ -53,6 +62,10 @@ impl Settings {
             Some(watch) => watch.poll()?,
             None => Vec::new(),
         };
+        if let Some(answered) = self.auth.as_mut().and_then(adapter::AuthAsk::poll) {
+            self.auth = None;
+            updates.push(answered);
+        }
         if let Some(input) = &self.integration {
             match input.try_recv() {
                 Ok(update) => {

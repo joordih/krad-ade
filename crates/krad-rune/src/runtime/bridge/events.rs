@@ -1,4 +1,4 @@
-use super::{composer, notices, Bridge, Request, Update};
+use super::{composer, notices, Bridge, Phase, Request, Update};
 use crate::features::chat as chat_view;
 use krad_protocol::{AgentRef, ChatCommand};
 use rune::El;
@@ -130,7 +130,7 @@ impl Bridge {
         key: Option<AgentRef>,
         ready: bool,
     ) -> bool {
-        if ready && self.link.is_none() && self.offline.is_none() {
+        if ready && self.phase == Phase::Running && self.link.is_none() && self.offline.is_none() {
             if let Some(wake) = self.wake.clone() {
                 self.start(wake);
             }
@@ -228,6 +228,7 @@ impl Bridge {
             ComposerAction::SetPermissionMode(mode) => {
                 ChatCommand::SetPermissionMode { chat, mode }
             }
+            ComposerAction::SetAgentMode(mode) => ChatCommand::SetAcpMode { chat, mode },
             ComposerAction::AttachmentError(reason) => {
                 self.errors.insert(key, reason);
                 return;
@@ -284,6 +285,7 @@ impl Bridge {
             .or(chat.state.problem.as_ref())
             .map(String::as_str);
         let images = self.shown_images(key, &model.pictures());
+        let acp = chat.state.acp.as_ref();
         (
             "Live",
             Some(chat_view::live_view(
@@ -299,7 +301,11 @@ impl Bridge {
                     model_id: chat.state.chosen_model.as_ref(),
                     model_label: chat.state.model.as_deref().unwrap_or_default(),
                     effort: chat.state.effort,
-                    permission_mode: chat.state.permission_mode,
+                    permission_mode: chat
+                        .state
+                        .permission_mode
+                        .filter(|_| acp.is_none_or(|acp| !acp.reported)),
+                    agent_modes: acp.and_then(|acp| acp.modes.as_ref()),
                     models: &self.composer.models,
                     listing_hint: self.chat_model_listing(key).hint(),
                     workers: &self.composer.workers,

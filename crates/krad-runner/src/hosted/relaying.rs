@@ -253,7 +253,8 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let runtime = Runtime::start(RuntimeSetup::default())?;
         let (ours, mut theirs) = UnixStream::pair()?;
-        let outbox = Outbox::start(ours).ok_or("outbox did not start")?;
+        let outbox = Outbox::start(ours, krad_protocol::ProtocolRevision::CURRENT)
+            .ok_or("outbox did not start")?;
         let mut relays = Relays::default();
         let none = PairingPermissions::default();
         relays.take(

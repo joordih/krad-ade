@@ -158,3 +158,60 @@ fn a_forked_chat_branches_the_whole_session_and_loads_the_copy() {
         |event| matches!(event, LiveEvent::Chat(ChatEvent::Session(id)) if id.as_str() == BRANCH)
     ));
 }
+#[test]
+fn a_fork_forgets_the_terminals_watched_for_the_old_session() {
+    use std::time::{Duration, Instant};
+
+    let scratch = std::env::temp_dir().join(format!(
+        "krad-acp-fork-watch-{}-{}",
+        std::process::id(),
+        krad_domain::new_uuid()
+    ));
+    std::fs::create_dir_all(&scratch)
+        .unwrap_or_else(|error| unreachable!("no scratch folder: {error}"));
+    let mut started = start(&fresh());
+    started.agent.initialized(&capabilities(), &json!([]));
+    let new = started.agent.expect("session/new");
+    started.agent.reply(&new, &json!({"sessionId": SESSION}));
+    started.until(is_ready);
+    let prompt = prompted(&mut started, "one");
+    started.agent.ask(
+        "create-watch",
+        "terminal/create",
+        &json!({"sessionId": SESSION, "command": "sh", "args": ["-c", "sleep 0.8; printf stale"], "cwd": scratch}),
+    );
+    let created = started.agent.next();
+    let terminal = created["result"]["terminalId"].clone();
+    started.agent.update(&json!({
+        "sessionUpdate": "tool_call", "toolCallId": "t1",
+        "title": "slow", "kind": "execute", "status": "in_progress",
+        "content": [{"type": "terminal", "terminalId": terminal}]
+    }));
+    started.agent.update(&message("step-5", "ok"));
+    started
+        .agent
+        .reply(&prompt, &json!({"stopReason": "end_turn"}));
+    started.until(is_done);
+    rewind(&started, after("step-5"), RewindScope::Conversation);
+    let fork = started.agent.expect("session/fork");
+    started.agent.reply(&fork, &json!({"sessionId": BRANCH}));
+    assert_eq!(outcome(&started), Ok(Rewound::InPlace));
+    let deadline = Instant::now() + Duration::from_millis(1200);
+    let mut stale = false;
+    while Instant::now() < deadline {
+        match started.events.recv_timeout(Duration::from_millis(50)) {
+            Ok(LiveEvent::Chat(ChatEvent::ToolOutput { output, .. }))
+                if output.text.contains("stale") =>
+            {
+                stale = true;
+                break;
+            }
+            Ok(_) | Err(_) => {}
+        }
+    }
+    assert!(
+        !stale,
+        "the old session's terminal output was published after the fork"
+    );
+    std::fs::remove_dir_all(&scratch).unwrap_or_default();
+}

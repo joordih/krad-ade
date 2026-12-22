@@ -1,17 +1,19 @@
+use agent_client_protocol_schema::v1::{
+    CreateElicitationResponse, CreateTerminalRequest, CreateTerminalResponse, KillTerminalRequest,
+    KillTerminalResponse, ReadTextFileRequest, ReadTextFileResponse, ReleaseTerminalRequest,
+    ReleaseTerminalResponse, RequestPermissionRequest, RequestPermissionResponse,
+    TerminalOutputRequest, TerminalOutputResponse, WaitForTerminalExitRequest,
+    WaitForTerminalExitResponse, WriteTextFileRequest, WriteTextFileResponse,
+};
 use serde::Serialize;
 use std::marker::PhantomData;
 use std::sync::mpsc::SyncSender;
 use tracing::debug;
 
-use crate::acp::files::{ReadTextFileRequest, ReadTextFileResponse, WriteTextFileRequest};
-use crate::acp::permission::{RequestPermissionRequest, RequestPermissionResponse};
-use crate::acp::rpc::{
-    EmptyResponse, ErrorCode, OutgoingError, OutgoingResult, RequestId, RpcError,
-};
-use crate::acp::terminals::{
-    CreateTerminalRequest, CreateTerminalResponse, TerminalExitStatus, TerminalOutputResponse,
-    TerminalRequest,
-};
+use super::Outgoing;
+use crate::acp::elicitation::CreateElicitationRequest;
+use crate::acp::rpc::{ErrorCode, OutgoingError, OutgoingResult, RequestId, RpcError};
+use crate::acp::secrets::Redacted;
 use crate::control::json_line;
 
 const UNANSWERED_TEXT: &str = "the client dropped the request without answering";
@@ -19,26 +21,36 @@ const UNANSWERED_TEXT: &str = "the client dropped the request without answering"
 #[derive(Debug)]
 pub enum AgentRequest {
     RequestPermission(
-        RequestPermissionRequest,
+        Box<RequestPermissionRequest>,
         Responder<RequestPermissionResponse>,
     ),
     ReadTextFile(ReadTextFileRequest, Responder<ReadTextFileResponse>),
-    WriteTextFile(WriteTextFileRequest, Responder<EmptyResponse>),
-    CreateTerminal(CreateTerminalRequest, Responder<CreateTerminalResponse>),
-    TerminalOutput(TerminalRequest, Responder<TerminalOutputResponse>),
-    WaitForTerminalExit(TerminalRequest, Responder<TerminalExitStatus>),
-    KillTerminal(TerminalRequest, Responder<EmptyResponse>),
-    ReleaseTerminal(TerminalRequest, Responder<EmptyResponse>),
+    WriteTextFile(WriteTextFileRequest, Responder<WriteTextFileResponse>),
+    CreateTerminal(
+        Redacted<CreateTerminalRequest>,
+        Responder<CreateTerminalResponse>,
+    ),
+    TerminalOutput(TerminalOutputRequest, Responder<TerminalOutputResponse>),
+    WaitForTerminalExit(
+        WaitForTerminalExitRequest,
+        Responder<WaitForTerminalExitResponse>,
+    ),
+    KillTerminal(KillTerminalRequest, Responder<KillTerminalResponse>),
+    ReleaseTerminal(ReleaseTerminalRequest, Responder<ReleaseTerminalResponse>),
+    Elicitation(
+        CreateElicitationRequest,
+        Responder<CreateElicitationResponse>,
+    ),
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct ReplyTo {
     id: RequestId,
-    outbox: SyncSender<String>,
+    outbox: SyncSender<Outgoing>,
 }
 
 impl ReplyTo {
-    pub(super) const fn new(id: RequestId, outbox: SyncSender<String>) -> Self {
+    pub(super) const fn new(id: RequestId, outbox: SyncSender<Outgoing>) -> Self {
         Self { id, outbox }
     }
 
@@ -58,7 +70,7 @@ impl ReplyTo {
     }
 
     fn send(&self, line: String) {
-        if self.outbox.send(line).is_err() {
+        if self.outbox.send(Outgoing::Line(line)).is_err() {
             debug!(id = ?self.id, "the ACP agent is gone before an answer");
         }
     }
@@ -80,6 +92,11 @@ impl<R: Serialize> Responder<R> {
 }
 
 impl<R> Responder<R> {
+    #[must_use]
+    pub fn request_id(&self) -> Option<&RequestId> {
+        self.reply_to.as_ref().map(|reply_to| &reply_to.id)
+    }
+
     pub fn fail(mut self, error: &RpcError) {
         if let Some(reply_to) = self.reply_to.take() {
             reply_to.send_error(error);

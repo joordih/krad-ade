@@ -7,6 +7,8 @@ use crate::permission_mode::PermissionMode;
 use super::{AnswerPart, ChatMessage, ShownOutput, Speaker};
 
 const BLOCK_SEPARATOR: &str = "\n\n";
+const ACP_ROW_PREFIX: &str = "krad-acp-";
+const ACP_AGENT_PREFIX: &str = "krad-acp-agent-";
 
 fn append_text(answer: &mut String, piece: &str, whole_blocks: bool) {
     if whole_blocks && !answer.is_empty() {
@@ -73,6 +75,18 @@ pub fn fold_entry(messages: &mut Vec<ChatMessage>, entry: &ChatEntry) -> Option<
         ChatEntry::Event(ChatEvent::ToolOutput { tool, output }) => {
             place_output(messages, tool, output)
         }
+        ChatEntry::Event(ChatEvent::ToolUpdated(call)) => {
+            if let Some(id) = &call.id {
+                if let Some((index, shown)) = find_tool(messages, id) {
+                    shown.clone_from(call);
+                    return Some(index);
+                }
+                if is_acp_row(id) {
+                    return place_acp_row(messages, call);
+                }
+            }
+            fold_into_answer(messages, &ChatEvent::ToolUpdated(call.clone()))
+        }
         ChatEntry::Event(ChatEvent::Prompted(point)) => {
             let asked = last_user(messages)?;
             messages[asked].rewind = Some(point.clone());
@@ -81,7 +95,9 @@ pub fn fold_entry(messages: &mut Vec<ChatMessage>, entry: &ChatEntry) -> Option<
         ChatEntry::Event(ChatEvent::TurnStarted) => Some(reopen_answer(messages)),
         ChatEntry::Asked(outcome) => {
             let last = messages.len().checked_sub(1)?;
-            let answer = messages.last_mut().filter(|answer| answer.running)?;
+            let answer = messages
+                .last_mut()
+                .filter(|answer| answer.speaker == Speaker::Assistant)?;
             answer.parts.push(AnswerPart::Ask(outcome.clone()));
             Some(last)
         }
@@ -91,7 +107,11 @@ pub fn fold_entry(messages: &mut Vec<ChatMessage>, entry: &ChatEntry) -> Option<
 
 fn fold_into_answer(messages: &mut [ChatMessage], event: &ChatEvent) -> Option<usize> {
     let answered = messages.len().checked_sub(1)?;
-    let answer = messages.last_mut().filter(|answer| answer.running)?;
+    let answer = messages.last_mut()?;
+    if answer.speaker != Speaker::Assistant {
+        return None;
+    }
+    let running = answer.running;
     match event {
         ChatEvent::Session(_)
         | ChatEvent::Model(_)
@@ -110,9 +130,22 @@ fn fold_into_answer(messages: &mut [ChatMessage], event: &ChatEvent) -> Option<u
             answer.parts.push(AnswerPart::Thinking(thought.clone()));
         }
         ChatEvent::Tool(call) => answer.parts.push(AnswerPart::Tool(call.clone())),
-        ChatEvent::ToolUpdated(call) => update_tool(&mut answer.parts, call),
-        ChatEvent::Done => answer.running = false,
+        ChatEvent::ToolUpdated(call) => {
+            if !running {
+                return None;
+            }
+            update_tool(&mut answer.parts, call);
+        }
+        ChatEvent::Done => {
+            if !running {
+                return None;
+            }
+            answer.running = false;
+        }
         ChatEvent::Error(text) => {
+            if !running {
+                return None;
+            }
             answer.running = false;
             answer.error = Some(text.clone());
         }
@@ -163,6 +196,37 @@ fn place_output(
     messages[index]
         .tool_outputs
         .insert(tool.clone(), ShownOutput::from(output));
+    Some(index)
+}
+
+fn find_tool<'a>(
+    messages: &'a mut [ChatMessage],
+    id: &ToolUseId,
+) -> Option<(usize, &'a mut ToolCall)> {
+    for (index, message) in messages.iter_mut().enumerate().rev() {
+        let call = message.parts.iter_mut().find_map(|part| match part {
+            AnswerPart::Tool(call) if call.id.as_ref() == Some(id) => Some(call),
+            _ => None,
+        });
+        if let Some(call) = call {
+            return Some((index, call));
+        }
+    }
+    None
+}
+
+fn is_acp_row(id: &ToolUseId) -> bool {
+    let raw = id.as_str();
+    raw.starts_with(ACP_ROW_PREFIX) && !raw.starts_with(ACP_AGENT_PREFIX)
+}
+
+fn place_acp_row(messages: &mut [ChatMessage], call: &ToolCall) -> Option<usize> {
+    let index = messages.len().checked_sub(1)?;
+    let answer = messages.last_mut()?;
+    if answer.speaker != Speaker::Assistant {
+        return None;
+    }
+    answer.parts.push(AnswerPart::Tool(call.clone()));
     Some(index)
 }
 

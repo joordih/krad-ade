@@ -76,6 +76,21 @@ impl AgentProcess {
             .to_owned()
     }
 
+    pub(super) fn is_alive(&self) -> bool {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        if slot.stopped {
+            return false;
+        }
+        let Some(child) = slot.child.as_mut() else {
+            return true;
+        };
+        let exited = child.try_wait().is_ok_and(|status| status.is_some());
+        if exited {
+            slot.child = None;
+        }
+        !exited
+    }
+
     pub(super) fn stop(&self) {
         let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
         slot.stopped = true;

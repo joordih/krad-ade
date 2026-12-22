@@ -113,6 +113,8 @@ fn run_subagent(
             .unwrap_or_default(),
         LiveEvent::Chat(ChatEvent::Error(error)) => failures.send(error).unwrap_or_default(),
         LiveEvent::Chat(_)
+        | LiveEvent::Withdrawn(_)
+        | LiveEvent::Answered { .. }
         | LiveEvent::Ready(_)
         | LiveEvent::Usage(_)
         | LiveEvent::Limit(_)
@@ -120,6 +122,8 @@ fn run_subagent(
         | LiveEvent::Titled(_)
         | LiveEvent::Rewound(_)
         | LiveEvent::Refused(_)
+        | LiveEvent::UserMessage(_)
+        | LiveEvent::ReplayEnded
         | LiveEvent::Acp(_) => {}
     };
     let mut worker = Worker::subagent(start, sink, own, allowed);

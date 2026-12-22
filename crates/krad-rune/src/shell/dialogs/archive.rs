@@ -1,3 +1,4 @@
+mod agent_sessions;
 mod management;
 use super::super::{Load, Menu, Model};
 use crate::{
@@ -5,7 +6,7 @@ use crate::{
     runtime::mutations::archive::{unsupported, Selection, Target},
     runtime::profile::{Group, Profile},
 };
-use krad_domain::{Archive, GroupId};
+use krad_domain::{AcpAgentId, AcpSessionList, Archive, GroupId};
 pub(in crate::shell) use management::CANCEL;
 use rune::{TextEdit, Tx};
 use std::{cell::OnceCell, cmp::Reverse, rc::Rc, sync::Arc};
@@ -13,6 +14,13 @@ use std::{cell::OnceCell, cmp::Reverse, rc::Rc, sync::Arc};
 pub(in crate::shell) const OPEN: &str = "Open project archive";
 pub(in crate::shell) const FIND: &str = "Search archive";
 const CHANGED: &str = "The archive changed. Refresh the workspace and try again.";
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::shell) enum View {
+    #[default]
+    Archive,
+    AgentSessions,
+}
 
 #[derive(Clone, Copy)]
 pub(in crate::shell) enum Row {
@@ -53,11 +61,19 @@ pub(in crate::shell) struct Sheet {
     pub(in crate::shell) confirmation: Option<management::Confirmation>,
     change: Load<Box<krad_domain::EnvironmentData>>,
     origin: Option<String>,
+    pub(in crate::shell) view: View,
+    pub(in crate::shell) agent: Option<AcpAgentId>,
+    pub(in crate::shell) sessions: Load<AcpSessionList>,
+    pub(in crate::shell) opening: Load<Created>,
+    pub(in crate::shell) deleting: Load<()>,
 }
 
 impl Sheet {
     pub(in crate::shell) fn pending(&self) -> bool {
-        matches!(self.request, Load::Pending(_)) || matches!(self.change, Load::Pending(_))
+        matches!(self.request, Load::Pending(_))
+            || matches!(self.change, Load::Pending(_))
+            || matches!(self.opening, Load::Pending(_))
+            || matches!(self.deleting, Load::Pending(_))
     }
     pub(in crate::shell) fn edit(&mut self) -> &mut TextEdit {
         self.rows.take();
@@ -65,12 +81,23 @@ impl Sheet {
     }
     pub(in crate::shell) fn error(&self) -> Option<&str> {
         if let Load::Failed(reason) = &self.change {
-            Some(reason)
-        } else if let Load::Failed(reason) = &self.request {
-            Some(reason)
-        } else {
-            None
+            return Some(reason);
         }
+        if let Load::Failed(reason) = &self.request {
+            return Some(reason);
+        }
+        if let Load::Failed(reason) = &self.opening {
+            return Some(reason);
+        }
+        if let Load::Failed(reason) = &self.deleting {
+            return Some(reason);
+        }
+        if self.view == View::AgentSessions {
+            if let Load::Failed(reason) = &self.sessions {
+                return Some(reason);
+            }
+        }
+        None
     }
 
     fn results(&self, source: &Archive, group: GroupId) -> Rc<[Row]> {
@@ -196,6 +223,13 @@ impl Model {
         if !self.archive.pending() {
             self.archive.request = Load::Idle;
         }
+        self.archive.sessions = Load::Idle;
+        if !matches!(self.archive.opening, Load::Pending(_)) {
+            self.archive.opening = Load::Idle;
+        }
+        if !matches!(self.archive.deleting, Load::Pending(_)) {
+            self.archive.deleting = Load::Idle;
+        }
         if let Some(key) = self.archive.origin.take() {
             tx.focus(key, false);
         }
@@ -252,26 +286,46 @@ impl Model {
     }
 
     pub(in crate::shell) fn poll_archive(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = false;
         if self.archive.change.poll(tx) {
             self.finish_change(tx);
-            return true;
+            changed = true;
         }
-        if !self.archive.request.poll(tx) {
-            return false;
+        if self.archive.request.poll(tx) {
+            changed = true;
+            if matches!(self.archive.request, Load::Ready(_)) {
+                self.finish_reopen(tx);
+            }
         }
-        if !matches!(self.archive.request, Load::Ready(_)) {
-            return true;
+        if self.archive.sessions.poll(tx) {
+            changed = true;
         }
+        if self.archive.deleting.poll(tx) {
+            changed = true;
+            if matches!(self.archive.deleting, Load::Ready(())) {
+                self.finish_agent_delete(tx);
+            }
+        }
+        if self.archive.opening.poll(tx) {
+            changed = true;
+            if matches!(self.archive.opening, Load::Ready(_)) {
+                self.finish_agent_open(tx);
+            }
+        }
+        changed
+    }
+
+    fn finish_reopen(&mut self, tx: &mut Tx) {
         let Load::Ready(opened) = std::mem::take(&mut self.archive.request) else {
-            return true;
+            return;
         };
         let active = self.menu == Menu::Archive && self.archive_group().is_some();
         let Load::Ready(profile) = &mut self.profile else {
-            return true;
+            return;
         };
         let Some((group, index, pane)) = install(profile, opened) else {
             self.archive.request = Load::Failed(CHANGED.to_owned());
-            return true;
+            return;
         };
         self.archive = Sheet::default();
         if active {
@@ -283,7 +337,6 @@ impl Model {
                 self.focus_open_tab(tx);
             }
         }
-        true
     }
 }
 

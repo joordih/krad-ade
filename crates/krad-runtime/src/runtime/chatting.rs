@@ -1,6 +1,6 @@
 use krad_domain::{
-    AgentPreset, AttentionKind, AttentionTarget, EnvironmentName, Host, ModelOffer, NodeEdit,
-    NodeField, Sight, TerminalNode,
+    AcpModeId, AgentPreset, AttentionKind, AttentionTarget, EnvironmentName, Host, ModelOffer,
+    NodeEdit, NodeField, Sight, TerminalNode,
 };
 use krad_protocol::{
     AgentRef, Answer, AttentionCommand, ChatCommand, ErrorCode, EventKind, ModelsCommand, Reply,
@@ -17,6 +17,7 @@ use crate::chats::{MentionQuery, UNKNOWN_CHAT};
 use crate::environments::{UsageRecord, UNKNOWN_ENVIRONMENT};
 use crate::input::Input;
 use crate::opencode::{OpencodeListed, OpencodeStarted};
+use krad_protocol::{AcpAuthListing, AcpAuthShown};
 
 impl Runtime {
     pub(super) fn with_chat_work<T>(
@@ -86,6 +87,9 @@ impl Runtime {
     pub(super) fn execute_chat(&mut self, command: ChatCommand, sink: AnswerSink) -> Option<Reply> {
         match command {
             ChatCommand::Open { chat, start } => {
+                if let Some(reply) = self.open_refusal(&chat, &start) {
+                    return Some(reply);
+                }
                 self.open_chat(&chat, ChatStart::from(*start));
                 Some(Reply::Accepted)
             }
@@ -114,6 +118,21 @@ impl Runtime {
             ChatCommand::History { environment, ask } => {
                 Some(self.ask_history(&environment, ask, sink))
             }
+            ChatCommand::AcpSessions {
+                environment,
+                root,
+                agent,
+            } => Some(self.ask_acp_sessions(&environment, root, agent, sink)),
+            ChatCommand::DeleteAcpSession {
+                environment,
+                root,
+                agent,
+                session,
+            } => Some(self.delete_acp_session(&environment, root, agent, session, sink)),
+            ChatCommand::AcpAuthStatus { spot, agent } => {
+                Some(self.ask_acp_auth_status(&spot, agent, sink))
+            }
+            ChatCommand::AcpLogout { spot, agent } => Some(self.logout_acp(&spot, agent, sink)),
             ChatCommand::ForgetMentions => {
                 self.chats.mentions.forget();
                 Some(Reply::Accepted)
@@ -214,6 +233,30 @@ impl Runtime {
         });
     }
 
+    fn reconcile_asks(&mut self, chat: AgentRef) {
+        let target = AttentionTarget::new(chat.environment.clone(), chat.terminal);
+        if !matches!(
+            self.attention.kind_of(&target),
+            Some(AttentionKind::Ask | AttentionKind::Permission)
+        ) {
+            return;
+        }
+        if self
+            .bus
+            .as_ref()
+            .and_then(|bus| bus.front_ask(&chat))
+            .is_some()
+        {
+            return;
+        }
+        if let Some(kind) = self.chats.remaining_ask_kind(&chat) {
+            self.raise_attention(chat, kind);
+        } else {
+            let command = AttentionCommand::Dismiss { target };
+            self.attention.execute(&command, &mut self.outbox);
+        }
+    }
+
     pub(super) fn raise_attention(&mut self, agent: AgentRef, kind: AttentionKind) {
         let title = self.environments.node_title(&agent).unwrap_or_default();
         let command = AttentionCommand::Raise {
@@ -237,6 +280,70 @@ impl Runtime {
         let edit = NodeEdit::Set {
             terminal: chat.terminal,
             field: NodeField::Title(title),
+        };
+        self.environments
+            .edit(chat.environment, &edit.into(), None, &mut self.outbox);
+    }
+
+    fn title_acp_chat(&mut self, chat: AgentRef, request: u64, title: String) {
+        if !self.chats.accepts_title(&chat, request) {
+            return;
+        }
+        let edit = NodeEdit::Set {
+            terminal: chat.terminal,
+            field: NodeField::Title(title),
+        };
+        self.environments
+            .edit(chat.environment, &edit.into(), None, &mut self.outbox);
+    }
+
+    pub(super) fn keep_running_mode(&mut self, chat: AgentRef) {
+        if let Some(mode) = self.chats.acp_mode(&chat) {
+            self.keep_acp_mode(chat, mode);
+        }
+    }
+
+    fn keep_acp_mode(&mut self, chat: AgentRef, mode: AcpModeId) {
+        let Some(mut choice) = self
+            .environments
+            .data(&chat.environment)
+            .and_then(|data| data.nodes.iter().find(|node| node.id == chat.terminal))
+            .map(|node| node.choice.clone())
+        else {
+            return;
+        };
+        let chosen = choice.mode.is_some() || choice.agent_mode.is_some();
+        if !chosen || choice.agent_mode.as_ref() == Some(&mode) {
+            return;
+        }
+        choice.mode = mode.permission();
+        choice.agent_mode = Some(mode);
+        let edit = NodeEdit::Set {
+            terminal: chat.terminal,
+            field: NodeField::Choice(choice),
+        };
+        self.environments
+            .edit(chat.environment, &edit.into(), None, &mut self.outbox);
+    }
+
+    fn checkpoint_effect(
+        &mut self,
+        chat: AgentRef,
+        point: krad_domain::RewindPoint,
+        checkpoint: krad_domain::GitObjectId,
+    ) {
+        let Some(mut checkpoints) = self
+            .environments
+            .data(&chat.environment)
+            .and_then(|data| data.nodes.iter().find(|node| node.id == chat.terminal))
+            .map(|node| node.checkpoints.clone())
+        else {
+            return;
+        };
+        checkpoints.record(point, checkpoint);
+        let edit = NodeEdit::Set {
+            terminal: chat.terminal,
+            field: NodeField::Checkpoints(checkpoints),
         };
         self.environments
             .edit(chat.environment, &edit.into(), None, &mut self.outbox);
@@ -267,29 +374,49 @@ impl Runtime {
                 point,
                 checkpoint,
             } => {
-                let Some(mut checkpoints) = self
-                    .environments
-                    .data(&chat.environment)
-                    .and_then(|data| data.nodes.iter().find(|node| node.id == chat.terminal))
-                    .map(|node| node.checkpoints.clone())
-                else {
-                    return;
-                };
-                checkpoints.record(point, checkpoint);
-                let edit = NodeEdit::Set {
-                    terminal: chat.terminal,
-                    field: NodeField::Checkpoints(checkpoints),
-                };
-                self.environments
-                    .edit(chat.environment, &edit.into(), None, &mut self.outbox);
+                self.checkpoint_effect(chat, point, checkpoint);
                 return;
             }
             ChatEffect::Titled { chat, title } => {
                 self.title_chat(chat, title);
                 return;
             }
-            ChatEffect::Raise { chat, kind } => {
-                self.raise_attention(chat, kind);
+            ChatEffect::AcpModeRuns { chat, mode } => {
+                self.keep_acp_mode(chat, mode);
+                return;
+            }
+            ChatEffect::AcpTitled {
+                chat,
+                request,
+                title,
+            } => {
+                self.title_acp_chat(chat, request, title);
+                return;
+            }
+            ChatEffect::RaiseAsk { chat, ask, kind } => {
+                if self.chats.ask_waits(&chat, ask) {
+                    self.raise_attention(chat, kind);
+                }
+                return;
+            }
+            ChatEffect::ReconcileAsks { chat } => {
+                self.reconcile_asks(chat);
+                return;
+            }
+            ChatEffect::AcpAuth {
+                host,
+                agent,
+                status,
+                can_logout,
+            } => {
+                self.outbox.push(EventKind::AcpAuth(AcpAuthShown {
+                    host,
+                    agent,
+                    auth: AcpAuthListing::Read {
+                        status: Some(status),
+                        can_logout,
+                    },
+                }));
                 return;
             }
             ChatEffect::Usage {

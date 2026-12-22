@@ -14,11 +14,23 @@ const ACP_TRANSCRIPTS_DIR_NAME: &str = "acp-transcripts";
 const TRANSCRIPT_EXTENSION: &str = "jsonl";
 const WRITER_THREAD_NAME: &str = "krad-ade-acp-transcripts";
 const LINE_END: u8 = b'\n';
+const WRITER_GONE_TEXT: &str = "the transcript writer stopped";
 
 enum Job {
     Keep(PathBuf, Vec<u8>),
-    Cut { file: PathBuf, prompts: usize },
-    Copy { from: PathBuf, to: PathBuf },
+    Replace {
+        file: PathBuf,
+        lines: Vec<u8>,
+        done: Sender<io::Result<()>>,
+    },
+    Cut {
+        file: PathBuf,
+        prompts: usize,
+    },
+    Copy {
+        from: PathBuf,
+        to: PathBuf,
+    },
     Forget(PathBuf),
     Stop,
 }
@@ -39,15 +51,35 @@ pub fn acp_transcript_file(env: &EnvironmentName, chat: TerminalId) -> Option<Pa
 ///
 /// Returns the I/O error when the transcript exists and cannot be read.
 pub fn read_acp_transcript(file: &Path) -> io::Result<Vec<ChatEntry>> {
+    Ok(read_acp_transcript_if_present(file)?.unwrap_or_default())
+}
+
+/// # Errors
+///
+/// Returns the I/O error when the transcript exists and cannot be read.
+pub fn read_acp_transcript_if_present(file: &Path) -> io::Result<Option<Vec<ChatEntry>>> {
     let text = match fs::read_to_string(file) {
         Ok(text) => text,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    Ok(text
-        .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect())
+    Ok(Some(
+        text.lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect(),
+    ))
+}
+
+fn lines(entries: &[ChatEntry]) -> Vec<u8> {
+    let mut lines = Vec::new();
+    for entry in entries {
+        let Ok(mut line) = serde_json::to_vec(entry) else {
+            continue;
+        };
+        line.push(LINE_END);
+        lines.extend(line);
+    }
+    lines
 }
 
 fn append(file: &Path, lines: &[u8]) -> io::Result<()> {
@@ -102,6 +134,10 @@ fn run(inbox: &Receiver<Job>) {
         for job in std::iter::once(first).chain(inbox.try_iter()) {
             match job {
                 Job::Keep(file, line) => kept.entry(file).or_default().extend(line),
+                Job::Replace { file, lines, done } => {
+                    write_kept(std::mem::take(&mut kept));
+                    drop(done.send(write_atomically(&file, &lines)));
+                }
                 Job::Cut { file, prompts } => {
                     write_kept(std::mem::take(&mut kept));
                     drop(cut(&file, prompts));
@@ -176,11 +212,28 @@ pub struct AcpTranscript {
 
 impl AcpTranscript {
     pub fn keep(&self, entry: &ChatEntry) {
-        let Ok(mut line) = serde_json::to_vec(entry) else {
+        let line = lines(std::slice::from_ref(entry));
+        if line.is_empty() {
             return;
-        };
-        line.push(LINE_END);
+        }
         drop(self.queue.send(Job::Keep(self.file.clone(), line)));
+    }
+
+    /// # Errors
+    ///
+    /// Returns the I/O error when the transcript cannot be written or its writer stopped.
+    pub fn replace(&self, entries: &[ChatEntry]) -> io::Result<()> {
+        let (done, written) = channel();
+        self.queue
+            .send(Job::Replace {
+                file: self.file.clone(),
+                lines: lines(entries),
+                done,
+            })
+            .map_err(|_| io::Error::other(WRITER_GONE_TEXT))?;
+        written
+            .recv()
+            .map_err(|_| io::Error::other(WRITER_GONE_TEXT))?
     }
 
     pub fn cut(&self, prompts: usize) {
@@ -299,6 +352,31 @@ mod tests {
         let kept = serde_json::to_string(&user("Hi")).map_err(io::Error::other)?;
         append(&file, format!("{kept}\n{{\"User\":").as_bytes())?;
         assert_eq!(read_acp_transcript(&file)?, vec![user("Hi")]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_transcript_is_told_apart_from_an_empty_one_and_replaced() -> io::Result<()> {
+        let folder = scratch("present");
+        let file = folder.join("1.jsonl");
+        assert_eq!(read_acp_transcript_if_present(&file)?, None);
+        fs::create_dir_all(&folder)?;
+        fs::write(&file, "")?;
+        assert_eq!(read_acp_transcript_if_present(&file)?, Some(Vec::new()));
+        let Some(transcripts) = AcpTranscripts::spawn() else {
+            return Err(io::Error::other("the writer thread starts"));
+        };
+        let Some(transcript) = transcripts.transcript(file.clone()) else {
+            return Err(io::Error::other("a running writer hands out transcripts"));
+        };
+        transcript.keep(&user("dropped"));
+        transcript.replace(&[user("kept")])?;
+        transcript.keep(&user("after"));
+        drop(transcripts);
+        assert_eq!(read_acp_transcript(&file)?, [user("kept"), user("after")]);
+        let unreadable = folder.join("unreadable.jsonl");
+        fs::create_dir_all(&unreadable)?;
+        assert!(read_acp_transcript_if_present(&unreadable).is_err());
         Ok(())
     }
 }

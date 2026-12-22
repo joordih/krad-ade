@@ -40,6 +40,84 @@ impl Drop for TestProfile {
     }
 }
 
+fn enable_bridge_wake(s: &mut crate::State, wake: rune::Waker) {
+    s.home.bridge.enable(wake);
+}
+
+fn quit_app(state: crate::State) -> rune::Runtime<crate::State> {
+    let mut spec = rune::AppSpec::without_init("Krad test", crate::WINDOW, crate::app::view);
+    spec.setup = Some(enable_bridge_wake);
+    rune::App::new(spec)
+        .with_state(state)
+        .on_quit_cleanup(crate::app::QUIT_CLEANUP_TIMEOUT, crate::app::quit_cleanup)
+        .headless_runtime(
+            crate::WINDOW,
+            rune::Env {
+                system_dark: true,
+                scale: 1.,
+            },
+        )
+}
+
+#[test]
+fn giving_up_the_bridge_link_lets_the_runtime_stop() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = TestProfile::create()?;
+    let connection = connect_in(&dir.0)?.ok_or("busy")?;
+    let mut bridge = crate::runtime::bridge::Bridge::for_connection(connection)?;
+    let worker = bridge.give_up().ok_or("missing bridge worker")?;
+    worker.join().map_err(|_| "bridge worker panicked")?;
+    let reopened = dir.once_free(connect_in)?;
+    drop(reopened);
+    Ok(dir.wait_for_shutdown()?)
+}
+
+#[test]
+fn quit_cleanup_without_a_bridge_link_finishes_at_once() {
+    let mut rt = quit_app(crate::State::default());
+    rt.frame(0.0);
+    assert_eq!(rt.quit_cleanup_status(), rune::QuitCleanupStatus::Idle);
+    assert_eq!(
+        rt.request_quit(rune::QuitReason::User),
+        rune::QuitResponse::Quit
+    );
+    assert_eq!(rt.quit_cleanup_status(), rune::QuitCleanupStatus::Completed);
+    assert!(rt.window_closed());
+}
+
+#[test]
+fn quit_cleanup_waits_for_the_runtime_to_stop() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = TestProfile::create()?;
+    let connection = connect_in(&dir.0)?.ok_or("busy")?;
+    let mut state = crate::State::default();
+    state.home.bridge = crate::runtime::bridge::Bridge::for_connection(connection)?;
+    let mut rt = quit_app(state);
+    rt.frame(0.0);
+    assert_eq!(
+        rt.request_quit(rune::QuitReason::User),
+        rune::QuitResponse::Quit
+    );
+    assert_eq!(rt.quit_cleanup_status(), rune::QuitCleanupStatus::Waiting);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let home = &mut rt.state.home;
+        assert!(!home.bridge.poll(&mut home.chat, None, true));
+        assert!(!home.bridge.linked());
+        if rt.quit_cleanup_status() != rune::QuitCleanupStatus::Waiting {
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err("quit cleanup did not finish".into());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        rt.frame(0.0);
+    }
+    assert_eq!(rt.quit_cleanup_status(), rune::QuitCleanupStatus::Completed);
+    assert!(rt.window_closed());
+    let reopened = dir.once_free(connect_in)?;
+    drop(reopened);
+    Ok(dir.wait_for_shutdown()?)
+}
+
 #[test]
 fn lock_survives_the_window_until_the_last_client_shuts_down() -> io::Result<()> {
     let dir = TestProfile::create()?;

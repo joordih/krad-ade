@@ -1,6 +1,9 @@
 mod files;
 mod terminals;
 
+use agent_client_protocol_schema::v1::{
+    RequestPermissionRequest, RequestPermissionResponse, WaitForTerminalExitResponse,
+};
 use krad_host::HostLink;
 use serde::Serialize;
 use std::path::Path;
@@ -13,11 +16,11 @@ pub use terminals::HostTerminals;
 
 use super::connection::{AgentRequest, Responder};
 use super::paths::AgentPaths;
-use super::permission::{RequestPermissionRequest, RequestPermissionResponse};
 use super::rpc::{ErrorCode, RpcError};
 use files::HostFiles;
 
 const RELATIVE_PATH_TEXT: &str = "Paths must be absolute";
+const UNSUPPORTED_ELICITATION_TEXT: &str = "Elicitation is handled by the chat";
 
 pub type PermissionAsked = (
     RequestPermissionRequest,
@@ -69,7 +72,12 @@ impl ClientSide {
             AgentRequest::WaitForTerminalExit(asked, responder) => {
                 let terminals = self.terminals.clone();
                 thread::spawn(move || {
-                    answer(responder, terminals.wait_for_exit(&asked.terminal_id));
+                    answer(
+                        responder,
+                        terminals
+                            .wait_for_exit(&asked.terminal_id)
+                            .map(WaitForTerminalExitResponse::new),
+                    );
                 });
             }
             AgentRequest::KillTerminal(asked, responder) => {
@@ -80,7 +88,13 @@ impl ClientSide {
                 let terminals = self.terminals.clone();
                 thread::spawn(move || answer(responder, terminals.release(&asked.terminal_id)));
             }
-            AgentRequest::RequestPermission(asked, responder) => return Some((asked, responder)),
+            AgentRequest::RequestPermission(asked, responder) => return Some((*asked, responder)),
+            AgentRequest::Elicitation(_, responder) => {
+                responder.fail(&RpcError::new(
+                    ErrorCode::INVALID_PARAMS,
+                    UNSUPPORTED_ELICITATION_TEXT,
+                ));
+            }
         }
         None
     }

@@ -115,6 +115,7 @@ impl Runtime {
         }
         tracing::debug!(kraddie = %kraddie, "kraddie check-in had nothing to suggest");
         let target = AttentionTarget::new(chat.environment.clone(), chat.terminal);
+        self.chats.dismiss_attention(&target);
         drop(
             self.attention
                 .execute(&AttentionCommand::Dismiss { target }, &mut self.outbox),

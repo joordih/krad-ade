@@ -1,18 +1,24 @@
 mod adapter;
+mod auth;
 mod buffers;
 mod command_line;
 mod controls;
 mod id;
+mod link;
 mod offers;
 mod package;
+mod permission;
 mod secrets;
+mod sessions;
 mod settings;
 
 pub use adapter::{AdapterFound, AdapterStart, AdapterWork, ManagedAdapter};
+pub use auth::{AcpAccount, AcpAuthState, AcpAuthStatus};
 pub use buffers::OpenBuffers;
 pub use command_line::CommandLine;
-pub use controls::{AcpEffort, AcpOptionRole};
+pub use controls::{AcpEffort, AcpOptionRole, SWITCH_OFF, SWITCH_ON};
 pub use id::{AcpAgentId, AcpAgentIdError, MAX_ACP_AGENT_ID_LEN};
+pub use link::{AcpLinkUrl, AcpLinkUrlError};
 pub use offers::{
     AcpAuthMethod, AcpAuthMethodId, AcpConfigCategory, AcpConfigChoice, AcpConfigOption,
     AcpConfigOptionId, AcpConfigValue, AcpMode, AcpModeId, AcpModel, AcpModelId, AcpModels,
@@ -21,6 +27,7 @@ pub use offers::{
 };
 pub use package::{AcpPackage, AcpPackageState, NpmPackage};
 pub use secrets::{AcpAgentStart, AcpSecretKey, EnteredEnvValue, EnteredEnvVariable, SplitEnv};
+pub use sessions::{AcpSession, AcpSessionList};
 pub use settings::{AcpAgentRejected, AcpSettings};
 
 use crate::agent::AgentPreset;

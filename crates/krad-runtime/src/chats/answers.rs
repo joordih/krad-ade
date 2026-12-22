@@ -2,8 +2,8 @@ use krad_chat::{RewindRequest, SlashCommand};
 use krad_domain::{AskAnswer, ChatEntry, Effort, ModelId, PermissionMode, Prompt, RewindScope};
 use krad_protocol::{AgentRef, ChatAskId, ErrorCode, EventKind, Reply};
 
-use super::chat::{Batch, Rewinding};
-use super::{ChatWork, Chats, UNKNOWN_CHAT};
+use super::chat::{Batch, PendingAnswer, Rewinding};
+use super::{ChatEffect, ChatWork, Chats, UNKNOWN_CHAT};
 use crate::runtime::refused;
 
 const ALREADY_ANSWERED: &str = "this ask was already answered";
@@ -20,6 +20,7 @@ impl Chats {
             return refused(ErrorCode::NotFound, UNKNOWN_CHAT);
         };
         chat.outbox.push_back(prompt);
+        chat.allow_import_retry();
         Reply::Accepted
     }
 
@@ -57,12 +58,21 @@ impl Chats {
         Reply::Accepted
     }
 
-    pub(super) fn interrupt(&self, id: &AgentRef) -> Reply {
-        let Some(live) = self.open.get(id).and_then(|chat| chat.live()) else {
-            return refused(ErrorCode::NotFound, NOT_RUNNING);
+    pub(super) fn interrupt(
+        &mut self,
+        id: &AgentRef,
+        outbox: &mut Vec<EventKind>,
+    ) -> (Reply, bool) {
+        let Some(chat) = self.open.get_mut(id) else {
+            return (refused(ErrorCode::NotFound, UNKNOWN_CHAT), false);
+        };
+        let acp = chat.harness.acp_agent().is_some();
+        let Some(live) = chat.live() else {
+            return (refused(ErrorCode::NotFound, NOT_RUNNING), false);
         };
         live.interrupt();
-        Reply::Accepted
+        let changed = acp && chat.cancel_asks(outbox, false);
+        (Reply::Accepted, changed)
     }
 
     pub(super) fn set_model(&mut self, id: &AgentRef, model: ModelId) -> Reply {
@@ -81,6 +91,9 @@ impl Chats {
             return refused(ErrorCode::NotFound, UNKNOWN_CHAT);
         };
         chat.choices.effort = Some(effort);
+        if let Some(acp) = chat.acp.as_mut() {
+            acp.follow_effort(effort);
+        }
         if chat.live.is_some() {
             chat.commands.push(SlashCommand::Effort(effort));
         }
@@ -101,6 +114,9 @@ impl Chats {
         };
         if let Some(live) = chat.live() {
             live.set_permission_mode(mode);
+        }
+        if let Some(acp) = chat.acp.as_mut() {
+            acp.follow_permission(mode);
         }
         chat.choices.permission_mode = Some(mode);
         Reply::Accepted
@@ -158,15 +174,37 @@ impl Chats {
                 refused(ErrorCode::NotFound, UNKNOWN_ASK)
             };
         };
-        if let Some(live) = chat.live() {
+        let acp = chat.harness.acp_agent().is_some();
+        let sent = if let Some(live) = chat.live() {
             live.answer(&held, answer);
+            true
+        } else {
+            false
+        };
+        if !acp {
+            let outcome = held.kind.outcome(answer.verdict(&held.kind));
+            chat.fold(&ChatEntry::Asked(outcome), work.outbox);
+        } else if sent {
+            chat.pending_answers.insert(
+                ask,
+                PendingAnswer {
+                    generation: chat.generation,
+                    ask: held.clone(),
+                },
+            );
+        } else {
+            chat.fold(
+                &ChatEntry::Asked(held.kind.outcome(krad_domain::AskVerdict::Cancelled)),
+                work.outbox,
+            );
         }
-        let outcome = held.kind.outcome(answer.verdict(&held.kind));
-        chat.fold(&ChatEntry::Asked(outcome), work.outbox);
+        chat.dismissed_asks.remove(&ask);
         work.outbox.push(EventKind::ChatAskSettled {
             chat: id.clone(),
             ask,
         });
+        work.effects
+            .push(ChatEffect::ReconcileAsks { chat: id.clone() });
         Reply::Accepted
     }
 }

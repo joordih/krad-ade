@@ -60,6 +60,17 @@ pub fn kept_package(agent: AcpAgentId, link: &HostLink, root: Option<&Path>) -> 
     app_kept_acp_package(agent).filter(|_| here)
 }
 
+fn program_in(folder: Option<&Path>, program: &str, package: NpmPackage) -> Option<PathBuf> {
+    folder
+        .and_then(|folder| managed_adapter_program(folder, package))
+        .or_else(|| find_program(program))
+}
+
+pub(crate) fn installed_program(agent: &AcpAgent, package: NpmPackage) -> Option<PathBuf> {
+    let folder = acp_adapters_dir().map(|dir| dir.join(agent.id.as_str()));
+    program_in(folder.as_deref(), &agent.program, package)
+}
+
 fn found_adapter(job: &AdapterJob) -> AdapterFound {
     if let Some(program) = managed_adapter_program(&job.folder, job.package) {
         let update_due = managed_adapter_update_due(&job.folder);
@@ -225,5 +236,26 @@ mod tests {
         let custom: AcpAgentId = "fake".parse().map_err(|_| "no id")?;
         assert!(kept_package(custom, &HostLink::Local, None).is_none());
         Ok(())
+    }
+
+    #[test]
+    fn an_adapter_is_found_only_once_its_program_is_in_its_folder() -> std::io::Result<()> {
+        const PACKAGE: NpmPackage = NpmPackage {
+            name: "krad-missing-adapter",
+            bin: "krad-missing-adapter",
+        };
+        let folder = std::env::temp_dir().join(format!("krad-adapter-{}", krad_domain::new_uuid()));
+        let bin = folder.join("node_modules").join(".bin");
+        std::fs::create_dir_all(&bin)?;
+        assert_eq!(program_in(Some(&folder), PACKAGE.bin, PACKAGE), None);
+        assert_eq!(program_in(None, PACKAGE.bin, PACKAGE), None);
+
+        let program = bin.join(PACKAGE.bin);
+        std::fs::write(&program, [])?;
+        assert_eq!(
+            program_in(Some(&folder), PACKAGE.bin, PACKAGE),
+            Some(program)
+        );
+        std::fs::remove_dir_all(&folder)
     }
 }

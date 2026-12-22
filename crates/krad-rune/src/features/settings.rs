@@ -1,3 +1,4 @@
+mod accounts;
 mod context_windows;
 mod extensions;
 mod fonts;
@@ -31,7 +32,7 @@ use defaults::{defaults_rows, Defaults};
 use krad_domain::HarnessHealth;
 #[cfg(test)]
 use krad_domain::SignIn;
-use krad_domain::{AgentPreset, FontSize, GatewayUrl, Settings, TimeOfDay};
+use krad_domain::{AcpAgentId, AgentPreset, FontSize, GatewayUrl, Settings, TimeOfDay};
 use krad_protocol::{GatewayState, HarnessCheck, HarnessChecked, HealthPlace, RunnerCommand};
 use rune::{col, el, icon, El, Icon, TextEdit};
 use std::{collections::VecDeque, io::ErrorKind};
@@ -82,6 +83,8 @@ pub(crate) enum Action {
     IntegrationStatus,
     InstallIntegration,
     Runner(RunnerCommand),
+    AcpAuthStatus { agent: AcpAgentId },
+    AcpLogout { agent: AcpAgentId },
 }
 
 #[derive(PartialEq, Eq)]
@@ -115,6 +118,7 @@ pub(crate) struct Model {
     mcp: Box<mcp::Servers>,
     runners: Box<runners::Runners>,
     defaults: Defaults,
+    accounts: Box<accounts::Accounts>,
     save_status: SaveStatus,
     pending: VecDeque<Action>,
 }
@@ -144,6 +148,7 @@ impl Model {
             mcp: Box::default(),
             runners: Box::default(),
             defaults: Defaults::default(),
+            accounts: Box::default(),
             save_status: SaveStatus::Idle,
             pending: VecDeque::from([Action::Subscribe]),
         };
@@ -315,6 +320,9 @@ impl Model {
         if active == Some(HARNESSES) {
             self.request_integration_status();
             self.request_models();
+            self.request_acp_auth();
+        } else {
+            self.accounts.close();
         }
     }
 

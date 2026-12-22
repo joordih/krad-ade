@@ -1,6 +1,8 @@
 mod asks;
 mod choices;
+pub(crate) mod one_off;
 mod opening;
+mod output;
 mod process;
 mod prompt;
 mod servers;
@@ -9,27 +11,36 @@ mod trusted;
 mod worker;
 
 pub use krad_domain::AcpWanted;
-use krad_domain::{AcpAgentStart, AcpModeId, AcpModelId, ChatEvent, McpServerStart};
+use krad_domain::{
+    AcpAgentStart, AcpAuthStatus, AcpModeId, AcpModelId, ChatEvent, McpServerStart, PermissionMode,
+};
 use krad_host::HostLink;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 use thiserror::Error;
 use tracing::debug;
 
 use crate::acp::client_side::{ClientSide, FileWritten, OpenBuffers};
-use crate::acp::config::SetSessionConfigOptionResponse;
-use crate::acp::connection::{AcpClient, AcpConnection, AcpError, AgentRequest, Pending};
+use crate::acp::connection::{
+    AcpClient, AcpConnection, AcpError, AgentRequest, Pending, SessionState,
+};
+use crate::acp::elicitation::ElicitationMode;
 use crate::acp::paths::AgentPaths;
 use crate::acp::prompt::PromptResponse;
 use crate::acp::rpc::EmptyResponse;
-use crate::acp::update::SessionNotification;
+use crate::acp::setup::SetConfigOptionResponse;
 use crate::control::LiveEvent;
 use crate::live::{BusVars, LiveHarness, LiveSession, Order};
 use crate::process::Runner;
+use agent_client_protocol_schema::v1::{
+    AuthStatusUpdateNotification, CancelRequestNotification, CompleteElicitationNotification,
+    ElicitationScope, SessionNotification, SetSessionModeResponse,
+};
 use process::AgentProcess;
 pub use servers::{acp_agent_env, MissingSecret, Variables};
 use worker::Worker;
@@ -44,8 +55,10 @@ pub struct AcpConfig {
     pub buffers: Arc<dyn OpenBuffers>,
     pub model: Option<AcpModelId>,
     pub wanted: AcpWanted,
+    pub permission: Option<PermissionMode>,
     pub system_prompt: Option<String>,
     pub trusted_commands: Vec<String>,
+    pub import_history: bool,
 }
 
 #[derive(Debug, Error)]
@@ -56,43 +69,100 @@ enum Unstarted {
     Io { agent: String, error: io::Error },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Ticket(u64);
+
+impl Ticket {
+    const fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
+}
+
 #[derive(Debug)]
 enum Answered {
     Prompted(Result<PromptResponse, AcpError>),
-    ModeSet(AcpModeId, Result<EmptyResponse, AcpError>),
-    ModelSet(AcpModelId, Result<EmptyResponse, AcpError>),
-    Configured(Result<SetSessionConfigOptionResponse, AcpError>),
+    ModeSet(Ticket, AcpModeId, Result<SetSessionModeResponse, AcpError>),
+    ModelSet(Ticket, AcpModelId, Result<EmptyResponse, AcpError>),
+    Configured(Ticket, Result<SetConfigOptionResponse, AcpError>),
+    AuthStatus(Result<AcpAuthStatus, AcpError>),
 }
 
 #[derive(Debug)]
 enum Inbound {
     Order(Order),
-    Update(SessionNotification),
+    Update(Box<SessionNotification>),
     Asked(AgentRequest),
+    CancelRequest(CancelRequestNotification),
+    AuthStatus(AcpAuthStatus),
+    ElicitationComplete(String),
     Written(FileWritten),
     Answered(Answered),
+    TitleSet {
+        request: u64,
+        outcome: Result<String, String>,
+    },
     Loaded,
     Closed,
     Stop,
 }
 
-struct Forward(Sender<Inbound>);
+struct Forward {
+    inbound: Sender<Inbound>,
+}
 
 impl Forward {
     fn send(&self, inbound: Inbound) {
-        if self.0.send(inbound).is_err() {
+        if self.inbound.send(inbound).is_err() {
             debug!("the ACP chat ended before a message from its agent");
         }
     }
 }
 
+const STOP_FALLBACK_WAIT: Duration = Duration::from_secs(2);
+const STOP_POLL: Duration = Duration::from_millis(20);
+
 impl AcpClient for Forward {
     fn session_update(&mut self, notification: SessionNotification) {
-        self.send(Inbound::Update(notification));
+        self.send(Inbound::Update(Box::new(notification)));
     }
 
-    fn request(&mut self, request: AgentRequest) {
-        self.send(Inbound::Asked(request));
+    fn request(&mut self, request: AgentRequest, session: SessionState) {
+        match request {
+            AgentRequest::Elicitation(asked, responder) if asked.mode == ElicitationMode::Url => {
+                self.send(Inbound::Asked(AgentRequest::Elicitation(asked, responder)));
+            }
+            AgentRequest::Elicitation(asked, responder) => match &asked.scope {
+                ElicitationScope::Request(_) => {
+                    responder.reply(&crate::acp::elicitation::cancelled());
+                }
+                ElicitationScope::Session(_) if session == SessionState::Unopened => {
+                    responder.reply(&crate::acp::elicitation::cancelled());
+                }
+                ElicitationScope::Session(_) => {
+                    self.send(Inbound::Asked(AgentRequest::Elicitation(asked, responder)));
+                }
+                _ => responder.reply(&crate::acp::elicitation::cancelled()),
+            },
+            request => self.send(Inbound::Asked(request)),
+        }
+    }
+
+    fn cancel_request(&mut self, notification: CancelRequestNotification) {
+        self.send(Inbound::CancelRequest(notification));
+    }
+
+    fn auth_status_update(&mut self, status: AuthStatusUpdateNotification) {
+        self.send(Inbound::AuthStatus(crate::acp::auth::update(&status)));
+    }
+
+    fn elicitation_completed(&mut self, notification: CompleteElicitationNotification) {
+        self.send(Inbound::ElicitationComplete(
+            notification.elicitation_id.0.to_string(),
+        ));
+    }
+
+    fn replay_ended(&mut self) {
+        self.send(Inbound::Loaded);
     }
 
     fn closed(&mut self) {
@@ -124,8 +194,10 @@ struct Launch {
     mcp: Vec<McpServerStart>,
     model: Option<AcpModelId>,
     wanted: AcpWanted,
+    permission: Option<PermissionMode>,
     instructions: Option<String>,
     trusted: Vec<String>,
+    import_history: bool,
 }
 
 struct Serving {
@@ -154,6 +226,7 @@ fn forward_written(files: &Receiver<FileWritten>, inbound: &Sender<Inbound>) {
 pub(crate) struct AcpChat {
     orders: Sender<Inbound>,
     running: Arc<AtomicBool>,
+    stopped: AtomicBool,
     process: Arc<AgentProcess>,
 }
 
@@ -169,9 +242,46 @@ impl LiveHarness for AcpChat {
     }
 
     fn stop(&self) {
-        self.process.stop();
+        if self.stopped.swap(true, Ordering::SeqCst) {
+            return;
+        }
         if self.orders.send(Inbound::Stop).is_err() {
             debug!("the ACP chat had already ended");
+            return;
+        }
+        let process = Arc::clone(&self.process);
+        let running = Arc::clone(&self.running);
+        thread::spawn(move || {
+            let deadline = Instant::now() + STOP_FALLBACK_WAIT;
+            while running.load(Ordering::SeqCst) && Instant::now() < deadline {
+                thread::sleep(STOP_POLL);
+            }
+            if running.load(Ordering::SeqCst) {
+                process.stop();
+            }
+        });
+    }
+
+    fn deferred_cleanup(&self) -> bool {
+        true
+    }
+
+    fn wait_stopped(&self, deadline: Instant) {
+        while self.running.load(Ordering::SeqCst) && Instant::now() < deadline {
+            thread::sleep(STOP_POLL);
+        }
+    }
+
+    fn kill(&self) {
+        self.process.stop();
+    }
+}
+
+impl Drop for AcpChat {
+    fn drop(&mut self) {
+        if !self.stopped.load(Ordering::SeqCst) {
+            self.stop();
+            self.process.stop();
         }
     }
 }
@@ -208,8 +318,10 @@ pub(crate) fn spawn_acp(
         mcp: config.mcp.clone(),
         model: config.model.clone(),
         wanted: config.wanted.clone(),
+        permission: config.permission,
         instructions: config.system_prompt.clone(),
         trusted: config.trusted_commands.clone(),
+        import_history: config.import_history,
     };
     let serving = Serving {
         host: config.runner.link(),
@@ -234,32 +346,31 @@ where
     S: FnMut(LiveEvent) + Send + 'static,
     C: FnOnce(Forward) -> Result<AcpConnection, Unstarted> + Send + 'static,
 {
-    let launch = Launch {
-        instructions: launch
-            .instructions
-            .filter(|_| !session.continues_conversation()),
-        ..launch
-    };
     let (orders, inbox) = channel();
+    let inbox = Arc::new(Mutex::new(inbox));
     let running = Arc::new(AtomicBool::new(true));
     let alive = Arc::clone(&running);
+    let chat_running = Arc::clone(&running);
     let inbound = orders.clone();
     let session = session.clone();
     let working = Arc::clone(&process);
     thread::spawn(move || {
-        match connect(Forward(inbound.clone())) {
+        let forward = Forward {
+            inbound: inbound.clone(),
+        };
+        match connect(forward) {
             Ok(connection) => {
                 let client_side = serving.client_side(launch.paths.clone(), &inbound);
                 Worker::new(
                     launch,
                     connection,
                     client_side,
-                    inbound,
+                    (inbound, Arc::clone(&inbox)),
                     working,
-                    Arc::clone(&alive),
+                    running,
                     sink,
                 )
-                .run(&session, &inbox);
+                .run(&session);
             }
             Err(error) => sink(LiveEvent::Chat(ChatEvent::Error(error.to_string()))),
         }
@@ -267,7 +378,8 @@ where
     });
     AcpChat {
         orders,
-        running,
+        running: chat_running,
+        stopped: AtomicBool::new(false),
         process,
     }
 }

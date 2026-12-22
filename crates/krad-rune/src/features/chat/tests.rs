@@ -1,7 +1,7 @@
 use super::*;
 use krad_domain::{
-    AcpPermissionOption, AcpPermissionOptionId, AnswerPart, FileEdit, ShownOutput, Speaker,
-    ToolCall, ToolKind, ToolUseId,
+    AcpLinkUrl, AcpPermissionOption, AcpPermissionOptionId, AnswerPart, FileEdit, ShownOutput,
+    Speaker, ToolCall, ToolKind, ToolUseId,
 };
 use rune::{Key, KeyEvent, Mods};
 
@@ -74,6 +74,91 @@ fn permission_commands_respect_allow_always_capability() {
     );
 }
 
+fn link(url: &str) -> AcpLinkUrl {
+    url.parse()
+        .unwrap_or_else(|error| unreachable!("a safe link: {error}"))
+}
+
+#[test]
+fn a_link_request_shows_its_host_and_url_as_text_with_open_and_decline() {
+    const URL: &str = "https://login.example.test/connect?token=secret-token";
+    let ask = request(
+        AskKind::Url {
+            agent: "Claude Code".into(),
+            message: "Authorize access to your account".into(),
+            url: link(URL),
+        },
+        false,
+    );
+    let commands = permission_commands(&ask);
+    assert_eq!(
+        commands.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        ["Open link", "Decline"]
+    );
+    for (name, command) in &commands {
+        assert!(valid_answer(&ask, command), "{name}");
+    }
+    assert_eq!(
+        commands[0].1,
+        ChatCommand::AnswerAsk {
+            chat: ask.chat.clone(),
+            ask: ask.ask,
+            answer: AskAnswer::Allow,
+        }
+    );
+    assert!(matches!(
+        &commands[1].1,
+        ChatCommand::AnswerAsk {
+            answer: AskAnswer::Deny { .. },
+            ..
+        }
+    ));
+    let mut rt = rune::Runtime::new(
+        State::default(),
+        |s, _| {
+            let ask = request(
+                AskKind::Url {
+                    agent: "Claude Code".into(),
+                    message: "Authorize access to your account".into(),
+                    url: link(URL),
+                },
+                false,
+            );
+            view(&s.home.chat, &[], true, None, std::slice::from_ref(&ask))
+        },
+        (760., 640.),
+        rune::Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.set_strict_keys(true);
+    rt.frame(0.);
+    assert!(rt.find("chat-ask-5-Open link").is_some());
+    assert!(rt.find("chat-ask-5-Decline").is_some());
+    let shown = rt.a11y_json();
+    assert!(shown.contains("Claude Code"), "{shown}");
+    assert!(
+        shown.contains("Authorize access to your account"),
+        "{shown}"
+    );
+    assert!(shown.contains("Host: login.example.test"), "{shown}");
+    assert!(shown.contains(URL), "{shown}");
+    assert!(!shown.contains("\"role\":\"link\""), "{shown}");
+}
+
+#[test]
+fn a_link_that_cannot_open_leaves_the_ask_waiting_without_showing_the_url() {
+    let mut state = State::default();
+    let url = "file:///secret/token";
+    let answered = std::cell::Cell::new(false);
+    let opened = open_link(&mut state, url, &mut rune::Tx::default(), |_| {
+        answered.set(true);
+    });
+    assert!(!opened);
+    assert!(!answered.get());
+}
+
 #[test]
 fn first_permission_replaces_the_composer_but_keeps_its_draft() {
     let mut state = State::default();
@@ -131,40 +216,104 @@ fn acp_permissions_reject_ambiguous_options_and_respect_allow_always() {
             option("no", AcpPermissionKind::RejectOnce),
         ],
     };
-    let with_always = request(kind.clone(), true);
-    assert_eq!(
-        permission_commands(&with_always),
-        vec![
-            (
-                "Always",
-                ChatCommand::AnswerAsk {
-                    chat: with_always.chat.clone(),
-                    ask: with_always.ask,
-                    answer: AskAnswer::Chosen(AcpPermissionOptionId("always".into()))
-                }
+    let names = |request: &ChatAsk| -> Vec<String> {
+        agent_options(request)
+            .into_iter()
+            .map(|option| option.name)
+            .collect()
+    };
+    assert_eq!(names(&request(kind.clone(), true)), ["always", "no"]);
+    assert_eq!(names(&request(kind, false)), ["no"]);
+}
+
+fn repeated_options() -> ChatAsk {
+    let option = |id: &str, name: &str, kind| AcpPermissionOption {
+        id: AcpPermissionOptionId(id.into()),
+        name: name.into(),
+        kind,
+    };
+    let kind = AskKind::AcpPermission {
+        tool: ToolCall {
+            id: None,
+            name: "Shell".into(),
+            kind: ToolKind::Shell,
+            summary: "cargo test".into(),
+            edits: vec![],
+        },
+        options: vec![
+            option(
+                "all",
+                "Always allow every command",
+                AcpPermissionKind::AllowAlways,
             ),
-            (
-                "Deny",
-                ChatCommand::AnswerAsk {
-                    chat: with_always.chat.clone(),
-                    ask: with_always.ask,
-                    answer: AskAnswer::Chosen(AcpPermissionOptionId("no".into()))
-                }
+            option(
+                "cargo",
+                "Always allow cargo",
+                AcpPermissionKind::AllowAlways,
+            ),
+            option("once", "Allow", AcpPermissionKind::AllowOnce),
+        ],
+    };
+    request(kind, true)
+}
+
+#[test]
+fn every_option_of_an_acp_permission_is_offered_by_the_name_the_agent_gives_it() {
+    let mut rt = rune::Runtime::new(
+        State::default(),
+        |s, _| {
+            view_with_meta(
+                &s.home.chat,
+                &[],
+                false,
+                None,
+                &[repeated_options()],
+                &Meta::default(),
             )
-        ]
+        },
+        (420., 500.),
+        rune::Env {
+            system_dark: true,
+            scale: 1.,
+        },
     );
-    let without_always = request(kind, false);
-    assert_eq!(
-        permission_commands(&without_always),
-        vec![(
-            "Deny",
-            ChatCommand::AnswerAsk {
-                chat: without_always.chat.clone(),
-                ask: without_always.ask,
-                answer: AskAnswer::Chosen(AcpPermissionOptionId("no".into()))
-            }
-        )]
-    );
+    rt.frame(0.);
+    for index in 0..4 {
+        let (bounds, _) = rt
+            .presented(&format!("chat-ask-5-option-{index}"))
+            .unwrap_or_else(|| unreachable!("option {index} is not shown"));
+        assert!(
+            bounds[0] >= 0. && bounds[0] + bounds[2] <= 420.,
+            "{bounds:?}"
+        );
+    }
+    assert!(rt.find("chat-ask-5-option-4").is_none());
+}
+
+#[test]
+fn repeated_options_and_leaving_without_one_are_valid_answers() {
+    let ask = repeated_options();
+    let answered = |answer| {
+        valid_answer(
+            &ask,
+            &ChatCommand::AnswerAsk {
+                chat: ask.chat.clone(),
+                ask: ask.ask,
+                answer,
+            },
+        )
+    };
+    for id in ["all", "cargo", "once"] {
+        assert!(answered(AskAnswer::Chosen(AcpPermissionOptionId(
+            id.into()
+        ))));
+    }
+    assert!(!answered(AskAnswer::Chosen(AcpPermissionOptionId(
+        "other".into()
+    ))));
+    assert!(answered(AskAnswer::Deny {
+        message: "The user declined this".into()
+    }));
 }
 
 #[test]
@@ -536,6 +685,52 @@ fn workers_strip_and_composer_pickers_record_actions() {
     assert_eq!(
         rt.state.home.chat.take_action(),
         Some(ComposerAction::SetPermissionMode(PermissionMode::Plan))
+    );
+}
+
+fn agent_modes() -> &'static krad_domain::AcpModes {
+    static MODES: std::sync::LazyLock<krad_domain::AcpModes> = std::sync::LazyLock::new(|| {
+        let mode = |id: &str, name: &str| krad_domain::AcpMode {
+            id: krad_domain::AcpModeId(id.to_owned()),
+            name: name.to_owned(),
+            description: None,
+        };
+        krad_domain::AcpModes {
+            current: krad_domain::AcpModeId("default".to_owned()),
+            available: vec![mode("default", "Default"), mode("research", "Research")],
+        }
+    });
+    &MODES
+}
+
+#[test]
+fn the_mode_picker_of_an_acp_chat_offers_the_modes_of_its_agent() {
+    let mut rt = rune::Runtime::new(
+        State::default(),
+        |s, _| {
+            let meta = Meta {
+                agent_modes: Some(agent_modes()),
+                ..Meta::default()
+            };
+            view_with_meta(&s.home.chat, &[], false, None, &[], &meta)
+        },
+        (420., 400.),
+        rune::Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    crate::test_support::press(&mut rt, "chat-mode");
+    rt.frame(0.);
+    assert!(rt.find("chat-mode-option-1").is_some());
+    assert!(rt.find("chat-mode-option-2").is_none());
+    crate::test_support::press(&mut rt, "chat-mode-option-1");
+    assert_eq!(
+        rt.state.home.chat.take_action(),
+        Some(ComposerAction::SetAgentMode(krad_domain::AcpModeId(
+            "research".to_owned()
+        )))
     );
 }
 

@@ -7,7 +7,9 @@ use krad_domain::{
 use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use crate::acp::{spawn_acp, AcpConfig};
 use crate::codex::spawn_codex;
@@ -23,6 +25,7 @@ pub(crate) use krad_domain::new_uuid;
 pub use krad_domain::{new_session_id, LiveSession};
 
 const STDERR_TAIL_CHARS: usize = 600;
+const DROP_SHUTDOWN_WAIT: Duration = Duration::from_secs(1);
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct BusVars(pub Vec<(String, String)>);
 
@@ -65,6 +68,7 @@ pub(crate) enum AcpOrder {
     Mode(AcpModeId),
     Option(AcpConfigOptionId, AcpConfigValue),
     SignIn(AcpAuthMethodId),
+    Title { title: String, request: u64 },
 }
 
 pub(crate) trait LiveHarness: Send {
@@ -73,6 +77,20 @@ pub(crate) trait LiveHarness: Send {
     fn is_alive(&self) -> bool;
 
     fn stop(&self) {}
+
+    fn deferred_cleanup(&self) -> bool {
+        false
+    }
+
+    fn wait_stopped(&self, _deadline: Instant) {}
+
+    fn kill(&self) {}
+
+    fn shutdown(&self, deadline: Instant) {
+        self.stop();
+        self.wait_stopped(deadline);
+        self.kill();
+    }
 
     fn run(&self, command: &SlashCommand) {
         match command {
@@ -85,6 +103,7 @@ pub(crate) trait LiveHarness: Send {
 
 pub struct LiveChat {
     harness: Box<dyn LiveHarness>,
+    finished: AtomicBool,
 }
 
 impl LiveChat {
@@ -118,6 +137,11 @@ impl LiveChat {
         self.harness.order(Order::Acp(AcpOrder::SignIn(method)));
     }
 
+    pub fn set_acp_title(&self, title: String, request: u64) {
+        self.harness
+            .order(Order::Acp(AcpOrder::Title { title, request }));
+    }
+
     pub fn run(&self, command: &SlashCommand) {
         self.harness.run(command);
     }
@@ -138,11 +162,39 @@ impl LiveChat {
     pub fn stop(&self) {
         self.harness.stop();
     }
+
+    pub fn retire(self) -> Option<Self> {
+        self.harness.stop();
+        if self.harness.deferred_cleanup() {
+            Some(self)
+        } else {
+            self.finished.store(true, Ordering::SeqCst);
+            None
+        }
+    }
+
+    pub fn wait_stopped(&self, deadline: Instant) {
+        self.harness.wait_stopped(deadline);
+    }
+
+    pub fn kill(&self) {
+        if !self.finished.swap(true, Ordering::SeqCst) {
+            self.harness.kill();
+        }
+    }
+
+    pub fn shutdown(&self, deadline: Instant) {
+        if !self.finished.swap(true, Ordering::SeqCst) {
+            self.harness.shutdown(deadline);
+        }
+    }
 }
 
 impl Drop for LiveChat {
     fn drop(&mut self) {
-        self.stop();
+        if !self.finished.swap(true, Ordering::SeqCst) {
+            self.harness.shutdown(Instant::now() + DROP_SHUTDOWN_WAIT);
+        }
     }
 }
 
@@ -174,7 +226,10 @@ pub fn start_chat(
         }
         ChatBackend::Acp(config) => Box::new(spawn_acp(*config, session, sink)),
     };
-    Ok(LiveChat { harness })
+    Ok(LiveChat {
+        harness,
+        finished: AtomicBool::new(false),
+    })
 }
 
 pub(crate) fn keep_stderr_tail(stderr: impl Read, tail: &Mutex<String>) {

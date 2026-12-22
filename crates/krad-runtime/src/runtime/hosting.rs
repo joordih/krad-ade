@@ -191,6 +191,16 @@ impl Runtime {
                 self.flush_chats();
             }
             JobDone::Answered { answer, sink } => sink.deliver(*answer),
+            JobDone::AcpSessionDeleted {
+                environment,
+                agent,
+                session,
+                answer,
+                sink,
+            } => {
+                self.acp_deletions.remove(&(environment, agent, session));
+                sink.deliver(*answer);
+            }
             JobDone::FolderListed { folder, listed } => self.folder_listed((folder, listed)),
             JobDone::Uploaded {
                 request,
@@ -243,6 +253,7 @@ impl Runtime {
             JobDone::HarnessChecked { .. }
             | JobDone::ModelsListed { .. }
             | JobDone::AcpOffersRead(_)
+            | JobDone::AcpAuthDone(_)
             | JobDone::UsageRead { .. }
             | JobDone::Git(_)
             | JobDone::KraddieLines(_)

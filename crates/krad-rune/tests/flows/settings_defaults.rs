@@ -171,6 +171,18 @@ fn models_are_asked_once_per_harness_and_offers_fall_back_to_saved_or_gateway_li
         model.take_action(),
         Some(Action::ListModels(AgentPreset::ClaudeCode))
     );
+    for agent in model.settings.acp.all_agents() {
+        assert_eq!(
+            model.take_action(),
+            Some(Action::AcpAuthStatus { agent: agent.id })
+        );
+        assert_eq!(model.take_action(), None);
+        model.apply(Update::AcpAuth(
+            agent.id,
+            krad_protocol::AcpAuthListing::NotInstalled,
+        ));
+        model.apply(Update::AcpAuthAnswered(agent.id, None));
+    }
     model.request_models();
     assert_eq!(model.take_action(), None);
     model.apply(Update::Refused("No CLI".into()));

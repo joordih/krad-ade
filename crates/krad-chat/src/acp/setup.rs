@@ -1,288 +1,127 @@
+use agent_client_protocol_schema::v1::{
+    self, AuthMethod, ContentBlock, Implementation, McpCapabilities, Meta, PromptCapabilities,
+    SystemPrompt, SystemPromptMode, TextContent,
+};
+use krad_domain::AcpModelId;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use std::fmt;
 use std::path::PathBuf;
 
-use super::config::SessionConfigOption;
-use super::ids::{AuthMethodId, ModeId, ModelId, SessionId};
-use super::lenient::{offered, readable_items};
-use super::meta::{AgentMeta, ForkMeta, SessionMeta};
+use super::lenient::{readable_items, readable_modes};
+use super::meta::{AgentMeta, SessionMeta};
+use super::secrets::Redacted;
 
-const REDACTED: &str = "[REDACTED]";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
-pub struct ProtocolVersion(pub u16);
+pub struct Capability(bool);
 
-impl ProtocolVersion {
-    pub const V1: Self = Self(1);
+impl Capability {
+    #[must_use]
+    pub const fn is_offered(self) -> bool {
+        self.0
+    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Implementation {
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    pub version: String,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct FileSystemCapabilities {
-    pub read_text_file: bool,
-    pub write_text_file: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AuthCapabilities {
-    pub terminal: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ClientCapabilities {
-    pub fs: FileSystemCapabilities,
-    pub terminal: bool,
-    pub auth: AuthCapabilities,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InitializeRequest {
-    pub protocol_version: ProtocolVersion,
-    pub client_capabilities: ClientCapabilities,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub client_info: Option<Implementation>,
+impl<'de> Deserialize<'de> for Capability {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        super::lenient::offered(deserializer).map(Self)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-pub struct PromptCapabilities {
-    pub image: bool,
-    pub audio: bool,
-    pub embedded_context: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct McpCapabilities {
-    pub http: bool,
-    pub sse: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct SessionCapabilities {
-    #[serde(deserialize_with = "offered")]
-    pub resume: bool,
-    #[serde(deserialize_with = "offered")]
-    pub fork: bool,
+    pub resume: Capability,
+    pub fork: Capability,
+    pub close: Capability,
+    pub list: Capability,
+    pub delete: Capability,
+    pub title: Capability,
+    pub options: Capability,
+    pub system_prompt: Capability,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthCapabilities {
+    pub status: Capability,
+    pub logout: Capability,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct RawAuthCapabilities {
+    status: Capability,
+    logout: Capability,
+}
+
+impl<'de> Deserialize<'de> for AuthCapabilities {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let serde_json::Value::Object(map) = value else {
+            return Ok(Self::default());
+        };
+        let raw: RawAuthCapabilities = serde_json::from_value(serde_json::Value::Object(map))
+            .map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            status: raw.status,
+            logout: raw.logout,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AgentCapabilities {
     pub load_session: bool,
     pub prompt_capabilities: PromptCapabilities,
     pub mcp_capabilities: McpCapabilities,
     pub session_capabilities: SessionCapabilities,
-    #[serde(rename = "_meta")]
-    pub meta: AgentMeta,
+    pub auth: AuthCapabilities,
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Meta>,
 }
 
 impl AgentCapabilities {
     #[must_use]
-    pub const fn cuts_sessions(self) -> bool {
-        self.load_session && self.session_capabilities.fork && self.meta.is_antigravity()
+    pub fn agent_meta(&self) -> AgentMeta {
+        self.meta.as_ref().map_or_default(AgentMeta::from_meta)
     }
 
     #[must_use]
-    pub const fn hears_mid_turn(self) -> bool {
+    pub fn cuts_sessions(&self) -> bool {
+        self.load_session
+            && self.session_capabilities.fork.is_offered()
+            && self.agent_meta().is_antigravity()
+    }
+
+    #[must_use]
+    pub fn hears_mid_turn(&self) -> bool {
         self.cuts_sessions()
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InitializeResponse {
-    pub protocol_version: ProtocolVersion,
+    pub protocol_version: agent_client_protocol_schema::ProtocolVersion,
     #[serde(default)]
     pub agent_capabilities: AgentCapabilities,
     #[serde(default, deserialize_with = "readable_items")]
-    pub auth_methods: Vec<AuthMethod>,
+    pub auth_methods: Vec<Redacted<AuthMethod>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_info: Option<Implementation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum AuthMethod {
-    Terminal(TerminalAuthMethod),
-    #[serde(untagged)]
-    Agent(AgentAuthMethod),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AgentAuthMethod {
-    pub id: AuthMethodId,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TerminalAuthMethod {
-    pub id: AuthMethodId,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub args: Vec<String>,
-    #[serde(default)]
-    pub env: BTreeMap<String, String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthenticateRequest {
-    pub method_id: AuthMethodId,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EnvVariable {
-    pub name: String,
-    pub value: String,
-}
-
-impl fmt::Debug for EnvVariable {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("EnvVariable")
-            .field("name", &self.name)
-            .field("value", &REDACTED)
-            .finish()
-    }
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HttpHeader {
-    pub name: String,
-    pub value: String,
-}
-
-impl fmt::Debug for HttpHeader {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("HttpHeader")
-            .field("name", &self.name)
-            .field("value", &REDACTED)
-            .finish()
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum McpServer {
-    Http(RemoteMcpServer),
-    Sse(RemoteMcpServer),
-    #[serde(untagged)]
-    Stdio(StdioMcpServer),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RemoteMcpServer {
-    pub name: String,
-    pub url: String,
-    pub headers: Vec<HttpHeader>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StdioMcpServer {
-    pub name: String,
-    pub command: PathBuf,
-    pub args: Vec<String>,
-    pub env: Vec<EnvVariable>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NewSessionRequest {
-    pub cwd: PathBuf,
-    pub mcp_servers: Vec<McpServer>,
-    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
-    pub meta: Option<SessionMeta>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NewSessionResponse {
-    pub session_id: SessionId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub modes: Option<SessionModeState>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub models: Option<SessionModelState>,
-    #[serde(
-        default,
-        deserialize_with = "readable_items",
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    pub config_options: Vec<SessionConfigOption>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LoadSessionRequest {
-    pub session_id: SessionId,
-    pub cwd: PathBuf,
-    pub mcp_servers: Vec<McpServer>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ForkSessionRequest {
-    pub session_id: SessionId,
-    pub cwd: PathBuf,
-    pub mcp_servers: Vec<McpServer>,
-    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
-    pub meta: Option<ForkMeta>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LoadSessionResponse {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub modes: Option<SessionModeState>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub models: Option<SessionModelState>,
-    #[serde(
-        default,
-        deserialize_with = "readable_items",
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    pub config_options: Vec<SessionConfigOption>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionModeState {
-    pub current_mode_id: ModeId,
-    #[serde(default, deserialize_with = "readable_items")]
-    pub available_modes: Vec<SessionMode>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SessionMode {
-    pub id: ModeId,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionModelState {
-    pub current_model_id: ModelId,
+    pub current_model_id: AcpModelId,
     #[serde(default, deserialize_with = "readable_items")]
     pub available_models: Vec<ModelInfo>,
 }
@@ -290,7 +129,7 @@ pub struct SessionModelState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
-    pub model_id: ModelId,
+    pub model_id: AcpModelId,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -298,16 +137,87 @@ pub struct ModelInfo {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SetSessionModeRequest {
-    pub session_id: SessionId,
-    pub mode_id: ModeId,
+pub struct SetSessionModelRequest {
+    pub session_id: v1::SessionId,
+    pub model_id: AcpModelId,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SetSessionModelRequest {
-    pub session_id: SessionId,
-    pub model_id: ModelId,
+pub struct NewSessionResponse {
+    pub session_id: v1::SessionId,
+    #[serde(default, deserialize_with = "readable_modes")]
+    pub modes: Option<v1::SessionModeState>,
+    #[serde(default)]
+    pub models: Option<SessionModelState>,
+    #[serde(default, deserialize_with = "readable_items")]
+    pub config_options: Vec<v1::SessionConfigOption>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadSessionResponse {
+    #[serde(default, deserialize_with = "readable_modes")]
+    pub modes: Option<v1::SessionModeState>,
+    #[serde(default)]
+    pub models: Option<SessionModelState>,
+    #[serde(default, deserialize_with = "readable_items")]
+    pub config_options: Vec<v1::SessionConfigOption>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SetConfigOptionResponse {
+    #[serde(deserialize_with = "readable_items")]
+    pub config_options: Vec<v1::SessionConfigOption>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ListSessionsResponse {
+    #[serde(deserialize_with = "readable_items")]
+    pub sessions: Vec<v1::SessionInfo>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkSessionRequest {
+    pub session_id: v1::SessionId,
+    pub cwd: PathBuf,
+    pub mcp_servers: Redacted<Vec<v1::McpServer>>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Meta>,
+}
+
+pub fn standard_system_prompt(
+    capabilities: &AgentCapabilities,
+    instructions: Option<&str>,
+) -> Option<SystemPrompt> {
+    let kept = instructions
+        .map(str::trim)
+        .filter(|kept| !kept.is_empty())?;
+    capabilities
+        .session_capabilities
+        .system_prompt
+        .is_offered()
+        .then(|| {
+            SystemPrompt::new(vec![ContentBlock::Text(TextContent::new(kept))])
+                .mode(SystemPromptMode::Append)
+        })
+}
+
+pub fn appended_instructions(
+    capabilities: &AgentCapabilities,
+    instructions: Option<&str>,
+) -> Option<Meta> {
+    let kept = instructions
+        .map(str::trim)
+        .filter(|kept| !kept.is_empty())?;
+    capabilities
+        .agent_meta()
+        .appends_system_prompt()
+        .then(|| SessionMeta::appending(kept).into_meta())
 }
 
 #[cfg(test)]
@@ -316,51 +226,68 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn stdio_servers_go_untagged_and_remote_ones_carry_their_transport() {
-        let servers = vec![
-            McpServer::Stdio(StdioMcpServer {
-                name: "filesystem".to_owned(),
-                command: PathBuf::from("/path/to/mcp-server"),
-                args: vec!["--stdio".to_owned()],
-                env: vec![EnvVariable {
-                    name: "API_KEY".to_owned(),
-                    value: "secret123".to_owned(),
-                }],
-            }),
-            McpServer::Http(RemoteMcpServer {
-                name: "api-server".to_owned(),
-                url: "https://api.example.com/mcp".to_owned(),
-                headers: Vec::new(),
-            }),
-        ];
-        assert_eq!(
-            serde_json::to_value(&servers).ok(),
-            Some(json!([
-                {"name": "filesystem", "command": "/path/to/mcp-server", "args": ["--stdio"], "env": [{"name": "API_KEY", "value": "secret123"}]},
-                {"type": "http", "name": "api-server", "url": "https://api.example.com/mcp", "headers": []}
-            ]))
-        );
-    }
-
-    #[test]
-    fn a_secret_value_never_shows_in_debug_output() {
-        let variable = EnvVariable {
-            name: "API_KEY".to_owned(),
-            value: "secret123".to_owned(),
-        };
-        assert!(!format!("{variable:?}").contains("secret123"));
-    }
-
-    #[test]
-    fn a_session_capability_is_offered_by_naming_it() {
-        let read = |offered| {
+    fn a_session_capability_is_offered_by_naming_it_or_setting_it_true() {
+        let read = |offered, pick: &dyn Fn(&SessionCapabilities) -> bool| {
             serde_json::from_value::<AgentCapabilities>(json!({"sessionCapabilities": offered}))
-                .map(|capabilities| capabilities.session_capabilities.resume)
+                .map(|capabilities| pick(&capabilities.session_capabilities))
                 .ok()
         };
-        assert_eq!(read(json!({"resume": {}, "close": {}})), Some(true));
-        assert_eq!(read(json!({"resume": null})), Some(false));
-        assert_eq!(read(json!({"list": {}})), Some(false));
+        let resumes = |capabilities: &SessionCapabilities| capabilities.resume.is_offered();
+        let closes = |capabilities: &SessionCapabilities| capabilities.close.is_offered();
+        assert_eq!(
+            read(json!({"resume": {}, "close": {}}), &resumes),
+            Some(true)
+        );
+        assert_eq!(
+            read(json!({"resume": {}, "close": {}}), &closes),
+            Some(true)
+        );
+        assert_eq!(
+            read(json!({"resume": true, "close": true}), &resumes),
+            Some(true)
+        );
+        assert_eq!(
+            read(json!({"resume": true, "close": true}), &closes),
+            Some(true)
+        );
+        assert_eq!(read(json!({}), &resumes), Some(false));
+        assert_eq!(read(json!({"resume": false}), &resumes), Some(false));
+        assert_eq!(read(json!({"resume": null}), &resumes), Some(false));
+        assert_eq!(read(json!({"close": null}), &closes), Some(false));
+        assert_eq!(read(json!({"list": {}}), &closes), Some(false));
+    }
+
+    #[test]
+    fn system_prompt_and_auth_capabilities_are_read_leniently() {
+        let read =
+            |value: serde_json::Value| serde_json::from_value::<AgentCapabilities>(value).ok();
+        let full = read(json!({
+            "sessionCapabilities": {"systemPrompt": {}},
+            "auth": {"status": {}, "logout": {}}
+        }))
+        .unwrap_or_else(|| unreachable!("the capabilities read"));
+        assert!(full.session_capabilities.system_prompt.is_offered());
+        assert!(full.auth.status.is_offered());
+        assert!(full.auth.logout.is_offered());
+        let none = read(json!({"sessionCapabilities": {"systemPrompt": null}, "auth": null}))
+            .unwrap_or_else(|| unreachable!("the capabilities read"));
+        assert!(!none.session_capabilities.system_prompt.is_offered());
+        assert!(!none.auth.status.is_offered());
+        assert!(!none.auth.logout.is_offered());
+        let partial = read(json!({"auth": {"status": {}}}))
+            .unwrap_or_else(|| unreachable!("the capabilities read"));
+        assert!(partial.auth.status.is_offered());
+        assert!(!partial.auth.logout.is_offered());
+        let standard = standard_system_prompt(&full, Some("  Lead this session.  "));
+        assert!(matches!(
+            &standard,
+            Some(prompt)
+                if prompt.mode == SystemPromptMode::Append
+                    && matches!(prompt.content.as_slice(), [ContentBlock::Text(text)] if text.text == "Lead this session.")
+        ));
+        assert!(standard_system_prompt(&full, Some("   ")).is_none());
+        assert!(standard_system_prompt(&none, Some("Lead")).is_none());
+        assert!(appended_instructions(&full, Some("Lead")).is_none());
     }
 
     #[test]
@@ -369,15 +296,18 @@ mod tests {
             "protocolVersion": 1,
             "authMethods": [
                 {"id": "oauth", "name": "Sign in"},
-                {"type": "terminal", "id": "cli", "name": "Log in in a terminal", "args": ["login"]},
+                {"type": "terminal", "id": "cli", "name": "Log in in a terminal", "args": ["login"], "env": {"TOKEN": "hidden-token"}},
                 {"name": "no id"}
             ]
         }));
         let methods = response.map_or_default(|response| response.auth_methods);
+        assert_eq!(methods.len(), 2);
+        assert!(matches!(&*methods[0], AuthMethod::Agent(_)));
         assert!(matches!(
-            methods.as_slice(),
-            [AuthMethod::Agent(_), AuthMethod::Terminal(TerminalAuthMethod { args, .. })] if args == &["login"]
+            &*methods[1],
+            AuthMethod::Terminal(terminal) if terminal.args == ["login"]
         ));
+        assert!(!format!("{methods:?}").contains("hidden-token"));
     }
 
     #[test]
@@ -409,7 +339,39 @@ mod tests {
             response
                 .and_then(|response| response.models)
                 .map(|models| models.current_model_id),
-            Some(ModelId("sonnet".to_owned()))
+            Some(AcpModelId("sonnet".to_owned()))
+        );
+    }
+
+    #[test]
+    fn lists_an_agent_leaves_out_read_as_empty() {
+        let opened: Option<NewSessionResponse> = serde_json::from_value(json!({
+            "sessionId": "s", "modes": {"currentModeId": "ask"}
+        }))
+        .ok();
+        let modes = opened.and_then(|opened| opened.modes);
+        assert_eq!(modes.map(|modes| modes.available_modes.len()), Some(0));
+        assert_eq!(
+            serde_json::from_value(json!({})).ok(),
+            Some(SetConfigOptionResponse::default())
+        );
+        assert_eq!(
+            serde_json::from_value(json!({})).ok(),
+            Some(ListSessionsResponse::default())
+        );
+    }
+
+    #[test]
+    fn a_fork_request_keeps_its_mcp_servers_even_when_empty() {
+        let request = ForkSessionRequest {
+            session_id: v1::SessionId::new("sess_1"),
+            cwd: PathBuf::from("/work"),
+            mcp_servers: Redacted::new(Vec::new()),
+            meta: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&request).ok(),
+            Some(json!({"sessionId": "sess_1", "cwd": "/work", "mcpServers": []}))
         );
     }
 }

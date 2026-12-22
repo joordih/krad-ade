@@ -5,6 +5,8 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use crate::chats::Shutdown;
+use crate::handle::SHUTDOWN_BUDGET;
 use crate::input::Input;
 use crate::subscribers::Subscribers;
 use crate::terminals::Settling;
@@ -74,6 +76,12 @@ impl RuntimeLoop {
             }
         }
         self.runtime.terminals.stop();
+        let mut shutdown = Shutdown::new(Instant::now() + SHUTDOWN_BUDGET);
+        self.runtime
+            .chats
+            .shutdown(&mut shutdown, &mut self.runtime.outbox);
+        self.runtime.kraddies.shutdown(&mut shutdown);
+        shutdown.finish();
         self.runtime.stopped.store(true, Ordering::Release);
         tracing::info!("runtime stopped");
     }

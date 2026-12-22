@@ -2,7 +2,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::acp::{AcpPermissionKind, AcpPermissionOption, AcpPermissionOptionId};
+use crate::acp::{AcpLinkUrl, AcpPermissionKind, AcpPermissionOption, AcpPermissionOptionId};
 use crate::attention::AttentionKind;
 use crate::chat::{AskOutcome, AskVerdict, ToolCall};
 use crate::file_edit::FileEdit;
@@ -11,6 +11,7 @@ use crate::tool_kind::ToolKind;
 
 const SUBJECT_SEPARATOR: &str = " ";
 const QUESTIONS_SEPARATOR: &str = "; ";
+const LINK_SUBJECT: &str = "wants to open a link";
 
 fn each_entry<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
@@ -65,6 +66,11 @@ pub enum AskKind {
         tool: ToolCall,
         options: Vec<AcpPermissionOption>,
     },
+    Url {
+        agent: String,
+        message: String,
+        url: AcpLinkUrl,
+    },
 }
 
 impl AskKind {
@@ -90,6 +96,7 @@ impl AskKind {
                 .find(|line| !line.is_empty())
                 .unwrap_or_default()
                 .to_owned(),
+            Self::Url { agent, .. } => format!("{agent}{SUBJECT_SEPARATOR}{LINK_SUBJECT}"),
         }
     }
 
@@ -105,7 +112,7 @@ impl AskKind {
     pub const fn attention(&self) -> AttentionKind {
         match self {
             Self::Permission { .. } | Self::AcpPermission { .. } => AttentionKind::Permission,
-            Self::Questions(_) | Self::Plan { .. } => AttentionKind::Ask,
+            Self::Questions(_) | Self::Plan { .. } | Self::Url { .. } => AttentionKind::Ask,
         }
     }
 }
@@ -171,6 +178,26 @@ mod tests {
         assert!(question.multi_select);
         let json = serde_json::to_string(&question)?;
         assert_eq!(serde_json::from_str::<Question>(&json)?, question);
+        Ok(())
+    }
+
+    #[test]
+    fn a_link_ask_keeps_its_url_out_of_debug_and_its_subject() -> serde_json::Result<()> {
+        let ask = AskKind::Url {
+            agent: "Claude Code".to_owned(),
+            message: "Authorize Krad".to_owned(),
+            url: "https://login.example.test/connect?token=secret-token"
+                .parse()
+                .unwrap_or_else(|error| unreachable!("a safe link: {error}")),
+        };
+        let shown = format!("{ask:?}");
+        assert!(!shown.contains("secret-token"), "{shown}");
+        assert!(!shown.contains("login.example.test/connect"), "{shown}");
+        assert!(!ask.subject().contains("secret-token"));
+        assert_eq!(ask.attention(), AttentionKind::Ask);
+        let json = serde_json::to_string(&ask)?;
+        assert_eq!(serde_json::from_str::<AskKind>(&json)?, ask);
+        assert!(json.contains("secret-token"));
         Ok(())
     }
 

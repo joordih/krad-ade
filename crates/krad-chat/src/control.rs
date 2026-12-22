@@ -1,6 +1,7 @@
 use krad_domain::{
-    AcpAuthMethod, AcpConfigOption, AcpModels, AcpModes, AcpPermissionKind, ChatEvent, LimitAlert,
-    ModelId, PermissionMode, PlanUsage, RewindId, ToolKind, UsageReport,
+    AcpAuthMethod, AcpAuthStatus, AcpConfigOption, AcpModels, AcpModes, AcpPermissionKind,
+    AskOutcome, ChatEvent, LimitAlert, ModelId, PermissionMode, PlanUsage, RewindId, ToolKind,
+    UsageReport,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -43,6 +44,11 @@ where
 pub enum LiveEvent {
     Chat(ChatEvent),
     Ask(Box<ToolAsk>),
+    Withdrawn(Box<ToolAsk>),
+    Answered {
+        ask: Box<ToolAsk>,
+        outcome: AskOutcome,
+    },
     Ready(Catalog),
     Usage(PlanUsage),
     Limit(Option<LimitAlert>),
@@ -51,6 +57,8 @@ pub enum LiveEvent {
     Titled(String),
     Rewound(Result<Rewound, RewindError>),
     Refused(ResumeRefused),
+    UserMessage(String),
+    ReplayEnded,
     Acp(AcpEvent),
 }
 
@@ -60,6 +68,14 @@ pub enum AcpEvent {
     Models(AcpModels),
     Options(Vec<AcpConfigOption>),
     SignInNeeded(Vec<AcpAuthMethod>),
+    AuthStatus {
+        status: AcpAuthStatus,
+        can_logout: bool,
+    },
+    Titled {
+        request: u64,
+        outcome: Result<String, String>,
+    },
 }
 
 #[derive(Default, Deserialize)]
@@ -116,6 +132,7 @@ pub(crate) enum Responder {
     },
     Acp {
         ask: u64,
+        child: bool,
     },
 }
 
@@ -126,6 +143,16 @@ pub struct ToolAsk {
 }
 
 impl ToolAsk {
+    #[must_use]
+    pub fn same_request(&self, other: &Self) -> bool {
+        self.responder == other.responder
+    }
+
+    #[must_use]
+    pub fn is_child_ask(&self) -> bool {
+        matches!(self.responder, Responder::Acp { child: true, .. })
+    }
+
     #[must_use]
     pub fn can_allow_always(&self) -> bool {
         match &self.responder {

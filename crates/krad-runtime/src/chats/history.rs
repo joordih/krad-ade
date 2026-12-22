@@ -5,7 +5,7 @@ use krad_chat::{
 use krad_domain::{fold_entry, last_permission_mode, ChatEntry, ChatMessage, ChatOrigin, ResumeId};
 use krad_host::HostLink;
 use krad_protocol::{AgentRef, ErrorCode, Reply};
-use krad_store::read_acp_transcript;
+use krad_store::read_acp_transcript_if_present;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -28,6 +28,7 @@ pub(crate) struct HistoryRead {
     entries: Vec<ChatEntry>,
     earlier: Option<Earlier>,
     started: Option<SystemTime>,
+    missing: bool,
 }
 
 #[derive(Debug)]
@@ -75,6 +76,7 @@ pub(super) fn read(chat: &mut Chat, work: &mut ChatWork<'_>) {
         }
         source => source,
     };
+    let waiting_for_acp = matches!(&source, HistorySource::Acp(_)) && resume.is_some();
     let (id, opened) = (chat.id.clone(), chat.opened);
     let started = work.jobs.run(move || {
         let (home, history) = look(&source, resume.as_ref());
@@ -85,8 +87,13 @@ pub(super) fn read(chat: &mut Chat, work: &mut ChatWork<'_>) {
             history,
         })
     });
-    if let Err(error) = started {
-        tracing::warn!(%error, "the chat history job could not start");
+    match started {
+        Ok(()) => {
+            if waiting_for_acp {
+                chat.history = HistoryWait::Reading;
+            }
+        }
+        Err(error) => tracing::warn!(%error, "the chat history job could not start"),
     }
 }
 
@@ -134,6 +141,7 @@ fn look(
         entries,
         earlier: None,
         started: None,
+        missing: false,
     };
     match source {
         HistorySource::Claude { link, root } => look_claude(link, root.as_deref(), resume),
@@ -164,8 +172,18 @@ fn look(
         HistorySource::Acp(file) => (
             None,
             resume.map(|_| {
-                read_acp_transcript(file)
-                    .map(whole)
+                read_acp_transcript_if_present(file)
+                    .map(|entries| {
+                        entries.map_or_else(
+                            || HistoryRead {
+                                entries: Vec::new(),
+                                earlier: None,
+                                started: None,
+                                missing: true,
+                            },
+                            whole,
+                        )
+                    })
                     .map_err(|error| error.to_string())
             }),
         ),
@@ -190,6 +208,7 @@ fn look_claude(
             entries: chunk.entries,
             earlier: (start > 0).then_some(Earlier { file, end: start }),
             started,
+            missing: false,
         })
     });
     (home.ok().flatten(), history)
@@ -215,8 +234,12 @@ impl Chats {
             return;
         }
         chat.home = opening.home;
+        if chat.history == HistoryWait::Reading {
+            chat.history = HistoryWait::No;
+        }
         match opening.history {
             Some(Ok(read)) => {
+                let missing = read.missing;
                 if chat.choices.permission_mode.is_none() {
                     chat.choices.permission_mode = last_permission_mode(&read.entries);
                 }
@@ -227,6 +250,9 @@ impl Chats {
                 let mut messages = folded(&read.entries);
                 messages.append(&mut chat.messages);
                 chat.replace_messages(messages, work.outbox);
+                if missing {
+                    chat.note_missing_transcript();
+                }
             }
             Some(Err(problem)) => chat.problem = Some(problem),
             None => {}

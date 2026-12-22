@@ -28,7 +28,10 @@ mod webhook_secret;
 pub use acp_secret::{
     delete_acp_secret, read_acp_secrets, write_acp_secret, AcpSecrets, AcpSecretsUnread,
 };
-pub use acp_transcript::{acp_transcript_file, read_acp_transcript, AcpTranscript, AcpTranscripts};
+pub use acp_transcript::{
+    acp_transcript_file, read_acp_transcript, read_acp_transcript_if_present, AcpTranscript,
+    AcpTranscripts,
+};
 pub use arcade::{read_arcade_scores, write_arcade_scores};
 pub use archive::ArchiveStoreError;
 pub use backdrop_image::{

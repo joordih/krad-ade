@@ -114,6 +114,10 @@ impl Attention {
         }));
     }
 
+    pub(crate) fn kind_of(&self, target: &AttentionTarget) -> Option<AttentionKind> {
+        self.queue.kind_of(target)
+    }
+
     pub(crate) fn records(&self) -> impl Iterator<Item = (&'static str, &str)> {
         self.log
             .filtered(InboxFilter::All)

@@ -1,10 +1,22 @@
+mod auth;
+mod cancelling;
+mod child_output;
 mod client_side;
+mod closing;
+mod elicitation;
 mod fake;
+mod importing;
 mod live;
 mod models;
+mod one_off;
+mod options;
+mod permissions;
+mod picking;
 mod planning;
 mod rewinding;
 mod steering;
+mod subagents;
+mod titles;
 
 use krad_domain::{
     AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpPermissionKind,
@@ -48,7 +60,19 @@ fn a_new_chat_advertises_the_client_side_and_reports_what_the_agent_offers() {
     let initialize = started.agent.initialized(&json!({}), &json!([]));
     assert_eq!(
         initialize["params"]["clientCapabilities"],
-        json!({"fs": {"readTextFile": true, "writeTextFile": true}, "terminal": true, "auth": {"terminal": true}})
+        json!({
+            "fs": {"readTextFile": true, "writeTextFile": true},
+            "terminal": true,
+            "auth": {"terminal": true},
+            "session": {
+                "configOptions": {"boolean": {}},
+                "notices": {},
+                "compaction": {}
+            },
+            "elicitation": {"form": {}, "url": {}},
+            "subagents": {},
+            "plan": {}
+        })
     );
     let new = started.agent.expect("session/new");
     assert_eq!(new["params"], json!({"cwd": CWD, "mcpServers": []}));

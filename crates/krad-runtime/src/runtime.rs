@@ -1,5 +1,7 @@
+use krad_domain::{AcpAgentId, EnvironmentName, ResumeId};
 use krad_protocol::{EventKind, Problem, Seq};
 use krad_store::{ChatImages, Secrets};
+use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
@@ -33,7 +35,9 @@ use crate::typing::Typist;
 use crate::usage::Usage;
 use crate::workers::Workers;
 
+mod acp_auth;
 mod acp_listing;
+mod acp_sessions;
 mod agent_commands;
 mod agent_states;
 mod antigravity;
@@ -111,6 +115,7 @@ mod worker_worktrees;
 mod working;
 pub use team::{TeamEvent, TeamRequest, TeamRole};
 
+pub(crate) use self::acp_auth::AcpAuthDone;
 pub(crate) use self::chat_images::ChatImageDone;
 pub(crate) use self::ci_fixing::PendingFix;
 pub(crate) use self::kraddie_following::LinesCounted;
@@ -142,6 +147,7 @@ pub struct Runtime {
     terminals: Terminals,
     hosts: Hosts,
     chats: Chats,
+    acp_deletions: HashSet<(EnvironmentName, AcpAgentId, ResumeId)>,
     adapters: AcpAdapters,
     buffers: EditorBuffers,
     code_hosts: CodeHostWatch,
