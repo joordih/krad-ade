@@ -63,7 +63,7 @@ const fn mode_after(approval: PermissionMode) -> &'static str {
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn watch_for_plan(&mut self, update: &SessionUpdate) {
-        if !self.capabilities.meta.is_antigravity() {
+        if self.replay.active() || !self.capabilities.meta.is_antigravity() {
             return;
         }
         if let Some(path) = proposed_plan(update) {

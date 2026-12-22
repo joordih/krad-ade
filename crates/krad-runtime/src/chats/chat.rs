@@ -18,7 +18,10 @@ use super::mcp_prep::McpPrep;
 use super::{ChatPlace, Retired};
 use crate::launches::AgentRole;
 
+mod import;
 mod log;
+
+pub(super) use import::{ImportRetry, ImportState};
 
 const CONNECTING_TEXT: &str = "Connecting to";
 
@@ -69,7 +72,6 @@ enum Participation {
     Prompted,
 }
 
-#[allow(clippy::struct_excessive_bools)]
 pub(super) struct Chat {
     participation: Participation,
     pub(super) id: AgentRef,
@@ -115,7 +117,10 @@ pub(super) struct Chat {
     pub(super) offered: Vec<CommandOffer>,
     pub(super) account: Option<String>,
     pub(super) cloud: Option<CloudChat>,
-    pub(super) has_transcript: bool,
+    pub(super) import: ImportState,
+    pub(super) import_retry: ImportRetry,
+    pub(super) import_entries: Vec<ChatEntry>,
+    import_message_count: usize,
     pub(super) title_seq: u64,
     told: Option<ChatState>,
 }
@@ -128,7 +133,6 @@ impl Chat {
         retired: Arc<Retired>,
     ) -> Self {
         let resume = start.session.history().cloned();
-        let has_transcript = !start.messages.is_empty();
         let prepared = start.prepared.map(|prepared| prepared.launch);
         Self {
             id,
@@ -185,17 +189,13 @@ impl Chat {
             offered: Vec::new(),
             account: None,
             cloud: None,
-            has_transcript,
+            import: ImportState::NotNeeded,
+            import_retry: ImportRetry::Ready,
+            import_entries: Vec::new(),
+            import_message_count: 0,
             title_seq: 0,
             told: None,
         }
-    }
-
-    pub(super) fn imports_history(&self) -> bool {
-        matches!(self.harness, AgentPreset::Acp(_))
-            && self.session.history().is_some()
-            && !self.has_transcript
-            && self.history != HistoryWait::Reading
     }
 
     pub(super) fn state(&self) -> ChatState {
@@ -257,7 +257,9 @@ impl Chat {
     }
 
     pub(super) fn fold(&mut self, entry: &ChatEntry, outbox: &mut Vec<EventKind>) {
-        if let Some(transcript) = &self.transcript {
+        if self.is_importing() {
+            self.import_entries.push(entry.clone());
+        } else if let Some(transcript) = &self.transcript {
             transcript.keep(entry);
         }
         let before = self.messages.len();
@@ -267,8 +269,11 @@ impl Chat {
     }
 
     pub(super) fn fold_sent(&mut self, prompt: &Prompt, outbox: &mut Vec<EventKind>) {
-        if let Some(transcript) = &self.transcript {
-            transcript.keep(&self.user_entry(prompt));
+        let user = self.user_entry(prompt);
+        if self.is_importing() {
+            self.import_entries.push(user);
+        } else if let Some(transcript) = &self.transcript {
+            transcript.keep(&user);
         }
         let before = self.messages.len();
         let touched = fold_prompt(&mut self.messages, prompt, self.harness);

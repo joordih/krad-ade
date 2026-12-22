@@ -5,11 +5,14 @@ use std::path::PathBuf;
 
 use super::{refused, AnswerSink, Runtime};
 use crate::environments::UNKNOWN_ENVIRONMENT;
+use crate::jobs::JobDone;
 
 const CLOUD_ENVIRONMENT_TEXT: &str = "this command is not available for a cloud environment";
 const UNKNOWN_AGENT_TEXT: &str = "this runtime has no ACP agent of that id";
 const NOT_READY_TEXT: &str = "the agent is not ready on that folder yet";
 const IN_USE_TEXT: &str = "A Krad chat still uses this agent session";
+pub(super) const DELETING_TEXT: &str = "This agent session is being deleted";
+pub(super) const OPEN_IN_USE_TEXT: &str = "A Krad chat already uses this agent session";
 
 struct Site {
     agent: AcpAgent,
@@ -49,7 +52,7 @@ impl Runtime {
         })
     }
 
-    fn resume_in_use(&self, environment: &EnvironmentName, session: &ResumeId) -> bool {
+    pub(super) fn resume_in_use(&self, environment: &EnvironmentName, session: &ResumeId) -> bool {
         if self.chats.uses_resume(environment, session) {
             return true;
         }
@@ -122,6 +125,10 @@ impl Runtime {
         if self.resume_in_use(environment, &session) {
             return refused(ErrorCode::Busy, IN_USE_TEXT);
         }
+        let key = (environment.clone(), session.clone());
+        if self.acp_deletions.contains(&key) {
+            return refused(ErrorCode::Busy, DELETING_TEXT);
+        }
         let site = match self.acp_site(environment, root, agent) {
             Ok(site) => site,
             Err(reply) => return reply,
@@ -130,7 +137,9 @@ impl Runtime {
         let Site {
             agent, runner, cwd, ..
         } = site;
-        self.answer_in_job(sink, move || {
+        let environment = environment.clone();
+        self.acp_deletions.insert(key.clone());
+        let started = self.jobs.run(move || {
             let deleted = secrets
                 .read_acp_secrets(&agent)
                 .map_err(|error| error.to_string())
@@ -138,13 +147,26 @@ impl Runtime {
                     acp_delete_session(&runner, &cwd, AcpAgentStart { agent, secrets }, &session)
                         .map_err(|error| error.to_string())
                 });
-            match deleted {
+            let answer = match deleted {
                 Ok(()) => Answer::Done,
                 Err(message) => Answer::Failed {
                     code: ErrorCode::Failed,
                     message,
                 },
+            };
+            JobDone::AcpSessionDeleted {
+                environment,
+                session,
+                answer: Box::new(answer),
+                sink,
             }
-        })
+        });
+        match started {
+            Ok(()) => Reply::Accepted,
+            Err(error) => {
+                self.acp_deletions.remove(&key);
+                refused(ErrorCode::Unavailable, &error.to_string())
+            }
+        }
     }
 }

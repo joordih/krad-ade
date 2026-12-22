@@ -158,6 +158,19 @@ impl Runtime {
                 .edit(environment, &edit, Some(id), &mut self.outbox);
             return refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND);
         }
+        if let EnvironmentEdit::Node(NodeEdit::Open { node, .. }) = &edit {
+            if let Some(resume) = &node.resume {
+                if self
+                    .acp_deletions
+                    .contains(&(environment.clone(), resume.clone()))
+                {
+                    return refused(ErrorCode::Busy, super::acp_sessions::DELETING_TEXT);
+                }
+                if self.resume_in_use(&environment, resume) {
+                    return refused(ErrorCode::Busy, super::acp_sessions::OPEN_IN_USE_TEXT);
+                }
+            }
+        }
         if let EnvironmentEdit::Group(krad_domain::GroupEdit::Remove { group }) = &edit {
             let workers: Vec<_> = self
                 .environments

@@ -56,9 +56,14 @@ pub fn acp_offers(
     cwd: &Path,
     agent: AcpAgentStart,
 ) -> Result<AcpOffered, ChatError> {
-    with_agent(runner, cwd, agent, |connection, capabilities| {
-        offers_with(connection, capabilities, cwd)
-    })
+    with_agent(
+        runner,
+        cwd,
+        agent,
+        |connection, capabilities, agent_cwd, deadline| {
+            offers_with(connection, capabilities, agent_cwd, deadline)
+        },
+    )
     .map_err(|error| ChatError::Agent(error.into_text(ACP_SIGN_IN_TEXT)))
 }
 
@@ -72,9 +77,14 @@ pub fn acp_list_sessions(
     cwd: &Path,
     agent: AcpAgentStart,
 ) -> Result<AcpSessionList, ChatError> {
-    with_agent(runner, cwd, agent, |connection, capabilities| {
-        list_with(connection, capabilities, cwd)
-    })
+    with_agent(
+        runner,
+        cwd,
+        agent,
+        |connection, capabilities, agent_cwd, deadline| {
+            list_with(connection, capabilities, agent_cwd, deadline)
+        },
+    )
     .map_err(|error| ChatError::Agent(error.into_text(ACP_SESSIONS_SIGN_IN_TEXT)))
 }
 
@@ -89,8 +99,13 @@ pub fn acp_delete_session(
     agent: AcpAgentStart,
     session: &ResumeId,
 ) -> Result<(), ChatError> {
-    with_agent(runner, cwd, agent, |connection, capabilities| {
-        delete_with(connection, capabilities, session)
-    })
+    with_agent(
+        runner,
+        cwd,
+        agent,
+        |connection, capabilities, _, deadline| {
+            delete_with(connection, capabilities, session, deadline)
+        },
+    )
     .map_err(|error| ChatError::Agent(error.into_text(ACP_SESSIONS_SIGN_IN_TEXT)))
 }

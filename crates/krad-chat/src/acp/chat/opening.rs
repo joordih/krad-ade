@@ -113,7 +113,8 @@ pub(super) fn opening_for(
             Ok(Opening::Load(SessionId(id.as_str().to_owned())))
         }
         LiveSession::Resume(id)
-            if capabilities.session_capabilities.resume && !capabilities.cuts_sessions() =>
+            if capabilities.session_capabilities.resume.is_offered()
+                && !capabilities.cuts_sessions() =>
         {
             Ok(Opening::Resume(SessionId(id.as_str().to_owned())))
         }
@@ -123,10 +124,12 @@ pub(super) fn opening_for(
         LiveSession::Resume(_) => Err(ResumeRefused::MissingConversation(format!(
             "{agent} {CANNOT_LOAD_TEXT}"
         ))),
-        LiveSession::Fork(id) if capabilities.session_capabilities.fork => Ok(Opening::Fork {
-            from: SessionId(id.as_str().to_owned()),
-            after: None,
-        }),
+        LiveSession::Fork(id) if capabilities.session_capabilities.fork.is_offered() => {
+            Ok(Opening::Fork {
+                from: SessionId(id.as_str().to_owned()),
+                after: None,
+            })
+        }
         LiveSession::Fork(_) | LiveSession::Cut(_) => Err(ResumeRefused::MissingConversation(
             format!("{agent} {CANNOT_FORK_TEXT}"),
         )),
@@ -172,8 +175,12 @@ fn initial_config_options(
     opening: &Opening,
     wanted: &AcpWanted,
 ) -> Vec<InitialSessionConfigOption> {
-    if !capabilities.session_capabilities.options
-        || (wanted.mode.is_none() && wanted.options.is_empty() && wanted.effort.is_none())
+    let model = launch.model.as_ref();
+    if !capabilities.session_capabilities.options.is_offered()
+        || (wanted.mode.is_none()
+            && wanted.options.is_empty()
+            && wanted.effort.is_none()
+            && model.is_none())
     {
         return Vec::new();
     }
@@ -190,8 +197,11 @@ fn initial_config_options(
     else {
         return Vec::new();
     };
-    Choices::reported(options.modes, None, &options.config_options)
-        .initial_config_options(&options.config_options, wanted)
+    Choices::reported(options.modes, None, &options.config_options).initial_config_options(
+        &options.config_options,
+        wanted,
+        model,
+    )
 }
 
 pub(super) fn open(

@@ -20,6 +20,7 @@ impl Chats {
             return refused(ErrorCode::NotFound, UNKNOWN_CHAT);
         };
         chat.outbox.push_back(prompt);
+        chat.allow_import_retry();
         Reply::Accepted
     }
 

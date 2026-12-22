@@ -1,8 +1,8 @@
 use krad_domain::{AcpAgentStart, AcpOffered, AcpSession, AcpSessionList, ResumeId};
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::choices::offered;
 use super::opening::initialize_request;
@@ -12,17 +12,19 @@ use super::AcpConnection;
 use crate::acp::cancel::CancelRequestNotification;
 use crate::acp::connection::{AcpClient, AcpError, AgentRequest, SessionState};
 use crate::acp::ids::SessionId;
+use crate::acp::paths::AgentPaths;
 use crate::acp::rpc::ErrorCode;
 use crate::acp::session::{DeleteSessionRequest, ListSessionsRequest, SessionOptionsRequest};
 use crate::acp::setup::{AgentCapabilities, NewSessionRequest, ProtocolVersion};
 use crate::acp::update::SessionNotification;
 use crate::process::Runner;
 
-const ACP_LISTING_WAIT: Duration = Duration::from_mins(2);
+const ACP_LISTING_DEADLINE: Duration = Duration::from_mins(2);
 const MAX_LIST_PAGES: usize = 100;
 const CANNOT_LIST_TEXT: &str = "this agent cannot list its earlier sessions";
 const CANNOT_DELETE_TEXT: &str = "this agent cannot delete its earlier sessions";
 const STOPPED_TEXT: &str = "the agent stopped";
+const TIMED_OUT_TEXT: &str = "the agent did not answer in time";
 const UNSUPPORTED_VERSION_TEXT: &str = "the agent speaks an ACP version the app does not know:";
 
 #[derive(Debug)]
@@ -65,14 +67,28 @@ impl AcpClient for OneOff {
     fn closed(&mut self) {}
 }
 
+fn left(deadline: Instant) -> Result<Duration, OneOffError> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(OneOffError::Message(TIMED_OUT_TEXT.to_owned()));
+    }
+    Ok(left)
+}
+
+pub(super) fn request_cwd(runner: &Runner, cwd: &Path) -> PathBuf {
+    AgentPaths::of(runner, cwd).agent_cwd().to_path_buf()
+}
+
 pub(crate) fn with_agent<T>(
     runner: &Runner,
     cwd: &Path,
     agent: AcpAgentStart,
-    work: impl FnOnce(&AcpConnection, AgentCapabilities) -> Result<T, OneOffError>,
+    work: impl FnOnce(&AcpConnection, AgentCapabilities, &Path, Instant) -> Result<T, OneOffError>,
 ) -> Result<T, OneOffError> {
     let AcpAgentStart { agent, secrets } = agent;
     let start = AcpAgentStart { agent, secrets };
+    let deadline = Instant::now() + ACP_LISTING_DEADLINE;
+    let agent_cwd = request_cwd(runner, cwd);
     let env = super::acp_agent_env(&start, Variables::from(runner))
         .map_err(|error| OneOffError::Message(error.to_string()))?;
     let process = Arc::new(AgentProcess::default());
@@ -86,9 +102,10 @@ pub(crate) fn with_agent<T>(
                 ))
             })?;
         let connection = AcpConnection::start_lines(pipes.stdout, pipes.stdin, OneOff);
+        let wait = left(deadline)?;
         let initialized = connection
             .initialize(&initialize_request())
-            .wait_timeout(ACP_LISTING_WAIT)
+            .wait_timeout(wait)
             .map_err(refused)?;
         if initialized.protocol_version != ProtocolVersion::V1 {
             return Err(OneOffError::Message(format!(
@@ -96,7 +113,12 @@ pub(crate) fn with_agent<T>(
                 initialized.protocol_version.0
             )));
         }
-        work(&connection, initialized.agent_capabilities)
+        work(
+            &connection,
+            initialized.agent_capabilities,
+            &agent_cwd,
+            deadline,
+        )
     })();
     process.stop();
     match result {
@@ -118,17 +140,20 @@ pub(crate) fn offers_with(
     connection: &AcpConnection,
     capabilities: AgentCapabilities,
     cwd: &Path,
+    deadline: Instant,
 ) -> Result<AcpOffered, OneOffError> {
-    if capabilities.session_capabilities.options {
+    if capabilities.session_capabilities.options.is_offered() {
+        let wait = left(deadline)?;
         let options = connection
             .options(&SessionOptionsRequest {
                 cwd: cwd.to_path_buf(),
                 session_id: None,
             })
-            .wait_timeout(ACP_LISTING_WAIT)
+            .wait_timeout(wait)
             .map_err(refused)?;
         return Ok(offered(options.modes, None, &options.config_options));
     }
+    let wait = left(deadline)?;
     let started = connection
         .new_session(&NewSessionRequest {
             cwd: cwd.to_path_buf(),
@@ -136,7 +161,7 @@ pub(crate) fn offers_with(
             config_options: Vec::new(),
             meta: None,
         })
-        .wait_timeout(ACP_LISTING_WAIT)
+        .wait_timeout(wait)
         .map_err(refused)?;
     Ok(offered(
         started.modes,
@@ -149,20 +174,22 @@ pub(crate) fn list_with(
     connection: &AcpConnection,
     capabilities: AgentCapabilities,
     cwd: &Path,
+    deadline: Instant,
 ) -> Result<AcpSessionList, OneOffError> {
-    if !capabilities.session_capabilities.list {
+    if !capabilities.session_capabilities.list.is_offered() {
         return Err(OneOffError::Message(CANNOT_LIST_TEXT.to_owned()));
     }
     let mut sessions = Vec::new();
     let mut cursor: Option<String> = None;
     let mut seen: HashSet<String> = HashSet::new();
     for _ in 0..MAX_LIST_PAGES {
+        let wait = left(deadline)?;
         let response = connection
             .list_sessions(&ListSessionsRequest {
                 cwd: Some(cwd.to_path_buf()),
                 cursor: cursor.clone(),
             })
-            .wait_timeout(ACP_LISTING_WAIT)
+            .wait_timeout(wait)
             .map_err(refused)?;
         for info in response.sessions {
             if info.cwd != cwd {
@@ -188,8 +215,9 @@ pub(crate) fn list_with(
     }
     Ok(AcpSessionList {
         sessions,
-        can_delete: capabilities.session_capabilities.delete,
-        can_open: capabilities.load_session || capabilities.session_capabilities.resume,
+        can_delete: capabilities.session_capabilities.delete.is_offered(),
+        can_open: capabilities.load_session
+            || capabilities.session_capabilities.resume.is_offered(),
     })
 }
 
@@ -197,15 +225,17 @@ pub(crate) fn delete_with(
     connection: &AcpConnection,
     capabilities: AgentCapabilities,
     session: &ResumeId,
+    deadline: Instant,
 ) -> Result<(), OneOffError> {
-    if !capabilities.session_capabilities.delete {
+    if !capabilities.session_capabilities.delete.is_offered() {
         return Err(OneOffError::Message(CANNOT_DELETE_TEXT.to_owned()));
     }
+    let wait = left(deadline)?;
     let result = connection
         .delete_session(&DeleteSessionRequest {
             session_id: SessionId(session.as_str().to_owned()),
         })
-        .wait_timeout(ACP_LISTING_WAIT);
+        .wait_timeout(wait);
     match result {
         Ok(_) => Ok(()),
         Err(AcpError::Refused(refusal)) if refusal.code == ErrorCode::RESOURCE_NOT_FOUND => Ok(()),

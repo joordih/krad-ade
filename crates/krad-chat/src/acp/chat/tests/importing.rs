@@ -1,10 +1,10 @@
-use krad_domain::{ChatEvent, Checklist, Prompt, ToolKind};
+use krad_domain::{AcpAuthMethodId, ChatEvent, Checklist, Prompt, ToolKind};
 use serde_json::json;
 
 use super::fake::{order, start, start_importing, Started, CWD, SESSION};
 use super::{is_ready, resume_id};
-use crate::control::LiveEvent;
-use crate::live::{LiveSession, Order};
+use crate::control::{AcpEvent, LiveEvent};
+use crate::live::{AcpOrder, LiveSession, Order};
 
 fn loaded(
     started: &mut Started,
@@ -147,4 +147,44 @@ fn a_resume_only_agent_opens_empty_when_importing() {
         .agent
         .reply(&prompt, &json!({"stopReason": "end_turn"}));
     started.until(|event| matches!(event, LiveEvent::Chat(ChatEvent::Done)));
+}
+
+#[test]
+fn a_sign_in_during_import_resumes_the_import() {
+    let mut started = start_importing(&LiveSession::Resume(resume_id(SESSION)));
+    started.agent.initialized(
+        &json!({"loadSession": true, "sessionCapabilities": {"resume": {}}}),
+        &json!([{"id": "login", "name": "Sign in"}]),
+    );
+    let load = started.agent.expect("session/load");
+    started.agent.fail(&load, -32000, "Sign in first");
+    let events = started.until(|event| matches!(event, LiveEvent::Acp(AcpEvent::SignInNeeded(_))));
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, LiveEvent::Chat(ChatEvent::Error(_)))));
+    order(
+        &started,
+        Order::Acp(AcpOrder::SignIn(AcpAuthMethodId("login".to_owned()))),
+    );
+    let auth = started.agent.expect("authenticate");
+    assert_eq!(auth["params"], json!({"methodId": "login"}));
+    started.agent.reply(&auth, &json!({}));
+    let load = started.agent.expect("session/load");
+    started.agent.update(&json!({
+        "sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": "Old question"}
+    }));
+    started.agent.update(&json!({
+        "sessionUpdate": "agent_message_chunk",
+        "content": {"type": "text", "text": "Old answer"}
+    }));
+    started.agent.reply(&load, &json!({}));
+    let events = started.until(|event| matches!(event, LiveEvent::ReplayEnded));
+    assert!(events
+        .iter()
+        .any(|event| matches!(event, LiveEvent::UserMessage(text) if text == "Old question")));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        LiveEvent::Chat(ChatEvent::TextDelta(text)) if text == "Old answer"
+    )));
 }

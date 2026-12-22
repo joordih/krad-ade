@@ -1,11 +1,13 @@
 use krad_domain::ResumeId;
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::{Duration, Instant};
 
-use super::super::one_off::{delete_with, list_with, offers_with, OneOffError};
+use super::super::one_off::{delete_with, list_with, offers_with, request_cwd, OneOffError};
 use super::fake::{raw_connection, CWD};
 use crate::acp::setup::AgentCapabilities;
+use crate::process::Runner;
 
 fn capabilities(value: Value) -> AgentCapabilities {
     serde_json::from_value(value).unwrap_or_else(|error| unreachable!("capabilities read: {error}"))
@@ -16,11 +18,15 @@ fn resume(text: &str) -> ResumeId {
         .unwrap_or_else(|_| unreachable!("{text} is a resume id"))
 }
 
+fn deadline() -> Instant {
+    Instant::now() + Duration::from_secs(5)
+}
+
 #[test]
 fn options_are_used_instead_of_creating_a_session_when_advertised() {
     let (connection, mut agent) = raw_connection();
     let caps = capabilities(json!({"sessionCapabilities": {"options": {}}}));
-    let worker = thread::spawn(move || offers_with(&connection, caps, Path::new(CWD)));
+    let worker = thread::spawn(move || offers_with(&connection, caps, Path::new(CWD), deadline()));
     let request = agent.expect("session/options");
     assert_eq!(request["params"], json!({"cwd": CWD}));
     agent.reply(
@@ -58,7 +64,7 @@ fn options_are_used_instead_of_creating_a_session_when_advertised() {
 fn offers_without_the_options_capability_create_a_session_once() {
     let (connection, mut agent) = raw_connection();
     let caps = capabilities(json!({}));
-    let worker = thread::spawn(move || offers_with(&connection, caps, Path::new(CWD)));
+    let worker = thread::spawn(move || offers_with(&connection, caps, Path::new(CWD), deadline()));
     let request = agent.expect("session/new");
     assert_eq!(request["params"], json!({"cwd": CWD, "mcpServers": []}));
     agent.reply(
@@ -86,7 +92,7 @@ fn listing_pages_until_a_repeated_cursor_and_drops_other_folders() {
         "loadSession": true,
         "sessionCapabilities": {"list": {}, "delete": {}, "resume": {}}
     }));
-    let worker = thread::spawn(move || list_with(&connection, caps, Path::new(CWD)));
+    let worker = thread::spawn(move || list_with(&connection, caps, Path::new(CWD), deadline()));
     let first = agent.expect("session/list");
     assert_eq!(first["params"], json!({"cwd": CWD}));
     agent.reply(
@@ -133,7 +139,7 @@ fn listing_pages_until_a_repeated_cursor_and_drops_other_folders() {
 fn listing_without_the_capability_sends_nothing() {
     let (connection, agent) = raw_connection();
     let caps = capabilities(json!({}));
-    let result = list_with(&connection, caps, Path::new(CWD));
+    let result = list_with(&connection, caps, Path::new(CWD), deadline());
     assert!(matches!(result, Err(OneOffError::Message(text)) if text.contains("cannot list")));
     assert!(agent.sent_nothing());
 }
@@ -143,7 +149,7 @@ fn deleting_an_unknown_session_counts_as_deleted() {
     let (connection, mut agent) = raw_connection();
     let caps = capabilities(json!({"sessionCapabilities": {"delete": {}}}));
     let session = resume("sess_1");
-    let worker = thread::spawn(move || delete_with(&connection, caps, &session));
+    let worker = thread::spawn(move || delete_with(&connection, caps, &session, deadline()));
     let request = agent.expect("session/delete");
     assert_eq!(request["params"], json!({"sessionId": "sess_1"}));
     agent.fail(&request, -32002, "Session not found");
@@ -159,7 +165,33 @@ fn deleting_without_the_capability_sends_nothing() {
     let (connection, agent) = raw_connection();
     let caps = capabilities(json!({}));
     let session = resume("sess_1");
-    let result = delete_with(&connection, caps, &session);
+    let result = delete_with(&connection, caps, &session, deadline());
     assert!(matches!(result, Err(OneOffError::Message(text)) if text.contains("cannot delete")));
+    assert!(agent.sent_nothing());
+}
+
+#[test]
+fn a_wsl_listing_asks_for_the_linux_folder() {
+    let runner = Runner::Wsl {
+        distro: "Ubuntu".to_owned(),
+        program: "agent".to_owned(),
+    };
+    assert_eq!(
+        request_cwd(&runner, Path::new(r"\\wsl$\Ubuntu\home\dev\api")),
+        PathBuf::from("/home/dev/api")
+    );
+}
+
+#[test]
+fn an_expired_listing_deadline_stops_before_another_request() {
+    let (connection, agent) = raw_connection();
+    let caps = capabilities(json!({"sessionCapabilities": {"list": {}}}));
+    let expired = Instant::now()
+        .checked_sub(Duration::from_secs(1))
+        .unwrap_or_else(Instant::now);
+    let result = list_with(&connection, caps, Path::new(CWD), expired);
+    assert!(
+        matches!(result, Err(OneOffError::Message(text)) if text.contains("did not answer in time"))
+    );
     assert!(agent.sent_nothing());
 }

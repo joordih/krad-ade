@@ -3,6 +3,7 @@ use krad_domain::{
     Prompt, ResumeId, RewindPoint, RewindScope,
 };
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
@@ -18,6 +19,7 @@ use crate::rewind::{RewindRequest, Rewound};
 
 const AGENT_VAR: &str = "KRAD_ACP_LIVE_AGENT";
 const AGENT_ID_VAR: &str = "KRAD_ACP_LIVE_ID";
+const FOLDER_VAR: &str = "KRAD_ACP_LIVE_FOLDER";
 const DEFAULT_AGENT: &str = "opencode";
 const ANTIGRAVITY: &str = "agy";
 const ANTIGRAVITY_ID: &str = "antigravity";
@@ -60,6 +62,27 @@ fn next_until(
             return seen;
         }
     }
+}
+
+#[test]
+#[ignore = "runs a real built-in ACP agent to list the sessions of a folder"]
+fn a_built_in_acp_agent_lists_the_sessions_of_a_folder() {
+    let program = std::env::var(AGENT_VAR).unwrap_or_else(|_| DEFAULT_AGENT.to_owned());
+    let id = std::env::var(AGENT_ID_VAR).unwrap_or_else(|_| DEFAULT_AGENT.to_owned());
+    let folder = std::env::var(FOLDER_VAR).unwrap_or_else(|_| {
+        unreachable!("set {FOLDER_VAR} to the folder whose sessions should be listed")
+    });
+    let listed = crate::acp_list_sessions(
+        &Runner::Native(PathBuf::from(program)),
+        Path::new(&folder),
+        built_in(&id),
+    )
+    .unwrap_or_else(|error| unreachable!("the agent lists its sessions: {error}"));
+    drop(writeln!(
+        std::io::stderr(),
+        "listed {} sessions",
+        listed.sessions.len()
+    ));
 }
 
 #[test]

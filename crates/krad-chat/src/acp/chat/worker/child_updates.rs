@@ -117,13 +117,13 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     pub(super) fn child_updated(&mut self, child: &SessionId, update: SessionUpdate) {
-        if self.replaying && !self.importing {
+        if self.replay == super::Replay::Quiet {
             if let SessionUpdate::SubagentUpdate(update) = update {
                 self.announced_child(child, update, true);
             }
             return;
         }
-        let historical = self.replaying;
+        let historical = self.replay.active();
         match update {
             SessionUpdate::AgentMessageChunk(chunk) => self.child_message_text(child, &chunk),
             SessionUpdate::ToolCall(call) => self.child_tool_call(child, call),

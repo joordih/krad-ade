@@ -12,7 +12,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         if self.gone
             || self.connection.is_gone()
             || !self.process.is_alive()
-            || !self.capabilities.session_capabilities.close
+            || !self.capabilities.session_capabilities.close.is_offered()
             || self.launch.runner.in_cloud()
         {
             return;

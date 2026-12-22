@@ -1,0 +1,37 @@
+#!/bin/sh
+log="${KRAD_ACP_LOG:-}"
+state="${KRAD_ACP_STATE:-}"
+answer() {
+    printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"
+}
+while IFS= read -r line; do
+    id="$(printf '%s' "$line" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p')"
+    method="$(printf '%s' "$line" | sed -n 's/.*"method":"\([^"]*\)".*/\1/p')"
+    if [ -n "$log" ] && [ -n "$method" ]; then
+        printf '%s\n' "$line" >> "$log"
+    fi
+    case "$line" in
+        *'"method":"initialize"'*)
+            answer "$id" '{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"list":{},"resume":{},"close":{},"fork":{}},"_meta":{"antigravity":{"systemPrompt":{"append":true}}}},"authMethods":[]}' ;;
+        *'"method":"session/load"'*)
+            printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess_ag","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Old question"}}}}\n'
+            printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess_ag","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Old answer"}}}}\n'
+            if [ -n "$state" ] && [ -f "$state" ]; then
+                printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess_ag","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"go on"}}}}\n'
+                printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess_ag","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"New answer"}}}}\n'
+            fi
+            answer "$id" '{}' ;;
+        *'"method":"session/resume"'*)
+            answer "$id" '{}' ;;
+        *'"method":"session/new"'*)
+            answer "$id" '{"sessionId":"sess_new"}' ;;
+        *'"method":"session/prompt"'*)
+            if [ -n "$state" ]; then
+                printf '1' > "$state"
+            fi
+            printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess_ag","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"New answer"}}}}\n'
+            answer "$id" '{"stopReason":"end_turn"}' ;;
+        *'"method":"session/close"'*)
+            answer "$id" '{}' ;;
+    esac
+done

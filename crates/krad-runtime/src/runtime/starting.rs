@@ -145,6 +145,7 @@ impl Runtime {
             terminals: Terminals::new(inbox.clone()),
             hosts: owned.hosts,
             chats: Chats::new(inbox.clone()),
+            acp_deletions: std::collections::HashSet::new(),
             adapters: AcpAdapters::default(),
             buffers: EditorBuffers::default(),
             code_hosts: CodeHostWatch::default(),

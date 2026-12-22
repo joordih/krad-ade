@@ -254,6 +254,10 @@ impl Chats {
     #[tracing::instrument(skip_all, fields(environment = id.environment.as_str(), chat = id.terminal.0))]
     pub(crate) fn open(&mut self, id: &AgentRef, start: ChatStart, work: &mut ChatWork<'_>) {
         if self.rejoin(id, work.outbox) {
+            if let Some(chat) = self.open.get_mut(id) {
+                chat.allow_import_retry();
+            }
+            self.flush(id, work);
             return;
         }
         self.launch_chat(id, start, None, work);
@@ -511,18 +515,20 @@ impl Chats {
         let Some(chat) = self.open.get_mut(id) else {
             return;
         };
-        if (chat.has_work() || chat.imports_history())
-            && ensure_live(chat, &self.queue, generation, work)
-        {
+        let wants_import = chat.can_start_import();
+        let has_work = chat.has_work();
+        if (has_work || wants_import) && ensure_live(chat, &self.queue, generation, work) {
             if chat.generation == generation {
                 self.next_generation = generation;
             }
-            let batch = chat.take_batch();
-            if let Some(prompt) = &batch.message {
-                chat.fold_sent(prompt, work.outbox);
-            }
-            if !checkpoints::take_first(chat, batch.clone(), work.jobs) {
-                hand_over(chat, batch);
+            if !chat.holds_prompts() {
+                let batch = chat.take_batch();
+                if let Some(prompt) = &batch.message {
+                    chat.fold_sent(prompt, work.outbox);
+                }
+                if !checkpoints::take_first(chat, batch.clone(), work.jobs) {
+                    hand_over(chat, batch);
+                }
             }
         }
         chat.tell_state(work.outbox);

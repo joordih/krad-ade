@@ -1,8 +1,10 @@
-use krad_domain::{AcpConfigOptionId, AcpConfigValue, AcpOptionRole, ChatEvent, Prompt};
+use krad_domain::{
+    AcpConfigOptionId, AcpConfigValue, AcpModelId, AcpOptionRole, ChatEvent, Prompt,
+};
 use serde_json::{json, Value};
 
 use super::super::AcpWanted;
-use super::fake::{order, start, start_choosing, Started, CWD, SESSION};
+use super::fake::{order, start, start_choosing, start_wanting, Started, CWD, SESSION};
 use super::{fresh, is_ready};
 use crate::control::{AcpEvent, LiveEvent};
 use crate::live::{AcpOrder, Order};
@@ -230,6 +232,102 @@ fn initial_config_options_are_not_sent_without_the_options_capability() {
         }),
     );
     started.until(is_ready);
+}
+
+#[test]
+fn an_early_model_choice_rides_in_initial_config_options_when_it_is_a_config_option() {
+    let mut started = start_wanting(&fresh(), Some(AcpModelId("opus".to_owned())));
+    started
+        .agent
+        .initialized(&json!({"sessionCapabilities": {"options": {}}}), &json!([]));
+    let options = started.agent.expect("session/options");
+    assert_eq!(options["params"], json!({"cwd": CWD}));
+    started.agent.reply(
+        &options,
+        &json!({
+            "configOptions": [
+                {"id": "mode", "name": "Mode", "category": "mode", "type": "select",
+                 "currentValue": "default",
+                 "options": [{"value": "default", "name": "Default"}]},
+                {"id": "model", "name": "Model", "category": "model", "type": "select",
+                 "currentValue": "sonnet",
+                 "options": [{"value": "sonnet", "name": "Sonnet"}, {"value": "opus", "name": "Opus"}]}
+            ]
+        }),
+    );
+    let new = started.agent.expect("session/new");
+    assert_eq!(
+        new["params"]["configOptions"],
+        json!([{"configId": "model", "value": "opus"}])
+    );
+    started.agent.reply(
+        &new,
+        &json!({
+            "sessionId": SESSION,
+            "configOptions": [
+                {"id": "mode", "name": "Mode", "category": "mode", "type": "select",
+                 "currentValue": "default",
+                 "options": [{"value": "default", "name": "Default"}]},
+                {"id": "model", "name": "Model", "category": "model", "type": "select",
+                 "currentValue": "opus",
+                 "options": [{"value": "sonnet", "name": "Sonnet"}, {"value": "opus", "name": "Opus"}]}
+            ]
+        }),
+    );
+    started.until(is_ready);
+    order(&started, Order::Send(Prompt::from("hello")));
+    let prompt = started.agent.expect("session/prompt");
+    assert_eq!(prompt["params"]["sessionId"], SESSION);
+    started
+        .agent
+        .reply(&prompt, &json!({"stopReason": "end_turn"}));
+    started.until(|event| matches!(event, LiveEvent::Chat(ChatEvent::Done)));
+}
+
+#[test]
+fn a_model_that_is_not_a_config_option_keeps_the_later_fallback() {
+    let mut started = start_wanting(&fresh(), Some(AcpModelId("opus".to_owned())));
+    started
+        .agent
+        .initialized(&json!({"sessionCapabilities": {"options": {}}}), &json!([]));
+    let options = started.agent.expect("session/options");
+    started.agent.reply(
+        &options,
+        &json!({
+            "configOptions": [
+                {"id": "mode", "name": "Mode", "category": "mode", "type": "select",
+                 "currentValue": "default",
+                 "options": [{"value": "default", "name": "Default"}]}
+            ]
+        }),
+    );
+    let new = started.agent.expect("session/new");
+    assert!(new["params"].get("configOptions").is_none());
+    started.agent.reply(
+        &new,
+        &json!({
+            "sessionId": SESSION,
+            "models": {
+                "currentModelId": "sonnet",
+                "availableModels": [
+                    {"modelId": "sonnet", "name": "Sonnet"},
+                    {"modelId": "opus", "name": "Opus"}
+                ]
+            }
+        }),
+    );
+    started.until(is_ready);
+    let set = started.agent.expect("session/set_model");
+    assert_eq!(
+        set["params"],
+        json!({"sessionId": SESSION, "modelId": "opus"})
+    );
+    started.agent.reply(&set, &json!({}));
+    let events = started.until(|event| matches!(event, LiveEvent::Chat(ChatEvent::Model(_))));
+    assert!(matches!(
+        events.last(),
+        Some(LiveEvent::Chat(ChatEvent::Model(name))) if name == "Opus"
+    ));
 }
 
 #[test]

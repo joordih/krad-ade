@@ -7,7 +7,7 @@ mod history_source;
 pub(super) use history_source::HistorySource;
 
 use super::brief::ChatBrief;
-use super::chat::Chat;
+use super::chat::{Chat, ImportState};
 use super::cloud;
 use super::mcp_prep::{ready_mcp, McpPrep};
 use super::queue::ChatQueue;
@@ -262,7 +262,7 @@ fn planned(
 
 fn mark_import(chat: &Chat, launch: &mut ChatLaunch) {
     if let ChatLaunch::Acp(config) = launch {
-        config.import_history = chat.session.history().is_some() && !chat.has_transcript;
+        config.import_history = chat.can_start_import();
     }
 }
 
@@ -299,6 +299,14 @@ pub(super) fn ensure_live(
     work: &mut ChatWork<'_>,
 ) -> bool {
     if chat.history == super::chat::HistoryWait::Reading {
+        return false;
+    }
+    if chat.import == ImportState::Importing {
+        return chat.live().is_some();
+    }
+    if chat.import == ImportState::ToImport
+        && chat.import_retry == super::chat::ImportRetry::Blocked
+    {
         return false;
     }
     let role = work.facts.role(&chat.id);
@@ -355,6 +363,9 @@ pub(super) fn ensure_live(
             chat.mcp = McpPrep::Unread;
             chat.generation = generation;
             chat.confirmed = false;
+            if chat.import == ImportState::ToImport {
+                chat.begin_import();
+            }
             true
         }
         Err(error) => {

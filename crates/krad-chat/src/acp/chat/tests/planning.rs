@@ -1,11 +1,11 @@
-use krad_domain::{AskAnswer, AskKind, ChatEvent, PermissionMode};
+use krad_domain::{AskAnswer, AskKind, ChatEvent, PermissionMode, Prompt};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-use super::fake::{order, start, Started, SESSION};
-use super::{fresh, is_ready, prompted};
+use super::fake::{order, start, start_importing, Started, SESSION};
+use super::{fresh, is_ready, prompted, resume_id};
 use crate::control::{LiveEvent, ToolAsk};
-use crate::live::Order;
+use crate::live::{LiveSession, Order};
 
 const PLAN: &str = "# Plan\n1. Add hello.txt\n";
 
@@ -133,6 +133,60 @@ fn an_artifact_written_out_of_plan_mode_is_not_asked_about() {
     let mut started = started_in("default");
     proposes(&mut started, "default");
     let events = started.until(is_done);
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, LiveEvent::Ask(_))));
+}
+
+#[test]
+fn a_replayed_artifact_during_import_does_not_become_a_plan_ask() {
+    let path = plan_file("replayed");
+    let mut started = start_importing(&LiveSession::Resume(resume_id(SESSION)));
+    started.agent.initialized(
+        &json!({
+            "loadSession": true,
+            "sessionCapabilities": {"resume": {}},
+            "_meta": {"antigravity": {}}
+        }),
+        &json!([]),
+    );
+    let load = started.agent.expect("session/load");
+    started.agent.update(&json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "c1",
+        "title": "plan.md",
+        "kind": "edit",
+        "status": "completed",
+        "rawInput": {
+            "Path": path,
+            "Content": PLAN,
+            "ArtifactMetadata": {"RequestFeedback": true}
+        }
+    }));
+    started.agent.reply(
+        &load,
+        &json!({
+            "modes": {
+                "currentModeId": "plan",
+                "availableModes": [
+                    {"id": "plan", "name": "Plan"},
+                    {"id": "default", "name": "Default"}
+                ]
+            }
+        }),
+    );
+    started.until(|event| matches!(event, LiveEvent::ReplayEnded));
+    order(&started, Order::Send(Prompt::from("go on")));
+    let prompt = started.agent.expect("session/prompt");
+    started
+        .agent
+        .reply(&prompt, &json!({"stopReason": "end_turn"}));
+    let events = started
+        .until(|event| matches!(event, LiveEvent::Ask(_) | LiveEvent::Chat(ChatEvent::Done)));
+    assert!(
+        matches!(events.last(), Some(LiveEvent::Chat(ChatEvent::Done))),
+        "{events:?}"
+    );
     assert!(!events
         .iter()
         .any(|event| matches!(event, LiveEvent::Ask(_))));

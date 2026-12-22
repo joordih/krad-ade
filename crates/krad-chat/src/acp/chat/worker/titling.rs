@@ -11,7 +11,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         let Some(session) = self.session.clone() else {
             return;
         };
-        if !self.capabilities.session_capabilities.title {
+        if !self.capabilities.session_capabilities.title.is_offered() {
             return;
         }
         let pending = self.connection.set_title(&SetSessionTitleRequest {

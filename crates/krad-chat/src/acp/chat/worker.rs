@@ -77,7 +77,24 @@ struct Queued {
     author: Author,
 }
 
-#[allow(clippy::struct_excessive_bools)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Replay {
+    #[default]
+    None,
+    Quiet,
+    Importing,
+}
+
+impl Replay {
+    pub(super) const fn active(self) -> bool {
+        !matches!(self, Self::None)
+    }
+
+    pub(super) const fn importing(self) -> bool {
+        matches!(self, Self::Importing)
+    }
+}
+
 pub(super) struct Worker<S> {
     sink: S,
     launch: Launch,
@@ -98,8 +115,7 @@ pub(super) struct Worker<S> {
     asks: Asks,
     queue: VecDeque<Queued>,
     prompting: usize,
-    replaying: bool,
-    importing: bool,
+    replay: Replay,
     pending_user: Option<(Option<String>, String)>,
     wanted_model: Option<WantedModel>,
     wanted: AcpWanted,
@@ -167,8 +183,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             asks: Asks::default(),
             queue: VecDeque::new(),
             prompting: 0,
-            replaying: false,
-            importing: false,
+            replay: Replay::None,
             pending_user: None,
             wanted_model,
             wanted,
@@ -344,13 +359,19 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             self.notice(format!("{SKIPPED_SERVERS_TEXT} {skipped}"));
         }
         if opened.replays {
-            self.replaying = true;
-            self.importing = self.launch.import_history;
+            self.replay = if self.launch.import_history {
+                Replay::Importing
+            } else {
+                Replay::Quiet
+            };
         } else {
-            self.replaying = false;
-            self.importing = false;
+            self.replay = Replay::None;
         }
+        self.planning = Planning::Idle;
         (self.sink)(LiveEvent::Ready(self.translator.catalog().clone()));
+        if self.launch.import_history && !opened.replays {
+            (self.sink)(LiveEvent::ReplayEnded);
+        }
         if let Some(model) = self.wanted_model.take() {
             self.settling += usize::from(self.choose_model(model));
         }
@@ -385,10 +406,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 (self.sink)(LiveEvent::Acp(AcpEvent::Titled { request, outcome }));
             }
             Inbound::Loaded => {
-                if self.replaying {
-                    self.replaying = false;
-                    if self.importing {
-                        self.importing = false;
+                if self.replay.active() {
+                    let importing = self.replay.importing();
+                    self.replay = Replay::None;
+                    self.planning = Planning::Idle;
+                    if importing {
                         self.flush_user();
                         self.drop_historical_children();
                         let events = self.translator.turn_ended();
@@ -449,10 +471,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             update,
         } = notification;
         self.note_message(&update);
-        if self.replaying && !self.importing && is_replayed(&update) {
+        if self.replay == Replay::Quiet && is_replayed(&update) {
             return;
         }
-        if self.importing {
+        if self.replay.importing() {
             if let SessionUpdate::UserMessageChunk(chunk) = &update {
                 self.import_user_chunk(chunk);
                 return;
@@ -462,7 +484,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         self.watch_for_plan(&update);
         match update {
             SessionUpdate::SubagentUpdate(update) => {
-                self.announced_child(&parent, update, self.replaying);
+                self.announced_child(&parent, update, self.replay.active());
             }
             SessionUpdate::CurrentModeUpdate(update) => {
                 if let Some(modes) = self.choices.mode_is(update.current_mode_id) {
@@ -562,7 +584,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
 
     fn next_prompt(&mut self) {
         while self.takes_prompts()
-            && !self.replaying
+            && !self.replay.active()
             && self.settling == 0
             && self.signing_in.is_none()
         {

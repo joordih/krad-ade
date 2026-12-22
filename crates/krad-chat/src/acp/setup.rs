@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use super::config::{InitialSessionConfigOption, SessionConfigOption};
 use super::ids::{AuthMethodId, ModeId, ModelId, SessionId};
-use super::lenient::{offered, readable_items};
+use super::lenient::readable_items;
 use super::meta::{AgentMeta, ForkMeta, SessionMeta};
 
 const REDACTED: &str = "[REDACTED]";
@@ -126,24 +126,36 @@ pub struct McpCapabilities {
     pub sse: bool,
 }
 
-#[allow(clippy::struct_excessive_bools)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct Capability(bool);
+
+impl Capability {
+    #[must_use]
+    pub const fn is_offered(self) -> bool {
+        self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for Capability {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        super::lenient::offered(deserializer).map(Self)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionCapabilities {
-    #[serde(deserialize_with = "offered")]
-    pub resume: bool,
-    #[serde(deserialize_with = "offered")]
-    pub fork: bool,
-    #[serde(deserialize_with = "offered")]
-    pub close: bool,
-    #[serde(deserialize_with = "offered")]
-    pub list: bool,
-    #[serde(deserialize_with = "offered")]
-    pub delete: bool,
-    #[serde(deserialize_with = "offered")]
-    pub title: bool,
-    #[serde(deserialize_with = "offered")]
-    pub options: bool,
+    pub resume: Capability,
+    pub fork: Capability,
+    pub close: Capability,
+    pub list: Capability,
+    pub delete: Capability,
+    pub title: Capability,
+    pub options: Capability,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,7 +172,9 @@ pub struct AgentCapabilities {
 impl AgentCapabilities {
     #[must_use]
     pub const fn cuts_sessions(self) -> bool {
-        self.load_session && self.session_capabilities.fork && self.meta.is_antigravity()
+        self.load_session
+            && self.session_capabilities.fork.is_offered()
+            && self.meta.is_antigravity()
     }
 
     #[must_use]
@@ -434,8 +448,8 @@ mod tests {
                 .map(|capabilities| pick(&capabilities.session_capabilities))
                 .ok()
         };
-        let resumes = |capabilities: &SessionCapabilities| capabilities.resume;
-        let closes = |capabilities: &SessionCapabilities| capabilities.close;
+        let resumes = |capabilities: &SessionCapabilities| capabilities.resume.is_offered();
+        let closes = |capabilities: &SessionCapabilities| capabilities.close.is_offered();
         assert_eq!(
             read(json!({"resume": {}, "close": {}}), &resumes),
             Some(true)

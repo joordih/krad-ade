@@ -40,6 +40,12 @@ pub(crate) enum JobDone {
         answer: Box<Answer>,
         sink: AnswerSink,
     },
+    AcpSessionDeleted {
+        environment: EnvironmentName,
+        session: ResumeId,
+        answer: Box<Answer>,
+        sink: AnswerSink,
+    },
     Uploaded {
         request: RequestId,
         answer: Box<Answer>,

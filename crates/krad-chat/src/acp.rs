@@ -63,7 +63,7 @@ pub use session::{
 };
 pub use setup::{
     AgentAuthMethod, AgentCapabilities, AuthCapabilities, AuthMethod, AuthenticateRequest,
-    BooleanConfigOptionCapabilities, ClientCapabilities, ClientSessionCapabilities,
+    BooleanConfigOptionCapabilities, Capability, ClientCapabilities, ClientSessionCapabilities,
     CloseSessionRequest, CompactionCapabilities, ElicitationCapabilities,
     ElicitationFormCapabilities, ElicitationUrlCapabilities, EnvVariable, FileSystemCapabilities,
     HttpHeader, Implementation, InitializeRequest, InitializeResponse, LoadSessionRequest,

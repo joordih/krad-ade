@@ -19,9 +19,32 @@ pub(super) const AGENT_ID: &str = "fake";
 pub(super) const SESSIONS_SCRIPT: &str = "tests/fixtures/fake-harness/acp-sessions";
 pub(super) const REPLAY_SCRIPT: &str = "tests/fixtures/fake-harness/acp-replay";
 pub(super) const TITLE_SCRIPT: &str = "tests/fixtures/fake-harness/acp-title";
+pub(super) const QUEUE_SCRIPT: &str = "tests/fixtures/fake-harness/acp-queue";
+pub(super) const EMPTY_SCRIPT: &str = "tests/fixtures/fake-harness/acp-empty";
+pub(super) const DELAYED_REPLAY_SCRIPT: &str = "tests/fixtures/fake-harness/acp-delayed-replay";
+pub(super) const FAIL_REPLAY_SCRIPT: &str = "tests/fixtures/fake-harness/acp-fail-replay";
+pub(super) const REFUSE_LOAD_SCRIPT: &str = "tests/fixtures/fake-harness/acp-refuse-load";
+pub(super) const ANTIGRAVITY_SCRIPT: &str = "tests/fixtures/fake-harness/acp-antigravity";
+pub(super) const SIGN_IN_SCRIPT: &str = "tests/fixtures/fake-harness/acp-signin-import";
+pub(super) const SLOW_DELETE_SCRIPT: &str = "tests/fixtures/fake-harness/acp-slow-delete";
 pub(super) const CONFIG_HOME_VAR: &str = "XDG_CONFIG_HOME";
 pub(super) const LOG_VAR: &str = "KRAD_ACP_LOG";
+pub(super) const STATE_VAR: &str = "KRAD_ACP_STATE";
 pub(super) const WAIT: Duration = Duration::from_secs(10);
+
+pub(super) fn wait_for_log(path: &Path, needle: &str) -> Result<(), Box<dyn Error>> {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        if text.contains(needle) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("the log never held {needle}").into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
 
 pub(super) static SERIAL: Mutex<()> = Mutex::new(());
 

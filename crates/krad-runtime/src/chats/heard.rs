@@ -103,7 +103,11 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
             );
         }
         LiveEvent::ReplayEnded => {
-            chat.fold(&ChatEntry::Event(ChatEvent::Done), work.outbox);
+            if chat.is_importing() {
+                chat.finish_import(work.outbox);
+            } else {
+                chat.fold(&ChatEntry::Event(ChatEvent::Done), work.outbox);
+            }
         }
         LiveEvent::Ask(held) => {
             let kind = held.kind.clone();
@@ -193,6 +197,12 @@ fn hear_chat(
             }
         }
         event @ (ChatEvent::Done | ChatEvent::Error(_)) => {
+            if chat.is_importing() {
+                if let ChatEvent::Error(error) = event {
+                    chat.fail_import(error, work.outbox);
+                    return Outcome::Applied;
+                }
+            }
             if let Some(batch) = refused.and_then(|refused| chat.retries(&refused)) {
                 return Outcome::Retry(batch, event);
             }

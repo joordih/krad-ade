@@ -1,7 +1,13 @@
 #![cfg(unix)]
 
+#[path = "chats/acp_delete_races.rs"]
+mod acp_delete_races;
 #[path = "chats/acp_import.rs"]
 mod acp_import;
+#[path = "chats/acp_import_replay.rs"]
+mod acp_import_replay;
+#[path = "chats/acp_import_state.rs"]
+mod acp_import_state;
 #[path = "chats/acp_sessions.rs"]
 mod acp_sessions;
 #[path = "chats/acp_support.rs"]

@@ -191,6 +191,15 @@ impl Runtime {
                 self.flush_chats();
             }
             JobDone::Answered { answer, sink } => sink.deliver(*answer),
+            JobDone::AcpSessionDeleted {
+                environment,
+                session,
+                answer,
+                sink,
+            } => {
+                self.acp_deletions.remove(&(environment, session));
+                sink.deliver(*answer);
+            }
             JobDone::FolderListed { folder, listed } => self.folder_listed((folder, listed)),
             JobDone::Uploaded {
                 request,

@@ -292,6 +292,7 @@ impl Choices {
         &self,
         config: &[SessionConfigOption],
         wanted: &AcpWanted,
+        model: Option<&AcpModelId>,
     ) -> Vec<InitialSessionConfigOption> {
         let mut desired: Vec<(ConfigOptionId, InitialValue)> = Vec::new();
         let put = |desired: &mut Vec<(ConfigOptionId, InitialValue)>,
@@ -329,6 +330,21 @@ impl Choices {
                             id.clone(),
                             InitialValue::Select(mode.0.clone()),
                         );
+                    }
+                }
+            }
+        }
+        if let Some(model) = model {
+            if let Some(models) = &self.models {
+                if let Setter::Config(id) = &models.setter {
+                    if let Some(offered) = models.offer.answering(&model.0) {
+                        if offered.id != models.offer.current {
+                            put(
+                                &mut desired,
+                                id.clone(),
+                                InitialValue::Select(offered.id.0.clone()),
+                            );
+                        }
                     }
                 }
             }
