@@ -58,15 +58,17 @@ jobs:
   macos:
     name: macOS (${{ matrix.arch }})
     needs: linux-agents
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: aarch64
+            runner: macos-15
             target: aarch64-apple-darwin
           - arch: x86_64
+            runner: macos-15-intel
             target: x86_64-apple-darwin
     env:
       PKG_CONFIG_ALLOW_CROSS: "1"
