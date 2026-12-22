@@ -1,9 +1,24 @@
 use crate::agent::AgentPreset;
 use crate::environment::EnvironmentData;
-use crate::ids::{GroupId, ResumeId, SessionId, TerminalId};
+use crate::ids::{EnvironmentName, GroupId, ResumeId, SessionId, TerminalId};
 use crate::model::{lenient_model, ChatChoice, ModelId};
 use crate::usage::Spend;
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum LeadOrigin {
+    #[default]
+    Chosen,
+    Spawned,
+}
+
+impl LeadOrigin {
+    #[must_use]
+    pub fn is_chosen(&self) -> bool {
+        *self == Self::Chosen
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -15,6 +30,26 @@ pub struct SessionLead {
     pub workers: Vec<Worker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<TerminalId>,
+    #[serde(default, skip_serializing_if = "LeadOrigin::is_chosen")]
+    pub origin: LeadOrigin,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub away: Vec<AwayWorker>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct AwayWorker {
+    pub environment: EnvironmentName,
+    pub terminal: TerminalId,
+    pub task: String,
+    #[serde(default)]
+    pub owes_report: bool,
+}
+
+impl AwayWorker {
+    fn is(&self, environment: &EnvironmentName, terminal: TerminalId) -> bool {
+        self.environment == *environment && self.terminal == terminal
+    }
 }
 
 impl SessionLead {
@@ -25,6 +60,20 @@ impl SessionLead {
             model,
             workers: Vec::new(),
             terminal: None,
+            origin: LeadOrigin::Chosen,
+            away: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn spawned_by(terminal: TerminalId, preset: AgentPreset) -> Self {
+        Self {
+            preset,
+            model: None,
+            workers: Vec::new(),
+            terminal: Some(terminal),
+            origin: LeadOrigin::Spawned,
+            away: Vec::new(),
         }
     }
 }
@@ -38,6 +87,8 @@ pub struct Worker {
     pub session: Option<SessionId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reopen: Option<WorkerReopen>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reports_to: Option<TerminalId>,
     #[serde(default, skip_serializing_if = "Spend::is_empty")]
     pub spent: Spend,
 }
@@ -85,6 +136,51 @@ impl EnvironmentData {
                     .is_some_and(|lead| lead.terminal == Some(terminal))
             })
             .map(|session| session.id)
+    }
+
+    #[must_use]
+    pub fn away_worker(
+        &self,
+        environment: &EnvironmentName,
+        terminal: TerminalId,
+    ) -> Option<(TerminalId, &AwayWorker)> {
+        self.sessions.iter().find_map(|session| {
+            let lead = session.lead.as_ref()?;
+            let away = lead
+                .away
+                .iter()
+                .find(|away| away.is(environment, terminal))?;
+            Some((lead.terminal?, away))
+        })
+    }
+
+    pub(crate) fn note_away(&mut self, session: SessionId, worker: AwayWorker) -> bool {
+        let Some(lead) = self.lead_mut(session) else {
+            return false;
+        };
+        let known = lead
+            .away
+            .iter_mut()
+            .find(|away| away.is(&worker.environment, worker.terminal));
+        match known {
+            Some(known) => *known = worker,
+            None => lead.away.push(worker),
+        }
+        true
+    }
+
+    pub(crate) fn forget_away(
+        &mut self,
+        session: SessionId,
+        environment: &EnvironmentName,
+        terminal: TerminalId,
+    ) -> bool {
+        let Some(lead) = self.lead_mut(session) else {
+            return false;
+        };
+        let known = lead.away.len();
+        lead.away.retain(|away| !away.is(environment, terminal));
+        lead.away.len() != known
     }
 
     pub(crate) fn drop_worker(&mut self, terminal: TerminalId) {
@@ -148,6 +244,7 @@ mod tests {
                 task: "webhook".to_owned(),
                 session: None,
                 reopen: None,
+                reports_to: None,
                 spent: Spend::default(),
             }])
         );

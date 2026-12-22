@@ -176,3 +176,41 @@ fn each_step_adds_what_opencode_says_it_cost() {
         })]
     );
 }
+
+#[test]
+fn a_text_arrives_in_pieces_without_those_of_nested_sessions() {
+    let mut translator = Translator::default();
+    let lines = [
+        (
+            r#"{"type":"session.text.started","data":{"sessionID":"ses_a","ordinal":0}}"#,
+            false,
+        ),
+        (
+            r#"{"type":"session.text.delta","data":{"sessionID":"ses_a","ordinal":0,"delta":"Clean"}}"#,
+            false,
+        ),
+        (
+            r#"{"type":"session.text.delta","data":{"sessionID":"ses_b","ordinal":0,"delta":"nested"}}"#,
+            true,
+        ),
+        (
+            r#"{"type":"session.text.delta","data":{"sessionID":"ses_a","ordinal":0,"delta":" tree."}}"#,
+            false,
+        ),
+        (
+            r#"{"type":"session.text.ended","data":{"sessionID":"ses_a","ordinal":0,"text":"Clean tree."}}"#,
+            false,
+        ),
+    ];
+    let events: Vec<ChatEvent> = lines
+        .iter()
+        .flat_map(|(line, nested)| chat(translator.translate(&event(line), *nested)))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            ChatEvent::Text("Clean".to_owned()),
+            ChatEvent::TextDelta(" tree.".to_owned()),
+        ]
+    );
+}

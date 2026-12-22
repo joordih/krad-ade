@@ -73,6 +73,8 @@ impl RunnerProfile {
             own_runner,
             startup_problems,
             clock: RuntimeClock::default(),
+            terminals_on_demand: false,
+            save_after_client_edits: false,
         }
     }
 }

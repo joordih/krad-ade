@@ -6,4 +6,4 @@ import type { VariantRunId } from "./VariantRunId";
 import type { VariantsOrder } from "./VariantsOrder";
 import type { WinnerOutcome } from "./WinnerOutcome";
 
-export type VariantAct = { "verb": "run", group: GroupId, order: VariantsOrder, } | { "verb": "pick", run: VariantRunId, winner: VariantId, outcome: WinnerOutcome, removal: VariantRemoval, } | { "verb": "retest", run: VariantRunId, variant: VariantId, } | { "verb": "check_worktrees" };
+export type VariantAct = { "verb": "run", group: GroupId, order: VariantsOrder, } | { "verb": "pick", run: VariantRunId, winner: VariantId, outcome: WinnerOutcome, removal: VariantRemoval, } | { "verb": "apply", run: VariantRunId, winner: VariantId, } | { "verb": "undo", run: VariantRunId, winner: VariantId, } | { "verb": "finalize", run: VariantRunId, winner: VariantId, } | { "verb": "retest", run: VariantRunId, variant: VariantId, } | { "verb": "check_worktrees" };

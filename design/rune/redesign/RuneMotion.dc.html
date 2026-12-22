@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad motion spec</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.rk{--crit:linear(0,.045,.144,.264,.385,.496,.594,.677,.745,.801,.845,.881,.908,.93,.947,.96,.969,.977,.983,.987,.99,.993,.995,.996,1);--morph:linear(0,.042,.141,.266,.396,.519,.629,.722,.798,.858,.904,.939,.964,.982,.993,1.001,1.005,1.007,1.008,1.008,1.007,1.006,1.005,1.004,1);--pop:linear(0,.042,.139,.262,.39,.511,.62,.712,.788,.849,.896,.931,.957,.976,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.005,1.004,1)}
+.rk button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.rk .m{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.rk .row:hover{background:#ffffff0a}
+@media (prefers-reduced-motion: reduce){.rk *{transition-duration:0s!important}}
+</style>
+</helmet>
+<div class="rk" style="width:1440px;height:900px;box-sizing:border-box;background:#161616;color:#fafafa;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:20px;padding:48px 56px;display:flex;flex-direction:column;gap:28px;overflow:hidden">
+  <div style="display:flex;align-items:baseline;gap:16px">
+    <h1 style="margin:0;font-size:20px;font-weight:600">Motion</h1>
+    <span style="color:#808080">rune_motion::tokens. Springs by duration and bounce, bounce 0 unless named. Click a row to play it.</span>
+    <span style="flex:1"></span>
+    <button onClick="{{playAll}}" style="height:32px;padding:0 12px;border-radius:6px;background:#242424">Play all</button>
+  </div>
+
+  <div style="display:flex;gap:56px;min-height:0">
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+      <div style="display:flex;height:28px;align-items:center;color:#808080;font-size:13px;border-bottom:1px solid #ffffff14">
+        <span style="width:96px">Token</span><span style="width:100px">Spring</span><span style="width:90px">Settles</span><span style="flex:1">Used for</span><span style="width:220px"></span>
+      </div>
+      <sc-for list="{{tokens}}" as="t" hint-placeholder-count="9">
+        <button class="row" onClick="{{t.play}}" style="display:flex;align-items:center;height:44px;border-bottom:1px solid #ffffff0f;border-radius:0">
+          <span style="width:96px;font-weight:500">{{t.name}}</span>
+          <span class="m" style="width:100px;font-size:12.5px;color:#aeaeae">{{t.spec}}</span>
+          <span class="m" style="width:90px;font-size:12.5px;color:#808080">{{t.ms}}</span>
+          <span style="flex:1;color:#aeaeae;font-size:13px;padding-right:16px">{{t.use}}</span>
+          <span style="width:220px;height:20px;position:relative">
+            <span style="position:absolute;left:0;right:0;top:9px;height:1px;background:#ffffff14"></span>
+            <span style="{{t.dot}}"></span>
+          </span>
+        </button>
+      </sc-for>
+      <div style="color:#808080;font-size:13px;margin-top:14px;line-height:20px">Exits run 10 to 25% shorter than entrances. Scale stays within 0.9 to 1.1, blur never above 4 pt and never on anything that moves. Nothing leaves at full opacity. With Reduce Motion every travel becomes a 0.18 s fade.</div>
+    </div>
+
+    <div style="width:520px;flex:none;display:flex;flex-direction:column">
+      <div style="height:28px;display:flex;align-items:center;color:#808080;font-size:13px;border-bottom:1px solid #ffffff14">Microinteractions in session-view</div>
+      <sc-for list="{{micro}}" as="u" hint-placeholder-count="9">
+        <div style="display:flex;gap:16px;padding:10px 0;border-bottom:1px solid #ffffff0f">
+          <span style="width:132px;flex:none;font-weight:500">{{u.name}}</span>
+          <span style="color:#aeaeae;font-size:13px;line-height:19px">{{u.text}}</span>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { on: {} }; }
+  renderVals() {
+    const defs = [
+      ['instant', '0.10', 127, 'crit', 'Pointer-tied: drag follow, list highlight'],
+      ['snap', '0.25', 318, 'crit', 'Small controls: tab pill, toggles, indicators'],
+      ['settle', '0.30', 382, 'crit', 'Default state change, panel faces'],
+      ['reflow', '0.40', 509, 'crit', 'Siblings closing a gap, containers resizing'],
+      ['glide', '0.32', 407, 'crit', 'Sidebar, sheets, pages travelling'],
+      ['morph', '0.30 / .16', 364, 'morph', 'Composer into permission dock, chip into panel'],
+      ['pop', '0.25 / .15', 301, 'pop', 'Presses and confirmations, attention dot'],
+      ['roll', '0.36', 458, 'crit', 'Odometer digits, status word drums'],
+      ['drift', '0.85', 1083, 'crit', 'Slow reveals only, never utility UI']
+    ];
+    const on = this.state.on;
+    const tokens = defs.map(([name, spec, ms, ease, use]) => ({
+      name, spec, use, ms: ms + ' ms',
+      dot: 'position:absolute;left:0;top:4px;width:12px;height:12px;border-radius:50%;background:#fafafa;transform:translateX(' + (on[name] ? 208 : 0) + 'px);transition:transform ' + ms + 'ms var(--' + ease + ')',
+      play: () => this.setState({ on: { ...on, [name]: !on[name] } })
+    }));
+    const micro = [
+      { name: 'Streaming text', text: 'Adaptive drip: server batches of 32 to 100 ms smoothed into steady per-frame bytes. Never shows half-open Markdown. Drains in 90 ms when the turn ends.' },
+      { name: 'Working label', text: 'A 140 pt light band sweeps the label at 145 pt/s. Status words roll in a drum: new word rises from below, old one leaves through the top, 8 pt feathered mask, width leads at 0.28 s.' },
+      { name: 'Numbers', text: 'Token and cost counters roll per digit (roll spring, tabular figures). Elapsed times change at once, a digit rolling every second smears.' },
+      { name: 'Tool groups', text: 'Fold open and shut on a 0.20 s critical spring. Height moves, content is clipped, never wiped with a mask.' },
+      { name: 'Popovers', text: 'Grow from their trigger: scale 0.96, 0.12 s. Close instantly. The lit row slides between items in 0.10 s.' },
+      { name: 'Dock', text: 'A permission or question takes the composer place: the box morphs height, faces cross-fade 140 ms in, 90 ms out.' },
+      { name: 'Copy', text: 'Icon becomes a tick growing from 0.7 in 0.15 s, holds 2 s, swaps back instantly.' },
+      { name: 'Arrivals', text: 'A prompt sent while you watch lands in place and glows once. History and first loads never animate in.' },
+      { name: 'Surfaces', text: 'Dialog scale 0.96, 0.20 s in, 0.15 s out. Toast 0.30 / 0.25. Side panel 0.30. Queued prompts fly into the tray on 0.36.' }
+    ];
+    return {
+      tokens, micro,
+      playAll: () => { const any = Object.values(on).some(Boolean); const next = {}; defs.forEach(([n]) => { next[n] = !any; }); this.setState({ on: next }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

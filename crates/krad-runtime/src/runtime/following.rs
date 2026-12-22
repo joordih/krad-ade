@@ -2,8 +2,9 @@ use futures::channel::oneshot;
 use krad_agents::{Caller, Incoming, Request, Response, TerminalState};
 use krad_chat::LiveSession;
 use krad_domain::{
-    conversation_lines, worker_mode, AgentState, CloseSubject, EnvironmentName, NodeEdit,
-    NodeField, NodePlace, Prompt, ResumeId, SessionId, TerminalId, WhenWorking, WorkerSpawn,
+    conversation_lines, worker_mode, AgentPreset, AgentState, ChatChoice, CloseSubject,
+    EnvironmentName, NodeEdit, NodePlace, PermissionMode, Prompt, ResumeId, SessionId, TerminalId,
+    WhenWorking, WorkerSpawn,
 };
 use krad_protocol::AgentRef;
 
@@ -22,6 +23,28 @@ fn agent(environment: &EnvironmentName, terminal: TerminalId) -> AgentRef {
     AgentRef {
         environment: environment.clone(),
         terminal,
+    }
+}
+
+fn resumed_worker(
+    (harness, resume, choice): (AgentPreset, ResumeId, ChatChoice),
+    permission_mode: Option<PermissionMode>,
+    body: String,
+) -> ChatStart {
+    ChatStart {
+        harness,
+        brief: ChatBrief {
+            model: choice.model,
+            effort: choice.effort,
+            permission_mode,
+            role: ChatRole::Agent,
+            ..ChatBrief::default()
+        },
+        prepared: None,
+        session: LiveSession::Resume(resume),
+        messages: Vec::new(),
+        queued: vec![Prompt::from(body)],
+        notices: Vec::new(),
     }
 }
 
@@ -107,14 +130,17 @@ impl Runtime {
         };
         let all = conversation_lines(messages);
         let tail = all[all.len().saturating_sub(lines)..].join("\n");
-        reply_with(incoming.reply, Response::Screen(tail));
         let finished = matches!(
             self.settled_state(&chat),
             Some(TerminalState::Running(AgentState::Idle | AgentState::Done))
         );
+        if finished && self.is_reader(&incoming.from, &chat) {
+            self.report_collected(&chat);
+        }
         if let (Some(lead), true) = (lead, finished) {
             self.close_finished_worker(environment, lead, target);
         }
+        reply_with(incoming.reply, Response::Screen(tail));
         None
     }
 
@@ -164,13 +190,33 @@ impl Runtime {
             );
             return None;
         };
+        let task = worker.task.clone();
         if worker.session.is_some() {
-            if !self.chats.is_open(&chat) {
-                return Some(incoming);
+            if self.chats.is_open(&chat) {
+                self.with_chat_work(|chats, work| {
+                    chats.send_prompt(&chat, Prompt::from(body), work);
+                });
+            } else {
+                let lead = self
+                    .environments
+                    .data(environment)
+                    .and_then(|data| lead_terminal(data, lead))
+                    .map(|lead| agent(environment, lead));
+                if !self.wake_worker(&chat, lead.as_ref(), body) {
+                    return Some(incoming);
+                }
             }
-            self.with_chat_work(|chats, work| chats.send_prompt(&chat, Prompt::from(body), work));
         } else if !self.reopen_worker(environment, lead, target, body) {
             return Some(incoming);
+        }
+        if let Some(to) = self
+            .environments
+            .data(environment)
+            .and_then(|data| lead_terminal(data, lead))
+            .map(|to| agent(environment, to))
+            .filter(|to| self.chats.is_open(to))
+        {
+            self.owe_report(&chat, to, &task);
         }
         reply_with(
             incoming.reply,
@@ -179,6 +225,35 @@ impl Runtime {
             },
         );
         None
+    }
+
+    pub(super) fn wake_worker(
+        &mut self,
+        chat: &AgentRef,
+        lead: Option<&AgentRef>,
+        body: String,
+    ) -> bool {
+        let Some(data) = self.environments.data(&chat.environment) else {
+            return false;
+        };
+        let node = data.nodes.iter().find(|node| node.id == chat.terminal);
+        let Some((harness, resume, choice)) = node
+            .filter(|node| node.cloud.is_none())
+            .and_then(|node| Some((node.harness?, node.resume.clone()?, node.choice.clone())))
+            .filter(|(harness, ..)| harness.acp_agent().is_none() && runs_in_runtime(*harness))
+        else {
+            return false;
+        };
+        let mode = choice.mode.or_else(|| {
+            let lead_mode = lead.and_then(|lead| self.chats.permission_mode(lead));
+            worker_mode(lead_mode, harness)
+        });
+        tracing::info!(
+            worker = chat.terminal.as_u64(),
+            "a lead woke its idle worker in the runtime"
+        );
+        self.open_chat(chat, resumed_worker((harness, resume, choice), mode, body));
+        true
     }
 
     fn reopen_worker(
@@ -236,21 +311,7 @@ impl Runtime {
             self.environments
                 .edit(environment.clone(), &edit.into(), None, &mut self.outbox);
         }
-        let start = ChatStart {
-            harness: reopen.harness,
-            brief: ChatBrief {
-                model: reopen.choice.model,
-                effort: reopen.choice.effort,
-                permission_mode: mode,
-                role: ChatRole::Agent,
-                ..ChatBrief::default()
-            },
-            prepared: None,
-            session: LiveSession::Resume(reopen.resume),
-            messages: Vec::new(),
-            queued: vec![Prompt::from(body)],
-            notices: Vec::new(),
-        };
+        let start = resumed_worker((reopen.harness, reopen.resume, reopen.choice), mode, body);
         tracing::info!(
             worker = terminal.as_u64(),
             "a lead reopened its worker in the runtime"
@@ -260,24 +321,9 @@ impl Runtime {
     }
 
     pub(super) fn keep_chat_resumes(&mut self) {
-        let moved: Vec<(AgentRef, ResumeId)> = self
-            .chats
-            .resumes()
-            .filter(|(chat, resume)| {
-                self.environments
-                    .data(&chat.environment)
-                    .and_then(|data| data.nodes.iter().find(|node| node.id == chat.terminal))
-                    .is_some_and(|node| node.resume.as_ref() != Some(*resume))
-            })
-            .map(|(chat, resume)| (chat.clone(), resume.clone()))
-            .collect();
-        for (chat, resume) in moved {
-            let kept = NodeEdit::Set {
-                terminal: chat.terminal,
-                field: NodeField::Resume(Some(resume)),
-            };
+        for (chat, resume, prompted) in self.chats.resumes() {
             self.environments
-                .edit(chat.environment, &kept.into(), None, &mut self.outbox);
+                .keep_chat_resume(chat, resume, prompted, &mut self.outbox);
         }
     }
 

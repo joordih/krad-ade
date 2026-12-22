@@ -421,6 +421,11 @@
       "prompt": "Check the nightly build",
       "verb": "run_kraddie"
     },
+    "kraddie_run_rounds": {
+      "area": "kraddie",
+      "kraddie": "night-owl",
+      "verb": "run_rounds"
+    },
     "kraddie_share_memory": {
       "area": "kraddie",
       "from": "early-bird",
@@ -1321,7 +1326,7 @@
     "hello": {
       "build": "0.3.3",
       "protocol": 1,
-      "revision": 9,
+      "revision": 10,
       "type": "hello"
     },
     "paired_hello": {
@@ -1534,7 +1539,7 @@
     "welcome": {
       "build": "0.3.3",
       "protocol": 1,
-      "revision": 9,
+      "revision": 10,
       "run": 7340116812,
       "type": "welcome"
     }
@@ -1543,7 +1548,7 @@
   "paths": "Paths in commands and events are paths on the environment's host, written with forward slashes; never paths of the client's machine.",
   "protocol_version": 1,
   "resume": "Subscribe without since starts from a Snapshot followed by every later Event. Subscribe with since gets exactly the Events after that Seq when the runtime still keeps them in its ring of recent events, otherwise a Snapshot followed by the later Events. A subscriber that falls behind also gets a fresh Snapshot. Events folded into a Snapshot are never sent again.",
-  "revision": 9,
+  "revision": 10,
   "scopes": [
     "runtime"
   ],

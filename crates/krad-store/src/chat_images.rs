@@ -45,12 +45,29 @@ pub(crate) fn images_folder(root: &Path, env: &EnvironmentName, chat: TerminalId
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatImages {
     root: PathBuf,
+    manages_archives: bool,
 }
 
 impl ChatImages {
     #[must_use]
     pub const fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            manages_archives: true,
+        }
+    }
+
+    #[must_use]
+    pub const fn attachments_only(root: PathBuf) -> Self {
+        Self {
+            root,
+            manages_archives: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn manages_archives(&self) -> bool {
+        self.manages_archives
     }
 
     #[must_use]

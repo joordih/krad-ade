@@ -10,6 +10,8 @@ use crate::handle::Caller;
 use crate::protocol::{MemoryTools, Request, Response};
 use krad_domain::CodeTools;
 use memory::{memory_request, memory_schemas, run_memory};
+use moving::{move_request, move_schema, run_move};
+use workers::{run_worker_tool, worker_request, worker_schemas};
 
 const SERVER_NAME: &str = "krad-code";
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
@@ -155,7 +157,10 @@ fn listed_tools(bus: &impl Bus) -> Vec<Value> {
         .then(memory_schemas)
         .into_iter()
         .flatten();
-    code.chain(memory)
+    worker_schemas()
+        .chain(std::iter::once(move_schema()))
+        .chain(code)
+        .chain(memory)
         .chain(catalog.extension_tools.iter().map(mcp_schema))
         .collect()
 }
@@ -167,6 +172,10 @@ fn call_tool(bus: &impl Bus, params: Value) -> Result<Value, (i64, String)> {
         run_extension_tool(bus, params.name, params.arguments)
     } else if let Some(request) = memory_request(&params.name, params.arguments.clone()) {
         run_memory(bus, request.map_err(|message| (INVALID_PARAMS, message))?)
+    } else if let Some(request) = worker_request(&params.name, params.arguments.clone()) {
+        run_worker_tool(bus, &request.map_err(|message| (INVALID_PARAMS, message))?)
+    } else if let Some(request) = move_request(&params.name, params.arguments.clone()) {
+        run_move(bus, request.map_err(|message| (INVALID_PARAMS, message))?)
     } else {
         let request = code_request(&params.name, params.arguments)
             .map_err(|message| (INVALID_PARAMS, message))?;
@@ -217,5 +226,7 @@ pub(crate) fn run_mcp() -> i32 {
 }
 
 mod memory;
+mod moving;
 #[cfg(test)]
 mod tests;
+mod workers;

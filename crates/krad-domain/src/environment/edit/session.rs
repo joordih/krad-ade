@@ -3,9 +3,9 @@ use crate::archive::{ArchiveRetention, ArchivedSessionId};
 use crate::cloud::CloudPlacement;
 use crate::environment::EnvironmentData;
 use crate::group::{
-    DiffComment, SessionChanges, SessionLead, SessionLook, SessionPanes, SessionSpec,
+    AwayWorker, DiffComment, SessionChanges, SessionLead, SessionLook, SessionPanes, SessionSpec,
 };
-use crate::ids::{GroupId, SessionId, TerminalId};
+use crate::ids::{EnvironmentName, GroupId, SessionId, TerminalId};
 use crate::kraddie::KraddieId;
 use crate::mosaic::MosaicState;
 use serde::{Deserialize, Serialize};
@@ -80,6 +80,15 @@ pub enum SessionEdit {
     DismissLead {
         session: SessionId,
     },
+    ForgetAway {
+        session: SessionId,
+        environment: EnvironmentName,
+        terminal: TerminalId,
+    },
+    NoteAway {
+        session: SessionId,
+        worker: AwayWorker,
+    },
     NoteKraddieMentions {
         chat: TerminalId,
         kraddies: Vec<KraddieId>,
@@ -98,6 +107,12 @@ pub enum SessionEdit {
     },
     Reopen {
         archived: ArchivedSessionId,
+    },
+    ReopenWithIdleShells {
+        archived: ArchivedSessionId,
+        group: GroupId,
+        #[cfg_attr(feature = "ts", ts(as = "crate::ts_shapes::SerdeSystemTime"))]
+        closed: SystemTime,
     },
     DeleteArchived {
         archived: ArchivedSessionId,
@@ -172,6 +187,14 @@ impl SessionEdit {
                 data.toggle_session_attention(*session);
                 Edited::of(known)
             }
+            Self::ForgetAway {
+                session,
+                environment,
+                terminal,
+            } => Edited::of(data.forget_away(*session, environment, *terminal)),
+            Self::NoteAway { session, worker } => {
+                Edited::of(data.note_away(*session, worker.clone()))
+            }
             Self::DismissLead { session } => data
                 .dismiss_lead(*session)
                 .map_or(Edited::Ignored, Edited::LeadDismissed),
@@ -185,6 +208,7 @@ impl SessionEdit {
             Self::Archive { .. }
             | Self::Leave { .. }
             | Self::Reopen { .. }
+            | Self::ReopenWithIdleShells { .. }
             | Self::DeleteArchived { .. }
             | Self::ForgetGroupArchive { .. }
             | Self::ForgetArchive
@@ -212,6 +236,13 @@ impl SessionEdit {
             }
             Self::Reopen { archived } => data
                 .reopen_archived_session(*archived)
+                .map_or(Edited::Ignored, Edited::Reopened),
+            Self::ReopenWithIdleShells {
+                archived,
+                group,
+                closed,
+            } => data
+                .reopen_with_idle_shells(*archived, *group, *closed)
                 .map_or(Edited::Ignored, Edited::Reopened),
             Self::DeleteArchived { archived } => {
                 Edited::Deleted(data.archive.delete_session(*archived))

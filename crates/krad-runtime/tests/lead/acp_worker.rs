@@ -79,8 +79,9 @@ fn a_lead_starts_an_acp_worker_the_runtime_launches_itself() -> TestResult {
         Reply::Accepted
     );
     let spawn = Request::Spawn {
-        agent: preset,
+        agent: Some(preset),
         worktree: None,
+        title: None,
         task: TASK.to_owned(),
         model: None,
     };

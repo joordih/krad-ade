@@ -1,13 +1,13 @@
 use krad_domain::{
     McpFileError, McpProjectFile, McpProjectTrust, McpServer, McpServerName, McpServerStart,
-    McpServerState, McpSettings, McpTransport, McpValue, McpVariable, PROJECT_MCP_FILE,
+    McpServerState, McpSettings, McpTransport, McpValue, McpVariable, KRAD_TOOLS_SERVER,
+    PROJECT_MCP_FILE,
 };
 use krad_host::HostLink;
 use krad_store::Secrets;
 use std::collections::HashMap;
 use std::path::Path;
 
-const CODE_TOOLS_SERVER: &str = "krad_code";
 const CODE_TOOLS_VERB: &str = "mcp";
 const SECRET_PROBLEM_SEPARATOR: &str = ": ";
 
@@ -124,7 +124,7 @@ pub fn code_tools_server(bus_vars: Vec<(String, String)>) -> Option<McpServer> {
         })
         .collect();
     Some(McpServer {
-        name: CODE_TOOLS_SERVER.parse().ok()?,
+        name: KRAD_TOOLS_SERVER.parse().ok()?,
         transport: McpTransport::Stdio {
             command: krad_agents::CLI_PROGRAM.to_owned(),
             args: vec![CODE_TOOLS_VERB.to_owned()],
@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(code_tools_server(Vec::new()), None);
         let started = code_tools_server(vec![("KRAD_BUS".to_owned(), "here".to_owned())])
             .unwrap_or_else(|| unreachable!("bus variables make a server"));
-        assert_eq!(started.name.as_str(), CODE_TOOLS_SERVER);
+        assert_eq!(started.name.as_str(), KRAD_TOOLS_SERVER);
         assert_eq!(started.transport.variables().len(), 1);
     }
 }

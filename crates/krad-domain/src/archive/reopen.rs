@@ -1,3 +1,5 @@
+mod idle;
+
 use super::{ArchivedChat, ArchivedSession, ArchivedSessionId, ArchivedShell, ChatHome, LooseChat};
 use crate::agent::AgentState;
 use crate::environment::{EnvironmentData, NodeKind, TerminalNode};
@@ -37,6 +39,12 @@ impl EnvironmentData {
     }
 
     fn restore_chat(&mut self, chat: ArchivedChat, group: GroupId) -> ResumedChat {
+        let resumed = self.restore_chat_node(chat, group);
+        self.place_terminal(resumed.terminal, None);
+        resumed
+    }
+
+    fn restore_chat_node(&mut self, chat: ArchivedChat, group: GroupId) -> ResumedChat {
         let terminal = self.claim_terminal_id(chat.terminal);
         let resume = chat.resume;
         self.nodes.push(TerminalNode {
@@ -56,7 +64,6 @@ impl EnvironmentData {
             choice: chat.choice,
             cloud: None,
         });
-        self.place_terminal(terminal, None);
         ResumedChat { terminal, resume }
     }
 
@@ -119,6 +126,11 @@ impl EnvironmentData {
 
     pub fn reopen_archived_session(&mut self, id: ArchivedSessionId) -> Option<Reopened> {
         let archived = self.archive.take_session(id)?;
+        self.restore_archived(archived)
+    }
+
+    fn restore_archived(&mut self, archived: ArchivedSession) -> Option<Reopened> {
+        let id = archived.id;
         let reopened = self.reopen_session(archived)?;
         self.archive
             .rehome_chats(ChatHome::Archived(id), ChatHome::Open(reopened.session));
@@ -298,6 +310,45 @@ mod tests {
             shown.and_then(|found| found.cloud.as_ref()),
             Some(&placement)
         );
+    }
+
+    #[test]
+    fn idle_restore_checks_ownership_before_reopening_worker_sessions() -> Result<(), &'static str>
+    {
+        let mut bench = Workbench::new();
+        let (lead, lead_chat, worker) = lead_with_worker(&mut bench);
+        let group = bench
+            .data
+            .session(lead)
+            .and_then(|s| s.group)
+            .ok_or("missing group")?;
+        bench.data.groups[0].root = std::env::temp_dir();
+        bench.data.archive_session(lead, now()).ok_or("archive")?;
+        bench.data.drop_terminal(worker);
+        bench.data.drop_terminal(lead_chat);
+        bench.data.close_session(lead);
+        let id = bench.data.archive.sessions[0].id;
+        let mut invalid = bench.data.clone();
+        invalid.archive.sessions[0].lead = None;
+        assert!(invalid.reopen_with_idle_shells(id, group, now()).is_none());
+        assert_eq!(invalid.archive.sessions.len(), 1);
+        let resumed = bench
+            .data
+            .reopen_with_idle_shells(id, group, now())
+            .ok_or("restore")?;
+        assert_eq!(resumed.workers, [worker]);
+        assert_eq!(bench.data.active_session, Some(resumed.session));
+        let (owner, card) = bench.data.worker(worker).ok_or("missing owner")?;
+        assert_eq!(owner, resumed.session);
+        assert_eq!(card.task, "Write the tests");
+        assert_ne!(card.session, Some(owner));
+        assert_eq!(card.session, bench.data.session_of(worker));
+        assert_eq!(tab_ids(&bench.data, owner), [lead_chat]);
+        assert_eq!(
+            tab_ids(&bench.data, card.session.ok_or("no worker session")?),
+            [worker]
+        );
+        Ok(())
     }
 
     #[test]

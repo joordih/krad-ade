@@ -84,6 +84,21 @@ pub struct ToolOutput {
     pub signal: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum ContextOrigin {
+    Harness,
+    Conversation,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ContextSource {
+    pub name: String,
+    pub tokens: u64,
+    pub origin: ContextOrigin,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ChatEvent {
@@ -95,6 +110,7 @@ pub enum ChatEvent {
     PermissionMode(PermissionMode),
     ContextTokens(u64),
     ContextWindow(u64),
+    ContextSources(Vec<ContextSource>),
     Tool(ToolCall),
     ToolUpdated(ToolCall),
     Edited { tool: ToolUseId, edit: FileEdit },

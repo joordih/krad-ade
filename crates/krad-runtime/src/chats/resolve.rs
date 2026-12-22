@@ -1,6 +1,6 @@
-use krad_agents::{Caller, TerminalHandle, CLI_PROGRAM};
+use krad_agents::{Caller, TerminalHandle, CLI_PROGRAM, ENV_TERMINAL};
 use krad_chat::{BusVars, ChatBackend, EngineConfig, LiveConfig, Runner};
-use krad_domain::{parse_wsl_path, AgentPreset, Settings, UsageBudget};
+use krad_domain::{parse_wsl_path, AgentPreset, LeadOrigin, Settings, UsageBudget};
 use krad_host::HostLink;
 use krad_protocol::{AgentRef, RemoteBusInfo};
 use krad_store::gateway_sessions_dir;
@@ -18,7 +18,7 @@ use crate::environments::Environments;
 use crate::harness_sites::{launch_program, HarnessHere, NotHere, NO_PROGRAM_TEXT};
 use crate::hosts::{remote_caller_vars, Hosts, Reach};
 use crate::kraddies::Kraddies;
-use crate::launches::{cli_name, local_caller_vars, AgentRole};
+use crate::launches::{cli_name, local_caller_vars, AgentRole, BusReach};
 use crate::models::Models;
 use crate::runners::Runners;
 
@@ -113,12 +113,6 @@ impl LaunchFacts<'_> {
         })
     }
 
-    pub(super) fn tools_offered(&self) -> bool {
-        self.settings.code_tools == krad_domain::CodeTools::On
-            || self.settings.extension_tools == krad_domain::ExtensionTools::On
-            || self.kraddies.offers_memory_tools()
-    }
-
     fn site(&self, chat: &AgentRef, place: &ChatPlace) -> Result<Site<'_>, Unready> {
         let remote = match self.hosts.reach(&chat.environment, &place.host) {
             Reach::Ready(remote) => remote,
@@ -134,8 +128,8 @@ impl LaunchFacts<'_> {
         let leads = self
             .environments
             .data(&chat.environment)
-            .and_then(|data| data.session_led_by(chat.terminal))
-            .is_some();
+            .and_then(|data| data.lead(data.session_led_by(chat.terminal)?))
+            .is_some_and(|lead| lead.origin == LeadOrigin::Chosen);
         if leads {
             AgentRole::Lead
         } else {
@@ -167,10 +161,15 @@ impl LaunchFacts<'_> {
         self.kraddies.preamble(data, chat.terminal)
     }
 
-    fn system_prompt(&self, role: AgentRole, in_wsl: bool, memory: Option<&str>) -> Option<String> {
+    fn system_prompt(
+        &self,
+        (role, reach): (AgentRole, BusReach),
+        in_wsl: bool,
+        memory: Option<&str>,
+    ) -> Option<String> {
         let hint = self
             .bus
-            .map(|_| role.hint().replace(CLI_PROGRAM, cli_name(in_wsl)));
+            .map(|_| role.chat_hint(reach).replace(CLI_PROGRAM, cli_name(in_wsl)));
         joined_prompt(hint, memory.map(str::to_owned))
     }
 
@@ -233,6 +232,9 @@ impl LaunchFacts<'_> {
             Some(cloud) => self.cloud_live(chat, harness, brief, cloud)?,
             None => self.env_live(chat, (harness, place), brief)?,
         };
+        let on_bus = bus_vars.iter().any(|(name, _)| name == ENV_TERMINAL);
+        let tools_cli = (on_bus && BusReach::of(harness, cloud.is_some()) == BusReach::Tools)
+            .then(|| cli_name(runner.in_wsl()));
         let offered = self.offered(harness, place, choices);
         let config = LiveConfig {
             runner,
@@ -242,6 +244,7 @@ impl LaunchFacts<'_> {
             effort: choices.effort,
             permission_mode: choices.permission_mode,
             bus_vars: BusVars(bus_vars),
+            tools_cli,
             usage_budget: Arc::clone(self.usage_budget),
         };
         Ok((config, offered))
@@ -260,7 +263,11 @@ impl LaunchFacts<'_> {
             ChatRole::Digest => (None, Vec::new()),
             ChatRole::Agent if off_bus => (self.memory(chat), Vec::new()),
             ChatRole::Agent => (
-                self.system_prompt(site.role, runner.in_wsl(), self.memory(chat).as_deref()),
+                self.system_prompt(
+                    (site.role, BusReach::of(harness, false)),
+                    runner.in_wsl(),
+                    self.memory(chat).as_deref(),
+                ),
                 self.bus_vars(chat, place, runner.in_wsl()),
             ),
         };
@@ -285,7 +292,11 @@ impl LaunchFacts<'_> {
         let (system_prompt, bus_vars) = match brief.role {
             ChatRole::Digest => (None, Vec::new()),
             ChatRole::Agent if on_bus => (
-                self.system_prompt(site.role, false, self.memory(chat).as_deref()),
+                self.system_prompt(
+                    (site.role, BusReach::Tools),
+                    false,
+                    self.memory(chat).as_deref(),
+                ),
                 self.bus_vars(chat, place, false),
             ),
             ChatRole::Agent => (self.memory(chat), Vec::new()),

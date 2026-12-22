@@ -51,6 +51,7 @@ struct Owned {
     hosts: Hosts,
     opencode: OpencodeDirectory,
     settings: AppSettings,
+    terminals_on_demand: bool,
     views: LaunchedViews,
     kraddies: KraddiesSetup,
     secrets: Secrets,
@@ -75,7 +76,8 @@ impl Runtime {
         });
         let events = AppEvents::start(setup.events, &setup.secrets, &inbox);
         let usage = Usage::new(Arc::new(UsageBudget::default()));
-        let environments = Environments::start(setup.environments, &inbox);
+        let environments =
+            Environments::start(setup.environments, setup.save_after_client_edits, &inbox);
         let settings = AppSettings::start(setup.settings, &inbox);
         let host_context = setup.host_tools.context(settings.current.host_timeouts);
         let (hosts, links) = Hosts::new(access.clone(), host_context);
@@ -88,6 +90,7 @@ impl Runtime {
             hosts,
             opencode: opencode.clone(),
             settings,
+            terminals_on_demand: setup.terminals_on_demand,
             views: views.clone(),
             kraddies: setup.kraddies,
             secrets: setup.secrets,
@@ -104,6 +107,7 @@ impl Runtime {
             .spawn(move || {
                 let mut runtime = Self::idle(shared_access, owned, &runtime_inbox, stopped);
                 runtime.adopt_own_runner(own_runner);
+                runtime.owe_reports_of_earlier_runs();
                 super::batches::RuntimeLoop::new(runtime).run(&input);
             })?;
         tracing::info!("runtime started");
@@ -147,11 +151,14 @@ impl Runtime {
             gateway: Gateway::default(),
             opencode: OpencodeServers::new(inbox.clone(), owned.opencode),
             settings: owned.settings,
+            terminals_on_demand: owned.terminals_on_demand,
             launches: Launches::new(owned.views, inbox.clone()),
+            teams: Vec::new(),
             workers: Workers::default(),
             sessions_seen,
             agent_states: super::agent_states::AgentStates::default(),
             prompted: crate::prompted::Prompted::default(),
+            moves: super::move_proposals::MoveProposals::default(),
             performing: super::performing::Performing::default(),
             git: Git::default(),
             kraddies: Kraddies::start(owned.kraddies, inbox.clone()),

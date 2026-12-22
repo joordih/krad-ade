@@ -20,6 +20,7 @@ const UNKNOWN_SESSION: &str = "this environment has no session of that id";
 const NOT_A_REPO: &str = "The session's group is not inside a git repository";
 const NOT_STARTED: &str = "Could not start reading the session's changes";
 const NO_CHANGES: &str = "the session has no captured changes";
+const STALE_REVIEW: &str = "The session or baseline changed. Refresh the diff and try again.";
 const ALREADY_REVIEWED: &str = "these hunks are already marked that way";
 
 fn present_prints(files: &[FilePatch]) -> BTreeSet<HunkFingerprint> {
@@ -98,10 +99,31 @@ impl Runtime {
                 self.start_act(order)
             }
             ChangesAct::Accept { hunks } => {
-                self.mark_reviewed(environment, session, (&hunks, true))
+                self.mark_reviewed(environment, session, (&hunks, true), None)
             }
             ChangesAct::Unaccept { hunks } => {
-                self.mark_reviewed(environment, session, (&hunks, false))
+                self.mark_reviewed(environment, session, (&hunks, false), None)
+            }
+            ChangesAct::SetReviewed {
+                root: expected,
+                baseline: tree,
+                hunks,
+                reviewed,
+            } => {
+                if root.as_ref() != Some(&expected)
+                    || !host.is_local()
+                    || found.cloud.is_some()
+                    || baseline.as_ref().is_some_and(|base| base != &tree)
+                    || (baseline.is_none() && !reviewed)
+                {
+                    return refused(ErrorCode::Invalid, STALE_REVIEW);
+                }
+                self.mark_reviewed(
+                    environment,
+                    session,
+                    (&hunks, reviewed),
+                    Some((request, tree)),
+                )
             }
             ChangesAct::Unknown => refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND),
         }
@@ -112,12 +134,15 @@ impl Runtime {
         environment: EnvironmentName,
         session: SessionId,
         (hunks, reviewed): (&[HunkFingerprint], bool),
+        expected: Option<(RequestId, krad_domain::GitObjectId)>,
     ) -> Reply {
+        let request = expected.as_ref().map(|(id, _)| *id);
         let changes = self
             .environments
             .data(&environment)
             .and_then(|data| data.session(session))
-            .and_then(|found| found.changes.clone());
+            .and_then(|found| found.changes.clone())
+            .or_else(|| expected.map(|(_, tree)| SessionChanges::new(tree)));
         let Some(mut changes) = changes else {
             return refused(ErrorCode::NotFound, NO_CHANGES);
         };
@@ -126,6 +151,9 @@ impl Runtime {
         } else {
             hunks.iter().all(|hunk| !changes.reviewed.contains(hunk))
         };
+        if already && request.is_some() && !hunks.is_empty() {
+            return Reply::Accepted;
+        }
         if already || hunks.is_empty() {
             return refused(ErrorCode::AlreadyAnswered, ALREADY_REVIEWED);
         }
@@ -135,7 +163,7 @@ impl Runtime {
             changes: Some(changes),
         };
         self.environments
-            .edit(environment, &edit.into(), None, &mut self.outbox);
+            .edit(environment, &edit.into(), request, &mut self.outbox);
         Reply::Accepted
     }
 

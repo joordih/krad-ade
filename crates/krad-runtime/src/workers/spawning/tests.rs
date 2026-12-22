@@ -31,8 +31,10 @@ fn grouped() -> Result<(EnvironmentData, SessionId), Box<dyn std::error::Error>>
 
 fn wish(preset: AgentPreset, worktree: Option<&str>) -> WorkerWish<'_> {
     WorkerWish {
+        effort: None,
         preset,
         worktree,
+        title: None,
         task: TASK,
         model: None,
     }

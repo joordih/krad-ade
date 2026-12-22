@@ -84,6 +84,20 @@ pub(crate) enum Input {
         environment: EnvironmentName,
         channel: Result<MachineChannel, String>,
     },
+    ArchiveChange {
+        id: RequestId,
+        change: Box<crate::ArchiveChange>,
+        reply: oneshot::Sender<Result<Box<krad_domain::EnvironmentData>, String>>,
+    },
+    Team {
+        id: RequestId,
+        request: Box<crate::TeamRequest>,
+        reply: oneshot::Sender<Reply>,
+    },
+    Handoff {
+        change: Box<crate::ChatHandoff>,
+        reply: oneshot::Sender<Reply>,
+    },
     OpenChat {
         chat: AgentRef,
         start: Box<ChatStart>,

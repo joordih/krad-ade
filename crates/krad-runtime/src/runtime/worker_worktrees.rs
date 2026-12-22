@@ -1,14 +1,18 @@
 use krad_agents::{ErrorCode, Response};
-use krad_domain::{sanitize_worktree_name, AppEvent, BaseFetch, EnvironmentName, GroupId};
+use krad_domain::{
+    sanitize_worktree_name, AppEvent, BaseFetch, CloudPlacement, EnvironmentName, GroupId,
+};
 use krad_protocol::Reply;
 use krad_repo::RepoError;
 use std::path::PathBuf;
 
 use super::working::reply_with;
 use super::Runtime;
+use crate::cloud::{prepare_worker_worktree, CloudDone, WorkspaceError};
 use crate::git::{Act, ActOrder, Acted, Asker, AskpassPlan};
 use crate::workers::PendingWorker;
 
+pub(super) const RUNNER_AWAY: &str = "The cloud runner is not connected; try again when it is";
 const NOT_A_REPO: &str =
     "The caller's group is not in a git repository, so it cannot branch a worktree";
 const BAD_WORKTREE_NAME: &str = "Use letters, digits, '-', '_' or '.' for the worktree name";
@@ -29,6 +33,10 @@ impl Runtime {
             );
             return;
         };
+        if let Some(lead) = pending.cloud.clone() {
+            self.spawn_in_cloud_worktree((environment, group), (lead, name), pending);
+            return;
+        }
         let Some(data) = self.environments.data(environment) else {
             return;
         };
@@ -61,6 +69,48 @@ impl Runtime {
         };
         if let Reply::Refused { message, .. } = self.start_act(order) {
             tracing::warn!(%message, "a worker's worktree was not started");
+        }
+    }
+
+    fn spawn_in_cloud_worktree(
+        &mut self,
+        (environment, group): (&EnvironmentName, GroupId),
+        (lead, name): (CloudPlacement, String),
+        pending: PendingWorker,
+    ) {
+        let ready = self.runners.directory.get(lead.runner);
+        let Some(link) = ready.map(|ready| ready.link) else {
+            reply_with(
+                pending.reply,
+                Response::error(ErrorCode::Failed, RUNNER_AWAY),
+            );
+            return;
+        };
+        let environment = environment.clone();
+        self.run_cloud_job(move || CloudDone::WorkerWorktree {
+            made: prepare_worker_worktree(&link, &lead, &name),
+            environment,
+            group,
+            pending: Box::new(pending),
+        });
+    }
+
+    pub(super) fn cloud_worktree_made(
+        &mut self,
+        environment: &EnvironmentName,
+        group: GroupId,
+        mut pending: PendingWorker,
+        made: Result<CloudPlacement, WorkspaceError>,
+    ) {
+        match made {
+            Ok(placement) => {
+                pending.cloud = Some(placement);
+                self.open_worker(environment, pending, group);
+            }
+            Err(error) => reply_with(
+                pending.reply,
+                Response::error(ErrorCode::Failed, error.to_string()),
+            ),
         }
     }
 

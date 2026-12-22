@@ -72,26 +72,22 @@ pub(crate) fn reply_sink(
     inbox: SyncSender<Input>,
 ) -> impl FnMut(LiveEvent) + Send + 'static {
     let mut chat = Some(chat);
-    let mut whole = String::new();
-    let mut pieces = String::new();
+    let mut answer = String::new();
     move |event| {
         let finished = match event {
             LiveEvent::Chat(ChatEvent::Text(text)) => {
-                whole.push_str(&text);
-                whole.push('\n');
+                if !answer.is_empty() {
+                    answer.push('\n');
+                }
+                answer.push_str(&text);
                 None
             }
             LiveEvent::Chat(ChatEvent::TextDelta(text)) => {
-                pieces.push_str(&text);
+                answer.push_str(&text);
                 None
             }
             LiveEvent::Chat(ChatEvent::Done) => {
-                let text = if whole.trim().is_empty() {
-                    &mut pieces
-                } else {
-                    &mut whole
-                };
-                Some(DigestReply::Text(std::mem::take(text)))
+                Some(DigestReply::Text(std::mem::take(&mut answer)))
             }
             LiveEvent::Chat(ChatEvent::Error(error)) => Some(DigestReply::Failed(error)),
             _ => None,
@@ -115,22 +111,23 @@ mod tests {
     use std::sync::mpsc::sync_channel;
 
     #[test]
-    fn the_writer_keeps_the_whole_answer_or_its_pieces_once() {
+    fn the_writer_keeps_every_block_with_its_pieces_once() {
         let (inbox, heard) = sync_channel(4);
         let chat = AgentRef {
             environment: EnvironmentName::new("main".to_owned()),
             terminal: TerminalId(3),
         };
         let mut sink = reply_sink(chat.clone(), inbox);
-        sink(LiveEvent::Chat(ChatEvent::TextDelta("- a".to_owned())));
+        sink(LiveEvent::Chat(ChatEvent::Text("- a".to_owned())));
         sink(LiveEvent::Chat(ChatEvent::TextDelta("\n- b".to_owned())));
+        sink(LiveEvent::Chat(ChatEvent::Text("- c".to_owned())));
         sink(LiveEvent::Chat(ChatEvent::Done));
         sink(LiveEvent::Chat(ChatEvent::Done));
         let heard: Vec<Input> = heard.try_iter().collect();
         assert!(matches!(
             heard.as_slice(),
             [Input::DigestHeard { chat: from, reply: DigestReply::Text(text) }]
-                if *from == chat && text == "- a\n- b"
+                if *from == chat && text == "- a\n- b\n- c"
         ));
     }
 }

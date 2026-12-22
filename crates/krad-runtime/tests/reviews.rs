@@ -61,6 +61,10 @@ fn routes() -> Vec<Route> {
     };
     vec![
         get("/api/v4/user", USER),
+        get(
+            "/api/v4/projects/team%2Fapp/pipelines/40/jobs",
+            r#"[{"id":77,"name":"lint","stage":"test","status":"success","web_url":"http://code.test/jobs/77"}]"#,
+        ),
         get("/api/v4/projects/team%2Fapp/merge_requests", MERGE_REQUESTS),
         get(
             "/api/v4/projects/team%2Fapp/merge_requests/3",
@@ -154,6 +158,26 @@ fn ask(
     };
     let ReviewAnswered { answer, .. } = *answered;
     Ok(answer)
+}
+
+fn reject_recovered_job(
+    runtime: &RuntimeHandle,
+    feed: &TestFeed,
+    root: &Path,
+    project: ProjectPath,
+) -> TestResult {
+    let job = krad_domain::review::JobId(77);
+    let act = ReviewAct::FixJob {
+        request: RequestRef { project, iid: IID },
+        job,
+        harness: krad_domain::AgentPreset::ClaudeCode,
+    };
+    let answer = ask(runtime, feed, root, act)?;
+    assert!(
+        matches!(&answer,ReviewAnswer::Fixed{job:id,fix:krad_protocol::FixOutcome::Failed{message}} if *id==job && message.contains("no longer failing")),
+        "{answer:?}"
+    );
+    Ok(())
 }
 
 fn approve_and_hear_it(
@@ -263,6 +287,8 @@ fn a_gitlab_review_connects_lists_reads_facts_and_approves_through_the_runtime()
     assert_eq!(facts.pipeline, Some(CiStatus::Failed));
     assert_eq!(facts.approvals.approvals_left, 1);
 
+    reject_recovered_job(&runtime, &feed, &repo.0, listed.project.clone())?;
+    assert!(!server.seen().iter().any(|line| line.contains("/trace")));
     approve_and_hear_it(&runtime, &feed, &repo.0, listed.project)?;
     assert!(server
         .seen()

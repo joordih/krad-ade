@@ -1,0 +1,263 @@
+use super::{caption, item, menu_surface, switcher, Model, INK, MUTED, SECONDARY};
+use crate::{
+    shell::archive::{Row, CANCEL, FIND},
+    ui::tokens::icon,
+    State,
+};
+use krad_domain::Archive;
+use rune::{col, row, spacer, text_input, El, Key, ScrollSpec, TextStyle, Tx};
+use std::{rc::Rc, sync::Arc};
+
+const WIDTH: f32 = 480.;
+const HEIGHT: f32 = 440.;
+const ROW: f32 = 52.;
+const MARGIN: f32 = 12.;
+const CHAT: &str = "M2 2h12v9H7l-4 3v-3H2zM5 5h6M5 8h4";
+const SESSION: &str = "M2 3h12v10H2zM2 6h12M6 6v7";
+const FIRST: &str = "archive-reopen-0";
+
+fn entry(
+    index: usize,
+    source: &Archive,
+    slot: Row,
+    enabled: bool,
+    now: std::time::SystemTime,
+) -> El {
+    let (title, context, target) = slot.detail(source);
+    let (glyph, closed, subtitle) = match slot {
+        Row::Session(i) => {
+            let saved = &source.sessions[i];
+            let text = if target.is_none() {
+                context.to_owned()
+            } else {
+                [
+                    (saved.chats.len(), "chat"),
+                    (saved.workers.len(), "worker"),
+                    (saved.files.len(), "file"),
+                    (saved.shells.len(), "terminal"),
+                ]
+                .into_iter()
+                .filter(|(count, _)| *count > 0)
+                .map(|(count, name)| format!("{count} {name}{}", if count == 1 { "" } else { "s" }))
+                .collect::<Vec<_>>()
+                .join(" · ")
+            };
+            (SESSION, saved.closed, text)
+        }
+        Row::Chat(i) => (CHAT, source.chats[i].closed, context.to_owned()),
+    };
+    let age = crate::features::attention::ago(now, closed);
+    let subtitle = if age == "now" {
+        format!("{subtitle} · just now")
+    } else {
+        format!("{subtitle} · {age} ago")
+    };
+    let label = format!("{title} · {subtitle}");
+    let description = col()
+        .min_w(0.)
+        .grow(1.)
+        .shrink()
+        .child(caption(title, INK).truncate_fade())
+        .child(caption(&subtitle, MUTED).truncate_fade());
+    let base = if enabled && target.is_some() {
+        item(false)
+    } else {
+        row().items_center().gap(8.).px(10.)
+    };
+    let button = base
+        .h(ROW)
+        .child(icon(glyph, 16., SECONDARY))
+        .child(description);
+    let open = if let Some(target) = target.filter(|_| enabled) {
+        button
+            .role("button")
+            .label(format!("Reopen {label}"))
+            .press_on_return()
+            .child(caption("Reopen", SECONDARY))
+            .on_press(move |s: &mut State| s.home.reopen(target))
+    } else {
+        button.label(label)
+    };
+    let Some(target) = target.filter(|_| enabled) else {
+        return open;
+    };
+    row()
+        .w_full()
+        .h(ROW)
+        .items_center()
+        .gap(4.)
+        .child(
+            open.grow(1.)
+                .min_w(0.)
+                .shrink()
+                .key(format!("archive-reopen-{index}")),
+        )
+        .child(
+            item(false)
+                .key(format!("archive-delete-{index}"))
+                .label(format!("Delete archived {title}"))
+                .role("button")
+                .press_on_return()
+                .child(caption("Delete", SECONDARY))
+                .on_press(move |s: &mut State, tx: &mut Tx| s.home.ask_delete_archived(target, tx)),
+        )
+}
+
+fn list(source: Arc<Archive>, rows: Rc<[Row]>, enabled: bool, query: &str) -> El {
+    if rows.is_empty() {
+        return caption(
+            if query.is_empty() {
+                "No archived sessions or chats"
+            } else {
+                "No matches"
+            },
+            MUTED,
+        )
+        .padding(MARGIN);
+    }
+    let now = std::time::SystemTime::now();
+    let items = col()
+        .w_full()
+        .focus_group()
+        .no_focus_follows()
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows_version((query, rows.len()))
+        .virtual_rows(
+            rows.len(),
+            ROW,
+            |_: &State, index| format!("archived-{index}").into(),
+            move |_: &State, index| entry(index, &source, rows[index], enabled, now),
+        );
+    col()
+        .key(format!("archive-results-{query}"))
+        .min_h(0.)
+        .shrink()
+        .scroll(ScrollSpec::default())
+        .child(items)
+}
+
+pub(super) fn popup(m: &Model, width: f32, height: f32) -> El {
+    let w = WIDTH.min((width - 2. * MARGIN).max(0.));
+    let mut menu = menu_surface()
+        .key("project-archive")
+        .role("dialog")
+        .label("Project archive")
+        .absolute((width - w) / 2., MARGIN)
+        .w(w)
+        .max_h(HEIGHT.min((height - 2. * MARGIN).max(0.)))
+        .padding(MARGIN)
+        .gap(6.);
+    if m.archive.confirmation.is_some() {
+        return switcher::overlay_menu(confirmation(m, menu), width, height);
+    }
+    let Some((source, rows)) = m.archive_rows() else {
+        return switcher::overlay_menu(
+            menu.child(caption("Project unavailable", MUTED)),
+            width,
+            height,
+        );
+    };
+    let project = m.group().map_or("", |g| g.name.as_str());
+    let enabled = m.can_reopen();
+    let first = rows
+        .first()
+        .and_then(|r| r.detail(&source).2)
+        .filter(|_| enabled);
+    let field = text_input(&m.archive.query, TextStyle::new(14., 400.).lh(20.))
+        .key(FIND)
+        .label(FIND)
+        .single_line()
+        .h(36.)
+        .py(8.)
+        .px(10.)
+        .radius(6.)
+        .fill(crate::ui::theme::wash().alpha(0.06))
+        .color(crate::ui::theme::color(INK))
+        .placeholder(
+            "Search archived sessions and chats…",
+            crate::ui::theme::color(MUTED),
+        )
+        .on_edit(|s: &mut State| s.home.archive.edit())
+        .on_input_key(move |s: &mut State, event, tx: &mut Tx| {
+            match event.key {
+                Key::Enter => {
+                    if let Some(target) = first {
+                        s.home.reopen(target);
+                    }
+                }
+                Key::Down if first.is_some() => tx.focus(FIRST, false),
+                _ => return false,
+            }
+            true
+        });
+    let status = if m.archive.pending() {
+        "Reopening…"
+    } else if enabled {
+        ""
+    } else {
+        "Read only"
+    };
+    menu = menu
+        .child(
+            row()
+                .items_center()
+                .gap(8.)
+                .px(6.)
+                .child(caption("Archive", INK))
+                .child(caption(project, MUTED).min_w(0.).shrink().truncate())
+                .child(spacer())
+                .child(caption(status, MUTED))
+                .child(
+                    crate::ui::button("Close archive", &crate::ui::CLOSE)
+                        .role("button")
+                        .press_on_return()
+                        .on_press(|s: &mut State, tx: &mut Tx| s.home.dismiss_archive(tx)),
+                ),
+        )
+        .child(field);
+    if let Some(message) = m.archive.error() {
+        menu = menu.child(caption(message, SECONDARY).role("alert").wrap());
+    }
+    menu = menu.child(list(source, rows, enabled, m.archive.query.text.trim()));
+    switcher::overlay_menu(menu, width, height)
+}
+
+fn confirmation(m: &Model, mut menu: El) -> El {
+    let Some(confirm) = &m.archive.confirmation else {
+        return menu;
+    };
+    menu = menu
+        .child(caption(&confirm.title, INK).wrap())
+        .child(caption(&confirm.detail, MUTED).wrap());
+    if let Some(reason) = m.archive.error() {
+        menu = menu.child(caption(reason, SECONDARY).role("alert").wrap());
+    }
+    let buttons = if m.archive.pending() {
+        row().child(caption("Updating…", MUTED))
+    } else {
+        row()
+            .w_full()
+            .items_center()
+            .gap(8.)
+            .child(spacer())
+            .child(
+                item(false)
+                    .key(CANCEL)
+                    .role("button")
+                    .label("Cancel")
+                    .press_on_return()
+                    .child(caption("Cancel", INK))
+                    .on_press(|s: &mut State, tx: &mut Tx| s.home.dismiss_archive(tx)),
+            )
+            .child(
+                item(false)
+                    .key("archive-confirm")
+                    .role("button")
+                    .label(confirm.accept)
+                    .press_on_return()
+                    .child(caption(confirm.accept, INK))
+                    .on_press(|s: &mut State| s.home.confirm_archive()),
+            )
+    };
+    menu.child(buttons)
+}

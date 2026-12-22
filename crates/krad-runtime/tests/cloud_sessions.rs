@@ -78,7 +78,8 @@ fn a_runner_without_a_runtime_is_not_handed_a_session_but_one_prepared_on_its_wi
     let local = cloned_with_remote(&origin, "cs-local")?;
     let root = local.0.join("work");
     install_fake_cli(&runner_home.0)?;
-    let started = start(&root, install_id()?)?;
+    let file = config.0.join("state.json");
+    let started = start(&root, install_id()?, Some(file.clone()))?;
     handed_to_the_runner_s_runtime(&started)?;
     let first = FirstChat {
         harness: AgentPreset::Codex,
@@ -118,21 +119,13 @@ fn a_runner_without_a_runtime_is_not_handed_a_session_but_one_prepared_on_its_wi
     assert!(placement.worktree.starts_with(&runner_home.0));
     assert!(placement.worktree.join(repo::TRACKED).is_file());
 
-    let push = CloudCommand::Push {
-        environment: environment.clone(),
-        session: opened.session,
-    };
-    assert_eq!(send(&runtime, Command::Cloud(push))?, Reply::Accepted);
-    let pushed = news(&feed, |news| matches!(news, CloudNews::Pushed { .. }))?;
-    assert_eq!(
-        pushed,
-        CloudNews::Pushed {
-            branch: placement.branch.clone()
-        }
-    );
-    git(
+    verify_placement(&runtime, &file, opened.session, &placement)?;
+    verify_publication(
+        &runtime,
+        &feed,
         &origin.0,
-        &["rev-parse", "--verify", "--quiet", &placement.branch],
+        opened.session,
+        &placement.branch,
     )?;
 
     let has_git = block_on(runtime.snapshot(Scope::Runtime))?
@@ -160,7 +153,7 @@ fn a_runner_without_a_runtime_is_not_handed_a_session_but_one_prepared_on_its_wi
             branch: placement.branch.clone()
         }
     );
-    assert_eq!(environment_data(&runtime)?.groups.len(), 2);
+    verify_saved(&runtime, &file)?;
 
     assert_eq!(
         send(
@@ -168,6 +161,78 @@ fn a_runner_without_a_runtime_is_not_handed_a_session_but_one_prepared_on_its_wi
             Command::Runner(RunnerCommand::Remove { runner: RUNNER })
         )?,
         Reply::Accepted
+    );
+    Ok(())
+}
+
+fn verify_saved(runtime: &krad_runtime::RuntimeHandle, file: &Path) -> TestResult {
+    let current = environment_data(runtime)?;
+    assert_eq!(current.groups.len(), 2);
+    runtime
+        .settle()
+        .wait_timeout(std::time::Duration::from_secs(10))?;
+    let saved: krad_domain::RuntimeState = serde_json::from_slice(&std::fs::read(file)?)?;
+    assert_eq!(
+        saved
+            .environments
+            .first()
+            .ok_or("missing environment")?
+            .groups,
+        current.groups
+    );
+
+    Ok(())
+}
+
+fn verify_publication(
+    runtime: &krad_runtime::RuntimeHandle,
+    feed: &std::sync::mpsc::Receiver<krad_protocol::Feed>,
+    origin: &Path,
+    session: krad_domain::SessionId,
+    branch: &str,
+) -> TestResult {
+    let environment = environment();
+    let push = CloudCommand::Push {
+        environment: environment.clone(),
+        session,
+    };
+    assert_eq!(send(runtime, Command::Cloud(push))?, Reply::Accepted);
+    let pushed = news(feed, |news| matches!(news, CloudNews::Pushed { .. }))?;
+    assert_eq!(
+        pushed,
+        CloudNews::Pushed {
+            branch: branch.to_owned()
+        }
+    );
+    git(origin, &["rev-parse", "--verify", "--quiet", branch])?;
+
+    let open = CloudCommand::OpenRequest {
+        environment,
+        session,
+    };
+    assert_eq!(send(runtime, Command::Cloud(open))?, Reply::Accepted);
+    let result = news(feed, |item| matches!(item, CloudNews::RequestOpened { .. }))?;
+    assert!(matches!(result, CloudNews::ResultFailed { .. }));
+    Ok(())
+}
+
+fn verify_placement(
+    runtime: &krad_runtime::RuntimeHandle,
+    file: &Path,
+    session: krad_domain::SessionId,
+    placement: &krad_domain::CloudPlacement,
+) -> TestResult {
+    runtime
+        .settle()
+        .wait_timeout(std::time::Duration::from_secs(10))?;
+    let saved: krad_domain::RuntimeState = serde_json::from_slice(&std::fs::read(file)?)?;
+    assert_eq!(
+        saved
+            .environments
+            .first()
+            .and_then(|env| env.session(session))
+            .and_then(|s| s.cloud.as_ref()),
+        Some(placement)
     );
     Ok(())
 }

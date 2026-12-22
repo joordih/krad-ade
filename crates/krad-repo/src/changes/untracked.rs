@@ -27,7 +27,7 @@ const NEW_FILE_ARGS: [&str; 7] = [
 const RECORD_SEPARATOR: u8 = 0;
 const DIFFERS: i32 = 1;
 
-fn untracked_files(host: &HostLink, repo: &Path) -> Result<Vec<PathBuf>, RepoError> {
+pub(crate) fn untracked_files(host: &HostLink, repo: &Path) -> Result<Vec<PathBuf>, RepoError> {
     let listed = run_git(host, repo, &UNTRACKED_ARGS)?;
     Ok(listed
         .split(|&byte| byte == RECORD_SEPARATOR)

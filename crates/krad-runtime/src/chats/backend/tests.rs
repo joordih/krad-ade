@@ -17,6 +17,7 @@ fn codex(model: Option<&str>) -> ChatLaunch {
         effort: None,
         permission_mode: None,
         bus_vars: BusVars::default(),
+        tools_cli: None,
         usage_budget: std::sync::Arc::default(),
     }))
 }

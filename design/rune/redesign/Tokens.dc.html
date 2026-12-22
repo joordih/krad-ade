@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad tokens for Rune</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="width:1440px;height:760px;box-sizing:border-box;background:#0D0D0C;color:#E9E7E2;font-family:Inter,system-ui,sans-serif;font-size:13px;padding:48px 56px;display:flex;flex-direction:column;gap:32px">
+  <div style="display:flex;align-items:baseline;gap:16px">
+    <h1 style="margin:0;font-size:28px;font-weight:600">Tokens</h1>
+    <span style="color:#8E8B84">Dark first. One accent, reserved for "this needs you".</span>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:12px">
+    <sc-for list="{{swatches}}" as="s" hint-placeholder-count="16">
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div style="height:56px;border-radius:8px;background:{{s.hex}};border:1px solid #2C2B28"></div>
+        <div style="font-size:12px">{{s.name}}</div>
+        <div class="mono" style="font-size:11px;color:#8E8B84">{{s.hex}}</div>
+      </div>
+    </sc-for>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px">
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div style="font-size:11px;color:#6E6B65;text-transform:uppercase;letter-spacing:.06em">Type</div>
+      <div style="font-size:15px;font-weight:600">Title 15 / 600 Inter</div>
+      <div style="font-size:13px">Body 13 / 400 Inter</div>
+      <div style="font-size:12px;color:#A9A69F">Meta 12 / 400</div>
+      <div style="font-size:11px;color:#6E6B65;text-transform:uppercase;letter-spacing:.06em">Label 11 caps</div>
+      <div class="mono" style="font-size:11.5px">Code 11.5 JetBrains Mono</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div style="font-size:11px;color:#6E6B65;text-transform:uppercase;letter-spacing:.06em">Space and radius</div>
+      <div style="display:flex;align-items:flex-end;gap:10px">
+        <div style="width:4px;height:4px;background:#A9A69F"></div><div style="width:8px;height:8px;background:#A9A69F"></div><div style="width:12px;height:12px;background:#A9A69F"></div><div style="width:16px;height:16px;background:#A9A69F"></div><div style="width:24px;height:24px;background:#A9A69F"></div>
+        <span class="mono" style="font-size:11px;color:#8E8B84">4 8 12 16 24</span>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center">
+        <div style="width:36px;height:24px;border:1px solid #3A3935;border-radius:5px"></div><div style="width:36px;height:24px;border:1px solid #3A3935;border-radius:7px"></div><div style="width:36px;height:24px;border:1px solid #3A3935;border-radius:10px"></div><div style="width:36px;height:24px;border:1px solid #3A3935;border-radius:14px"></div>
+        <span class="mono" style="font-size:11px;color:#8E8B84">5 chip · 7 control · 10 card · 14 composer</span>
+      </div>
+      <div style="color:#A9A69F;line-height:1.5">Rows 32. Controls 28. Titlebar 40. Panel headers 48. Borders 1px, never shadows except popovers.</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div style="font-size:11px;color:#6E6B65;text-transform:uppercase;letter-spacing:.06em">In Rune</div>
+      <div class="mono" style="font-size:11.5px;line-height:19px;background:#121211;border:1px solid #242321;border-radius:10px;padding:12px 14px;color:#C9C6BF;white-space:pre">let t = krad_theme::tokens(dark);
+row()
+  .fill(t.surface_raised)
+  .radius(t.r_card)
+  .child(dot(t.attention))
+  .child(text(&amp;s.title).color(t.fg))
+  .on_press(|s| s.open(id))</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      swatches: [
+        { name: 'bg', hex: '#0D0D0C' }, { name: 'surface', hex: '#0F0F0E' }, { name: 'raised', hex: '#121211' }, { name: 'hover', hex: '#1A1917' },
+        { name: 'border', hex: '#1F1E1C' }, { name: 'border strong', hex: '#2C2B28' }, { name: 'fg', hex: '#E9E7E2' }, { name: 'fg muted', hex: '#8E8B84' },
+        { name: 'attention', hex: '#E8A23A' }, { name: 'attention bg', hex: '#17140E' }, { name: 'working', hex: '#7FB8A4' }, { name: 'question', hex: '#8DA4F0' },
+        { name: 'error', hex: '#E5675C' }, { name: 'add', hex: '#22C55E' }, { name: 'add bg', hex: '#11241A' }, { name: 'del bg', hex: '#2A1513' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

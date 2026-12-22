@@ -1,5 +1,6 @@
 use krad_agents::{
-    serve, AgentsError, Endpoint, Incoming, RequestSink, SinkClosed, Timestamp, CLI_PROGRAM,
+    serve, AgentsError, CliPlace, Endpoint, Incoming, RequestSink, SinkClosed, Timestamp,
+    CLI_PROGRAM,
 };
 use krad_domain::claude_hook_settings;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,16 @@ const CLAUDE_SETTINGS_FILE: &str = "claude-hooks.json";
 pub struct BusSetup {
     pub cli_dir: Option<PathBuf>,
     pub config_dir: Option<PathBuf>,
+}
+
+impl BusSetup {
+    #[must_use]
+    pub fn discover(config_dir: PathBuf) -> Option<Self> {
+        Some(Self {
+            cli_dir: CliPlace::find()?.dir(),
+            config_dir: Some(config_dir),
+        })
+    }
 }
 
 #[derive(Debug)]

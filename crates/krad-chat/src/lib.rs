@@ -1,4 +1,5 @@
 pub mod acp;
+mod agent_call;
 mod antigravity;
 mod checklist;
 mod cloud;
@@ -26,6 +27,7 @@ mod prompt;
 mod refused;
 mod rewind;
 mod skills;
+mod streamed;
 mod subagents;
 mod usage;
 
@@ -52,7 +54,7 @@ pub use conversation_copy::{
 };
 pub use engine::{
     engine_subagents, forget_engine_session, read_engine_subagent, read_engine_transcript,
-    EngineConfig,
+    EngineConfig, LocalHistory,
 };
 pub use error::ChatError;
 pub use gateway::{gateway_models, GatewayError, GatewayModel, Vendor};

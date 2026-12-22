@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad settings</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.rk{--crit:linear(0,.045,.144,.264,.385,.496,.594,.677,.745,.801,.845,.881,.908,.93,.947,.96,.969,.977,.983,.987,.99,.993,.995,.996,1);--morph:linear(0,.042,.141,.266,.396,.519,.629,.722,.798,.858,.904,.939,.964,.982,.993,1.001,1.005,1.007,1.008,1.008,1.007,1.006,1.005,1.004,1);--pop:linear(0,.042,.139,.262,.39,.511,.62,.712,.788,.849,.896,.931,.957,.976,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.005,1.004,1)}
+.rk button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.rk .m{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.rk .gh:hover{background:#ffffff0f}
+.rk .ib{width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#aeaeae;flex:none}
+.shim{background:linear-gradient(90deg,#808080 0,#808080 35%,#fafafa 50%,#808080 65%,#808080 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sweep 1.4s linear infinite}
+@keyframes sweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes tick{from{transform:scale(.7)}to{transform:scale(1)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.rk *{transition-duration:0s!important;animation:none!important}.shim{color:#808080}}
+</style>
+</helmet>
+<div class="rk" style="width:1440px;height:900px;background:#080808;color:#fafafa;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:20px;display:flex;flex-direction:column;overflow:hidden;position:relative">
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px">
+  <button class="gh ib" aria-label="Toggle sidebar"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"></path></svg></button>
+  <button class="gh ib" aria-label="All sessions"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"></rect><path d="M11.25 9v4.5M9 11.25h4.5"></path></svg></button>
+  <button class="gh ib" aria-label="Search" style="margin-right:4px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg></button>
+  <div style="position:relative;display:flex;gap:2px"><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:#242424;color:#fafafa;font-size:13px">Sessions</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Notes</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Review</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Kraddies</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Automations</button></div>
+  <div style="flex:1"></div>
+  <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px;color:#aeaeae;font-size:13px"><span style="width:6px;height:6px;border-radius:50%;background:#6bd586"></span>krad-ade<span style="color:#5c5c5c">·</span><span style="color:#808080">this Mac</span></button>
+  <button class="gh ib" aria-label="Attention, 2 waiting" onClick="{{bellClick}}" style="position:relative"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11ZM6.5 14h3"></path></svg><span style="position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:#f2cf76"></span></button>
+  <div style="display:flex;gap:2px;color:#808080;margin-left:4px">
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1 6h10"></path></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="9" height="9" rx="1"></rect></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m1.5 1.5 9 9m0-9-9 9"></path></svg></span>
+  </div>
+</div><div style="flex:1;min-height:0;margin:0 8px 8px;background:#161616;border-radius:10px;display:flex;justify-content:center;overflow:hidden">
+<div style="width:1120px;display:flex;gap:48px;padding:40px 0">
+  <div style="width:240px;flex:none;display:flex;flex-direction:column">
+    <button class="gh" style="height:32px;border-radius:6px;display:flex;align-items:center;gap:8px;padding:0 8px;color:#aeaeae;margin-bottom:20px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M13 8H3m4-4L3 8l4 4"></path></svg>Back to app</button>
+    <div style="height:34px;border:1px solid #ffffff1a;border-radius:6px;display:flex;align-items:center;gap:8px;padding:0 10px;color:#808080;margin-bottom:12px"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg>Search settings</div>
+    <div style="position:relative;display:flex;flex-direction:column">
+      <div style="{{navHi}}"></div>
+      <sc-for list="{{nav}}" as="n" hint-placeholder-count="14">
+        <button onClick="{{n.pick}}" style="position:relative;height:32px;border-radius:6px;display:flex;align-items:center;padding:0 10px;margin-top:{{n.gap}};color:{{n.ink}};font-size:13.5px">{{n.label}}</button>
+      </sc-for>
+    </div>
+  </div>
+  <div style="flex:1;min-width:0;position:relative">
+    <div style="{{p0}}">
+      <div style="font-size:16px;font-weight:600">Harnesses</div>
+      <div style="color:#aeaeae;margin:4px 0 20px">Agent CLIs Krad finds on PATH and starts in chats and terminals</div>
+      <div style="border:1px solid #ffffff14;border-radius:10px;padding:0 20px">
+        <sc-for list="{{harness}}" as="h" hint-placeholder-count="4">
+          <div style="display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:{{h.bb}}">
+            <span style="width:28px;height:28px;border-radius:6px;background:#2e2e2e;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center">{{h.mark}}</span>
+            <div style="flex:1"><div>{{h.name}}</div><div style="color:#808080;font-size:13px">{{h.detail}}</div></div>
+            <span style="display:flex;align-items:center;gap:6px;font-size:13px;color:#aeaeae"><span style="width:6px;height:6px;border-radius:50%;background:{{h.dot}}"></span>{{h.state}}</span>
+            <sc-if value="{{h.canUpdate}}" hint-placeholder-val="{{ false }}"><button onClick="{{h.update}}" style="{{h.ubtn}}"><sc-if value="{{h.updating}}" hint-placeholder-val="{{ false }}"><span style="width:10px;height:10px;border-radius:50%;border:1.5px solid #5c5c5c;border-top-color:#121212;animation:spin .8s linear infinite;box-sizing:border-box"></span></sc-if>{{h.ulabel}}</button></sc-if>
+            <button onClick="{{h.flip}}" aria-label="Enabled" style="{{h.track}}"><span style="{{h.knob}}"></span></button>
+          </div>
+        </sc-for>
+      </div>
+      <div style="border:1px solid #ffffff14;border-radius:10px;padding:0 20px;margin-top:16px">
+        <div style="display:flex;align-items:center;gap:24px;padding:16px 0;border-bottom:1px solid #ffffff14"><div style="flex:1"><div>Default harness for new chats</div><div style="color:#aeaeae;font-size:13px;margin-top:2px">Used when a session opens without a template</div></div><button class="gh" style="height:32px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px">Claude Code<svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#808080" stroke-width="1.2" style="flex:none"><path d="m4 6 4 4 4-4"></path></svg></button></div><div style="display:flex;align-items:center;gap:24px;padding:16px 0;border-bottom:0"><div style="flex:1"><div>Agent integration</div><div style="color:#aeaeae;font-size:13px;margin-top:2px">Teaches Claude Code, Codex and opencode the agents bus through the krad skill</div></div><button class="gh" style="height:32px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px">Installed for this account<svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#808080" stroke-width="1.2" style="flex:none"><path d="m4 6 4 4 4-4"></path></svg></button></div>
+      </div>
+    </div>
+    <div style="{{p1}}">
+      <div style="font-size:16px;font-weight:600">Appearance</div>
+      <div style="color:#aeaeae;margin:4px 0 20px">Theme, window material and fonts</div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px">
+        <sc-for list="{{themes}}" as="t" hint-placeholder-count="4">
+          <button onClick="{{t.pick}}" style="display:flex;flex-direction:column;gap:8px">
+            <span style="{{t.frame}}"><span style="display:block;height:100%;border-radius:6px;background:{{t.bg}};padding:10px;box-sizing:border-box"><span style="display:block;height:8px;width:60%;border-radius:2px;background:{{t.fg}}"></span><span style="display:block;height:8px;width:40%;border-radius:2px;background:{{t.ac}};margin-top:6px"></span><span style="display:block;height:8px;width:75%;border-radius:2px;background:{{t.fg2}};margin-top:6px"></span></span></span>
+            <span style="font-size:13px;color:{{t.ink}}">{{t.name}}</span>
+          </button>
+        </sc-for>
+      </div>
+      <div style="border:1px solid #ffffff14;border-radius:10px;padding:0 20px">
+        <div style="display:flex;align-items:center;gap:24px;padding:16px 0;border-bottom:1px solid #ffffff14"><div style="flex:1"><div>Window material</div><div style="color:#aeaeae;font-size:13px;margin-top:2px">Liquid Glass on macOS, Mica on Windows</div></div><button class="gh" style="height:32px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px">Translucent<svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#808080" stroke-width="1.2" style="flex:none"><path d="m4 6 4 4 4-4"></path></svg></button></div><div style="display:flex;align-items:center;gap:24px;padding:16px 0;border-bottom:1px solid #ffffff14"><div style="flex:1"><div>UI font</div><div style="color:#aeaeae;font-size:13px;margin-top:2px">Used throughout the interface</div></div><div style="width:240px;height:34px;border:1px solid #ffffff1a;border-radius:6px;display:flex;align-items:center;padding:0 10px">Inter</div></div><div style="display:flex;align-items:center;gap:24px;padding:16px 0;border-bottom:1px solid #ffffff14"><div style="flex:1"><div>Code font</div><div style="color:#aeaeae;font-size:13px;margin-top:2px">File tabs, diffs and code blocks</div></div><div class="m" style="width:240px;height:34px;border:1px solid #ffffff1a;border-radius:6px;display:flex;align-items:center;padding:0 10px;font-size:13px">IBM Plex Mono</div></div>
+      </div>
+    </div>
+    <div style="{{p2}}">
+      <div style="font-size:16px;font-weight:600">Notifications</div>
+      <div style="color:#aeaeae;margin:4px 0 20px">What reaches you while Krad is in the background</div>
+      <div style="border:1px solid #ffffff14;border-radius:10px;padding:0 20px">
+        <div style="display:flex;align-items:center;gap:24px;padding:16px 0;border-bottom:1px solid #ffffff14"><div style="flex:1"><div>Permissions and questions</div><div style="color:#aeaeae;font-size:13px;margin-top:2px">Always notify, they block an agent</div></div><button class="gh" style="height:32px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px">Notification and sound<svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#808080" stroke-width="1.2" style="flex:none"><path d="m4 6 4 4 4-4"></path></svg></button></div><div style="display:flex;align-items:center;gap:24px;padding:16px 0;border-bottom:1px solid #ffffff14"><div style="flex:1"><div>Finished turns</div><div style="color:#aeaeae;font-size:13px;margin-top:2px">Only for chats you have not seen</div></div><button class="gh" style="height:32px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px">Notification<svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#808080" stroke-width="1.2" style="flex:none"><path d="m4 6 4 4 4-4"></path></svg></button></div><div style="display:flex;align-items:center;gap:24px;padding:16px 0;border-bottom:1px solid #ffffff14"><div style="flex:1"><div>Quiet hours</div><div style="color:#aeaeae;font-size:13px;margin-top:2px">No notification or sound, the inbox still fills</div></div><span class="m" style="color:#aeaeae">22:00 to 08:00</span></div><div style="display:flex;align-items:center;gap:24px;padding:16px 0;border-bottom:1px solid #ffffff14"><div style="flex:1"><div>Attention sound</div><div style="color:#aeaeae;font-size:13px;margin-top:2px">Played once per permission</div></div><button class="gh" style="height:32px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px">Soft knock<svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#808080" stroke-width="1.2" style="flex:none"><path d="m4 6 4 4 4-4"></path></svg></button></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { page: 2, off: {}, upd: 0, theme: 0 }; this.t = []; }
+  componentWillUnmount() { this.t.forEach(clearTimeout); }
+  renderVals() {
+    const s = this.state;
+    const crit = (ms) => ms + 'ms var(--crit)';
+    const navL = ['General', 'Appearance', 'Harnesses', 'Models', 'Gateway', 'MCP servers', 'Languages', 'Toolchains', 'Extensions', 'Code hosts', 'Cloud runners', 'Webhooks', 'Notifications', 'Beta'];
+    const gaps = { 'Harnesses': 12, 'Languages': 12, 'Code hosts': 12, 'Notifications': 12 };
+    let y = 0; const tops = navL.map((l) => { y += (gaps[l] || 0); const top = y; y += 32; return top; });
+    const pageOf = { 'Harnesses': 0, 'Appearance': 1, 'Notifications': 2 };
+    const cur = navL.indexOf(['Harnesses', 'Appearance', 'Notifications'][s.page]);
+    const face = (i) => 'position:absolute;inset:0;opacity:' + (s.page === i ? 1 : 0) + ';transform:translateY(' + (s.page === i ? 0 : 4) + 'px);pointer-events:' + (s.page === i ? 'auto' : 'none') + ';transition:opacity ' + crit(300) + ',transform ' + crit(382);
+    const hraw = [
+      ['C', 'Claude Code', 'v2.4.1 · signed in · ACP twin available', 'Ready', '#6bd586', false],
+      ['X', 'Codex', 'v0.62 · signed in', s.upd === 2 ? 'Ready' : 'Update available', s.upd === 2 ? '#6bd586' : '#f2cf76', s.upd !== 2],
+      ['O', 'opencode', 'v2.4.5 · service on 127.0.0.1:4096', 'Ready', '#6bd586', false],
+      ['G', 'Gateway', 'CLIProxyAPI at 10.0.0.4:8317 · 14 models', 'Unreachable', '#f17471', false]
+    ];
+    return {
+      nav: navL.map((l, i) => ({ label: l, gap: (gaps[l] || 0) + 'px', ink: i === cur ? '#fafafa' : '#aeaeae', pick: () => { if (l in pageOf) this.setState({ page: pageOf[l] }); } })),
+      navHi: 'position:absolute;left:0;right:0;top:0;height:32px;border-radius:6px;background:#242424;transform:translateY(' + tops[cur] + 'px);transition:transform ' + crit(127),
+      p0: face(0), p1: face(1), p2: face(2),
+      harness: hraw.map((h, i) => {
+        const on = !s.off[i];
+        return { mark: h[0], name: h[1], detail: h[2], state: h[3], dot: h[4], canUpdate: h[5], bb: i === hraw.length - 1 ? '0' : '1px solid #ffffff14',
+          updating: s.upd === 1, ulabel: s.upd === 1 ? 'Updating' : 'Update',
+          update: () => { this.setState({ upd: 1 }); this.t.push(setTimeout(() => this.setState({ upd: 2 }), 2000)); },
+          ubtn: 'height:30px;padding:0 12px;border-radius:6px;display:flex;align-items:center;gap:8px;font-size:13px;background:#ede8e4;color:#121212;font-weight:500',
+          flip: () => this.setState({ off: { ...s.off, [i]: on } }),
+          track: 'width:36px;height:20px;border-radius:10px;position:relative;flex:none;transition:background 150ms linear;background:' + (on ? '#ede8e4' : '#3a3a3a'),
+          knob: 'position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;transition:transform ' + crit(318) + ',background 150ms linear;background:' + (on ? '#121212' : '#808080') + ';transform:translateX(' + (on ? 16 : 0) + 'px)' };
+      }),
+      themes: [['OpenCode', '#161616', '#fafafa', '#a2bcff', '#808080'], ['Krad warm', '#1f1d1b', '#ede8e4', '#f2cf76', '#8e8b84'], ['Ink', '#101313', '#ecf1f1', '#65d9eb', '#6b7171'], ['Light', '#f8f8f8', '#161616', '#3b5cf6', '#aeaeae']].map((t, i) => ({
+        name: t[0], bg: t[1], fg: t[2], ac: t[3], fg2: t[4], ink: i === s.theme ? '#fafafa' : '#aeaeae', pick: () => this.setState({ theme: i }),
+        frame: 'display:block;height:96px;padding:3px;border-radius:9px;box-sizing:border-box;transition:box-shadow 150ms linear;box-shadow:inset 0 0 0 ' + (i === s.theme ? '1.5px #a2bcff' : '1px #ffffff1a')
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

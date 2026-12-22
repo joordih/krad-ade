@@ -112,7 +112,7 @@ pub fn read_claude_transcript_before(
     Ok(chunk_of_bytes(&bytes, Sidechain::Skipped).entries)
 }
 
-fn chunk_of_bytes(bytes: &[u8], sidechain: Sidechain) -> TranscriptChunk {
+pub(crate) fn chunk_of_bytes(bytes: &[u8], sidechain: Sidechain) -> TranscriptChunk {
     let mut chunk = TranscriptChunk::default();
     for line in String::from_utf8_lossy(bytes).lines() {
         let Ok(value) = serde_json::from_str::<Value>(line) else {

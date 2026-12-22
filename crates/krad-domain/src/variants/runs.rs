@@ -174,6 +174,20 @@ impl VariantRuns {
 
     pub fn forget_group(&mut self, group: GroupId) {
         self.runs.retain(|run| run.group != group);
+        for run in &mut self.runs {
+            for variant in &mut run.variants {
+                if !variant.status.is_closed()
+                    && variant
+                        .worktree
+                        .as_ref()
+                        .is_some_and(|tree| tree.group == group)
+                    && variant.apply(VariantEvent::Discarded).is_ok()
+                {
+                    variant.worktree = None;
+                    variant.terminal = None;
+                }
+            }
+        }
     }
 }
 
@@ -185,6 +199,28 @@ mod tests {
     use crate::variants::{VariantSpec, VariantStatus, WinnerOutcome};
     use crate::AgentPreset;
     use std::time::UNIX_EPOCH;
+
+    #[test]
+    fn forgetting_a_child_detaches_only_that_attempt_from_future_picks(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut run = sample_run();
+        for id in [VariantId(1), VariantId(2)] {
+            launch(&mut run, id, UNIX_EPOCH);
+            finish(&mut run, id, UNIX_EPOCH);
+        }
+        let removed = worktree_of(&run, VariantId(1)).group;
+        let mut runs = VariantRuns::default();
+        runs.runs.push(run);
+        runs.forget_group(removed);
+        let saved: VariantRuns = serde_json::from_slice(&serde_json::to_vec(&runs)?)?;
+        let kept = &saved.all()[0];
+        let attempt = &kept.variants[0];
+        assert_eq!(attempt.status, VariantStatus::Discarded);
+        assert!(attempt.terminal.is_none() && attempt.worktree.is_none());
+        let plan = kept.plan_pick(VariantId(2), WinnerOutcome::KeepWorktree)?;
+        assert_eq!(plan.discard, []);
+        Ok(())
+    }
 
     fn order() -> VariantsOrder {
         let spec = VariantSpec::new(AgentPreset::Codex, None, Some("Be terse"));

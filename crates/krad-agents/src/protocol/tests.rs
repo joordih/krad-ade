@@ -28,8 +28,9 @@ fn envelope_roundtrips_through_json() -> Result<(), serde_json::Error> {
 #[test]
 fn only_a_lead_may_start_or_direct_workers() {
     let spawn = Request::Spawn {
-        agent: AgentPreset::Codex,
+        agent: Some(AgentPreset::Codex),
         worktree: None,
+        title: None,
         task: "tests".to_owned(),
         model: None,
     };
@@ -72,8 +73,9 @@ fn harnesses_and_states_keep_their_strings_on_the_wire() -> Result<(), serde_jso
     assert_eq!(serde_json::to_string(&hook)?, hook_line);
     assert_eq!(serde_json::from_str::<Request>(hook_line)?, hook);
     let spawn = Request::Spawn {
-        agent: AgentPreset::Opencode,
+        agent: Some(AgentPreset::Opencode),
         worktree: None,
+        title: None,
         task: "tests".to_owned(),
         model: None,
     };
@@ -84,14 +86,15 @@ fn harnesses_and_states_keep_their_strings_on_the_wire() -> Result<(), serde_jso
     assert!(matches!(
         serde_json::from_str::<Request>(codex)?,
         Request::Spawn {
-            agent: AgentPreset::Codex,
+            agent: Some(AgentPreset::Codex),
             ..
         }
     ));
     assert!(serde_json::from_str::<Request>(&spawn_line.replace("opencode", "zsh")).is_err());
     let chosen = Request::Spawn {
-        agent: AgentPreset::ClaudeCode,
+        agent: Some(AgentPreset::ClaudeCode),
         worktree: None,
+        title: None,
         task: "tests".to_owned(),
         model: krad_domain::ModelId::parse("opus"),
     };
@@ -142,8 +145,9 @@ fn acp_agents_travel_by_their_id() -> Result<(), serde_json::Error> {
             .unwrap_or_else(|_| unreachable!("a valid id")),
     );
     let spawn = Request::Spawn {
-        agent: gemini,
+        agent: Some(gemini),
         worktree: None,
+        title: None,
         task: "tests".to_owned(),
         model: None,
     };

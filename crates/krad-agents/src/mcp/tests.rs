@@ -3,6 +3,9 @@ use crate::extension_tools::{ExtensionToolAnswer, ExtensionToolEffect, Extension
 use crate::protocol::{MemoryEntryInfo, MemoryHitInfo};
 use std::cell::RefCell;
 
+const MOVE_TOOLS: usize = 1;
+const WORKER_TOOLS: usize = 6;
+
 struct FakeBus {
     catalog: Option<ToolCatalog>,
     asked: RefCell<Vec<Request>>,
@@ -46,6 +49,9 @@ impl Bus for FakeBus {
                 title: None,
                 text: "Login uses OAuth".to_owned(),
             }))),
+            Request::Spawn { .. } => Ok(Response::Spawned { terminal: 7 }),
+            Request::Wait { .. } => Ok(Response::TimedOut),
+            Request::ProposeMove { .. } => Ok(Response::Noted),
             _ => Err(OUTSIDE_KRAD.to_owned()),
         }
     }
@@ -92,7 +98,7 @@ fn without_the_app_every_code_tool_is_listed_with_its_schema() {
         .as_array()
         .cloned()
         .unwrap_or_default();
-    assert_eq!(tools.len(), CodeTool::ALL.len());
+    assert_eq!(tools.len(), CodeTool::ALL.len() + WORKER_TOOLS + MOVE_TOOLS);
     let rename = tools
         .iter()
         .find(|tool| tool["name"] == "code_rename")
@@ -109,7 +115,10 @@ fn extension_tools_are_listed_beside_code_tools_with_their_annotations() {
     let bus = FakeBus::new(Some(docker_catalog(CodeTools::On)));
     let listed = ask(&bus, "tools/list", &json!({})).unwrap_or_default();
     let names = listed_names(&listed);
-    assert_eq!(names.len(), CodeTool::ALL.len() + 1);
+    assert_eq!(
+        names.len(),
+        CodeTool::ALL.len() + WORKER_TOOLS + MOVE_TOOLS + 1
+    );
     let docker = listed["result"]["tools"]
         .as_array()
         .and_then(|tools| {
@@ -168,10 +177,21 @@ fn extension_tools_never_say_read_only_while_code_tools_keep_their_hints() {
 }
 
 #[test]
-fn code_tools_turned_off_leave_only_extension_tools() {
+fn code_tools_turned_off_leave_the_subagent_and_extension_tools() {
     let bus = FakeBus::new(Some(docker_catalog(CodeTools::Off)));
     let listed = ask(&bus, "tools/list", &json!({})).unwrap_or_default();
-    assert_eq!(listed_names(&listed), ["ext_docker_restart-container"]);
+    let names = listed_names(&listed);
+    assert!(!names.iter().any(|name| name.starts_with("code_")));
+    for offered in [
+        "agent_spawn",
+        "session_move",
+        "ext_docker_restart-container",
+    ] {
+        assert!(names.iter().any(|name| name == offered), "{offered}");
+    }
+    let spawn = &listed["result"]["tools"][0];
+    assert_eq!(spawn["name"], json!("agent_spawn"));
+    assert_eq!(spawn["_meta"]["anthropic/alwaysLoad"], json!(true));
 }
 
 #[test]
@@ -226,14 +246,14 @@ fn memory_tools_are_listed_only_when_the_app_offers_them() {
     assert!(!listed_names(&listed.unwrap_or_default()).contains(&"memory_search".to_owned()));
     catalog.memory_tools = MemoryTools::On;
     let listed = ask(&FakeBus::new(Some(catalog)), "tools/list", &json!({})).unwrap_or_default();
-    assert_eq!(
-        listed_names(&listed),
-        [
+    assert!(listed_names(&listed).ends_with(
+        &[
             "memory_search",
             "memory_read",
             "ext_docker_restart-container"
         ]
-    );
+        .map(str::to_owned)
+    ));
 }
 
 #[test]
@@ -284,4 +304,98 @@ fn a_memory_search_without_words_is_refused_before_the_bus() {
     .unwrap_or_default();
     assert_eq!(refused["error"]["code"], json!(INVALID_PARAMS));
     assert!(bus.asked.borrow().is_empty());
+}
+
+fn called(bus: &FakeBus, name: &str, arguments: &Value) -> Value {
+    ask(
+        bus,
+        "tools/call",
+        &json!({"name": name, "arguments": arguments}),
+    )
+    .unwrap_or_default()
+}
+
+#[test]
+fn an_agent_starts_a_subagent_on_the_harness_and_model_it_names() {
+    let bus = FakeBus::new(None);
+    let started = called(
+        &bus,
+        "agent_spawn",
+        &json!({"agent": "codex", "model": "gpt 6 luna", "title": "Tests", "task": "Run the tests"}),
+    );
+    assert_eq!(started["result"]["isError"], json!(false));
+    assert!(started["result"]["content"][0]["text"]
+        .as_str()
+        .is_some_and(|text| text.contains('7')));
+    assert!(matches!(
+        bus.asked.borrow().as_slice(),
+        [Request::Spawn { agent: Some(krad_domain::AgentPreset::Codex), model: Some(model), worktree: None, title: Some(title), task }]
+            if model.as_str() == "gpt-6-luna" && title == "Tests" && task == "Run the tests"
+    ));
+    let waited = called(&bus, "agent_wait", &json!({"id": 7}));
+    assert_eq!(waited["result"]["isError"], json!(false));
+}
+
+#[test]
+fn a_subagent_order_that_lacks_something_never_reaches_the_bus() {
+    let bus = FakeBus::new(None);
+    for (name, arguments) in [
+        ("agent_spawn", json!({"agent": "codex", "task": " "})),
+        (
+            "agent_spawn",
+            json!({"agent": "Not An Id", "task": "Run the tests"}),
+        ),
+        ("agent_send", json!({"id": 7})),
+        ("agent_read", json!({})),
+    ] {
+        let refused = called(&bus, name, &arguments);
+        assert_eq!(refused["error"]["code"], json!(INVALID_PARAMS), "{name}");
+    }
+    assert!(bus.asked.borrow().is_empty());
+}
+
+#[test]
+fn a_subagent_order_may_leave_the_harness_to_krad() {
+    let bus = FakeBus::new(None);
+    called(&bus, "agent_spawn", &json!({"task": "Run the tests"}));
+    assert!(matches!(
+        bus.asked.borrow().as_slice(),
+        [Request::Spawn {
+            agent: None,
+            model: None,
+            title: None,
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn a_subagent_order_can_name_another_environment() {
+    let bus = FakeBus::new(None);
+    called(&bus, "agent_list", &json!({"environment": "my-server"}));
+    assert_eq!(
+        bus.asked.borrow().last(),
+        Some(&Request::Elsewhere {
+            environment: "my-server".to_owned(),
+            request: Box::new(Request::List),
+        })
+    );
+}
+
+#[test]
+fn a_move_is_asked_and_the_agent_is_told_to_end_its_turn() {
+    let bus = FakeBus::new(Some(docker_catalog(CodeTools::On)));
+    let moved = called(&bus, "session_move", &json!({"runner": "forge"}));
+    assert_eq!(
+        bus.asked.borrow().last(),
+        Some(&Request::ProposeMove {
+            runner: Some("forge".to_owned()),
+            task: None,
+        })
+    );
+    assert_eq!(moved["result"]["isError"], json!(false));
+    assert_eq!(
+        moved["result"]["content"][0]["text"],
+        json!(crate::cli::MOVE_PROPOSED)
+    );
 }

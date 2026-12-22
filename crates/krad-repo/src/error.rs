@@ -38,6 +38,8 @@ pub enum RepoError {
     Stale(String),
     #[error("`{0}` cannot be reverted from here")]
     Unsupported(String),
+    #[error("the unpushed commits weigh more than {0} MiB; push them first")]
+    TooHeavy(usize),
     #[error("`{0}` printed something unexpected")]
     UnexpectedOutput(String),
     #[error("file is not text")]

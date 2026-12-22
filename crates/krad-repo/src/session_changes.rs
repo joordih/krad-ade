@@ -18,7 +18,7 @@ const SCRATCH_SUFFIX: &str = "krad-session";
 const ADD_ALL_ARGS: [&str; 2] = ["add", "--all"];
 const WRITE_TREE_ARGS: [&str; 1] = ["write-tree"];
 const SNAPSHOT_WAIT: Duration = Duration::from_mins(2);
-const SESSION_DIFF_ARGS: [&str; 11] = [
+pub(crate) const SESSION_DIFF_ARGS: [&str; 11] = [
     "diff",
     "--no-color",
     "--no-ext-diff",
@@ -44,7 +44,7 @@ pub struct SessionDiff {
     pub files: Vec<FilePatch>,
 }
 
-fn object_id(stdout: &[u8], command: &str) -> Result<GitObjectId, RepoError> {
+pub(crate) fn object_id(stdout: &[u8], command: &str) -> Result<GitObjectId, RepoError> {
     String::from_utf8_lossy(stdout)
         .parse()
         .map_err(|_| RepoError::Git {
@@ -78,28 +78,50 @@ fn copy_index(host: &HostLink, index: &Path, scratch: &Path) -> Result<(), RepoE
 /// scratch index cannot be copied, stamped or removed.
 #[must_use = "the tree is the only handle on the snapshot"]
 pub fn snapshot_tree(host: &HostLink, repo: &Path) -> Result<GitObjectId, RepoError> {
-    let printed = String::from_utf8_lossy(&run_git(host, repo, &GIT_PATH_ARGS)?)
-        .trim_end()
-        .to_owned();
-    let index = on_host(host, repo, &printed);
-    let serial = SCRATCH_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let scratch_printed = format!("{printed}.{SCRATCH_SUFFIX}-{}-{serial}", std::process::id());
-    let scratch = on_host(host, repo, &scratch_printed);
-    if host.exists(&index) {
-        copy_index(host, &index, &scratch)?;
+    let scratch = ScratchIndex::new(host, repo)?;
+    if host.exists(&scratch.real) {
+        copy_index(host, &scratch.real, &scratch.path)?;
     }
-    let env = [(INDEX_FILE_VAR.to_owned(), OsString::from(&scratch_printed))];
+    let env = scratch.env();
     let tree = run_git_within(host, repo, &ADD_ALL_ARGS, &env, SNAPSHOT_WAIT)
         .and_then(|_| run_git_within(host, repo, &WRITE_TREE_ARGS, &env, SNAPSHOT_WAIT))
         .and_then(|stdout| object_id(&stdout, WRITE_TREE_ARGS[0]));
-    let removed = if host.exists(&scratch) {
-        host.remove_file(&scratch).map_err(RepoError::from)
-    } else {
-        Ok(())
-    };
+    let removed = scratch.remove(host);
     let tree = tree?;
     removed?;
     Ok(tree)
+}
+
+pub(crate) struct ScratchIndex {
+    real: PathBuf,
+    printed: String,
+    path: PathBuf,
+}
+
+impl ScratchIndex {
+    pub(crate) fn new(host: &HostLink, repo: &Path) -> Result<Self, RepoError> {
+        let printed = String::from_utf8_lossy(&run_git(host, repo, &GIT_PATH_ARGS)?)
+            .trim_end()
+            .to_owned();
+        let serial = SCRATCH_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let scratch = format!("{printed}.{SCRATCH_SUFFIX}-{}-{serial}", std::process::id());
+        Ok(Self {
+            real: on_host(host, repo, &printed),
+            path: on_host(host, repo, &scratch),
+            printed: scratch,
+        })
+    }
+
+    pub(crate) fn env(&self) -> [(String, OsString); 1] {
+        [(INDEX_FILE_VAR.to_owned(), OsString::from(&self.printed))]
+    }
+
+    pub(crate) fn remove(&self, host: &HostLink) -> Result<(), RepoError> {
+        if host.exists(&self.path) {
+            host.remove_file(&self.path)?;
+        }
+        Ok(())
+    }
 }
 
 /// # Errors

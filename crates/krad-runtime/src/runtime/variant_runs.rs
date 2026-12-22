@@ -32,6 +32,15 @@ impl Runtime {
             VariantAct::Run { group, order } => {
                 self.launch_variants(&environment, group, *order).map(drop)
             }
+            VariantAct::Apply { run, winner } => {
+                self.apply_with_recovery(&environment, run, winner)
+            }
+            VariantAct::Undo { run, winner } => {
+                self.recover_variant(&environment, run, winner, false)
+            }
+            VariantAct::Finalize { run, winner } => {
+                self.recover_variant(&environment, run, winner, true)
+            }
             VariantAct::Pick {
                 run,
                 winner,
@@ -75,7 +84,7 @@ impl Runtime {
         }
         let count = order.variants.len();
         let mut started = Err(String::new());
-        self.environments.variant_runs(
+        self.environments.edit_variant_runs(
             environment,
             |runs| {
                 started = runs
@@ -286,7 +295,7 @@ impl Runtime {
         event: VariantEvent,
     ) -> bool {
         let mut finished = None;
-        let applied = self.environments.variant_runs(
+        let applied = self.environments.edit_variant_runs(
             environment,
             |runs| {
                 let Some(found) = runs.run_mut(run) else {

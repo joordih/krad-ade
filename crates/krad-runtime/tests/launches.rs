@@ -270,6 +270,45 @@ fn a_deferred_launch_is_released_when_the_host_connects() -> TestResult {
 }
 
 #[test]
+fn on_demand_hosts_open_only_the_requested_shell() -> TestResult {
+    use_test_shells();
+    let mut setup = RuntimeSetup {
+        terminals_on_demand: true,
+        ..RuntimeSetup::default()
+    };
+    setup
+        .environments
+        .state
+        .environments
+        .push(environment("box", Some(CONNECTS), &[5, 6])?);
+    let runtime = Runtime::start(setup)?;
+    let feed = follow(&runtime)?;
+    runtime.post(Command::Host(HostCommand::Show {
+        environment: named("box"),
+    }));
+    host_connected(&feed)?;
+    let first = until(&feed, None, |kind| {
+        matches!(
+            kind,
+            EventKind::TerminalLaunched(_) | EventKind::HostAgentsFound { .. }
+        )
+    })?;
+    assert!(matches!(first, EventKind::HostAgentsFound { .. }));
+    assert_eq!(launches_within(&feed, QUIET)?, Vec::new());
+    let open = TerminalCommand::Open {
+        terminal: terminal("box", 5),
+        intent: LaunchIntent::Preset {
+            preset: AgentPreset::Shell,
+        },
+        cwd: None,
+    };
+    assert_eq!(terminal_command(&runtime, open)?, Reply::Accepted);
+    assert_eq!(launched(&feed)?.terminal, terminal("box", 5));
+    assert_eq!(launches_within(&feed, QUIET)?, Vec::new());
+    Ok(())
+}
+
+#[test]
 fn missing_sessions_are_spawned_and_agents_found_when_the_host_connects() -> TestResult {
     let runtime = start(
         vec![environment("box", Some(CONNECTS), &[5, 6])?],

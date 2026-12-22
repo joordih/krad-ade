@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use crate::bus::BusAccess;
 
 const PATH_ENV: &str = "PATH";
-const WSLENV_VAR: &str = "WSLENV";
+pub(super) const WSLENV_VAR: &str = "WSLENV";
 const WSLENV_SEPARATOR: &str = ":";
 
 #[must_use]

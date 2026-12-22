@@ -9,6 +9,7 @@ pub const DESCRIBE_SINCE: ApiRevision = ApiRevision(3);
 pub const TARGETS_SINCE: ApiRevision = ApiRevision(4);
 pub const PROMPT_SINCE: ApiRevision = ApiRevision(5);
 pub const APP_COMMANDS_SINCE: ApiRevision = ApiRevision(6);
+pub const ELSEWHERE_SINCE: ApiRevision = ApiRevision(7);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -83,6 +84,8 @@ impl Request {
             Self::OpenFile { .. } => "OpenFile",
             Self::Changes { .. } => "Changes",
             Self::Close(_) => "Close",
+            Self::Elsewhere { .. } => "Elsewhere",
+            Self::ProposeMove { .. } => "ProposeMove",
             Self::Kraddies => "Kraddies",
             Self::RunKraddie { .. } => "RunKraddie",
             Self::Automations => "Automations",
@@ -132,6 +135,8 @@ impl Request {
             Self::OpenFile { .. } => "Opens a file of the caller's group in the app's editor.",
             Self::Changes { .. } => "The git changes of a session's group with the patch against HEAD.",
             Self::Close(_) => "Closes the lead's Workers or a session, keeping or removing clean worktrees.",
+            Self::Elsewhere { .. } => "Spawn, List, Wait, Read, Send or Close for the subagents a chat on this computer has in another environment.",
+            Self::ProposeMove { .. } => "Asks the user to move the caller's session to a cloud runner; it moves only if they agree.",
             Self::Kraddies => "The user's Kraddies.",
             Self::RunKraddie { .. } => "Wakes a Kraddie to run its manual automation, or its first one.",
             Self::Automations => "The automations of every Kraddie.",
@@ -187,6 +192,7 @@ impl Request {
             Self::Resolve { .. } | Self::Complete { .. } => TARGETS_SINCE,
             Self::Prompt(_) => PROMPT_SINCE,
             Self::AppCommands | Self::Do { .. } => APP_COMMANDS_SINCE,
+            Self::Elsewhere { .. } | Self::ProposeMove { .. } => ELSEWHERE_SINCE,
             _ => FIRST,
         }
     }

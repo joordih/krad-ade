@@ -237,6 +237,38 @@ impl RuntimeHandle {
         self.views.take(terminal)
     }
 
+    pub fn change_archive(
+        &self,
+        change: Box<crate::ArchiveChange>,
+    ) -> Pending<Result<Box<krad_domain::EnvironmentData>, String>> {
+        let (reply, answer) = oneshot::channel();
+        self.deliver(Input::ArchiveChange {
+            id: self.next_request(),
+            change,
+            reply,
+        });
+        Pending(answer)
+    }
+
+    pub fn orchestrate(&self, request: crate::TeamRequest) -> Pending<Reply> {
+        let (reply, answer) = oneshot::channel();
+        self.deliver(Input::Team {
+            id: self.next_request(),
+            request: Box::new(request),
+            reply,
+        });
+        Pending(answer)
+    }
+
+    pub fn handoff(&self, change: crate::ChatHandoff) -> Pending<Reply> {
+        let (reply, answer) = oneshot::channel();
+        self.deliver(Input::Handoff {
+            change: Box::new(change),
+            reply,
+        });
+        Pending(answer)
+    }
+
     pub fn open_chat(&self, chat: AgentRef, start: ChatStart) {
         self.deliver(Input::OpenChat {
             chat,
@@ -296,6 +328,16 @@ impl RuntimeHandle {
     pub fn terminal_lines(&self, terminal: AgentRef, lines: usize) -> Pending<Option<Vec<String>>> {
         let (tail, answer) = oneshot::channel();
         self.act_on_terminal(terminal, TerminalAction::RecentLines { lines, tail });
+        Pending(answer)
+    }
+
+    pub fn terminal_tail(
+        &self,
+        terminal: AgentRef,
+        lines: usize,
+    ) -> Pending<Option<crate::TerminalTail>> {
+        let (tail, answer) = oneshot::channel();
+        self.act_on_terminal(terminal, TerminalAction::LiveLines { lines, tail });
         Pending(answer)
     }
 

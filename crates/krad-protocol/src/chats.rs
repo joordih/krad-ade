@@ -1,8 +1,8 @@
 use krad_domain::{
     AcpAuthMethod, AcpAuthMethodId, AcpConfigOption, AcpConfigOptionId, AcpConfigValue, AcpModeId,
     AcpModels, AcpModes, AgentPreset, AskAnswer, AskKind, ChatImage, ChatMessage, ChatOrigin,
-    CommandOffer, Effort, EnvironmentName, ImageFormat, McpProjectTrust, ModelId, PermissionMode,
-    PickedAnswer, Prompt, ResumeId, RewindScope,
+    CommandOffer, ContextSource, Effort, EnvironmentName, ImageFormat, McpProjectTrust, ModelId,
+    PermissionMode, PickedAnswer, Prompt, ResumeId, RewindScope,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -236,6 +236,8 @@ impl EventKind {
 pub struct ChatContext {
     pub tokens: Option<u64>,
     pub window: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<ContextSource>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -338,6 +340,7 @@ impl ChatState {
             context: ChatContext {
                 tokens: None,
                 window: None,
+                sources: Vec::new(),
             },
             queued: Vec::new(),
             queue_delivery: QueueDelivery::AfterTurn,

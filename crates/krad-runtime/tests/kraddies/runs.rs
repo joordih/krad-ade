@@ -61,6 +61,7 @@ fn a_scheduled_automation_fires_once_in_its_own_worktree_without_a_window() -> T
     shelved(&shelf, &repo.0, hourly()?)?;
     let clock = TestClock::new();
     let setup = KraddiesSetup {
+        manual_only: false,
         shelf: Some(shelf.clone()),
         ordinary: None,
         clock: clock.clock(),
@@ -118,6 +119,7 @@ fn a_second_run_while_the_first_is_live_is_refused_and_noted_once() -> TestResul
     let shelf = KraddieShelf::at(folder.0.clone());
     let kraddie = shelved(&shelf, &repo.0, Trigger::Manual)?;
     let setup = KraddiesSetup {
+        manual_only: false,
         shelf: Some(shelf),
         ordinary: None,
         clock: TestClock::new().clock(),
@@ -174,6 +176,7 @@ fn an_acp_kraddie_runs_in_the_runtime() -> TestResult {
     let shelf = KraddieShelf::at(folder.0.join("shelf"));
     let kraddie = shelved_as(&shelf, (&repo.0, preset), Trigger::Manual)?;
     let setup = KraddiesSetup {
+        manual_only: false,
         shelf: Some(shelf),
         ordinary: None,
         clock: TestClock::new().clock(),
@@ -203,5 +206,66 @@ fn an_acp_kraddie_runs_in_the_runtime() -> TestResult {
         .find(|node| node.id == link.terminal)
         .ok_or("the run's chat has no node")?;
     assert_eq!(node.harness, Some(preset));
+    Ok(())
+}
+
+#[test]
+fn manual_only_skips_missed_and_scheduled_runs_but_accepts_run_now() -> TestResult {
+    use krad_domain::{CatchUp, TimeOfDay, Weekdays};
+    let repo = committed_repo("manual-only")?;
+    let folder = Folder::new("manual-only-shelf")?;
+    let shelf = KraddieShelf::at(folder.0.clone());
+    let kraddie = shelved(&shelf, &repo.0, hourly()?)?;
+    let clock = TestClock {
+        base: std::time::UNIX_EPOCH + Duration::from_mins(30),
+        ahead: std::sync::Arc::default(),
+    };
+    let mut routine = Automation::new(AutomationId(1), "Sweep".parse()?);
+    routine.catch_up = CatchUp::Hour;
+    routine.triggers = vec![
+        hourly()?,
+        Trigger::Schedule {
+            schedule: KraddieSchedule::At {
+                time: TimeOfDay::new(0, 0).map_err(|_| "invalid midnight")?,
+                days: Weekdays::EVERY_DAY,
+            },
+        },
+    ];
+    assert!(routine.missed_run_at(None, clock.clock().now()));
+    shelf.write_automations(&kraddie.id(), &[routine])?;
+    let setup = KraddiesSetup {
+        manual_only: true,
+        shelf: Some(shelf),
+        ordinary: None,
+        clock: clock.clock(),
+    };
+    let runtime = start(
+        environment_at(&repo.0, &[])?,
+        claude_at(&harness(BULLETS_HARNESS)?),
+        (setup, None),
+    )?;
+    let loaded = kraddies_of(&runtime)?;
+    assert!(loaded.kraddies[0].automations[0].history.is_empty());
+    clock.advance(PAST_THE_HOUR);
+    std::thread::sleep(FEW_TICKS);
+    assert!(kraddies_of(&runtime)?.kraddies[0].automations[0]
+        .history
+        .is_empty());
+    let command = Command::Kraddie(KraddieCommand::Run {
+        automation: AutomationKey::new(kraddie.id(), AutomationId(1)),
+        prompt: None,
+    });
+    assert_eq!(
+        block_on(runtime.send(runtime.next_request(), command))?,
+        Reply::Accepted
+    );
+    let after = kraddies_of(&runtime)?;
+    let history = &after.kraddies[0].automations[0].history;
+    assert_eq!(history.len(), 1);
+    assert_eq!(
+        history.latest().ok_or("missing run")?.wake,
+        KraddieWake::Manual
+    );
+    block_on(runtime.settle())?;
     Ok(())
 }

@@ -48,6 +48,7 @@ fn a_worker_a_lead_starts_in_the_runtime_launches_with_the_memory_preamble() -> 
     let memory = OrdinaryDigests::in_folder(&folder.0);
     remembered(&memory)?;
     let setup = KraddiesSetup {
+        manual_only: false,
         shelf: None,
         ordinary: Some(memory),
         clock: TestClock::new().clock(),
@@ -77,8 +78,9 @@ fn a_worker_a_lead_starts_in_the_runtime_launches_with_the_memory_preamble() -> 
         terminal: LEAD.0,
     });
     let spawn = Request::Spawn {
-        agent: AgentPreset::ClaudeCode,
+        agent: Some(AgentPreset::ClaudeCode),
         worktree: None,
+        title: None,
         task: TASK.to_owned(),
         model: None,
     };

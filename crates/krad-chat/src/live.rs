@@ -44,6 +44,7 @@ pub struct LiveConfig {
     pub effort: Option<Effort>,
     pub permission_mode: Option<PermissionMode>,
     pub bus_vars: BusVars,
+    pub tools_cli: Option<&'static str>,
     pub usage_budget: Arc<UsageBudget>,
 }
 

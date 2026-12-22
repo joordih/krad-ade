@@ -24,7 +24,11 @@ fn forget_files(files: &ChatImages, environment: &EnvironmentName, chat: &Archiv
 
 impl Runtime {
     pub(super) fn forget_archived(&self, environment: EnvironmentName, chats: Vec<ArchivedChat>) {
-        let Some(files) = self.chat_images.clone().filter(|_| !chats.is_empty()) else {
+        let Some(files) = self
+            .chat_images
+            .clone()
+            .filter(|files| files.manages_archives() && !chats.is_empty())
+        else {
             return;
         };
         let started = self.jobs.run_reporting(move |_| {
@@ -48,6 +52,13 @@ impl Runtime {
 
     pub(super) fn sweep_expired_archives(&mut self) {
         self.last_archive_sweep = Some(self.clock.instant());
+        if self
+            .chat_images
+            .as_ref()
+            .is_some_and(|files| !files.manages_archives())
+        {
+            return;
+        }
         let retention = self.settings.current.archive_retention;
         let now = self.clock.wall();
         let stale: Vec<EnvironmentName> = self

@@ -13,6 +13,7 @@ pub(super) enum Verb {
     Read,
     Spawn,
     Close,
+    Move,
     Sessions,
     Session,
     Worktree,
@@ -36,7 +37,7 @@ pub(super) enum Verb {
 }
 
 impl Verb {
-    const ALL: [Self; 29] = [
+    const ALL: [Self; 30] = [
         Self::List,
         Self::Agents,
         Self::Status,
@@ -46,6 +47,7 @@ impl Verb {
         Self::Read,
         Self::Spawn,
         Self::Close,
+        Self::Move,
         Self::Sessions,
         Self::Session,
         Self::Worktree,
@@ -68,7 +70,7 @@ impl Verb {
         Self::Do,
     ];
 
-    pub(super) const USAGE_ORDER: [Self; 25] = [
+    pub(super) const USAGE_ORDER: [Self; 26] = [
         Self::List,
         Self::Agents,
         Self::Status,
@@ -78,6 +80,7 @@ impl Verb {
         Self::Read,
         Self::Spawn,
         Self::Close,
+        Self::Move,
         Self::Sessions,
         Self::Session,
         Self::Worktree,
@@ -107,6 +110,7 @@ impl Verb {
             Self::Read => "read",
             Self::Spawn => "spawn",
             Self::Close => "close",
+            Self::Move => "move",
             Self::Sessions => "sessions",
             Self::Session => "session",
             Self::Worktree => "worktree",

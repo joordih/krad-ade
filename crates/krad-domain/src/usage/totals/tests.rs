@@ -133,6 +133,7 @@ fn a_reopened_worker_carries_on_from_its_spend_without_counting_it_twice() {
     } = led();
     record(&mut environment, worker, 0.5);
     environment.retire_chat_usage(worker);
+    assert_eq!(environment.retired_spend.total().cost, dollars(0.5));
     environment.retire_worker(worker);
     environment.open_worker_session(
         worker,
@@ -142,6 +143,7 @@ fn a_reopened_worker_carries_on_from_its_spend_without_counting_it_twice() {
         },
     );
     environment.resume_worker_usage(worker);
+    assert!(environment.retired_spend.total().is_empty());
     assert_eq!(environment.group_spend(Some(group)).cost, dollars(0.5));
     record(&mut environment, worker, 0.25);
     assert_eq!(environment.group_spend(Some(group)).cost, dollars(0.75));

@@ -3,6 +3,7 @@ mod attachments;
 mod call;
 mod checklist;
 mod history;
+mod local_history;
 mod mcp;
 mod plan;
 mod policy;
@@ -43,6 +44,7 @@ use tools::{Background, Workspace};
 use wire::ToolSpec;
 use worker::{Inbound, Setup, Start, Worker};
 
+pub use local_history::LocalHistory;
 pub use subagents::{engine_subagents, read_engine_subagent};
 pub(crate) use wire::Protocol;
 

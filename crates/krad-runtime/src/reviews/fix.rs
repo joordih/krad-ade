@@ -1,5 +1,5 @@
 use krad_domain::review::{
-    ci_fix_prompt, ChangeStat, CiFailure, HeadRepository, JobId, ProjectPath,
+    ci_fix_prompt, ChangeStat, CiFailure, CiStatus, HeadRepository, JobId, ProjectPath,
 };
 use krad_domain::AgentPreset;
 use krad_protocol::RequestRef;
@@ -46,6 +46,11 @@ fn fix_of(client: &HostClient, request: &RequestRef, job: JobId) -> Result<FixRe
         .into_iter()
         .find(|candidate| candidate.id == job)
         .ok_or(FixError::Missing(NO_JOB))?;
+    if failed.status != CiStatus::Failed {
+        return Err(FixError::Missing(
+            "This job is no longer failing. Refresh the pipeline.",
+        ));
+    }
     let log = client.job_log(project, job)?;
     let changes: Vec<ChangeStat> = client
         .changes(project, *iid)?

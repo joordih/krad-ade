@@ -230,6 +230,8 @@ impl PerformanceMode {
 pub struct Settings {
     #[serde(default)]
     pub appearance: AppearanceMode,
+    #[serde(default, skip_serializing_if = "crate::Visibility::is_default")]
+    pub arcade: crate::Visibility,
     #[serde(default)]
     pub code_tools: CodeTools,
     #[serde(default)]
@@ -560,6 +562,7 @@ mod tests {
             default_harness: AgentPreset::Codex,
             copy_mode: CopyMode::Both,
             composer_height: ComposerHeight::Roomy,
+            arcade: crate::Visibility::Hidden,
             ..Settings::default()
         };
         settings
@@ -569,6 +572,7 @@ mod tests {
         assert_eq!(back, settings);
         let partial: Settings = serde_json::from_str(r#"{"agent_surface":"Chat"}"#)?;
         assert_eq!(partial.default_harness, AgentPreset::Shell);
+        assert!(partial.arcade.is_visible());
         assert_eq!(partial.copy_mode, CopyMode::Shortcut);
         assert_eq!(
             partial.terminal_font.ligatures,

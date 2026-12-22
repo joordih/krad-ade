@@ -108,6 +108,7 @@ impl Runtime {
             upstream_branch,
             session_slug,
             patch,
+            commits: None,
         };
         let Ok(placement) = placement_on(&HostLink::Local, &request) else {
             return refused(ErrorCode::Unavailable, NO_FOLDER);
@@ -117,6 +118,7 @@ impl Runtime {
         };
         tracing::info!(chats = hosted.starts.len(), "hosting a cloud session");
         self.queue_cloud_session(CloudDraft {
+            client: None,
             environment,
             group,
             name: hosted.name,

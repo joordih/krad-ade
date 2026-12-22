@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad editor mode</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.rk{--crit:linear(0,.045,.144,.264,.385,.496,.594,.677,.745,.801,.845,.881,.908,.93,.947,.96,.969,.977,.983,.987,.99,.993,.995,.996,1);--morph:linear(0,.042,.141,.266,.396,.519,.629,.722,.798,.858,.904,.939,.964,.982,.993,1.001,1.005,1.007,1.008,1.008,1.007,1.006,1.005,1.004,1);--pop:linear(0,.042,.139,.262,.39,.511,.62,.712,.788,.849,.896,.931,.957,.976,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.005,1.004,1)}
+.rk button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.rk .m{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.rk .gh:hover{background:#ffffff0f}
+.rk .ib{width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#aeaeae;flex:none}
+.shim{background:linear-gradient(90deg,#808080 0,#808080 35%,#fafafa 50%,#808080 65%,#808080 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sweep 1.4s linear infinite}
+@keyframes sweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes tick{from{transform:scale(.7)}to{transform:scale(1)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.rk *{transition-duration:0s!important;animation:none!important}.shim{color:#808080}}
+</style>
+</helmet>
+<div class="rk" style="width:1440px;height:900px;background:#080808;color:#fafafa;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:20px;display:flex;flex-direction:column;overflow:hidden;position:relative">
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px">
+  <button class="gh ib" aria-label="Toggle sidebar"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"></path></svg></button>
+  <button class="gh ib" aria-label="All sessions"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"></rect><path d="M11.25 9v4.5M9 11.25h4.5"></path></svg></button>
+  <button class="gh ib" aria-label="Search" style="margin-right:4px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg></button>
+  <div style="display:flex;background:#121212;border-radius:7px;padding:2px;margin-right:8px">
+  <button class="gh" style="height:28px;padding:0 12px;border-radius:5px;color:#aeaeae;font-size:13px">ADE</button>
+  <button style="height:28px;padding:0 12px;border-radius:5px;background:#2e2e2e;font-size:13px">Editor</button>
+</div>
+<span style="color:#808080;font-size:13px">krad-ade</span><span style="color:#5c5c5c;padding:0 4px">/</span><span style="font-size:13px">Split runtime from UI</span>
+  <div style="flex:1"></div>
+  <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px;color:#aeaeae;font-size:13px"><span style="width:6px;height:6px;border-radius:50%;background:#6bd586"></span>krad-ade<span style="color:#5c5c5c">·</span><span style="color:#808080">this Mac</span></button>
+  <button class="gh ib" aria-label="Attention, 2 waiting" onClick="{{bellClick}}" style="position:relative"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11ZM6.5 14h3"></path></svg><span style="position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:#f2cf76"></span></button>
+  <div style="display:flex;gap:2px;color:#808080;margin-left:4px">
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1 6h10"></path></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="9" height="9" rx="1"></rect></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m1.5 1.5 9 9m0-9-9 9"></path></svg></span>
+  </div>
+</div><div style="flex:1;min-height:0;display:flex;gap:8px;padding:0 8px 8px">
+<div style="width:250px;flex:none;background:#161616;border-radius:10px;padding:8px;box-sizing:border-box;display:flex;flex-direction:column;font-size:13px">
+  <div style="height:32px;display:flex;align-items:center;padding:0 8px;gap:8px;color:#aeaeae"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><circle cx="5" cy="4" r="1.5"></circle><circle cx="5" cy="12" r="1.5"></circle><circle cx="11" cy="6" r="1.5"></circle><path d="M5 5.5v5M11 7.5c0 2-2 2.5-6 3"></path></svg><span class="m" style="font-size:12.5px">runtime-split</span><span style="flex:1"></span><span class="m" style="font-size:12px"><span style="color:#6bd586">+412</span> <span style="color:#f17471">−188</span></span></div>
+  <sc-for list="{{tree}}" as="n" hint-placeholder-count="12">
+    <div style="{{n.wrap}}"><div style="overflow:hidden;min-height:0">
+      <button onClick="{{n.click}}" style="width:100%;height:28px;display:flex;align-items:center;gap:6px;padding-left:{{n.pad}};padding-right:8px;border-radius:6px;background:{{n.fill}};color:{{n.ink}}">
+        <span style="width:12px;display:flex;justify-content:center;color:#808080"><sc-if value="{{n.dir}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" style="{{n.chev}}"><path d="m6 4 4 4-4 4"></path></svg></sc-if></span>
+        <span style="flex:1;white-space:nowrap;overflow:hidden">{{n.name}}</span>
+        <span style="font-size:12px;color:{{n.mc}}">{{n.mark}}</span>
+      </button>
+    </div></div>
+  </sc-for>
+</div>
+
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+  <div style="flex:1;min-height:0;background:#161616;border-radius:10px;display:flex;flex-direction:column;overflow:hidden">
+    <div style="height:44px;flex:none;display:flex;align-items:center;gap:2px;padding:0 8px;position:relative">
+      <div style="{{tabPill}}"></div>
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+        <button onClick="{{t.pick}}" style="position:relative;width:150px;height:30px;border-radius:6px;display:flex;align-items:center;gap:8px;padding:0 10px;box-sizing:border-box;font-size:13px;color:{{t.ink}};font-style:{{t.fs}}"><span style="color:{{t.mc}};font-size:11px" class="m">rs</span><span style="flex:1">{{t.name}}</span><span style="width:6px;height:6px;border-radius:50%;background:{{t.dot}}"></span></button>
+      </sc-for>
+    </div>
+    <div style="height:28px;flex:none;display:flex;align-items:center;gap:6px;padding:0 18px;font-size:12.5px;color:#808080">crates<span>/</span>krad-runtime<span>/</span>src<span>/</span><span style="color:#aeaeae">{{fileName}}</span><span>/</span><span style="color:#aeaeae">EventBus::publish</span></div>
+    <div class="m" style="flex:1;min-height:0;display:flex;font-size:13px;line-height:22px;position:relative">
+      <div style="flex:1;min-width:0;padding-top:6px">
+        <sc-for list="{{code}}" as="l" hint-placeholder-count="18">
+          <div style="display:flex;background:{{l.bg}}"><span style="width:56px;flex:none;text-align:right;padding-right:18px;color:{{l.nc}}">{{l.n}}</span><span style="white-space:pre;color:#dbdbdb">{{l.a}}<span style="color:#f799c6">{{l.k}}</span><span style="color:{{l.c2}}">{{l.b}}</span><span style="color:#aeaeae">{{l.r}}</span></span>
+            <sc-if value="{{l.lens}}" hint-placeholder-val="{{ false }}"><button onClick="{{showHover}}" style="margin-left:24px;font-family:Inter;font-size:12.5px;color:#f2cf76;opacity:.9">{{l.lensText}}</button></sc-if>
+          </div>
+        </sc-for>
+      </div>
+      <div style="width:84px;flex:none;padding:8px 10px;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;opacity:.6">
+        <sc-for list="{{mini}}" as="w"><span style="height:2px;border-radius:1px;background:{{w.c}};width:{{w.w}}"></span></sc-for>
+        <div style="position:absolute;right:10px;top:8px;width:64px;height:120px;background:#ffffff0f;border-radius:3px"></div>
+      </div>
+      <div style="{{hover}}">
+        <div style="display:flex;align-items:center;gap:8px;color:#f2cf76;font-family:Inter;font-size:13px"><span style="width:6px;height:6px;border-radius:50%;background:#f2cf76"></span>warning · rust-analyzer</div>
+        <div style="font-family:Inter;font-size:13px;color:#dbdbdb;margin:6px 0 10px">unused result of <span class="m" style="color:#c3d4fd">try_send</span> that must be used</div>
+        <div style="display:flex;gap:6px;font-family:Inter;font-size:13px"><button onClick="{{hideHover}}" style="height:28px;padding:0 10px;border-radius:6px;background:#ede8e4;color:#121212;font-weight:500">Quick fix</button><button class="gh" onClick="{{hideHover}}" style="height:28px;padding:0 10px;border-radius:6px;border:1px solid #ffffff1a">Ask the agent</button></div>
+      </div>
+    </div>
+  </div>
+  <div style="{{util}}">
+    <div style="height:40px;flex:none;display:flex;align-items:center;gap:2px;padding:0 8px;font-size:13px">
+      <button style="height:28px;padding:0 10px;border-radius:6px;background:#242424">Terminal</button>
+      <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;color:#aeaeae">Problems <span style="color:#f2cf76">1</span></button>
+      <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;color:#aeaeae">Activity</button>
+      <span style="flex:1"></span>
+      <button class="gh ib" aria-label="Toggle utilities panel" onClick="{{toggleUtil}}" style="width:28px;height:28px"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" style="{{utilChev}}"><path d="m4 10 4-4 4 4"></path></svg></button>
+    </div>
+    <div class="m" style="padding:2px 16px;font-size:12.5px;line-height:21px;color:#fafafa">
+      <div><span style="color:#65d9eb">~/krad-ade</span> <span style="color:#6bd586">&gt;</span> cargo check -p krad-runtime</div>
+      <div><span style="color:#f2cf76">warning</span>: unused `Result` that must be used --&gt; src/bus.rs:22:9</div>
+      <div><span style="color:#6bd586">    Finished</span> `dev` profile in 2.41s</div>
+    </div>
+  </div>
+</div>
+
+<div style="width:380px;flex:none;background:#161616;border-radius:10px;display:flex;flex-direction:column;overflow:hidden">
+  <div style="height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 16px;font-size:13px"><span style="font-weight:500">Chat</span><span style="color:#808080">Claude Code · Opus 5.5</span></div>
+  <div style="flex:1;min-height:0;padding:4px 16px;display:flex;flex-direction:column;gap:14px;font-size:13.5px;line-height:20px">
+    <div style="align-self:flex-end;background:#242424;border-radius:10px;padding:8px 12px;max-width:280px">Why is try_send flagged here?</div>
+    <div style="color:#dbdbdb">It drops events when the channel is full, which is the bug we fixed with backpressure. Line 22 still uses the old call. Replace it with <span class="m" style="font-size:12.5px;color:#c3d4fd">send(e).await?</span> and the warning goes away.</div>
+    <div style="display:flex;align-items:center;gap:8px;color:#808080;font-size:13px"><span>Edit</span><span class="m" style="font-size:12px;color:#aeaeae">bus.rs</span><span class="m" style="font-size:12px;color:#6bd586">+1</span><span class="m" style="font-size:12px;color:#f17471">−1</span></div>
+  </div>
+  <div style="padding:10px"><div style="height:84px;background:#242424;border:1px solid #ffffff1a;border-radius:10px;padding:12px 14px;box-sizing:border-box;color:#808080;font-size:13px">Ask about bus.rs, @ for context...</div></div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { shut: {}, tab: 0, util: true, hover: false }; }
+  renderVals() {
+    const s = this.state;
+    const crit = (ms) => ms + 'ms var(--crit)';
+    const nodes = [
+      ['crates', 0, true, -1, ''], ['krad-runtime', 1, true, 0, ''], ['src', 2, true, 1, ''],
+      ['bus.rs', 3, false, 2, 'A'], ['session.rs', 3, false, 2, 'M'], ['client.rs', 3, false, 2, 'M'], ['lib.rs', 3, false, 2, ''],
+      ['krad-ui', 1, true, 0, ''], ['src', 2, true, 7, ''], ['sidebar.rs', 3, false, 8, 'M'], ['theme.rs', 3, false, 8, ''],
+      ['Cargo.toml', 0, false, -1, ''], ['CONTEXT.md', 0, false, -1, '']
+    ];
+    const hidden = (n) => { let p = n[3]; while (p >= 0) { if (s.shut[p]) return true; p = nodes[p][3]; } return false; };
+    const tabNames = ['bus.rs', 'session.rs', 'client.rs'];
+    const tree = nodes.map((n, idx) => {
+      const hid = hidden(n);
+      const sel = n[0] === tabNames[s.tab];
+      return {
+        name: n[0], dir: n[2], mark: n[4], mc: n[4] === 'A' ? '#6bd586' : '#fde280',
+        pad: (8 + n[1] * 14) + 'px', fill: sel ? '#242424' : 'transparent', ink: sel ? '#fafafa' : (n[2] ? '#dbdbdb' : '#aeaeae'),
+        chev: 'transform:rotate(' + (s.shut[idx] ? 0 : 90) + 'deg);transition:transform ' + crit(254),
+        wrap: 'display:grid;grid-template-rows:' + (hid ? '0fr' : '1fr') + ';opacity:' + (hid ? 0 : 1) + ';transition:grid-template-rows ' + crit(254) + ',opacity 140ms linear',
+        click: n[2] ? () => this.setState({ shut: { ...s.shut, [idx]: !s.shut[idx] } }) : () => { const i = tabNames.indexOf(n[0]); if (i >= 0) this.setState({ tab: i }); }
+      };
+    });
+    const L = (n, a, k, b, r, c2, extra) => ({ n, a: a || '', k: k || '', b: b || '', r: r || '', c2: c2 || '#9e99f7', bg: 'transparent', nc: '#808080', lens: false, ...(extra || {}) });
+    const code = [
+      L(1, '', 'use', ' std::sync::Arc;'), L(2, '', 'use', ' tokio::sync::mpsc;'), L(3), L(4, '', 'const', ' CAPACITY', ': usize = 256;', '#ffc1a4'), L(5),
+      L(6, '', 'pub struct', ' EventBus', ' {'), L(7, '    tx: mpsc::', '', 'Sender', '<Event>,'), L(8, '}'), L(9),
+      L(10, '', 'impl', ' EventBus', ' {'), L(11, '    ', 'pub fn', ' new', '() -> Self {', '#c3d4fd'), L(12, '        let (tx, rx) = mpsc::channel(CAPACITY);'),
+      L(13, '        spawn_reader(rx);'), L(14, '        Self { tx }'), L(15, '    }'), L(16),
+      L(17, '    ', 'pub async fn', ' publish', '(&self, e: Event) {', '#c3d4fd'),
+      L(18, '        self.tx.try_send(e);', '', '', '', '', { bg: '#4b40251f', nc: '#f2cf76', lens: true, lensText: 'unused Result that must be used' }),
+      L(19, '    }'), L(20, '}')
+    ];
+    const mini = []; for (let i = 0; i < 40; i++) { const w = [30, 60, 45, 80, 20, 55, 70, 35][i % 8]; mini.push({ w: w + '%', c: i === 17 ? '#f2cf76' : '#5c5c5c' }); }
+    return {
+      tree, code, mini,
+      tabs: tabNames.map((t, i) => ({ name: t, ink: i === s.tab ? '#fafafa' : '#aeaeae', fs: i === 2 ? 'italic' : 'normal', mc: '#ffc1a4', dot: i === 0 ? '#aeaeae' : 'transparent', pick: () => this.setState({ tab: i }) })),
+      tabPill: 'position:absolute;left:8px;top:7px;width:150px;height:30px;border-radius:6px;background:#242424;transform:translateX(' + (152 * s.tab) + 'px);transition:transform ' + crit(318),
+      fileName: tabNames[s.tab],
+      showHover: () => this.setState({ hover: true }), hideHover: () => this.setState({ hover: false }),
+      hover: 'position:absolute;left:300px;top:432px;width:340px;background:#1c1c1c;border:1px solid #ffffff1a;border-radius:8px;box-shadow:0 16px 48px -6px #00000099;padding:12px;transform-origin:0 0;' + (s.hover ? 'opacity:1;transform:scale(1);transition:opacity 152ms var(--crit),transform 152ms var(--crit)' : 'opacity:0;transform:scale(.96);pointer-events:none'),
+      toggleUtil: () => this.setState({ util: !s.util }),
+      util: 'flex:none;height:' + (s.util ? 180 : 40) + 'px;background:#161616;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;transition:height ' + crit(s.util ? 509 : 407),
+      utilChev: 'transform:rotate(' + (s.util ? 180 : 0) + 'deg);transition:transform ' + crit(318)
+    };
+  }
+}
+</script>
+</body>
+</html>

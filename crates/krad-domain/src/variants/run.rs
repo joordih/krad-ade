@@ -191,6 +191,16 @@ impl RunPhase {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct VariantRecovery {
+    pub head: crate::GitObjectId,
+    pub tree: Option<crate::GitObjectId>,
+    pub statuses: Vec<(VariantId, VariantStatus)>,
+    #[serde(skip)]
+    pub undoing: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct VariantRun {
     pub id: VariantRunId,
     pub group: GroupId,
@@ -203,6 +213,8 @@ pub struct VariantRun {
     pub variants: Vec<Variant>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<RunDecision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<VariantRecovery>,
     #[serde(default)]
     pub announced_finished: bool,
     #[serde(skip)]
@@ -232,6 +244,7 @@ impl VariantRun {
             variants,
             decision: None,
             announced_finished: false,
+            recovery: None,
             pending_pick: None,
         }
     }
@@ -275,7 +288,7 @@ impl VariantRun {
 
     #[must_use]
     pub fn can_be_let_go(&self) -> bool {
-        self.phase() != RunPhase::Running && !self.holds_worktrees()
+        self.recovery.is_none() && self.phase() != RunPhase::Running && !self.holds_worktrees()
     }
 
     #[must_use]

@@ -5,6 +5,7 @@ use super::{
     CLAUDE_STOP, CLAUDE_STOP_FAILURE, CLAUDE_USER_PROMPT_SUBMIT,
 };
 use crate::agent::AgentPreset;
+use crate::agent_tools::{AgentTool, KRAD_TOOLS_SERVER};
 use std::time::Duration;
 
 const CLAUDE_EVENTS: [&str; 6] = [
@@ -110,35 +111,58 @@ pub fn hook_launch_args(
     }
 }
 
-const CODE_TOOLS_SERVER: &str = "krad_code";
-const CODE_TOOLS_VERB: &str = "mcp";
+const KRAD_TOOLS_VERB: &str = "mcp";
+
+#[must_use]
+pub fn krad_tools_config(cli: &str) -> String {
+    serde_json::json!({
+        "mcpServers": {KRAD_TOOLS_SERVER: {"command": cli, "args": [KRAD_TOOLS_VERB]}},
+    })
+    .to_string()
+}
+
+#[must_use]
+pub fn krad_tools_overrides<'a>(
+    cli: &str,
+    variables: impl IntoIterator<Item = &'a str>,
+) -> Vec<String> {
+    let passed: Vec<String> = variables
+        .into_iter()
+        .map(|name| format!("'{name}'"))
+        .collect();
+    let server = format!("mcp_servers.{KRAD_TOOLS_SERVER}");
+    let approved = AgentTool::ALL
+        .into_iter()
+        .map(|tool| format!("{server}.tools.{}.approval_mode='approve'", tool.name()));
+    [
+        format!("{server}.command='{cli}'"),
+        format!("{server}.args=['{KRAD_TOOLS_VERB}']"),
+        format!("{server}.env_vars=[{}]", passed.join(",")),
+    ]
+    .into_iter()
+    .chain(approved)
+    .collect()
+}
 
 #[must_use]
 pub fn code_tools_launch_args(
     preset: AgentPreset,
     cli: &str,
+    variables: &[&str],
     quoting: ShellQuoting,
 ) -> Option<String> {
     match preset {
-        AgentPreset::ClaudeCode => {
-            let config = serde_json::json!({
-                "mcpServers": {CODE_TOOLS_SERVER: {"command": cli, "args": [CODE_TOOLS_VERB]}},
-            })
-            .to_string();
-            Some(format!(
-                "--mcp-config {}",
-                quote_for_shell(&config, quoting)
-            ))
-        }
-        AgentPreset::Codex => {
-            let command = format!("mcp_servers.{CODE_TOOLS_SERVER}.command='{cli}'");
-            let args = format!("mcp_servers.{CODE_TOOLS_SERVER}.args=['{CODE_TOOLS_VERB}']");
-            Some(format!(
-                "-c {} -c {}",
-                quote_for_shell(&command, quoting),
-                quote_for_shell(&args, quoting)
-            ))
-        }
+        AgentPreset::ClaudeCode => Some(format!(
+            "--mcp-config {}",
+            quote_for_shell(&krad_tools_config(cli), quoting)
+        )),
+        AgentPreset::Codex => Some(
+            krad_tools_overrides(cli, variables.iter().copied())
+                .iter()
+                .map(|setting| format!("-c {}", quote_for_shell(setting, quoting)))
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
         _ => None,
     }
 }
@@ -152,18 +176,32 @@ mod tests {
         let claude = code_tools_launch_args(
             AgentPreset::ClaudeCode,
             "krad-ade-agents",
+            &[],
             ShellQuoting::Posix,
         );
         assert!(claude
             .as_deref()
             .is_some_and(|args| args.starts_with("--mcp-config") && args.contains("krad_code")));
-        let codex =
-            code_tools_launch_args(AgentPreset::Codex, "krad-ade-agents", ShellQuoting::Posix);
-        assert!(codex.as_deref().is_some_and(
-            |args| args.contains("mcp_servers.krad_code.args=") && args.contains("mcp")
-        ));
+        let codex = code_tools_launch_args(
+            AgentPreset::Codex,
+            "krad-ade-agents",
+            &["KRAD_ADE_TOKEN"],
+            ShellQuoting::Posix,
+        );
+        assert!(codex.as_deref().is_some_and(|args| [
+            "mcp_servers.krad_code.args=",
+            "KRAD_ADE_TOKEN",
+            "tools.agent_spawn.approval_mode=",
+        ]
+        .iter()
+        .all(|part| args.contains(part))));
         assert_eq!(
-            code_tools_launch_args(AgentPreset::Shell, "krad-ade-agents", ShellQuoting::Posix),
+            code_tools_launch_args(
+                AgentPreset::Shell,
+                "krad-ade-agents",
+                &[],
+                ShellQuoting::Posix
+            ),
             None
         );
     }

@@ -96,6 +96,21 @@ impl Runtime {
                 .map(|host| (environment.clone(), host)),
             _ => None,
         };
+        if let Some((environment, _)) = &closed {
+            if self.chats.busy_in(environment.as_str())
+                || self.environments.data(environment).is_some_and(|env| {
+                    env.nodes.iter().any(|node| {
+                        self.workers
+                            .is_launching(&super::working::agent(environment, node.id))
+                    })
+                })
+            {
+                return Some(refused(
+                    ErrorCode::Busy,
+                    "Stop active agents before closing this workspace.",
+                ));
+            }
+        }
         let roots: Vec<PathBuf> = closed
             .as_ref()
             .and_then(|(environment, _)| self.environments.data(environment))
@@ -106,6 +121,7 @@ impl Runtime {
         if let (Some((environment, _)), Reply::Accepted) = (&closed, &reply) {
             self.chats
                 .close_environment(environment.as_str(), &mut self.outbox);
+            self.terminals.close_environment(environment.as_str());
             self.launches.forget_environment(environment);
         }
         if let (Some((environment, host)), Reply::Accepted) = (closed, &reply) {

@@ -1,10 +1,10 @@
 mod line;
 mod vars;
 
-pub use line::{cli_name, AgentRole, BUS_HINT, LEAD_HINT};
+pub use line::{cli_name, AgentRole, BUS_HINT, CHAT_HINT, LEAD_HINT, TOOLS_HINT};
 pub use vars::local_caller_vars;
 
-pub(crate) use line::{trusted_cli_names, AgentLine, LaunchSite, LineContext};
+pub(crate) use line::{trusted_cli_names, AgentLine, BusReach, LaunchSite, LineContext};
 
 use krad_domain::{EnvironmentName, LaunchIntent};
 use krad_protocol::AgentRef;

@@ -1,12 +1,15 @@
 use futures::channel::oneshot;
 use krad_agents::{ApiError, Closed, ErrorCode, Response, WorktreeOutcome};
-use krad_domain::{AppEvent, ClosePlan, EnvironmentName};
+use krad_domain::{AppEvent, ClosePlan, ClosingCloud, EnvironmentData, EnvironmentName, GroupId};
 
+use super::worker_worktrees::RUNNER_AWAY;
 use super::working::reply_with;
 use super::Runtime;
 use crate::git::GitJob;
 use crate::jobs::JobDone;
-use crate::workers::{removal_outcome, remove_settled, LeadRemovals, Removal, WORKTREE_IN_USE};
+use crate::workers::{
+    removal_outcome, remove_settled, LeadRemovals, Removal, RemovalPlace, WORKTREE_IN_USE,
+};
 
 impl Runtime {
     pub(super) fn close_removing(
@@ -25,32 +28,30 @@ impl Runtime {
             return;
         };
         for (entry, plan) in closed.iter_mut().zip(plans) {
-            let Some(group) = plan.worktree.and_then(|group| data.group(group)) else {
+            let Some(left) = entry.worktree.as_mut() else {
                 continue;
             };
-            let (Some(origin), Some(left)) = (&group.worktree, entry.worktree.as_mut()) else {
-                continue;
+            let removal = match &plan.cloud {
+                Some(cloud) => Some(self.runner_removal(data, cloud)),
+                None => self.group_removal(data, plan.worktree),
             };
-            let in_use = data.nodes.iter().any(|node| node.group == Some(group.id));
-            if in_use {
-                left.outcome =
-                    WorktreeOutcome::Refused(ApiError::new(ErrorCode::Busy, WORKTREE_IN_USE));
-            } else if removals.iter().all(|removal| removal.group != group.id) {
-                removals.push(Removal {
-                    group: group.id,
-                    repo_root: origin.repo_root.clone(),
-                    path: group.root.clone(),
-                });
+            match removal {
+                Some(Ok(removal)) => {
+                    if removals.iter().all(|known| known.path != removal.path) {
+                        removals.push(removal);
+                    }
+                }
+                Some(Err(refusal)) => left.outcome = WorktreeOutcome::Refused(refusal),
+                None => {}
             }
         }
         if removals.is_empty() {
             reply_with(reply, Response::Closed(closed));
             return;
         }
-        let link = self.hosts.link(&data.host);
         let environment = environment.clone();
         let started = self.jobs.run(move || {
-            let removed = remove_settled(&link, removals);
+            let removed = remove_settled(removals);
             JobDone::Git(GitJob::Removals(LeadRemovals {
                 environment,
                 closed,
@@ -63,6 +64,49 @@ impl Runtime {
         }
     }
 
+    fn group_removal(
+        &self,
+        data: &EnvironmentData,
+        group: Option<GroupId>,
+    ) -> Option<Result<Removal, ApiError>> {
+        let group = data.group(group?)?;
+        let origin = group.worktree.as_ref()?;
+        if data.nodes.iter().any(|node| node.group == Some(group.id)) {
+            return Some(Err(ApiError::new(ErrorCode::Busy, WORKTREE_IN_USE)));
+        }
+        Some(Ok(Removal {
+            place: RemovalPlace::Group(group.id),
+            link: self.hosts.link(&data.host),
+            repo_root: origin.repo_root.clone(),
+            path: group.root.clone(),
+        }))
+    }
+
+    fn runner_removal(
+        &self,
+        data: &EnvironmentData,
+        cloud: &ClosingCloud,
+    ) -> Result<Removal, ApiError> {
+        let placement = &cloud.placement;
+        let in_use = data
+            .sessions
+            .iter()
+            .filter_map(|session| session.cloud.as_ref())
+            .any(|other| other.runner == placement.runner && other.worktree == placement.worktree);
+        if in_use {
+            return Err(ApiError::new(ErrorCode::Busy, WORKTREE_IN_USE));
+        }
+        let Some(ready) = self.runners.directory.get(placement.runner) else {
+            return Err(ApiError::new(ErrorCode::Failed, RUNNER_AWAY));
+        };
+        Ok(Removal {
+            place: RemovalPlace::Runner,
+            link: ready.link,
+            repo_root: cloud.base.clone(),
+            path: placement.worktree.clone(),
+        })
+    }
+
     pub(super) fn removals_done(&mut self, done: LeadRemovals) {
         let LeadRemovals {
             environment,
@@ -72,14 +116,16 @@ impl Runtime {
         } = done;
         for (removal, result) in removed {
             let outcome = removal_outcome(result);
-            if outcome == WorktreeOutcome::Removed {
+            if let (WorktreeOutcome::Removed, RemovalPlace::Group(group)) =
+                (&outcome, removal.place)
+            {
                 self.events.publish_own(
                     &environment,
-                    Some(removal.group),
+                    Some(group),
                     &AppEvent::WorktreeRemoved,
                     &mut self.outbox,
                 );
-                self.remove_group(&environment, removal.group);
+                self.remove_group(&environment, group);
             }
             for left in closed
                 .iter_mut()

@@ -123,7 +123,9 @@ impl Runtime {
         for environment in connected {
             self.forget_unshared_opencode(&environment);
             self.detect_host_agents(&environment);
-            self.open_missing(&environment);
+            if !self.terminals_on_demand {
+                self.open_missing(&environment);
+            }
         }
         if !self.launches.has_waiting() {
             return;

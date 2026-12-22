@@ -14,7 +14,7 @@ mod side;
 mod specs;
 mod write;
 
-use krad_domain::{FileEdit, ToolKind};
+use krad_domain::{AgentTool, FileEdit, ToolKind};
 use krad_host::HostLink;
 use serde_json::Value;
 use std::borrow::Cow;
@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::mcp::{shown_tool, McpToolbox};
+use crate::agent_call::{agent_tool_kind, agent_tool_summary};
 
 pub(crate) use fetch::WebUrl;
 pub(crate) use shell::Background;
@@ -204,12 +205,15 @@ impl Action {
             Self::Shell { .. } | Self::ShellOutput { .. } | Self::ShellStop { .. } => SHELL_LABEL,
             Self::WebFetch { .. } => WEB_FETCH_LABEL,
             Self::WebSearch { .. } => WEB_SEARCH_LABEL,
+            Self::Mcp { name, .. } if AgentTool::called(name).is_some() => {
+                return Cow::Owned(name.clone())
+            }
             Self::Mcp { name, .. } => return Cow::Owned(shown_tool(name)),
         };
         Cow::Borrowed(label)
     }
 
-    pub(crate) const fn kind(&self) -> ToolKind {
+    pub(crate) fn kind(&self) -> ToolKind {
         match self {
             Self::Read { .. } => ToolKind::Read,
             Self::Write { .. } | Self::Edit { .. } => ToolKind::Edit,
@@ -218,7 +222,9 @@ impl Action {
                 ToolKind::Shell
             }
             Self::WebFetch { .. } => ToolKind::Fetch,
-            Self::Mcp { .. } => ToolKind::Other,
+            Self::Mcp { name, .. } => {
+                AgentTool::called(name).map_or(ToolKind::Other, agent_tool_kind)
+            }
         }
     }
 
@@ -238,7 +244,10 @@ impl Action {
             Self::ShellOutput { id } | Self::ShellStop { id } => id.clone(),
             Self::WebFetch { url, .. } => url.to_string(),
             Self::WebSearch { query } => query.clone(),
-            Self::Mcp { arguments, .. } => mcp_call::summary(arguments),
+            Self::Mcp { name, arguments } => AgentTool::called(name).map_or_else(
+                || mcp_call::summary(arguments),
+                |tool| agent_tool_summary(tool, Some(arguments)),
+            ),
         }
     }
 

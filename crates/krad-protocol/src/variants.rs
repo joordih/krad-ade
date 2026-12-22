@@ -24,6 +24,18 @@ pub enum VariantAct {
         outcome: WinnerOutcome,
         removal: VariantRemoval,
     },
+    Apply {
+        run: VariantRunId,
+        winner: VariantId,
+    },
+    Undo {
+        run: VariantRunId,
+        winner: VariantId,
+    },
+    Finalize {
+        run: VariantRunId,
+        winner: VariantId,
+    },
     Retest {
         run: VariantRunId,
         variant: VariantId,

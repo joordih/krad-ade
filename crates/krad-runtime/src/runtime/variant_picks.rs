@@ -114,7 +114,7 @@ impl Runtime {
             reply,
         } = pick;
         let mut base = None;
-        self.environments.variant_runs(
+        self.environments.edit_variant_runs(
             &environment,
             |runs| {
                 let Some(found) = runs.run_mut(plan.run) else {
@@ -129,22 +129,7 @@ impl Runtime {
         let Some((base_root, base_group)) = base else {
             return tell(reply, Response::error(BusCode::NotFound, NO_RUN_TEXT));
         };
-        let mut worktrees = Vec::new();
-        for step in &plan.discard {
-            if let Some(terminal) = step.terminal {
-                self.close_worker(&agent(&environment, terminal), false);
-            }
-            if let Some(VariantWorktree {
-                path,
-                branch,
-                group,
-            }) = step.worktree.clone()
-            {
-                self.remove_group(&environment, group);
-                worktrees.push((path, branch));
-            }
-        }
-        self.discard_variant_worktrees(&environment, base_root, worktrees, removal);
+        self.clean_attempts(&environment, &plan, base_root, removal);
         let chosen = AppEvent::VariantWinnerChosen {
             run: plan.run,
             variant: plan.winner,
@@ -166,6 +151,30 @@ impl Runtime {
         );
     }
 
+    pub(super) fn clean_attempts(
+        &mut self,
+        environment: &EnvironmentName,
+        plan: &krad_domain::CleanupPlan,
+        base_root: PathBuf,
+        removal: VariantRemoval,
+    ) {
+        let mut worktrees = Vec::new();
+        for step in &plan.discard {
+            if let Some(terminal) = step.terminal {
+                self.close_worker(&agent(environment, terminal), false);
+            }
+            if let Some(VariantWorktree {
+                path,
+                branch,
+                group,
+            }) = step.worktree.clone()
+            {
+                self.remove_group(environment, group);
+                worktrees.push((path, branch));
+            }
+        }
+        self.discard_variant_worktrees(environment, base_root, worktrees, removal);
+    }
     pub(super) fn discard_variant_worktrees(
         &mut self,
         environment: &EnvironmentName,

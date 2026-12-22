@@ -12,14 +12,15 @@ use std::time::{Duration, Instant};
 use super::{keep_stderr_tail, new_uuid, LiveConfig, LiveHarness, Order};
 use crate::command::live_chat_command;
 use crate::control::{
-    answer_line, initialize_line, interrupt_line, rewind_files_line, set_model_line,
-    set_permission_mode_line, usage_line, LiveEvent, Responder,
+    answer_line, context_usage_line, initialize_line, interrupt_line, rewind_files_line,
+    set_model_line, set_permission_mode_line, usage_line, LiveEvent, Responder,
 };
 use crate::error::ChatError;
 use crate::exit::closing_event;
 use crate::history::claude_conversation_file;
 use crate::live::LiveSession;
 use crate::message::{user_message_line, SlashCommand};
+use crate::parse::ClaudeStream;
 use crate::process::{spawn_harness, Harness};
 use crate::refused::ResumeRefused;
 use crate::rewind::{transcript_cut, RewindError, RewindRequest, Rewound};
@@ -30,6 +31,7 @@ pub(super) use routing::Routing;
 
 const REQUEST_ID_PREFIX: &str = "krad_";
 const USAGE_REQUEST_PREFIX: &str = "krad_usage_";
+const CONTEXT_REQUEST_PREFIX: &str = "krad_context_";
 const CHECKPOINTING_VAR: &str = "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING";
 const CHECKPOINTING_ON: &str = "true";
 const FILES_REPLY_WAIT: Duration = Duration::from_secs(60);
@@ -82,6 +84,34 @@ impl UsageAsk {
 
     fn answers(request_id: &str) -> bool {
         request_id.starts_with(USAGE_REQUEST_PREFIX)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ContextAsk {
+    outbox: Option<Sender<Outbound>>,
+    next: AtomicU64,
+}
+
+impl ContextAsk {
+    fn new(outbox: Sender<Outbound>) -> Self {
+        Self {
+            outbox: Some(outbox),
+            next: AtomicU64::new(0),
+        }
+    }
+
+    fn ask(&self) {
+        let Some(outbox) = &self.outbox else {
+            return;
+        };
+        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        let line = context_usage_line(&format!("{CONTEXT_REQUEST_PREFIX}{id}"));
+        outbox.send(Outbound::Line(line)).unwrap_or_default();
+    }
+
+    fn answers(request_id: &str) -> bool {
+        request_id.starts_with(CONTEXT_REQUEST_PREFIX)
     }
 }
 
@@ -295,12 +325,14 @@ pub(super) fn spawn_claude(
         awaited: Arc::default(),
         host: config.runner.link(),
     };
-    let routing = Routing {
+    let mut routing = Routing {
         init_id: claude.request_id(),
         pending: Arc::clone(&claude.pending),
         awaited: Arc::clone(&claude.awaited),
         session: Arc::clone(&claude.session),
         usage: UsageAsk::new(claude.outbox.clone(), Arc::clone(&config.usage_budget)),
+        context: ContextAsk::new(claude.outbox.clone()),
+        stream: ClaudeStream::default(),
     };
     claude.write(initialize_line(&routing.init_id));
     routing.usage.ask();

@@ -1,8 +1,8 @@
 mod diff;
 
 use krad_domain::{
-    ChatEvent, FileEdit, LimitAlert, LimitStatus, ModelId, ReportedUsage, RewindId, RewindPoint,
-    ToolCall, ToolKind, ToolUseId, UsageReport,
+    AgentTool, ChatEvent, FileEdit, LimitAlert, LimitStatus, ModelId, ReportedUsage, RewindId,
+    RewindPoint, ToolCall, ToolKind, ToolUseId, UsageReport, KRAD_TOOLS_SERVER,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -10,7 +10,9 @@ use std::time::SystemTime;
 
 use super::limits::{LimitBook, LimitSnapshot, LimitsRead};
 use super::plan::{checklist, PLAN_UPDATED};
+use crate::agent_call::{agent_tool_kind, agent_tool_summary};
 use crate::control::LiveEvent;
+use crate::streamed::StreamedText;
 use diff::file_edit;
 pub(crate) use diff::{ChangeKind, FileUpdate};
 
@@ -27,6 +29,7 @@ const UNKNOWN_FAILURE: &str = "codex reported an error";
 
 pub(super) const ITEM_STARTED: &str = "item/started";
 const ITEM_COMPLETED: &str = "item/completed";
+const MESSAGE_DELTA: &str = "item/agentMessage/delta";
 const TURN_STARTED: &str = "turn/started";
 const TURN_COMPLETED: &str = "turn/completed";
 const TOKEN_USAGE: &str = "thread/tokenUsage/updated";
@@ -99,6 +102,8 @@ pub(crate) enum Item {
         id: String,
         server: String,
         tool: String,
+        #[serde(default)]
+        arguments: Value,
     },
     WebSearch {
         id: String,
@@ -125,6 +130,19 @@ fn call(
         kind,
         summary,
         edits: edit.into_iter().collect(),
+    }
+}
+
+fn mcp_tool(id: &str, (server, tool): (&str, &str), arguments: &Value) -> ToolCall {
+    let agent_tool = AgentTool::named(tool).filter(|_| server == KRAD_TOOLS_SERVER);
+    match agent_tool {
+        Some(tool) => call(
+            id,
+            (&tool.mcp_name(), agent_tool_kind(tool)),
+            agent_tool_summary(tool, Some(arguments)),
+            None,
+        ),
+        None => call(id, (tool, ToolKind::Other), server.to_owned(), None),
     }
 }
 
@@ -170,9 +188,12 @@ pub(crate) fn tools_of(item: &Item) -> Vec<ToolCall> {
                 call(id, name, change.path.clone(), file_edit(change))
             })
             .collect(),
-        Item::McpToolCall { id, server, tool } => {
-            vec![call(id, (tool, ToolKind::Other), server.clone(), None)]
-        }
+        Item::McpToolCall {
+            id,
+            server,
+            tool,
+            arguments,
+        } => vec![mcp_tool(id, (server, tool), arguments)],
         Item::WebSearch { id, query } => vec![call(id, WEB_SEARCH_TOOL, query.clone(), None)],
         Item::CollabAgentToolCall { id, prompt } => {
             vec![call(
@@ -330,6 +351,11 @@ struct LimitsNotice {
     rate_limits: LimitSnapshot,
 }
 
+#[derive(Debug, Deserialize)]
+struct DeltaNotice {
+    delta: String,
+}
+
 fn parsed<T: for<'de> Deserialize<'de>>(params: &Value) -> Option<T> {
     T::deserialize(params).ok()
 }
@@ -339,9 +365,35 @@ pub(crate) struct Translator {
     pub(crate) turn: Option<String>,
     pub(crate) model: Option<String>,
     limits: LimitBook,
+    streamed: StreamedText,
 }
 
 impl Translator {
+    fn started(&mut self, item: &Item) -> Vec<ChatEvent> {
+        if matches!(item, Item::AgentMessage { .. }) {
+            self.streamed.begin();
+        }
+        if !shows_when_started(item) {
+            return Vec::new();
+        }
+        tools_of(item).into_iter().map(ChatEvent::Tool).collect()
+    }
+
+    fn completed(&mut self, item: &Item) -> Vec<ChatEvent> {
+        let said = match item {
+            Item::AgentMessage { text } => self.streamed.finish(text),
+            item => said(item),
+        };
+        let tools = if shows_when_started(item) {
+            Vec::new()
+        } else {
+            tools_of(item)
+        };
+        said.into_iter()
+            .chain(tools.into_iter().map(ChatEvent::Tool))
+            .collect()
+    }
+
     pub(crate) fn read_limits(&mut self, read: LimitsRead) -> LiveEvent {
         LiveEvent::Usage(self.limits.read(read))
     }
@@ -350,28 +402,12 @@ impl Translator {
         let chat = |events: Vec<ChatEvent>| events.into_iter().map(LiveEvent::Chat).collect();
         match method {
             ITEM_STARTED => parsed::<ItemNotice>(params)
-                .filter(|notice| shows_when_started(&notice.item))
-                .map_or_default(|notice| {
-                    chat(
-                        tools_of(&notice.item)
-                            .into_iter()
-                            .map(ChatEvent::Tool)
-                            .collect(),
-                    )
-                }),
-            ITEM_COMPLETED => parsed::<ItemNotice>(params).map_or_default(|notice| {
-                let tools = if shows_when_started(&notice.item) {
-                    Vec::new()
-                } else {
-                    tools_of(&notice.item)
-                };
-                chat(
-                    said(&notice.item)
-                        .into_iter()
-                        .chain(tools.into_iter().map(ChatEvent::Tool))
-                        .collect(),
-                )
-            }),
+                .map_or_default(|notice| chat(self.started(&notice.item))),
+            ITEM_COMPLETED => parsed::<ItemNotice>(params)
+                .map_or_default(|notice| chat(self.completed(&notice.item))),
+            MESSAGE_DELTA => parsed::<DeltaNotice>(params)
+                .and_then(|notice| self.streamed.piece(&notice.delta))
+                .map_or_default(|event| chat(vec![event])),
             TURN_STARTED => {
                 self.turn = parsed::<TurnNotice>(params).map(|notice| notice.turn.id);
                 self.turn.as_deref().map_or_default(|turn| {

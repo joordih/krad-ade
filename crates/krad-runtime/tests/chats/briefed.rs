@@ -253,5 +253,15 @@ fn a_chat_made_lead_restarts_with_the_lead_hint_on_its_next_message() -> TestRes
     assert_eq!(runs.len(), 2);
     assert!(runs[0].contains(MEMBER_HINT) && !runs[0].contains(LEAD_HINT));
     assert!(runs[1].contains(LEAD_HINT));
+    for run in runs {
+        for part in [
+            "--mcp-config=",
+            "mcp__krad_code__agent_spawn",
+            "agent_spawn tool",
+        ] {
+            assert!(run.contains(part), "{part}");
+        }
+        assert!(!run.contains("with this shell command"));
+    }
     Ok(())
 }

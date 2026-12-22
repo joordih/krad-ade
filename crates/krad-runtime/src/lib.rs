@@ -28,6 +28,7 @@ mod repo_asks;
 mod reviews;
 mod runners;
 mod runtime;
+pub use runtime::{TeamEvent, TeamRequest, TeamRole};
 mod settings;
 mod subscribers;
 mod terminals;
@@ -40,7 +41,8 @@ pub use adapters::kept_package;
 pub use app_events::EventsSetup;
 pub use bus::{closed_worker_infos, BusAccess, BusReply, BusSetup, Delegated, DelegationReceiver};
 pub use chats::{
-    runs_in_runtime, ChatBrief, ChatLaunch, ChatPlace, ChatRole, ChatStart, PreparedLaunch,
+    runs_in_runtime, ChatBrief, ChatHandoff, ChatLaunch, ChatPlace, ChatRole, ChatStart,
+    PreparedLaunch,
 };
 pub use clock::{ManualClock, RuntimeClock};
 pub use cloud::{new_nonce, node_process_id};
@@ -50,19 +52,22 @@ pub use code_hosts::{
 pub use environments::{layout_opening_state, EnvironmentsSetup};
 pub use handle::{EventReceiver, Pending, RuntimeHandle, RuntimeStopped, WaitError};
 pub use hosts::{bundled_cli, remote_caller_vars, HostTools};
+pub use krad_session::KeyModifiers;
 pub use kraddies::{Clock, KraddiesSetup};
-pub use launches::{cli_name, local_caller_vars, AgentRole, BUS_HINT, LEAD_HINT};
+pub use launches::{
+    cli_name, local_caller_vars, AgentRole, BUS_HINT, CHAT_HINT, LEAD_HINT, TOOLS_HINT,
+};
 pub use mcp::{
     code_tools_server, mcp_servers, read_project_mcp, trust_of, trusted_servers, with_secrets,
     McpLaunch, McpTrust,
 };
 pub use runners::{LineStop, OwnRunner, RunnerLine, RunnerLineError, OWN_RUNNER};
-pub use runtime::{Runtime, RuntimeSetup};
+pub use runtime::{ArchiveAction, ArchiveChange, CloseMode, Runtime, RuntimeSetup};
 pub use settings::SettingsSetup;
 pub use terminals::{
     remote_terminal, remote_terminal_opener, HostShell, OutputTap, ShownImage, TerminalAction,
-    TerminalFrame, TerminalLaunch, TerminalPlace, TerminalStatus, TerminalSurface, TerminalView,
-    TerminalWatch, WatchId,
+    TerminalFrame, TerminalLaunch, TerminalPlace, TerminalStatus, TerminalSurface, TerminalTail,
+    TerminalView, TerminalWatch, WatchId,
 };
 pub use typing::paste_bytes;
 pub use workers::{closed_target, refusal_error, removal_outcome};

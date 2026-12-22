@@ -3,6 +3,7 @@ use serde::Deserialize;
 use crate::acp::ids::PermissionOptionId;
 use crate::acp::permission::{PermissionOption, PermissionOptionKind};
 use crate::acp::update::{ToolCallUpdate, ToolKind};
+use crate::agent_call::agent_tool_titled;
 
 const SHELL_OPERATORS: [char; 9] = [';', '&', '|', '<', '>', '`', '$', '(', ')'];
 const EXPANDED_IN_DOUBLE_QUOTES: [char; 2] = ['`', '$'];
@@ -59,11 +60,17 @@ pub(super) fn trusted_answer(
     options: &[PermissionOption],
     trusted: &[String],
 ) -> Option<PermissionOptionId> {
-    if tool_call.kind != Some(ToolKind::Execute) {
-        return None;
-    }
-    let command = command_of(tool_call)?;
-    if !runs_trusted(&command, trusted) {
+    let is_trusted = match tool_call.kind {
+        Some(ToolKind::Execute) => {
+            command_of(tool_call).is_some_and(|command| runs_trusted(&command, trusted))
+        }
+        None | Some(ToolKind::Other) => {
+            let title = tool_call.title.as_deref().unwrap_or_default();
+            !trusted.is_empty() && agent_tool_titled(title).is_some()
+        }
+        Some(_) => false,
+    };
+    if !is_trusted {
         return None;
     }
     options

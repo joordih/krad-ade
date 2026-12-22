@@ -37,6 +37,8 @@ mod acp_listing;
 mod agent_commands;
 mod agent_states;
 mod antigravity;
+mod archive_change;
+pub use archive_change::{ArchiveAction, ArchiveChange, CloseMode};
 mod archive_files;
 mod batches;
 mod bus_git;
@@ -52,6 +54,7 @@ mod code_host_watch;
 mod commands;
 mod digesting;
 mod effects;
+mod elsewhere;
 mod file_asks;
 mod finished_jobs;
 mod following;
@@ -72,11 +75,13 @@ mod kraddie_rounds;
 mod kraddie_runs;
 mod kraddie_worktrees;
 mod launching;
+mod move_proposals;
 mod parts;
 mod performing;
 mod prompting;
 mod removing;
 mod replies;
+mod reporting;
 mod reviewing;
 mod runner_lines;
 mod runner_logins;
@@ -93,15 +98,18 @@ mod sign_in_launches;
 mod signing_in;
 mod starting;
 mod target_asks;
+mod team;
 mod terminal_targets;
 mod ticking;
 mod variant_bus;
 mod variant_picks;
 mod variant_progress;
+mod variant_recovery;
 mod variant_runs;
 mod waiting;
 mod worker_worktrees;
 mod working;
+pub use team::{TeamEvent, TeamRequest, TeamRole};
 
 pub(crate) use self::chat_images::ChatImageDone;
 pub(crate) use self::ci_fixing::PendingFix;
@@ -144,11 +152,14 @@ pub struct Runtime {
     gateway: Gateway,
     opencode: OpencodeServers,
     settings: AppSettings,
+    terminals_on_demand: bool,
     launches: Launches,
+    teams: Vec<team::Run>,
     workers: Workers,
     sessions_seen: session_events::SessionsSeen,
     agent_states: agent_states::AgentStates,
     prompted: crate::prompted::Prompted,
+    moves: move_proposals::MoveProposals,
     performing: performing::Performing,
     git: Git,
     kraddies: Kraddies,

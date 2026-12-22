@@ -3,10 +3,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::SystemTime;
 
-use super::{live_event, Awaited, AwaitedReply, KnownSession, UsageAsk};
+use super::{live_event, Awaited, AwaitedReply, ContextAsk, KnownSession, UsageAsk};
 use crate::cloud::LineOrigin;
 use crate::control::{route, LiveEvent, Routed};
-use crate::parse::{claude, claude_limit_alert, claude_plan_usage, claude_spend, usage_failure_of};
+use crate::parse::{
+    claude_context_sources, claude_limit_alert, claude_plan_usage, claude_spend, usage_failure_of,
+    ClaudeStream,
+};
 use crate::rewind::{files_reply, RewindError};
 
 pub(in crate::live) struct Routing {
@@ -15,6 +18,8 @@ pub(in crate::live) struct Routing {
     pub(super) awaited: AwaitedReply,
     pub(super) session: KnownSession,
     pub(super) usage: UsageAsk,
+    pub(super) context: ContextAsk,
+    pub(super) stream: ClaudeStream,
 }
 
 impl Routing {
@@ -26,6 +31,8 @@ impl Routing {
             awaited: Arc::default(),
             session: Arc::default(),
             usage: UsageAsk::default(),
+            context: ContextAsk::default(),
+            stream: ClaudeStream::default(),
         }
     }
 
@@ -49,7 +56,7 @@ impl Routing {
     }
 
     pub(in crate::live) fn route_line(
-        &self,
+        &mut self,
         line: &str,
         origin: LineOrigin,
         sink: &mut impl FnMut(LiveEvent),
@@ -61,7 +68,10 @@ impl Routing {
         let value = match routed {
             None | Some(Routed::Control) => return,
             Some(Routed::Ask(ask)) => return sink(LiveEvent::Ask(ask)),
-            Some(Routed::Ready(catalog)) => return sink(LiveEvent::Ready(catalog)),
+            Some(Routed::Ready(catalog)) => {
+                self.context.ask();
+                return sink(LiveEvent::Ready(catalog));
+            }
             Some(Routed::Replied { request_id, reply }) if UsageAsk::answers(&request_id) => {
                 let read = reply
                     .map_err(|error| usage_failure_of(&error))
@@ -69,6 +79,16 @@ impl Routing {
                 match read {
                     Ok(usage) => sink(LiveEvent::Usage(usage)),
                     Err(failure) => tracing::debug!(?failure, "the chat could not read plan usage"),
+                }
+                return;
+            }
+            Some(Routed::Replied { request_id, reply }) if ContextAsk::answers(&request_id) => {
+                if let Ok(reply) = reply {
+                    sink(LiveEvent::Chat(ChatEvent::ContextSources(
+                        claude_context_sources(&reply),
+                    )));
+                } else {
+                    tracing::debug!("the chat could not read its context usage");
                 }
                 return;
             }
@@ -86,10 +106,11 @@ impl Routing {
         if let Some(alert) = claude_limit_alert(&value, SystemTime::now()) {
             return sink(LiveEvent::Limit(alert.into()));
         }
-        for event in claude(&value) {
+        for event in self.stream.translate(&value) {
             match &event {
                 ChatEvent::Done | ChatEvent::Error(_) => {
                     self.usage.ask();
+                    self.context.ask();
                     self.pending
                         .try_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
                             count.checked_sub(1)

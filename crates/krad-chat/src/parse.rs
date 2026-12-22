@@ -1,14 +1,19 @@
-use krad_domain::{ChatEvent, PermissionMode, ToolCall, ToolKind, ToolUseId};
+use krad_domain::{AgentTool, ChatEvent, PermissionMode, ToolCall, ToolKind, ToolUseId};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::agent_call::agent_tool_summary;
 use crate::checklist::todos;
 use crate::edits::{file_edit, patched_edit};
 
+mod context;
+mod partial;
 mod plan;
 mod spend;
 mod usage;
 
+pub(crate) use context::claude_context_sources;
+pub(crate) use partial::ClaudeStream;
 pub(crate) use plan::claude_limit_alert;
 pub(crate) use spend::claude_spend;
 pub(crate) use usage::{claude_plan_usage, usage_failure_of};
@@ -131,7 +136,10 @@ fn tool_use_events(block: &Value) -> Vec<ChatEvent> {
         id: block.get("id").and_then(Value::as_str).map(ToolUseId::from),
         name: name.unwrap_or(UNKNOWN_TOOL).to_owned(),
         kind,
-        summary: tool_summary(input),
+        summary: name.and_then(AgentTool::called).map_or_else(
+            || tool_summary(input),
+            |tool| agent_tool_summary(tool, input),
+        ),
         edits: name
             .and_then(|name| file_edit(name, input))
             .into_iter()

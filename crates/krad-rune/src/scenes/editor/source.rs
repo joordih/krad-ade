@@ -1,0 +1,36 @@
+const TYPE: u32 = 0x9e_99_f7;
+const METHOD: u32 = 0xc3_d4_fd;
+pub(super) const LINES: [(&str, &str, &str, &str, u32); 20] = [
+    ("", "use", " std::sync::Arc;", "", TYPE),
+    ("", "use", " tokio::sync::mpsc;", "", TYPE),
+    ("", "", "", "", TYPE),
+    ("", "const", " CAPACITY", ": usize = 256;", 0xff_c1_a4),
+    ("", "", "", "", TYPE),
+    ("", "pub struct", " EventBus", " {", TYPE),
+    ("    tx: mpsc::", "", "Sender", "<Event>,", TYPE),
+    ("}", "", "", "", TYPE),
+    ("", "", "", "", TYPE),
+    ("", "impl", " EventBus", " {", TYPE),
+    ("    ", "pub fn", " new", "() -> Self {", METHOD),
+    (
+        "        let (tx, rx) = mpsc::channel(CAPACITY);",
+        "",
+        "",
+        "",
+        TYPE,
+    ),
+    ("        spawn_reader(rx);", "", "", "", TYPE),
+    ("        Self { tx }", "", "", "", TYPE),
+    ("    }", "", "", "", TYPE),
+    ("", "", "", "", TYPE),
+    (
+        "    ",
+        "pub async fn",
+        " publish",
+        "(&self, e: Event) {",
+        METHOD,
+    ),
+    ("        self.tx.try_send(e);", "", "", "", TYPE),
+    ("    }", "", "", "", TYPE),
+    ("}", "", "", "", TYPE),
+];

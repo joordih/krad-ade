@@ -29,6 +29,7 @@ fn config(runner: Runner) -> LiveConfig {
         effort: None,
         permission_mode: Some(PermissionMode::Manual),
         bus_vars: BusVars(vec![("KRAD_TEST".to_owned(), "1".to_owned())]),
+        tools_cli: None,
         usage_budget: std::sync::Arc::default(),
     }
 }
@@ -76,7 +77,9 @@ fn an_opencode_chat_opens_a_session_lists_models_and_runs_a_turn() {
     let mut failure = None;
     while let Some(event) = next(&receiver) {
         match event {
-            LiveEvent::Chat(ChatEvent::Text(text)) => answer.push_str(&text),
+            LiveEvent::Chat(ChatEvent::Text(text) | ChatEvent::TextDelta(text)) => {
+                answer.push_str(&text);
+            }
             LiveEvent::Chat(ChatEvent::Done) => break,
             LiveEvent::Chat(ChatEvent::Error(error)) => {
                 failure = Some(error);

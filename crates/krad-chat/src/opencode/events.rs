@@ -12,6 +12,7 @@ use super::tools::{harness_tool, PLAN_AGENT};
 use crate::checklist::todos;
 use crate::control::LiveEvent;
 use crate::parse::tool_summary;
+use crate::streamed::StreamedText;
 
 const EDIT_TOOL: &str = "edit";
 const WRITE_TOOL: &str = "write";
@@ -43,6 +44,14 @@ pub(crate) struct Ended {
     session_id: String,
     #[serde(default)]
     text: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Piece {
+    #[serde(rename = "sessionID")]
+    session_id: String,
+    #[serde(default)]
+    delta: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -212,6 +221,10 @@ pub(crate) struct FormCreated {
 pub(crate) enum ServerEvent {
     #[serde(rename = "session.created")]
     Created(Created),
+    #[serde(rename = "session.text.started")]
+    TextStarted(Session),
+    #[serde(rename = "session.text.delta")]
+    TextDelta(Piece),
     #[serde(rename = "session.text.ended")]
     Text(Ended),
     #[serde(rename = "session.reasoning.ended")]
@@ -258,9 +271,11 @@ impl ServerEvent {
             Self::ToolCalled(called) => &called.session_id,
             Self::StepStarted(step) => &step.session_id,
             Self::StepEnded(step) => &step.session_id,
-            Self::Started(session) | Self::Succeeded(session) | Self::Interrupted(session) => {
-                &session.session_id
-            }
+            Self::TextDelta(piece) => &piece.session_id,
+            Self::TextStarted(session)
+            | Self::Started(session)
+            | Self::Succeeded(session)
+            | Self::Interrupted(session) => &session.session_id,
             Self::Failed(failed) => &failed.session_id,
             Self::AgentSelected(selected) => &selected.session_id,
             Self::PermissionAsked(asked) => &asked.session_id,
@@ -309,6 +324,7 @@ pub(crate) struct Translator {
     tools: HashMap<String, String>,
     windows: HashMap<String, u64>,
     model: Option<String>,
+    streamed: StreamedText,
     pub(crate) mode: Option<PermissionMode>,
 }
 
@@ -318,6 +334,7 @@ impl Translator {
             tools: HashMap::new(),
             windows,
             model: None,
+            streamed: StreamedText::default(),
             mode,
         }
     }
@@ -332,9 +349,22 @@ impl Translator {
                 .into_iter()
                 .collect(),
             _ if nested => Vec::new(),
-            ServerEvent::Text(ended) if !ended.text.trim().is_empty() => {
-                vec![LiveEvent::Chat(ChatEvent::Text(ended.text.clone()))]
+            ServerEvent::TextStarted(_) => {
+                self.streamed.begin();
+                Vec::new()
             }
+            ServerEvent::TextDelta(piece) => self
+                .streamed
+                .piece(&piece.delta)
+                .map(LiveEvent::Chat)
+                .into_iter()
+                .collect(),
+            ServerEvent::Text(ended) => self
+                .streamed
+                .finish(&ended.text)
+                .map(LiveEvent::Chat)
+                .into_iter()
+                .collect(),
             ServerEvent::Reasoning(ended) if !ended.text.trim().is_empty() => {
                 vec![LiveEvent::Chat(ChatEvent::Thinking(
                     ended.text.trim().to_owned(),

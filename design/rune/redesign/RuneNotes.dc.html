@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad notes</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.rk{--crit:linear(0,.045,.144,.264,.385,.496,.594,.677,.745,.801,.845,.881,.908,.93,.947,.96,.969,.977,.983,.987,.99,.993,.995,.996,1);--morph:linear(0,.042,.141,.266,.396,.519,.629,.722,.798,.858,.904,.939,.964,.982,.993,1.001,1.005,1.007,1.008,1.008,1.007,1.006,1.005,1.004,1);--pop:linear(0,.042,.139,.262,.39,.511,.62,.712,.788,.849,.896,.931,.957,.976,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.005,1.004,1)}
+.rk button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.rk .m{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.rk .gh:hover{background:#ffffff0f}
+.rk .ib{width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#aeaeae;flex:none}
+.shim{background:linear-gradient(90deg,#808080 0,#808080 35%,#fafafa 50%,#808080 65%,#808080 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sweep 1.4s linear infinite}
+@keyframes sweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes tick{from{transform:scale(.7)}to{transform:scale(1)}}
+@keyframes blink{50%{opacity:0}}
+@keyframes drift{from{transform:translate(0,0)}to{transform:translate(3px,-4px)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.rk *{transition-duration:0s!important;animation:none!important}.shim{color:#808080}}
+</style>
+</helmet>
+<div class="rk" style="width:1440px;height:900px;background:#080808;color:#fafafa;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:20px;display:flex;flex-direction:column;overflow:hidden;position:relative">
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px">
+  <button class="gh ib" aria-label="Toggle sidebar"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"></path></svg></button>
+  <button class="gh ib" aria-label="All sessions"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"></rect><path d="M11.25 9v4.5M9 11.25h4.5"></path></svg></button>
+  <button class="gh ib" aria-label="Search" style="margin-right:4px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg></button>
+  <div style="position:relative;display:flex;gap:2px"><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Sessions</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:#242424;color:#fafafa;font-size:13px">Notes</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Review</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Kraddies</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Automations</button></div>
+  <div style="flex:1"></div>
+  <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px;color:#aeaeae;font-size:13px"><span style="width:6px;height:6px;border-radius:50%;background:#6bd586"></span>krad-ade<span style="color:#5c5c5c">·</span><span style="color:#808080">this Mac</span></button>
+  <button class="gh ib" aria-label="Attention, 2 waiting" onClick="{{bellClick}}" style="position:relative"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11ZM6.5 14h3"></path></svg><span style="position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:#f2cf76"></span></button>
+  <div style="display:flex;gap:2px;color:#808080;margin-left:4px">
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1 6h10"></path></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="9" height="9" rx="1"></rect></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m1.5 1.5 9 9m0-9-9 9"></path></svg></span>
+  </div>
+</div><div style="flex:1;min-height:0;display:flex;gap:8px;padding:0 8px 8px">
+<div style="width:250px;flex:none;background:#161616;border-radius:10px;padding:8px;box-sizing:border-box;display:flex;flex-direction:column;gap:1px;font-size:13px">
+  <div style="height:32px;display:flex;align-items:center;padding:0 8px;color:#aeaeae">Vault<span style="flex:1"></span><span class="m" style="font-size:12px;color:#808080">docs/notes</span></div>
+  <div style="position:relative">
+    <div style="{{treeHi}}"></div>
+    <sc-for list="{{tree}}" as="n" hint-placeholder-count="11">
+      <button onClick="{{n.pick}}" style="position:relative;width:100%;height:28px;display:flex;align-items:center;gap:8px;padding-left:{{n.pad}};padding-right:8px;border-radius:6px;color:{{n.ink}}">
+        <span style="color:#808080;display:flex">{{n.icon}}</span><span style="flex:1;white-space:nowrap;overflow:hidden">{{n.name}}</span><sc-if value="{{n.agent}}" hint-placeholder-val="{{ false }}"><span style="width:6px;height:6px;border-radius:50%;background:#808080"></span></sc-if>
+      </button>
+    </sc-for>
+  </div>
+</div>
+
+<div style="flex:1;min-width:0;background:#161616;border-radius:10px;display:flex;flex-direction:column;overflow:hidden">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 20px">
+    <span style="color:#808080;font-size:13px">architecture /</span><span style="font-size:13px">{{noteName}}</span><span style="flex:1"></span>
+    <div style="position:relative;display:flex;background:#121212;border-radius:7px;padding:2px">
+      <div style="{{modePill}}"></div>
+      <button onClick="{{read}}" style="position:relative;width:72px;height:26px;border-radius:5px;font-size:13px;text-align:center;color:{{readInk}}">Read</button>
+      <button onClick="{{edit}}" style="position:relative;width:72px;height:26px;border-radius:5px;font-size:13px;text-align:center;color:{{editInk}}">Edit</button>
+    </div>
+  </div>
+  <div style="flex:1;min-height:0;position:relative">
+    <div style="{{readFace}}">
+      <div style="max-width:640px;margin:0 auto;padding:12px 24px 40px;display:flex;flex-direction:column;gap:14px;line-height:24px;color:#dbdbdb">
+        <div style="font-size:24px;line-height:32px;font-weight:600;color:#fafafa">Runtime and clients</div>
+        <div style="display:flex;gap:10px;font-size:13px;color:#808080;line-height:20px"><span>Written by Claude Code · Opus 5.5</span><span>·</span><span>from 6 sources</span><span>·</span><span>checked against main 2h ago</span></div>
+        <div>The runtime owns the live state of the app without a window: environments, sessions, chats, terminals, agents and attention. A client starts from a <span style="color:#c3d4fd">snapshot</span> and follows <span style="color:#c3d4fd">events</span>, each numbered by its seq.</div>
+        <div style="font-size:16px;font-weight:600;color:#fafafa;margin-top:6px">Falling behind</div>
+        <div>A client that misses more than one page of events drops to a fresh snapshot instead of replaying them. See <span style="color:#c3d4fd">[[Event bus]]</span> for the backpressure that keeps this rare.</div>
+        <div class="m" style="background:#121212;border:1px solid #ffffff14;border-radius:8px;padding:12px 14px;font-size:13px;line-height:21px;color:#aeaeae">client.follow(from: Seq)<br>  -&gt; events_after(from)<br>  -&gt; apply in batches of 32</div>
+        <div style="border-left:1px solid #ffffff33;padding-left:12px;color:#aeaeae">The web client and cloud runners speak the same protocol, so nothing here depends on a window.</div>
+      </div>
+    </div>
+    <div style="{{editFace}}">
+      <div class="m" style="max-width:680px;margin:0 auto;padding:12px 24px;font-size:13px;line-height:22px;color:#aeaeae;white-space:pre-wrap"><span style="color:#fed6bd"># Runtime and clients</span>
+
+The runtime owns the live state of the app without a window: environments, sessions, chats, terminals, agents and attention. A client starts from a <span style="color:#fafafa">**snapshot**</span> and follows <span style="color:#fafafa">**events**</span>, each numbered by its seq.
+
+<span style="color:#fed6bd">## Falling behind</span>
+
+A client that misses more than one page of events drops to a fresh snapshot instead of replaying them. See <span style="color:#cfdffd">[[Event bus]]</span> for the backpressure that keeps this rare.<span style="display:inline-block;width:2px;height:16px;background:#fafafa;vertical-align:-3px;animation:blink 1s steps(1) infinite"></span></div>
+    </div>
+  </div>
+</div>
+
+<div style="width:320px;flex:none;background:#161616;border-radius:10px;display:flex;flex-direction:column;overflow:hidden">
+  <div style="position:relative;display:flex;gap:2px;padding:10px 10px 8px">
+    <div style="{{insPill}}"></div>
+    <sc-for list="{{ins}}" as="t" hint-placeholder-count="3"><button onClick="{{t.pick}}" style="position:relative;width:98px;height:28px;border-radius:6px;font-size:13px;text-align:center;color:{{t.ink}}">{{t.label}}</button></sc-for>
+  </div>
+  <div style="flex:1;min-height:0;position:relative">
+    <div style="{{i0}}">
+      <sc-for list="{{backlinks}}" as="b" hint-placeholder-count="3"><div style="padding:10px 6px;border-bottom:1px solid #ffffff0a"><div style="font-size:13px;font-weight:500">{{b.t}}</div><div style="font-size:12.5px;color:#808080;margin-top:2px;line-height:18px">{{b.s}}</div></div></sc-for>
+    </div>
+    <div style="{{i1}}">
+      <sc-for list="{{outline}}" as="o" hint-placeholder-count="4"><div style="height:28px;display:flex;align-items:center;padding-left:{{o.pad}};font-size:13px;color:#aeaeae">{{o.t}}</div></sc-for>
+      <div style="margin-top:14px;font-size:12.5px;color:#808080">Sources</div>
+      <sc-for list="{{sources}}" as="o"><div class="m" style="height:24px;display:flex;align-items:center;font-size:12px;color:#aeaeae">{{o}}</div></sc-for>
+    </div>
+    <div style="{{i2}}">
+      <div role="img" aria-label="Graph of notes linked to Runtime and clients" style="position:relative;width:300px;height:320px">
+        <svg aria-hidden="true" width="300" height="320" viewBox="0 0 300 320" style="position:absolute;inset:0"><g stroke="#ffffff1f" stroke-width="1"><path d="M150 160 70 90M150 160 230 80M150 160 240 220M150 160 80 240M150 160 160 280M70 90 40 160M230 80 270 140"></path></g></svg>
+        <sc-for list="{{nodes}}" as="g"><div style="{{g.st}}"><span style="{{g.dot}}"></span><span style="font-size:11px;color:#aeaeae;white-space:nowrap">{{g.t}}</span></div></sc-for>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { sel: 3, mode: 0, ins: 0 }; }
+  renderVals() {
+    const s = this.state;
+    const crit = (ms) => ms + 'ms var(--crit)';
+    const t = [['architecture', 0, 1, 0], ['Agents bus', 1, 0, 1], ['Event bus', 1, 0, 1], ['Runtime and clients', 1, 0, 1], ['Snapshots and seq', 1, 0, 0],
+      ['guides', 0, 1, 0], ['Adding a harness', 1, 0, 0], ['Language manifests', 1, 0, 1], ['decisions', 0, 1, 0], ['0007 Rune over GPUI', 1, 0, 0], ['attachments', 0, 1, 0]];
+    const face = (on, extra) => 'position:absolute;inset:0;overflow:hidden;' + (extra || '') + 'opacity:' + (on ? 1 : 0) + ';pointer-events:' + (on ? 'auto' : 'none') + ';transition:opacity ' + crit(300);
+    const nodesRaw = [[150, 160, 9, '#fafafa', 'Runtime and clients'], [70, 90, 6, '#808080', 'Event bus'], [230, 80, 6, '#808080', 'Agents bus'], [240, 220, 5, '#808080', 'Snapshots'], [80, 240, 5, '#808080', 'Web client'], [160, 280, 4, '#5c5c5c', 'Cloud runner'], [40, 160, 4, '#5c5c5c', 'Backpressure'], [270, 140, 4, '#5c5c5c', 'krad CLI']];
+    return {
+      tree: t.map((n, i) => ({ name: n[0], pad: (8 + n[1] * 16) + 'px', icon: n[2] ? '▸' : '', agent: !!n[3], ink: i === s.sel ? '#fafafa' : (n[2] ? '#dbdbdb' : '#aeaeae'), pick: () => { if (!n[2]) this.setState({ sel: i }); } })),
+      treeHi: 'position:absolute;left:0;right:0;top:0;height:28px;border-radius:6px;background:#242424;transform:translateY(' + (28 * s.sel) + 'px);transition:transform ' + crit(127),
+      noteName: t[s.sel][0],
+      modePill: 'position:absolute;left:2px;top:2px;width:72px;height:26px;border-radius:5px;background:#2e2e2e;transform:translateX(' + (72 * s.mode) + 'px);transition:transform ' + crit(318),
+      read: () => this.setState({ mode: 0 }), edit: () => this.setState({ mode: 1 }),
+      readInk: s.mode === 0 ? '#fafafa' : '#808080', editInk: s.mode === 1 ? '#fafafa' : '#808080',
+      readFace: face(s.mode === 0), editFace: face(s.mode === 1),
+      ins: ['Backlinks', 'Outline', 'Graph'].map((l, i) => ({ label: l, ink: i === s.ins ? '#fafafa' : '#aeaeae', pick: () => this.setState({ ins: i }) })),
+      insPill: 'position:absolute;left:10px;top:10px;width:98px;height:28px;border-radius:6px;background:#242424;transform:translateX(' + (100 * s.ins) + 'px);transition:transform ' + crit(318),
+      i0: face(s.ins === 0, 'padding:0 14px;'), i1: face(s.ins === 1, 'padding:0 14px;'), i2: face(s.ins === 2, 'padding:0 10px;'),
+      backlinks: [['Event bus', 'Clients read it through events_after, see Runtime and clients.'], ['Web client', 'Pairs once, then behaves like any client of the runtime.'], ['0007 Rune over GPUI', 'The window stops owning state before the port.']].map((b) => ({ t: b[0], s: b[1] })),
+      outline: [['Runtime and clients', 0], ['Falling behind', 1], ['Pairing', 1], ['Seq and snapshots', 1]].map((o) => ({ t: o[0], pad: (6 + o[1] * 14) + 'px' })),
+      sources: ['crates/krad-runtime/src/client.rs', 'crates/krad-runtime/src/events.rs', 'API.md', 'CONTEXT.md'],
+      nodes: nodesRaw.map((n, i) => ({ t: n[4], dot: 'width:' + (2 * n[2]) + 'px;height:' + (2 * n[2]) + 'px;border-radius:50%;background:' + n[3], st: 'position:absolute;left:' + (n[0] - 60) + 'px;top:' + (n[1] - n[2]) + 'px;width:120px;display:flex;flex-direction:column;align-items:center;gap:4px;animation:drift ' + (5 + i) + 's ease-in-out ' + (-i) + 's infinite alternate' }))
+    };
+  }
+}
+</script>
+</body>
+</html>

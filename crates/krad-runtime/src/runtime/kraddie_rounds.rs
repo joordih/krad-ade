@@ -2,10 +2,10 @@ use krad_domain::{
     quiet_since, run_stamp, CheckInContext, Hush, KraddieId, KraddieWake, LocalMoment,
     PermissionMode, RoundsCheck, RoundsMoment, RunSlot, MAX_KRADDIE_RUNS,
 };
-use krad_protocol::KraddieState;
+use krad_protocol::{ErrorCode, KraddieState, Reply};
 
 use super::kraddie_runs::{RunPlace, RunPlan};
-use super::Runtime;
+use super::{refused, Runtime};
 use crate::kraddies::RunOwner;
 use crate::workers::runs_as_worker;
 
@@ -61,20 +61,44 @@ impl Runtime {
             .map(KraddieState::id)
             .collect();
         for kraddie in due {
-            self.check_in_kraddie(&kraddie, now);
+            drop(self.check_in_kraddie(&kraddie, now));
         }
     }
 
-    fn check_in_kraddie(&mut self, id: &KraddieId, now: LocalMoment) {
+    pub(super) fn check_in_kraddie(&mut self, id: &KraddieId, now: LocalMoment) -> Reply {
         let Some(state) = self.kraddies.state(id) else {
-            return;
+            return refused(ErrorCode::NotFound, "No Kraddie with that id");
         };
         let Some(workspace) = state.kraddie.workspace.clone() else {
-            return;
+            return refused(
+                ErrorCode::Unavailable,
+                "Choose a project in Studio before running Rounds",
+            );
         };
+        if !self.environments.knows(&workspace.environment) {
+            return refused(
+                ErrorCode::Unavailable,
+                "Open the Kraddie's workspace before running Rounds",
+            );
+        }
         let harness = state.kraddie.harness;
-        if !self.environments.knows(&workspace.environment) || !runs_as_worker(harness) {
-            return;
+        if !runs_as_worker(harness) {
+            return refused(ErrorCode::Unsupported, "This harness cannot run Rounds");
+        }
+        if self.kraddie_over_budget(Some(&workspace)) {
+            return refused(ErrorCode::Forbidden, "The project is over budget");
+        }
+        if self.kraddies.limiter.has_kraddie_running(id)
+            || state
+                .check_ins
+                .latest()
+                .is_some_and(|run| run.outcome.is_live())
+            || self.kraddies.check_ins.values().any(|owner| owner == id)
+        {
+            return refused(ErrorCode::Busy, "This Kraddie is already running");
+        }
+        if self.kraddies.limiter.len() + self.kraddies.check_ins.len() >= MAX_KRADDIE_RUNS {
+            return refused(ErrorCode::Busy, "All Kraddie run slots are busy");
         }
         let settings = &state.kraddie.settings;
         let model = settings
@@ -91,10 +115,13 @@ impl Runtime {
             None => self.group_for(&environment, &workspace.repo),
         };
         let Some(group) = group else {
-            return;
+            return refused(
+                ErrorCode::Unavailable,
+                "Open the project before running Rounds",
+            );
         };
         let Some(run) = self.kraddies.start_check_in(id, now.at) else {
-            return;
+            return refused(ErrorCode::NotFound, "No Kraddie with that id");
         };
         let plan = RunPlan {
             branch: String::new(),
@@ -112,6 +139,7 @@ impl Runtime {
         };
         tracing::info!(kraddie = %id, run = run.0, "kraddie checks in");
         self.open_run_place(plan);
+        Reply::Accepted
     }
 
     fn check_in_context(&self, state: &KraddieState, now: LocalMoment) -> CheckInContext {

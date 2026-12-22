@@ -309,3 +309,62 @@ fn the_runtime_keeps_a_sessions_baseline_reads_its_changes_and_reverts_them() ->
     assert_eq!(std::fs::read_to_string(repo.0.join(TRACKED))?, FIRST_TEXT);
     Ok(())
 }
+
+#[test]
+fn simultaneous_review_commands_merge_only_matching_trees_and_roots() -> TestResult {
+    use krad_domain::{GitObjectId, HunkFingerprint};
+    let repo = committed_repo("review-clients")?;
+    let (runtime, _, _feed) = start(&repo.0)?;
+    let session = environment(&runtime)?.sessions[0].id;
+    let base: GitObjectId = "4b825dc642cb6eb9a060e54bf8d69288fbee4904".parse()?;
+    let other: GitObjectId = "0000000000000000000000000000000000000000".parse()?;
+    let left = HunkFingerprint::new([b"left".as_slice()]);
+    let right = HunkFingerprint::new([b"right".as_slice()]);
+    let send = |tree: &GitObjectId, root: &Path, change, reviewed| {
+        let act = ChangesAct::SetReviewed {
+            root: root.to_owned(),
+            baseline: tree.clone(),
+            hunks: vec![change],
+            reviewed,
+        };
+        runtime.send(
+            runtime.next_request(),
+            Command::Changes(ChangesCommand {
+                environment: main_name(),
+                session,
+                act,
+            }),
+        )
+    };
+    let a = send(&base, &repo.0, left, true);
+    let b = send(&base, &repo.0, right, true);
+    assert_eq!(a.wait_timeout(WAIT)?, Reply::Accepted);
+    assert_eq!(b.wait_timeout(WAIT)?, Reply::Accepted);
+    assert_eq!(
+        send(&base, &repo.0, left, true).wait_timeout(WAIT)?,
+        Reply::Accepted
+    );
+    for (tree, root) in [(&other, repo.0.clone()), (&base, repo.0.join("wrong"))] {
+        assert!(matches!(
+            send(tree, &root, left, false).wait_timeout(WAIT)?,
+            Reply::Refused {
+                code: ErrorCode::Invalid,
+                ..
+            }
+        ));
+    }
+    let marks = || -> Result<_, Box<dyn Error>> {
+        Ok(environment(&runtime)?
+            .session(session)
+            .and_then(|s| s.changes.clone())
+            .ok_or("no marks")?)
+    };
+    assert!(marks()?.is_reviewed(&[left, right]));
+    assert_eq!(
+        send(&base, &repo.0, left, false).wait_timeout(WAIT)?,
+        Reply::Accepted
+    );
+    assert!(!marks()?.is_reviewed(&[left]));
+    assert!(marks()?.is_reviewed(&[right]));
+    Ok(())
+}

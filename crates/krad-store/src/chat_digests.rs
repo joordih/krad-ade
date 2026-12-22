@@ -19,18 +19,20 @@ pub enum DigestStoreError {
 }
 
 pub(crate) fn read_book(path: &Path) -> Result<DigestBook, DigestStoreError> {
+    let result = read_book_in_place(path);
+    if matches!(result, Err(DigestStoreError::File(_))) {
+        std::fs::rename(path, path.with_extension(UNREADABLE_SUFFIX))?;
+    }
+    result
+}
+
+pub(crate) fn read_book_in_place(path: &Path) -> Result<DigestBook, DigestStoreError> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(DigestBook::default()),
         Err(error) => return Err(error.into()),
     };
-    match read_digests(&text) {
-        Ok(book) => Ok(book),
-        Err(error) => {
-            std::fs::rename(path, path.with_extension(UNREADABLE_SUFFIX))?;
-            Err(error.into())
-        }
-    }
+    read_digests(&text).map_err(Into::into)
 }
 
 pub(crate) fn write_book(path: &Path, book: &DigestBook) -> Result<(), DigestStoreError> {

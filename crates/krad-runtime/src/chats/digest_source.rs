@@ -1,5 +1,5 @@
 use krad_domain::{AgentPreset, ChatMessage, Effort, ModelId};
-use krad_protocol::AgentRef;
+use krad_protocol::{AgentRef, ChatState};
 
 use super::chat::Chat;
 use super::Chats;
@@ -34,6 +34,16 @@ impl Chats {
 
     pub(crate) fn is_asking(&self, id: &AgentRef) -> bool {
         self.open.get(id).is_some_and(|chat| !chat.asks.is_empty())
+    }
+
+    pub(crate) fn is_idle(&self, id: &AgentRef) -> bool {
+        self.open
+            .get(id)
+            .is_some_and(|chat| chat.is_free() && chat.outbox.is_empty())
+    }
+
+    pub(crate) fn shown(&self, id: &AgentRef) -> Option<ChatState> {
+        self.open.get(id).map(Chat::state)
     }
 
     pub(crate) fn digest_source(&self, id: &AgentRef) -> Option<DigestSource> {

@@ -6,7 +6,6 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::input::Input;
-use crate::settings::AppSettings;
 use crate::subscribers::Subscribers;
 use crate::terminals::Settling;
 
@@ -87,6 +86,8 @@ impl RuntimeLoop {
             .decide_agent_states(effects.take_agents(), mid > unread);
         self.runtime.keep_chat_resumes();
         self.runtime.follow_workers();
+        self.runtime.report_workers();
+        self.runtime.follow_teams();
         self.runtime.follow_kraddie_runs();
         self.runtime.follow_variants();
         self.runtime.digest_ended_chats();
@@ -188,12 +189,20 @@ impl Runtime {
                 environment,
                 channel,
             } => self.hand_machine_channel(&environment, channel),
+            Input::ArchiveChange { id, change, reply } => {
+                let result = self.change_archive(id, &change);
+                answer_to(reply, result);
+            }
             Input::Wake => {}
-            chat @ (Input::OpenChat { .. } | Input::OfferBuffers { .. } | Input::Opencode(_)) => {
+            chat @ (Input::Team { .. }
+            | Input::Handoff { .. }
+            | Input::OpenChat { .. }
+            | Input::OfferBuffers { .. }
+            | Input::Opencode(_)) => {
                 self.apply_chat_input(chat);
             }
             Input::JobDone(done) => self.job_done(done),
-            Input::SettingsNotSaved(error) => AppSettings::not_saved(error, &mut self.outbox),
+            Input::SettingsNotSaved(error) => self.settings.not_saved(error, &mut self.outbox),
             Input::LayoutNotSaved(error) => self.record_problem(Problem {
                 scope: ProblemScope::Runtime,
                 code: ErrorCode::Unavailable,

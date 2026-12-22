@@ -57,6 +57,7 @@ impl fmt::Debug for Clock {
 
 #[derive(Clone, Debug, Default)]
 pub struct KraddiesSetup {
+    pub manual_only: bool,
     pub shelf: Option<KraddieShelf>,
     pub ordinary: Option<OrdinaryDigests>,
     pub clock: Clock,
@@ -66,6 +67,7 @@ impl KraddiesSetup {
     #[must_use]
     pub fn in_config_folder(clock: Clock) -> Self {
         Self {
+            manual_only: false,
             shelf: KraddieShelf::in_config(),
             ordinary: OrdinaryDigests::in_config()
                 .inspect_err(|error| tracing::debug!(%error, "no folder for chat digests"))
@@ -108,6 +110,7 @@ enum Dirty {
 
 #[derive(Debug)]
 pub(crate) struct Kraddies {
+    pub(crate) manual_only: bool,
     states: Vec<KraddieState>,
     ordinary: DigestBook,
     books: HashMap<KraddieId, DigestBook>,
@@ -132,6 +135,7 @@ impl Kraddies {
     pub(crate) fn start(setup: KraddiesSetup, inbox: SyncSender<Input>) -> Self {
         let opened_at = setup.clock.now().at;
         let mut kraddies = Self {
+            manual_only: setup.manual_only,
             states: Vec::new(),
             ordinary: DigestBook::default(),
             books: HashMap::new(),
@@ -168,7 +172,12 @@ impl Kraddies {
 
     fn read_shelf(&mut self, files: &KraddieShelf) {
         let today = self.clock.now().date();
-        for shelved in files.read_all() {
+        let items = if self.manual_only {
+            files.read_all_without_migration()
+        } else {
+            files.read_all()
+        };
+        for shelved in items {
             let id = shelved.kraddie.id();
             if let Some(problem) = &shelved.migration_problem {
                 tracing::warn!(kraddie = %id, %problem, "kraddie automations not migrated");
@@ -176,7 +185,7 @@ impl Kraddies {
             let mut state = KraddieState::new(shelved.kraddie);
             for shelved in shelved.automations {
                 let mut history = shelved.history;
-                if history.interrupt_live() {
+                if history.interrupt_live() && !self.manual_only {
                     let key = AutomationKey::new(id.clone(), shelved.automation.id);
                     self.dirty.insert(Dirty::History(key));
                 }
@@ -189,7 +198,12 @@ impl Kraddies {
             state.mind = profile.mind;
             state.activity = profile.activity;
             state.activity.prune(today);
-            match files.read_digests(&id) {
+            let digests = if self.manual_only {
+                files.read_digests_in_place(&id)
+            } else {
+                files.read_digests(&id)
+            };
+            match digests {
                 Ok(book) => {
                     self.books.insert(id, book);
                 }

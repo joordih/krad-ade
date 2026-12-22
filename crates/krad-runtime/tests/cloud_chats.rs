@@ -14,6 +14,9 @@ mod mirror;
 #[path = "cloud_chats/moved.rs"]
 mod moved;
 #[cfg(unix)]
+#[path = "cloud_chats/orchestrating.rs"]
+mod orchestrating;
+#[cfg(unix)]
 #[path = "support/repo.rs"]
 mod repo;
 #[cfg(unix)]
@@ -33,7 +36,7 @@ use std::process::ExitCode;
 type Case = (&'static str, fn() -> cloud::TestResult);
 
 #[cfg(unix)]
-const CASES: [Case; 7] = [
+const CASES: [Case; 10] = [
     (
         "a_cloud_runner_asks_for_its_password_in_the_app_and_signs_in_with_the_answer",
         runner_sign_in::a_cloud_runner_asks_for_its_password_in_the_app_and_signs_in_with_the_answer,
@@ -61,6 +64,18 @@ const CASES: [Case; 7] = [
     (
         "a_session_sent_to_the_cloud_moves_in_place_and_its_chat_goes_on_on_the_runner",
         moved::a_session_sent_to_the_cloud_moves_in_place_and_its_chat_goes_on_on_the_runner,
+    ),
+    (
+        "an_agent_proposes_the_move_and_it_happens_only_when_the_user_agrees",
+        moved::an_agent_proposes_the_move_and_it_happens_only_when_the_user_agrees,
+    ),
+    (
+        "a_cloud_lead_gives_a_worker_its_own_worktree_on_the_runner",
+        orchestrating::a_cloud_lead_gives_a_worker_its_own_worktree_on_the_runner,
+    ),
+    (
+        "a_team_runs_in_a_cloud_session",
+        orchestrating::a_team_runs_in_a_cloud_session,
     ),
 ];
 

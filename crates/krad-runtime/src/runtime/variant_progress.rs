@@ -169,6 +169,17 @@ impl Runtime {
             VariantJob::Checked { environment, gone } => {
                 self.variant_worktrees_gone(&environment, &gone);
             }
+            VariantJob::Recoverable {
+                environment,
+                plan,
+                result,
+            } => self.record_recoverable(&environment, &plan, result),
+            VariantJob::Undone {
+                environment,
+                run,
+                winner,
+                result,
+            } => self.record_undo(&environment, run, winner, result),
             VariantJob::Applied { pick, applied } => self.variant_applied(pick, applied),
             VariantJob::Removed {
                 environment,

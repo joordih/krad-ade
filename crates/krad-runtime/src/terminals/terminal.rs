@@ -240,6 +240,10 @@ impl Terminal {
     pub(crate) fn act(&mut self, action: TerminalAction) -> Written {
         let engine = &mut self.session.engine;
         match action {
+            TerminalAction::Paste(text) => {
+                let bytes = crate::paste_bytes(&text, engine.bracketed_paste());
+                return self.write(bytes, WriteBy::User);
+            }
             TerminalAction::Key { key, text, held } => {
                 if let Some(bytes) = engine.encode_key(&key, text.as_deref(), held) {
                     return self.write(bytes, WriteBy::User);
@@ -279,6 +283,10 @@ impl Terminal {
             TerminalAction::CopySelection(text) => answer(text, engine.selection_text()),
             TerminalAction::RecentLines { lines, tail } => {
                 answer(tail, Some(engine.recent_lines(lines)));
+            }
+            TerminalAction::LiveLines { lines, tail } => {
+                let (lines, cursor) = engine.live_lines(lines);
+                answer(tail, Some(super::TerminalTail { lines, cursor }));
             }
             TerminalAction::Hooked => {
                 self.hooked = true;

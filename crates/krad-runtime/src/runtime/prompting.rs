@@ -24,10 +24,7 @@ impl Runtime {
                 );
                 Reply::Accepted
             }
-            PromptCommand::Answer { prompt, reply } => {
-                self.prompted
-                    .answer(prompt, reply, Channel::Plain, &mut self.outbox)
-            }
+            PromptCommand::Answer { prompt, reply } => self.answer_prompt(prompt, reply),
             PromptCommand::AnswerSecret { prompt, reply } => {
                 self.prompted
                     .answer(prompt, reply, Channel::Secret, &mut self.outbox)

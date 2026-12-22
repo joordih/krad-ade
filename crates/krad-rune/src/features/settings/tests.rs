@@ -1,0 +1,468 @@
+use super::{
+    harnesses::{cli_status, gateway_status, integration_labels},
+    *,
+};
+use adapter::{Loaded, Update};
+use krad_domain::{
+    AppearanceMode, AttentionSound, HarnessVersion, Switch, ThemeAppearance, ThemeId,
+    WindowMaterial,
+};
+use rune::{Env, Runtime};
+
+fn live(settings: Settings) -> Model {
+    let mut model = Model::from_settings(Settings::default());
+    model.pending.clear();
+    model.apply(Update::Loaded(Box::new(Loaded {
+        runners: krad_protocol::RunnersSnapshot::default(),
+        settings,
+        health: Vec::new(),
+        gateway: GatewayState::Unset,
+        models: Vec::new(),
+        agents: None,
+    })));
+    model
+}
+
+#[test]
+fn minimap_command_never_submits_unrelated_drafts_or_repeats_a_pending_save() {
+    let mut model = live(Settings::default());
+    model.toggle_quiet_hours();
+    let draft = model.settings.clone();
+    model.toggle_minimap();
+    assert_eq!(model.settings, draft);
+    assert_eq!(model.take_action(), None);
+    model.discard();
+    let mut expected = model.applied().clone();
+    expected.editor.minimap = expected.editor.minimap.toggled();
+    model.toggle_minimap();
+    model.toggle_minimap();
+    assert_eq!(model.take_action(), Some(Action::Save(Box::new(expected))));
+    assert_eq!(model.take_action(), None);
+    model.set_read_only("offline");
+    model.toggle_minimap();
+    assert_eq!(model.take_action(), None);
+}
+
+fn checked(harness: AgentPreset, check: HarnessCheck) -> Update {
+    Update::Health(HarnessChecked {
+        place: HealthPlace::ThisComputer,
+        harness,
+        check,
+    })
+}
+
+fn render_section(model: Model) -> Runtime<Model> {
+    let mut rt = Runtime::new(
+        model,
+        |m, _| view(m),
+        crate::WINDOW,
+        Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.set_strict_keys(true);
+    rt.frame(0.);
+    rt
+}
+
+#[test]
+fn saved_settings_filter_section_names_and_hide_private_configuration() {
+    let mut settings = Settings {
+        appearance: AppearanceMode::Dark,
+        ..Settings::default()
+    };
+    settings.gitlab.host = "private-host".into();
+    settings
+        .harness_commands
+        .insert(AgentPreset::Codex, "private-command".into());
+    let mut model = Model::from_settings(settings);
+    assert_eq!(visible(&model).len(), 16);
+    assert_eq!(model.sections[NOTIFICATIONS].name, "Notifications");
+    assert!(model
+        .sections
+        .iter()
+        .flat_map(|section| &section.rows)
+        .all(|row| !row.value.contains("private-")));
+    model.query = TextEdit::new(" code FONT ");
+    let matches = visible(&model);
+    assert_eq!(matches.len(), 1);
+    let section = &model.sections[matches[0]];
+    assert_eq!(section.name, "Appearance");
+    assert!(section
+        .rows
+        .iter()
+        .any(|row| row.title == "Appearance" && row.value == "Dark"));
+    model.query = TextEdit::new("No such setting");
+    assert_eq!(visible(&model), Vec::<usize>::new());
+}
+
+#[test]
+fn model_actions_and_external_updates_work_end_to_end() {
+    let mut model = live(Settings::default());
+    assert_eq!(model.take_action(), None);
+    model.apply_theme(ThemeAppearance::Dark, ThemeId("krad-forest".into()));
+    assert_eq!(model.settings.appearance, AppearanceMode::Dark);
+    assert_eq!(
+        model.settings.theme_selection(None).dark,
+        ThemeId("krad-forest".into())
+    );
+
+    model.step_code_font_size(1);
+    assert_eq!(
+        model.settings.editor_font.size.map(FontSize::points),
+        Some(14)
+    );
+
+    model.choose_font(fonts::Zone::Interface, Some("SF Pro".into()));
+    assert_eq!(
+        model.settings.interface_font.family.as_deref(),
+        Some("SF Pro")
+    );
+
+    model.quiet_start = TextEdit::new("21:30");
+    model.update_quiet_start();
+    assert_eq!(
+        model.settings.attention.quiet_hours.start.to_string(),
+        "21:30"
+    );
+    assert_eq!(model.take_action(), None);
+    model.request_apply();
+    assert_eq!(
+        model.take_action(),
+        Some(Action::Save(Box::new(model.settings.clone())))
+    );
+    model.choose_font(
+        fonts::Zone::Interface,
+        Some("Changed while applying".into()),
+    );
+    assert_eq!(
+        model.settings.interface_font.family.as_deref(),
+        Some("SF Pro")
+    );
+
+    model.request_health_check();
+    assert_eq!(model.take_action(), Some(Action::CheckHealth));
+    model.apply(checked(
+        AgentPreset::ClaudeCode,
+        HarnessCheck::Done(HarnessHealth::Found {
+            version: Some(HarnessVersion::new(2, 4, 1)),
+            sign_in: SignIn::SignedIn,
+        }),
+    ));
+    assert!(!model.checking_health);
+    let status = cli_status(&model, AgentPreset::ClaudeCode);
+    assert_eq!(status.state, "Ready");
+    assert!(status.detail.contains("v2.4.1"));
+
+    model.request_gateway_check();
+    assert_eq!(model.take_action(), Some(Action::CheckGateway(None)));
+    model.apply(Update::Gateway(GatewayState::Failed {
+        has_key: false,
+        error: "refused".into(),
+    }));
+    assert_eq!(gateway_status(&model).state, "Unreachable");
+
+    model.request_install_integration();
+    assert_eq!(model.take_action(), Some(Action::InstallIntegration));
+    model.request_install_integration();
+    assert_eq!(model.take_action(), None);
+    model.apply(Update::Integration(Integration::Current));
+    assert_eq!(integration_labels(&model.integration).0, "Reinstall");
+}
+
+#[test]
+fn failed_write_offers_retry_without_a_redundant_discard() {
+    let mut model = live(Settings::default());
+    model.mutate(|settings| settings.appearance = AppearanceMode::Dark);
+    model.request_apply();
+    let echoed = Box::new(model.settings.clone());
+    model.apply(Update::Changed(echoed.clone()));
+    model.apply(Update::NotSaved("denied".into()));
+    let mut rt = render_section(model);
+    assert!(rt.find("settings-apply").is_some());
+    assert!(rt.find("settings-discard").is_none());
+    assert!(rt.find("settings-problem").is_some());
+    rt.update(move |m, _| {
+        m.request_apply();
+        m.apply(Update::Saved(echoed.clone()));
+    });
+    rt.frame(1. / 60.);
+    assert!(rt.find("settings-apply").is_none());
+    assert!(rt.find("settings-problem").is_none());
+}
+
+#[test]
+fn every_section_renders_with_strict_keys_and_fixed_sidebar() {
+    let mut settings = Settings {
+        appearance: AppearanceMode::Dark,
+        window_material: WindowMaterial::Glass,
+        ..Settings::default()
+    };
+    settings.attention.rules.permissions.sound = AttentionSound::Pop;
+    let mut model = live(settings);
+    model.apply(checked(
+        AgentPreset::ClaudeCode,
+        HarnessCheck::Done(HarnessHealth::Found {
+            version: Some(HarnessVersion::new(2, 4, 1)),
+            sign_in: SignIn::SignedIn,
+        }),
+    ));
+    model.apply(checked(
+        AgentPreset::Codex,
+        HarnessCheck::Done(HarnessHealth::Found {
+            version: Some(HarnessVersion::new(0, 30, 0)),
+            sign_in: SignIn::SignedIn,
+        }),
+    ));
+    model.apply(checked(AgentPreset::Opencode, HarnessCheck::Checking));
+    model.apply(Update::Gateway(GatewayState::Failed {
+        has_key: false,
+        error: "refused".into(),
+    }));
+    model.mutate(|settings| settings.copy_mode = krad_domain::CopyMode::Both);
+    let mut rt = render_section(model);
+    assert!(rt.find("settings-apply").is_some());
+    assert!(rt.find("settings-discard").is_some());
+    for index in 0..rt.state.sections.len() {
+        rt.update(|m, _| m.selected = index);
+        rt.frame(1. / 60.);
+        assert!(rt.find("back-to-app").is_some(), "section {index}");
+        assert!(rt.find("settings-search").is_some(), "section {index}");
+        assert!(rt.find("settings-highlight").is_some(), "section {index}");
+    }
+    rt.update(|m, _| {
+        m.themes = themes::Browser::loaded();
+        m.selected = APPEARANCE;
+    });
+    rt.frame(1. / 60.);
+    for theme in ["krad-dark", "krad-dusk", "krad-forest", "krad-light"] {
+        assert!(rt.find(&format!("theme-{theme}")).is_some());
+    }
+    assert!(rt.find("pref-ui-font").is_some());
+    assert!(rt.find("pref-code-font").is_some());
+    assert!(rt.find("code-font-dec").is_some());
+    assert!(rt.find("code-font-inc").is_some());
+    rt.update(|m, _| m.selected = HARNESSES);
+    rt.frame(1. / 60.);
+    for i in [0, 1, 3] {
+        assert!(rt.find(&format!("harness-action-{i}")).is_some());
+    }
+    assert!(rt.find("harness-action-2").is_none());
+    assert!(rt.find("agent-integration-action").is_some());
+    rt.update(|m, _| m.selected = NOTIFICATIONS);
+    rt.frame(1. / 60.);
+    assert!(rt.find("pref-permissions").is_some());
+    assert!(rt.find("pref-finished").is_some());
+    assert!(rt.find("quiet-start").is_some());
+    assert!(rt.find("quiet-end").is_some());
+    assert!(rt.find("quiet-hours-toggle").is_some());
+    assert!(rt.find("pref-sound").is_some());
+    #[cfg(target_os = "macos")]
+    assert!(rt.find("pref-dock-badge").is_some());
+}
+
+#[test]
+fn cycles_update_notification_rules_cleanly() {
+    let mut settings = Settings::default();
+    assert_eq!(permissions_label(&settings), "Notification");
+    cycle_permissions(&mut settings);
+    assert_eq!(permissions_label(&settings), "Notification and sound");
+    assert_eq!(
+        settings.attention.rules.permissions.sound,
+        AttentionSound::Pop
+    );
+    cycle_permissions(&mut settings);
+    assert_eq!(permissions_label(&settings), "Off");
+    assert_eq!(settings.attention.rules.permissions.notify, Switch::Off);
+    cycle_permissions(&mut settings);
+    assert_eq!(permissions_label(&settings), "Notification");
+
+    assert_eq!(finished_label(&settings), "Notification");
+    cycle_finished(&mut settings);
+    assert_eq!(finished_label(&settings), "Notification and sound");
+    cycle_finished(&mut settings);
+    assert_eq!(finished_label(&settings), "Off");
+    cycle_finished(&mut settings);
+    assert_eq!(finished_label(&settings), "Notification");
+}
+
+#[test]
+fn health_and_gateway_states_hide_private_paths_and_errors() {
+    let mut model = live(Settings::default());
+    model.apply(checked(
+        AgentPreset::ClaudeCode,
+        HarnessCheck::Done(HarnessHealth::OffPath {
+            program: std::path::PathBuf::from("/Users/private-user/.local/bin/claude"),
+        }),
+    ));
+    model.apply(checked(
+        AgentPreset::Codex,
+        HarnessCheck::Done(HarnessHealth::Found {
+            version: Some(HarnessVersion::new(0, 10, 0)),
+            sign_in: SignIn::SignedIn,
+        }),
+    ));
+    model.apply(checked(
+        AgentPreset::Opencode,
+        HarnessCheck::Done(HarnessHealth::Missing),
+    ));
+    let claude = cli_status(&model, AgentPreset::ClaudeCode);
+    assert_eq!(claude.state, "Unreachable");
+    assert!(!claude.detail.contains("private-user"));
+    let codex = cli_status(&model, AgentPreset::Codex);
+    assert_eq!(codex.state, "Update available");
+    assert_eq!(codex.action, Some(("Update", true)));
+    let opencode = cli_status(&model, AgentPreset::Opencode);
+    assert_eq!(opencode.state, "Unreachable");
+
+    model.apply(Update::Gateway(GatewayState::Failed {
+        has_key: true,
+        error: "https://private-gateway.internal:8317 refused".into(),
+    }));
+    let gw = gateway_status(&model);
+    assert_eq!(gw.state, "Unreachable");
+    assert!(!gw.detail.contains("private-gateway"));
+
+    model.apply(Update::Gateway(GatewayState::Ready {
+        place: krad_domain::LoginPlace::Keyring,
+        models: Vec::new(),
+    }));
+    assert_eq!(gateway_status(&model).state, "Ready");
+}
+
+#[test]
+fn arcade_switch_is_enabled_for_legacy_profiles_and_saved_through_the_runtime(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut model = live(serde_json::from_str("{}")?);
+    let control = model
+        .sections
+        .iter()
+        .flat_map(|section| &section.rows)
+        .find(|row| row.title == "Arcade")
+        .ok_or("missing arcade switch")?
+        .control;
+    let Control::Toggle { on: true, action } = control else {
+        return Err("arcade must be enabled by default".into());
+    };
+    model.mutate(action);
+    model.request_apply();
+    let Some(Action::Save(settings)) = model.take_action() else {
+        return Err("missing settings save".into());
+    };
+    assert!(model.applied().arcade.is_visible());
+    let saved: Settings = serde_json::from_str(&serde_json::to_string(&settings)?)?;
+    assert!(!saved.arcade.is_visible());
+    model.apply(Update::Saved(Box::new(saved)));
+    assert!(!model.applied().arcade.is_visible());
+    Ok(())
+}
+
+#[test]
+fn loading_with_a_filtered_section_requests_only_its_catalog() {
+    let mut model = Model::from_settings(Settings::default());
+    model.pending.clear();
+    model.query = TextEdit::new("Harnesses");
+    let settings = Settings {
+        default_harness: AgentPreset::ClaudeCode,
+        ..Settings::default()
+    };
+    let loaded = || {
+        Update::Loaded(Box::new(Loaded {
+            runners: krad_protocol::RunnersSnapshot::default(),
+            settings: settings.clone(),
+            health: Vec::new(),
+            gateway: GatewayState::Unset,
+            models: Vec::new(),
+            agents: None,
+        }))
+    };
+    model.apply(loaded());
+    assert_eq!(model.take_action(), Some(Action::IntegrationStatus));
+    assert_eq!(
+        model.take_action(),
+        Some(Action::ListModels(AgentPreset::ClaudeCode))
+    );
+    assert_eq!(model.take_action(), None);
+    model.selected = HARNESSES;
+    model.query = TextEdit::new("Appearance");
+    model.apply(loaded());
+    assert_eq!(model.take_action(), None);
+}
+
+#[test]
+fn short_windows_scroll_the_sections_below_the_search_field() -> Result<(), &'static str> {
+    let mut rt = Runtime::new(
+        live(Settings::default()),
+        |model, _| view(model),
+        (1000., 440.),
+        Env::new(true, 2.),
+    );
+    rt.set_strict_keys(true);
+    rt.frame(0.);
+    let search = rt.find("settings-search").ok_or("missing search")?;
+    let (x, y) = rt.find("General").ok_or("first section missing")?;
+    let inside =
+        |point: Option<(f32, f32)>| point.is_some_and(|(_, y)| y > search.1 + 16. && y < 440.);
+    assert!(!inside(rt.find("Beta")));
+    for _ in 0..6 {
+        rt.wheel(x, y, -100.);
+        rt.frame(1. / 60.);
+    }
+    for _ in 0..50 {
+        rt.frame(1. / 60.);
+    }
+    assert!(inside(rt.find("Beta")), "{:?}", rt.presented("Beta"));
+    assert_eq!(rt.find("settings-search"), Some(search));
+    Ok(())
+}
+
+#[test]
+fn a_font_is_picked_from_the_bundled_and_installed_families() -> Result<(), &'static str> {
+    let mut model = live(Settings::default());
+    model.selected = TERMINAL;
+    model.fonts = fonts::Picker::loaded(vec![
+        fonts::Installed {
+            name: "Menlo".into(),
+            is_mono: true,
+        },
+        fonts::Installed {
+            name: "Georgia".into(),
+            is_mono: false,
+        },
+    ]);
+    let mut state = crate::State::default();
+    state.home.settings = crate::ui::Load::Ready(model);
+    let mut rt = rune::Runtime::new(
+        state,
+        |s, _| match &s.home.settings {
+            crate::ui::Load::Ready(model) => view(model),
+            _ => el(),
+        },
+        (1200., 900.),
+        rune::Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    crate::test_support::press(&mut rt, "pref-terminal-font");
+    assert!(rt.find("font-Menlo").is_some());
+    assert!(rt.find("font-Georgia").is_none());
+    crate::test_support::press(&mut rt, "font-OpenMono");
+    assert!(rt.find("font-picker").is_none());
+    let crate::ui::Load::Ready(model) = &rt.state.home.settings else {
+        return Err("settings were dropped");
+    };
+    assert_eq!(
+        model.settings.terminal_font.family.as_deref(),
+        Some(fonts::OPEN_MONO)
+    );
+    assert!(rt
+        .add_static_font(include_bytes!(
+            "../../../../../assets/fonts/OpenMono-Regular.ttf"
+        ))
+        .iter()
+        .any(|family| family == fonts::OPEN_MONO));
+    Ok(())
+}

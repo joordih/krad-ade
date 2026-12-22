@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad session, Rune language</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.rk{--crit:linear(0,.045,.144,.264,.385,.496,.594,.677,.745,.801,.845,.881,.908,.93,.947,.96,.969,.977,.983,.987,.99,.993,.995,.996,1);--morph:linear(0,.042,.141,.266,.396,.519,.629,.722,.798,.858,.904,.939,.964,.982,.993,1.001,1.005,1.007,1.008,1.008,1.007,1.006,1.005,1.004,1);--pop:linear(0,.042,.139,.262,.39,.511,.62,.712,.788,.849,.896,.931,.957,.976,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.005,1.004,1)}
+.rk button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.rk .m{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.rk .gh:hover{background:#ffffff0f}
+.shim{background:linear-gradient(90deg,#808080 0,#808080 35%,#fafafa 50%,#808080 65%,#808080 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sweep 1.4s linear infinite}
+@keyframes sweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes glow{from{box-shadow:0 0 0 1px #a2bcff99,0 0 24px #3b5cf640}to{box-shadow:0 0 0 1px #a2bcff00,0 0 24px #3b5cf600}}
+@keyframes tick{from{transform:scale(.7)}to{transform:scale(1)}}
+@media (prefers-reduced-motion: reduce){.rk *{transition-duration:0s!important;animation:none!important}.shim{color:#808080}}
+</style>
+</helmet>
+<div class="rk" style="width:1440px;height:900px;background:#080808;color:#fafafa;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:20px;display:flex;flex-direction:column;overflow:hidden;position:relative">
+
+<!-- titlebar -->
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px">
+  <button class="gh" aria-label="Toggle sidebar" onClick="{{toggleSide}}" style="width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#aeaeae">
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"></path></svg>
+  </button>
+  <button class="gh" aria-label="All sessions" style="width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#aeaeae">
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"></rect><path d="M11.25 9v4.5M9 11.25h4.5"></path></svg>
+  </button>
+  <button class="gh" aria-label="Search sessions" style="width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#aeaeae;margin-right:4px">
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg>
+  </button>
+
+  <div style="{{tabsStyle}}">
+    <div style="{{pillStyle}}"></div>
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="5">
+      <button onClick="{{t.pick}}" style="position:relative;width:164px;height:32px;border-radius:6px;display:flex;align-items:center;gap:8px;padding:0 10px;box-sizing:border-box;color:{{t.ink}}">
+        <span style="width:18px;height:18px;flex:none;border-radius:4px;background:#3a3a3a;color:#dbdbdb;font-size:11px;font-weight:600;line-height:18px;text-align:center">{{t.i}}</span>
+        <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;font-size:13px;-webkit-mask-image:linear-gradient(90deg,#000 80%,transparent)">{{t.t}}</span>
+        <span style="{{t.dotStyle}}"></span>
+      </button>
+    </sc-for>
+    <button class="gh" aria-label="New session" style="width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#808080">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M8 3v10M3 8h10"></path></svg>
+    </button>
+  </div>
+  <div style="flex:1"></div>
+  <div style="display:flex;gap:2px;color:#808080">
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1 6h10"></path></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="9" height="9" rx="1"></rect></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m1.5 1.5 9 9m0-9-9 9"></path></svg></span>
+  </div>
+</div>
+
+<div style="flex:1;min-height:0;display:flex;padding:0 8px 8px">
+
+<!-- sidebar -->
+<div style="{{sideStyle}}">
+  <div style="width:240px;padding:4px 8px 0 4px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;opacity:{{sideInk}};transition:opacity 300ms var(--crit)">
+    <button class="gh" style="height:32px;border-radius:6px;display:flex;align-items:center;gap:10px;padding:0 8px;color:#aeaeae"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"></rect></svg>Home</button>
+    <button class="gh" style="height:32px;border-radius:6px;display:flex;align-items:center;gap:10px;padding:0 8px;color:#aeaeae"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg>Search sessions</button>
+    <button class="gh" style="height:32px;border-radius:6px;display:flex;align-items:center;gap:10px;padding:0 8px;color:#aeaeae;margin-bottom:12px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M9.5 3H3.5v9.5H13V6.5M8 8l5-5"></path></svg>New session</button>
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="5">
+      <button onClick="{{t.pick}}" style="height:32px;border-radius:6px;display:flex;align-items:center;gap:10px;padding:0 8px;background:{{t.rowFill}};color:{{t.ink}};transition:background 100ms var(--crit)">
+        <span style="width:18px;height:18px;flex:none;border-radius:4px;background:#3a3a3a;color:#dbdbdb;font-size:11px;font-weight:600;line-height:18px;text-align:center">{{t.i}}</span>
+        <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;font-size:13px;-webkit-mask-image:linear-gradient(90deg,#000 80%,transparent)">{{t.t}}</span>
+        <span style="{{t.dotStyle}}"></span>
+      </button>
+    </sc-for>
+  </div>
+</div>
+
+<!-- chat panel -->
+<div style="flex:1;min-width:0;background:#161616;border-radius:10px;display:flex;flex-direction:column;overflow:hidden;position:relative">
+  <div style="height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 16px">
+    <span style="width:18px;height:18px;border-radius:4px;background:#3a3a3a;color:#dbdbdb;font-size:11px;font-weight:600;line-height:18px;text-align:center">K</span>
+    <span style="color:#808080">krad-ade</span><span style="color:#5c5c5c">/</span>
+    <span style="font-weight:500;white-space:nowrap">{{title}}</span>
+    <span style="color:#808080;letter-spacing:1px">···</span>
+    <span style="flex:1"></span>
+    <span style="{{ringStyle}}"></span>
+    <div class="m" style="display:flex;align-items:center;font-size:13px;color:#aeaeae;height:20px;overflow:hidden;font-variant-numeric:tabular-nums">
+      <sc-for list="{{odo}}" as="c" hint-placeholder-count="8">
+        <sc-if value="{{c.wheel}}" hint-placeholder-val="{{ false }}">
+          <span style="display:inline-block;width:8px;height:20px;overflow:hidden"><span style="{{c.style}}"><sc-for list="{{c.nums}}" as="n"><span style="display:block;height:20px;text-align:center">{{n}}</span></sc-for></span></span>
+        </sc-if>
+        <sc-if value="{{c.plain}}" hint-placeholder-val="{{ true }}"><span style="display:inline-block;padding:0 2px">{{c.ch}}</span></sc-if>
+      </sc-for>
+    </div>
+    <button class="gh" aria-label="Replay demo" onClick="{{replay}}" style="width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#808080;margin-left:8px">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M3 8a5 5 0 1 0 1.5-3.5M3 2.5v2.5h2.5"></path></svg>
+    </button>
+  </div>
+
+  <!-- timeline -->
+  <div ref="{{setTl}}" style="flex:1;min-height:0;overflow-y:auto;scrollbar-width:none">
+    <div style="max-width:620px;margin:0 auto;padding:12px 24px 24px;display:flex;flex-direction:column;gap:16px">
+      <div style="align-self:flex-end;max-width:460px;background:#242424;border-radius:10px;padding:10px 14px">Move session state out of the GPUI layer and put an event bus between the runtime and the views.</div>
+
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button onClick="{{toggleTools}}" style="display:flex;align-items:center;gap:6px;color:#aeaeae;height:24px">
+          <span>Explored 3 files, edited 1</span>
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" style="{{chevStyle}}"><path d="m4.5 3 3 3-3 3"></path></svg>
+        </button>
+        <div style="{{foldStyle}}">
+          <div style="overflow:hidden;min-height:0">
+            <div style="position:relative;padding:4px 0 2px 14px;display:flex;flex-direction:column;gap:4px;font-size:13px;color:#aeaeae">
+              <div style="position:absolute;left:2px;top:6px;bottom:6px;width:1px;background:#ffffff14"></div>
+              <div style="display:flex;gap:8px"><span style="color:#808080">Read</span><span class="m" style="font-size:12.5px">runtime/src/session.rs</span></div>
+              <div style="display:flex;gap:8px"><span style="color:#808080">Search</span><span class="m" style="font-size:12.5px">cx.notify</span><span style="color:#808080">38 results</span></div>
+              <div style="display:flex;gap:8px"><span style="color:#808080">Read</span><span class="m" style="font-size:12.5px">krad-ui/src/sidebar.rs</span></div>
+              <div style="display:flex;gap:8px"><span style="color:#808080">Edit</span><span class="m" style="font-size:12.5px">runtime/src/bus.rs</span><span class="m" style="color:#6bd586;font-size:12.5px">+64</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="color:#fafafa">Three crates moved as they were. The sidebar and the session list now read from the bus instead of calling <span class="m" style="font-size:13px;color:#c3d4fd">cx.notify</span>, so the runtime runs without a window. I split the rest across three workers.</div>
+      <div style="display:flex;gap:4px;margin-top:-6px">
+        <button class="gh" aria-label="Copy reply" onClick="{{copy}}" style="width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#808080">
+          <sc-if value="{{copied}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#fafafa" stroke-width="1.3" style="animation:tick 150ms var(--crit)"><path d="m3.5 8.5 3 3 6-7"></path></svg></sc-if>
+          <sc-if value="{{notCopied}}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 3.5v-.5a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h.5"></path></svg></sc-if>
+        </button>
+      </div>
+
+      <sc-if value="{{showUser2}}" hint-placeholder-val="{{ false }}">
+        <div style="align-self:flex-end;max-width:460px;background:#242424;border-radius:10px;padding:10px 14px;animation:glow 1.2s var(--crit) both">Now add backpressure to the bus and have the bus worker run its tests.</div>
+      </sc-if>
+
+      <sc-if value="{{showWorking}}" hint-placeholder-val="{{ false }}">
+        <div style="{{workingStyle}}">
+          <span style="width:12px;height:12px;border-radius:50%;border:1.5px solid #3a3a3a;border-top-color:#aeaeae;animation:spin .8s linear infinite;box-sizing:border-box"></span>
+          <span style="{{drumBox}}">
+            <span style="{{drumReel}}">
+              <sc-for list="{{words}}" as="w" hint-placeholder-count="3"><span class="shim" style="display:block;height:20px;margin-bottom:8px;white-space:nowrap">{{w}}</span></sc-for>
+            </span>
+          </span>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{showReply2}}" hint-placeholder-val="{{ false }}">
+        <div style="color:#fafafa;white-space:pre-wrap">{{reply2}}</div>
+      </sc-if>
+    </div>
+  </div>
+
+  <!-- workers panel + composer dock -->
+  <div style="padding:0 12px 12px;position:relative">
+    <div style="max-width:644px;margin:0 auto;position:relative">
+      <div style="background:#1c1c1c;border:1px solid #ffffff14;border-bottom:0;border-radius:10px 10px 0 0;margin:0 10px;padding:6px 12px 8px;display:flex;flex-direction:column;gap:0">
+        <sc-for list="{{workers}}" as="w" hint-placeholder-count="3">
+          <div style="height:26px;display:flex;align-items:center;gap:10px;font-size:13px">
+            <sc-if value="{{w.running}}" hint-placeholder-val="{{ true }}"><span style="width:10px;height:10px;border-radius:50%;border:1.5px solid #3a3a3a;border-top-color:#aeaeae;animation:spin .8s linear infinite;box-sizing:border-box;flex:none"></span></sc-if>
+            <sc-if value="{{w.waiting}}" hint-placeholder-val="{{ false }}"><span style="width:6px;height:6px;margin:0 2px;border-radius:50%;background:#f2cf76;flex:none;animation:tick 250ms var(--pop)"></span></sc-if>
+            <sc-if value="{{w.done}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#6bd586" stroke-width="1.4" style="flex:none;animation:tick 150ms var(--crit)"><path d="m1.5 5.5 2.2 2.2L8.5 2.5"></path></svg></sc-if>
+            <span style="color:#aeaeae;width:110px;flex:none">{{w.name}}</span>
+            <span style="{{w.box}}"><span style="{{w.reel}}"><sc-for list="{{w.words}}" as="x"><span style="display:block;height:20px;margin-bottom:8px;white-space:nowrap;color:#808080">{{x}}</span></sc-for></span></span>
+            <span style="flex:1"></span>
+            <span class="m" style="font-size:12px;color:#808080">{{w.harness}}</span>
+          </div>
+        </sc-for>
+      </div>
+
+      <div style="{{dockStyle}}">
+        <!-- composer face -->
+        <div style="{{composerFace}}">
+          <div style="padding:14px 16px 0;height:48px;box-sizing:border-box;color:{{draftInk}}">{{draft}}</div>
+          <div style="display:flex;align-items:center;gap:4px;padding:8px 8px 8px 8px">
+            <button class="gh" aria-label="Attach" style="width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#808080"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M8 3v10M3 8h10"></path></svg></button>
+            <button class="gh" style="height:32px;padding:0 8px;border-radius:6px;display:flex;align-items:center;gap:6px;color:#dbdbdb">Claude Code<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#808080" stroke-width="1.2"><path d="m2.5 4 2.5 2.5L7.5 4"></path></svg></button>
+            <button class="gh" onClick="{{togglePicker}}" style="height:32px;padding:0 8px;border-radius:6px;display:flex;align-items:center;gap:6px;background:{{pickerFill}}"><span style="color:#808080">anthropic /</span><span>{{model}}</span><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#808080" stroke-width="1.2"><path d="m2.5 4 2.5 2.5L7.5 4"></path></svg></button>
+            <button class="gh" style="height:32px;padding:0 8px;border-radius:6px;display:flex;align-items:center;gap:6px;color:#dbdbdb">High<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#808080" stroke-width="1.2"><path d="m2.5 4 2.5 2.5L7.5 4"></path></svg></button>
+            <span style="flex:1"></span>
+            <button aria-label="Send" onClick="{{send}}" style="{{sendStyle}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7 11.5v-9M3 6.5l4-4 4 4"></path></svg></button>
+          </div>
+        </div>
+        <!-- permission face -->
+        <div style="{{permFace}}">
+          <div style="display:flex;align-items:center;gap:8px;padding:14px 16px 0"><span style="width:6px;height:6px;border-radius:50%;background:#f2cf76"></span><span style="color:#aeaeae">bus worker wants to run a command</span></div>
+          <div class="m" style="margin:10px 16px 0;padding:9px 12px;background:#121212;border:1px solid #ffffff14;border-radius:6px;font-size:13px">cargo test -p krad-runtime -- bus::</div>
+          <div style="display:flex;gap:6px;padding:12px 16px 14px">
+            <button onClick="{{allow}}" style="height:32px;padding:0 12px;border-radius:6px;background:#ede8e4;color:#121212;font-weight:500">Allow once</button>
+            <button class="gh" onClick="{{allow}}" style="height:32px;padding:0 12px;border-radius:6px;border:1px solid #ffffff1a">Always for cargo test</button>
+            <button class="gh" onClick="{{allow}}" style="height:32px;padding:0 12px;border-radius:6px;color:#aeaeae">Deny</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- model popover -->
+      <div style="{{popStyle}}">
+        <div style="{{hiStyle}}"></div>
+        <sc-for list="{{models}}" as="o" hint-placeholder-count="5">
+          <button onMouseEnter="{{o.hover}}" onClick="{{o.pick}}" style="position:relative;width:100%;height:32px;display:flex;align-items:center;gap:10px;padding:0 10px;box-sizing:border-box;border-radius:6px">
+            <span style="color:#808080;width:72px">{{o.provider}}</span><span style="flex:1">{{o.name}}</span><span class="m" style="font-size:12px;color:#808080">{{o.ctx}}</span>
+          </button>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- right panel -->
+<div style="width:600px;flex:none;margin-left:8px;background:#161616;border-radius:10px;display:flex;flex-direction:column;overflow:hidden">
+  <div style="height:52px;flex:none;display:flex;align-items:center;gap:4px;padding:0 10px;position:relative">
+    <div style="{{rtPill}}"></div>
+    <button onClick="{{rtChanges}}" style="position:relative;width:164px;height:32px;white-space:nowrap;border-radius:6px;display:flex;align-items:center;gap:8px;padding:0 10px;box-sizing:border-box;color:{{rtInk0}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M7 2v5M4.5 4.5h5M4.5 11h5"></path></svg>Files changed<span style="color:#808080">4</span></button>
+    <button onClick="{{rtTerminal}}" style="position:relative;width:164px;height:32px;white-space:nowrap;border-radius:6px;display:flex;align-items:center;gap:8px;padding:0 10px;box-sizing:border-box;color:{{rtInk1}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="1.5" y="2.5" width="11" height="9" rx="1.5"></rect><path d="m4 5.5 2 1.5-2 1.5M7.5 9H10"></path></svg>Terminal</button>
+  </div>
+  <div style="flex:1;min-height:0;position:relative">
+    <!-- changes face -->
+    <div style="{{chFace}}">
+      <div style="width:200px;flex:none;padding:4px 8px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;font-size:13px;border-right:1px solid #ffffff14">
+        <div style="display:flex;align-items:center;justify-content:space-between;height:28px;padding:0 6px;color:#aeaeae">Git changes<span class="m" style="font-size:12px"><span style="color:#6bd586">+68</span> <span style="color:#f17471">−6</span></span></div>
+        <div style="height:28px;display:flex;align-items:center;padding:0 6px;color:#aeaeae">runtime/src</div>
+        <div style="height:28px;display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 20px;border-radius:6px;background:#242424">bus.rs<span style="color:#6bd586;font-size:12px">A</span></div>
+        <div style="height:28px;display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 20px;color:#aeaeae">session.rs<span style="color:#fde280;font-size:12px">M</span></div>
+        <div style="height:28px;display:flex;align-items:center;padding:0 6px;color:#aeaeae">krad-ui/src</div>
+        <div style="height:28px;display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 20px;color:#aeaeae">sidebar.rs<span style="color:#fde280;font-size:12px">M</span></div>
+        <div style="height:28px;display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 20px;color:#aeaeae">list.rs<span style="color:#fde280;font-size:12px">M</span></div>
+      </div>
+      <div class="m" style="flex:1;min-width:0;font-size:12.5px;line-height:22px">
+        <div style="height:36px;display:flex;align-items:center;gap:8px;padding:0 14px;font-family:Inter;font-size:13px"><span style="color:#6bd586">A</span><span>bus.rs</span><span style="color:#808080">runtime/src/</span><span style="flex:1"></span><span class="m" style="font-size:12px;color:#6bd586">+64</span></div>
+        <div style="display:flex"><span style="width:44px;text-align:right;padding-right:14px;color:#808080">1</span><span><span style="color:#f799c6">use</span> std::sync::<span style="color:#9e99f7">Arc</span>;</span></div>
+        <div style="display:flex;background:#001401;box-shadow:inset 2px 0 #49c970"><span style="width:44px;text-align:right;padding-right:14px;color:#6bd586">2</span><span><span style="color:#f799c6">use</span> tokio::sync::<span style="color:#9e99f7">mpsc</span>;</span></div>
+        <div style="display:flex;background:#001401;box-shadow:inset 2px 0 #49c970"><span style="width:44px;text-align:right;padding-right:14px;color:#6bd586">3</span><span></span></div>
+        <div style="display:flex;background:#001401;box-shadow:inset 2px 0 #49c970"><span style="width:44px;text-align:right;padding-right:14px;color:#6bd586">4</span><span><span style="color:#f799c6">const</span> <span style="color:#ffc1a4">CAPACITY</span>: <span style="color:#9e99f7">usize</span> = <span style="color:#a2bcff">256</span>;</span></div>
+        <div style="display:flex;background:#001401;box-shadow:inset 2px 0 #49c970"><span style="width:44px;text-align:right;padding-right:14px;color:#6bd586">5</span><span></span></div>
+        <div style="display:flex;background:#001401;box-shadow:inset 2px 0 #49c970"><span style="width:44px;text-align:right;padding-right:14px;color:#6bd586">6</span><span><span style="color:#f799c6">pub struct</span> <span style="color:#9e99f7">EventBus</span> {</span></div>
+        <div style="display:flex;background:#001401;box-shadow:inset 2px 0 #49c970"><span style="width:44px;text-align:right;padding-right:14px;color:#6bd586">7</span><span>    tx: mpsc::<span style="color:#9e99f7">Sender</span>&lt;<span style="color:#9e99f7">Event</span>&gt;,</span></div>
+        <div style="display:flex;background:#001401;box-shadow:inset 2px 0 #49c970"><span style="width:44px;text-align:right;padding-right:14px;color:#6bd586">8</span><span>}</span></div>
+        <div style="display:flex;align-items:center;height:28px;margin:4px 0;background:#1a1a1a;color:#808080;font-family:Inter;font-size:13px"><span style="width:44px"></span>12 unmodified lines</div>
+        <div style="display:flex"><span style="width:44px;text-align:right;padding-right:14px;color:#808080">21</span><span>    <span style="color:#f799c6">pub fn</span> <span style="color:#c3d4fd">publish</span>(&amp;<span style="color:#f799c6">self</span>, e: <span style="color:#9e99f7">Event</span>) {</span></div>
+        <div style="display:flex;background:#240200;box-shadow:inset 2px 0 #f17471"><span style="width:44px;text-align:right;padding-right:14px;color:#f17471">22</span><span>        <span style="background:#430501">self.tx.try_send(e).ok();</span></span></div>
+        <div style="display:flex;background:#001401;box-shadow:inset 2px 0 #49c970"><span style="width:44px;text-align:right;padding-right:14px;color:#6bd586">22</span><span>        <span style="background:#012902">self.tx.send(e).await?;</span></span></div>
+        <div style="display:flex"><span style="width:44px;text-align:right;padding-right:14px;color:#808080">23</span><span>    }</span></div>
+      </div>
+    </div>
+    <!-- terminal face -->
+    <div class="m" style="{{tmFace}}">
+      <div><span style="color:#65d9eb">~/krad-ade</span> <span style="color:#808080">git:(</span><span style="color:#65d9eb">runtime-split</span><span style="color:#808080">)</span> <span style="color:#6bd586">&gt;</span> cargo test -p krad-runtime -- bus::</div>
+      <div style="color:#6bd586">   Compiling <span style="color:#fafafa">krad-runtime v0.6.0</span></div>
+      <div style="color:#6bd586">    Finished <span style="color:#fafafa">`test` profile in 3.12s</span></div>
+      <div>running 6 tests</div>
+      <div><span style="color:#6bd586">test result: ok.</span> 6 passed; 0 failed</div>
+      <div style="margin-top:12px"><span style="color:#65d9eb">~/krad-ade</span> <span style="color:#808080">git:(</span><span style="color:#65d9eb">runtime-split</span><span style="color:#808080">)</span> <span style="color:#6bd586">&gt;</span></div>
+    </div>
+  </div>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.timers = [];
+    this.state = this.fresh();
+  }
+  fresh() {
+    return { side: false, tab: 0, rt: 0, tools: false, picker: false, hov: 1, model: 'Claude Opus 5.5', phase: 'idle', word: 0, rev: 0, cents: 215, copied: false, wtick: 0, bus: 0 };
+  }
+  reduced() {
+    try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+  }
+  later(ms, fn) { this.timers.push(setTimeout(fn, ms)); }
+  clearAll() { this.timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); this.timers = []; }
+  componentDidMount() {
+    if (!this.reduced()) this.timers.push(setInterval(() => this.setState((s) => ({ wtick: s.wtick + 1 })), 2400));
+  }
+  componentWillUnmount() { this.clearAll(); }
+  componentDidUpdate() { if (this.tl) this.tl.scrollTop = this.tl.scrollHeight; }
+  reply() {
+    return 'Added a bounded channel in front of the bus. Publishers now wait when 256 events are queued instead of dropping them, and the views read in batches of 32 per frame, so a burst from three agents no longer stalls the sidebar. I asked the bus worker to run its tests before I merge.';
+  }
+  send() {
+    if (this.state.phase !== 'idle') return;
+    const full = this.reply();
+    if (this.reduced()) { this.setState({ phase: 'perm', rev: full.length, cents: 231, bus: 1 }); return; }
+    this.setState({ phase: 'working', word: 0 });
+    this.later(900, () => this.setState({ word: 1 }));
+    this.later(1800, () => this.setState({ word: 2 }));
+    this.later(2700, () => {
+      this.setState({ phase: 'stream' });
+      const iv = setInterval(() => {
+        this.setState((s) => {
+          const rev = Math.min(full.length, s.rev + 3);
+          return { rev, cents: 215 + Math.floor(rev / 16) };
+        });
+        if (this.state.rev >= full.length) {
+          clearInterval(iv);
+          this.setState({ phase: 'done' });
+          this.later(700, () => this.setState({ phase: 'perm', bus: 1 }));
+        }
+      }, 16);
+      this.timers.push(iv);
+    });
+  }
+  allow() {
+    this.setState({ phase: 'allowed', bus: 2 });
+    this.later(2600, () => this.setState({ bus: 3 }));
+  }
+  renderVals() {
+    const s = this.state;
+    const crit = (ms) => ms + 'ms var(--crit)';
+    const full = this.reply();
+    const perm = s.phase === 'perm';
+    const tabsData = [
+      { i: 'K', t: 'Split runtime from UI', dot: perm ? 'attention' : null },
+      { i: 'K', t: 'ACP v2 transport', dot: 'unread' },
+      { i: 'A', t: 'Atria table renderer', dot: null },
+      { i: 'K', t: 'Fix SSH reconnect', dot: 'failed' },
+      { i: 'N', t: 'Nervo impact graph', dot: null }
+    ];
+    const dotColor = { attention: '#f2cf76', unread: '#3b5cf6', failed: '#f17471' };
+    const tabs = tabsData.map((t, i) => ({
+      ...t,
+      ink: i === s.tab ? '#fafafa' : '#aeaeae',
+      rowFill: i === s.tab ? '#242424' : 'transparent',
+      dotStyle: 'width:6px;height:6px;flex:none;border-radius:50%;background:' + (dotColor[t.dot] || '#3b5cf6') + ';transform:scale(' + (t.dot ? 1 : 0.5) + ');opacity:' + (t.dot ? 1 : 0) + ';transition:transform 250ms var(--pop),opacity 140ms linear',
+      pick: () => this.setState({ tab: i })
+    }));
+
+    // drum for working status
+    const words = ['Thinking', 'Reading bus.rs', 'Editing bus.rs'];
+    const wordW = [64, 104, 104][s.word];
+    const drumBox = 'display:inline-block;height:36px;margin:-8px 0;overflow:hidden;width:' + wordW + 'px;transition:width 280ms var(--crit);-webkit-mask-image:linear-gradient(#0000,#000 8px,#000 28px,#0000 36px);mask-image:linear-gradient(#0000,#000 8px,#000 28px,#0000 36px)';
+    const drumReel = 'display:block;padding-top:8px;transform:translateY(' + (-28 * s.word) + 'px);transition:transform ' + crit(458);
+
+    // workers
+    const cyc = (arr) => arr[s.wtick % arr.length];
+    const busWords = ['Writing bus tests', 'Waiting for permission', 'Running tests', 'Done, merged into lead'];
+    const wdefs = [
+      { name: 'theme tokens', harness: 'codex', words: ['Editing theme.rs', 'Editing tokens.rs', 'cargo check'], idx: s.wtick % 3, state: 'running' },
+      { name: 'session list', harness: 'claude', words: ['Running tests', 'Reading list.rs', 'Editing list.rs'], idx: s.wtick % 3, state: 'running' },
+      { name: 'bus', harness: 'claude', words: busWords, idx: s.bus, state: s.bus === 1 ? 'waiting' : (s.bus === 3 ? 'done' : 'running') }
+    ];
+    const workers = wdefs.map((w) => ({
+      ...w,
+      running: w.state === 'running', waiting: w.state === 'waiting', done: w.state === 'done',
+      box: 'display:inline-block;height:36px;margin:-8px 0;overflow:hidden;-webkit-mask-image:linear-gradient(#0000,#000 8px,#000 28px,#0000 36px);mask-image:linear-gradient(#0000,#000 8px,#000 28px,#0000 36px)',
+      reel: 'display:block;padding-top:8px;transform:translateY(' + (-28 * w.idx) + 'px);transition:transform ' + crit(458)
+    }));
+
+    // odometer "326 · $2.15"
+    const tokens = 326 + Math.floor(s.rev / 4);
+    const str = tokens + ' · $' + (s.cents / 100).toFixed(2);
+    const nums = ['0','1','2','3','4','5','6','7','8','9'];
+    const odo = str.split('').map((ch) => {
+      const d = '0123456789'.indexOf(ch);
+      return d >= 0
+        ? { wheel: true, plain: false, nums, style: 'display:block;transform:translateY(' + (-20 * d) + 'px);transition:transform ' + crit(458) }
+        : { wheel: false, plain: true, ch };
+    });
+
+    const working = s.phase === 'working' || s.phase === 'stream';
+    const dockH = perm ? 150 : 104;
+    const models = [
+      { provider: 'anthropic', name: 'Claude Opus 5.5', ctx: '200k' },
+      { provider: 'anthropic', name: 'Claude Sonnet 5.5', ctx: '1M' },
+      { provider: 'openai', name: 'gpt-5.2 codex', ctx: '400k' },
+      { provider: 'opencode', name: 'Sonnet 5.5', ctx: '1M' },
+      { provider: 'gateway', name: 'gemini 3 pro', ctx: '1M' }
+    ].map((m, i) => ({ ...m, hover: () => this.setState({ hov: i }), pick: () => this.setState({ model: m.name, picker: false }) }));
+
+    const faceOn = 'position:absolute;inset:0;opacity:1;transition:opacity 140ms linear 90ms';
+    const faceOff = 'position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity 90ms linear';
+    return {
+      tabs,
+      title: tabsData[s.tab].t,
+      toggleSide: () => this.setState({ side: !s.side }),
+      tabsStyle: 'position:relative;display:flex;align-items:center;gap:4px;transition:opacity ' + crit(300) + ',transform ' + crit(382) + ';opacity:' + (s.side ? 0 : 1) + ';transform:translateX(' + (s.side ? -12 : 0) + 'px);pointer-events:' + (s.side ? 'none' : 'auto'),
+      pillStyle: 'position:absolute;left:0;top:0;width:164px;height:32px;border-radius:6px;background:#242424;transform:translateX(' + (168 * s.tab) + 'px);transition:transform ' + crit(318),
+      sideStyle: 'flex:none;overflow:hidden;width:' + (s.side ? 240 : 0) + 'px;transition:width ' + crit(382),
+      sideInk: s.side ? 1 : 0,
+      ringStyle: 'width:14px;height:14px;border-radius:50%;box-sizing:border-box;border:1.5px solid #3a3a3a;margin-right:8px;' + (working ? 'border-top-color:#aeaeae;animation:spin .8s linear infinite' : ''),
+      odo,
+      replay: () => { this.clearAll(); this.setState(this.fresh()); this.componentDidMount(); },
+      setTl: (el) => { this.tl = el; },
+      toggleTools: () => this.setState({ tools: !s.tools }),
+      chevStyle: 'transform:rotate(' + (s.tools ? 90 : 0) + 'deg);transition:transform ' + crit(254),
+      foldStyle: 'display:grid;grid-template-rows:' + (s.tools ? '1fr' : '0fr') + ';opacity:' + (s.tools ? 1 : 0) + ';transition:grid-template-rows ' + crit(254) + ',opacity 140ms linear',
+      copied: s.copied, notCopied: !s.copied,
+      copy: () => { this.setState({ copied: true }); this.later(2000, () => this.setState({ copied: false })); },
+      showUser2: s.phase !== 'idle',
+      showWorking: working,
+      workingStyle: 'display:flex;align-items:center;gap:10px;color:#808080;height:20px',
+      words, drumBox, drumReel,
+      showReply2: s.phase === 'stream' || s.phase === 'done' || perm || s.phase === 'allowed',
+      reply2: full.slice(0, s.rev),
+      workers,
+      dockStyle: 'position:relative;height:' + dockH + 'px;background:#242424;border:1px solid #ffffff1a;border-radius:10px;overflow:hidden;transition:height ' + (perm ? '364ms var(--morph)' : '263ms var(--morph)'),
+      composerFace: perm ? faceOff : faceOn,
+      permFace: perm ? faceOn : faceOff,
+      draft: s.phase === 'idle' ? 'Now add backpressure to the bus and have the bus worker run its tests.' : 'Ask anything, / for commands, @ for context...',
+      draftInk: s.phase === 'idle' ? '#fafafa' : '#808080',
+      model: s.model,
+      togglePicker: () => this.setState({ picker: !s.picker }),
+      pickerFill: s.picker ? '#ffffff1a' : 'transparent',
+      popStyle: 'position:absolute;left:150px;bottom:' + (dockH + 8) + 'px;width:320px;padding:4px;box-sizing:border-box;background:#1c1c1c;border:1px solid #ffffff1a;border-radius:8px;box-shadow:0 16px 48px -6px #00000099;transform-origin:20% 100%;' + (s.picker ? 'opacity:1;transform:scale(1);transition:opacity 152ms var(--crit),transform 152ms var(--crit)' : 'opacity:0;transform:scale(.96);pointer-events:none;transition:none'),
+      hiStyle: 'position:absolute;left:4px;right:4px;top:4px;height:32px;border-radius:6px;background:#2e2e2e;transform:translateY(' + (32 * s.hov) + 'px);transition:transform ' + crit(127),
+      models,
+      sendStyle: 'width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;transition:background 140ms linear;' + (s.phase === 'idle' ? 'background:#ede8e4;color:#121212' : 'background:#3a3a3a;color:#808080;cursor:default'),
+      send: () => this.send(),
+      allow: () => this.allow(),
+      rtPill: 'position:absolute;left:10px;top:10px;width:164px;height:32px;border-radius:6px;background:#242424;transform:translateX(' + (168 * s.rt) + 'px);transition:transform ' + crit(318),
+      rtInk0: s.rt === 0 ? '#fafafa' : '#aeaeae',
+      rtInk1: s.rt === 1 ? '#fafafa' : '#aeaeae',
+      rtChanges: () => this.setState({ rt: 0 }),
+      rtTerminal: () => this.setState({ rt: 1 }),
+      chFace: 'position:absolute;inset:0;display:flex;transition:opacity ' + crit(300) + ';opacity:' + (s.rt === 0 ? 1 : 0) + ';pointer-events:' + (s.rt === 0 ? 'auto' : 'none'),
+      tmFace: 'position:absolute;inset:0;padding:8px 16px;font-size:13px;line-height:22px;color:#fafafa;transition:opacity ' + crit(300) + ';opacity:' + (s.rt === 1 ? 1 : 0) + ';pointer-events:' + (s.rt === 1 ? 'auto' : 'none')
+    };
+  }
+}
+</script>
+</body>
+</html>

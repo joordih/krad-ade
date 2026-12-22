@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad attention inbox</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.rk{--crit:linear(0,.045,.144,.264,.385,.496,.594,.677,.745,.801,.845,.881,.908,.93,.947,.96,.969,.977,.983,.987,.99,.993,.995,.996,1);--morph:linear(0,.042,.141,.266,.396,.519,.629,.722,.798,.858,.904,.939,.964,.982,.993,1.001,1.005,1.007,1.008,1.008,1.007,1.006,1.005,1.004,1);--pop:linear(0,.042,.139,.262,.39,.511,.62,.712,.788,.849,.896,.931,.957,.976,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.005,1.004,1)}
+.rk button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.rk .m{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.rk .gh:hover{background:#ffffff0f}
+.rk .ib{width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#aeaeae;flex:none}
+.shim{background:linear-gradient(90deg,#808080 0,#808080 35%,#fafafa 50%,#808080 65%,#808080 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sweep 1.4s linear infinite}
+@keyframes sweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes tick{from{transform:scale(.7)}to{transform:scale(1)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.rk *{transition-duration:0s!important;animation:none!important}.shim{color:#808080}}
+</style>
+</helmet>
+<div class="rk" style="width:1440px;height:900px;background:#080808;color:#fafafa;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:20px;display:flex;flex-direction:column;overflow:hidden;position:relative">
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px">
+  <button class="gh ib" aria-label="Toggle sidebar"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"></path></svg></button>
+  <button class="gh ib" aria-label="All sessions"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"></rect><path d="M11.25 9v4.5M9 11.25h4.5"></path></svg></button>
+  <button class="gh ib" aria-label="Search" style="margin-right:4px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg></button>
+  <div style="position:relative;display:flex;gap:2px"><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:#242424;color:#fafafa;font-size:13px">Sessions</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Notes</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Review</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Kraddies</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Automations</button></div>
+  <div style="flex:1"></div>
+  <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px;color:#aeaeae;font-size:13px"><span style="width:6px;height:6px;border-radius:50%;background:#6bd586"></span>krad-ade<span style="color:#5c5c5c">·</span><span style="color:#808080">this Mac</span></button>
+  <button class="gh ib" aria-label="Attention, 5 waiting" onClick="{{bellClick}}" style="position:relative"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11ZM6.5 14h3"></path></svg><span style="position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:#f2cf76"></span></button>
+  <div style="display:flex;gap:2px;color:#808080;margin-left:4px">
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1 6h10"></path></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="9" height="9" rx="1"></rect></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m1.5 1.5 9 9m0-9-9 9"></path></svg></span>
+  </div>
+</div><div style="flex:1;min-height:0;display:flex;gap:8px;padding:0 8px 8px">
+<div style="flex:1;min-width:0;background:#161616;border-radius:10px;display:flex;flex-direction:column;overflow:hidden">
+  <div style="height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px">
+    <span style="width:18px;height:18px;border-radius:4px;background:#3a3a3a;color:#dbdbdb;font-size:11px;font-weight:600;line-height:18px;text-align:center">K</span>
+    <span style="color:#808080">krad-ade</span><span style="color:#5c5c5c">/</span><span style="font-weight:500">ACP v2 transport</span>
+  </div>
+  <div style="flex:1;max-width:620px;width:100%;margin:0 auto;padding:12px 24px;box-sizing:border-box;display:flex;flex-direction:column;gap:16px;color:#aeaeae">
+    <div style="align-self:flex-end;max-width:440px;background:#242424;color:#fafafa;border-radius:10px;padding:10px 14px">Implement the ACP v2 framing behind a feature flag, keep v1 working.</div>
+    <div style="color:#fafafa">The v2 transport is in and both framings pass the conformance suite. One decision is yours before I remove the old path.</div>
+    <div style="color:#808080;font-size:13px">Waiting for your answer in the inbox</div>
+  </div>
+  <div style="padding:0 12px 12px"><div style="max-width:644px;margin:0 auto;height:96px;background:#242424;border:1px solid #ffffff1a;border-radius:10px;box-sizing:border-box;padding:14px 16px;color:#808080">Ask anything, / for commands, @ for context...</div></div>
+</div>
+
+<div style="{{panelStyle}}">
+  <div style="width:440px;height:100%;display:flex;flex-direction:column">
+  <div style="height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px 0 16px">
+    <span style="font-weight:500">Attention</span>
+    <span class="m" style="font-size:13px;color:#808080">{{count}}</span>
+    <span style="flex:1"></span>
+    <button class="gh" style="height:28px;padding:0 8px;border-radius:6px;color:#aeaeae;font-size:13px">Quiet hours</button>
+    <button class="gh ib" aria-label="Close inbox" onClick="{{toggle}}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="m4 4 8 8m0-8-8 8"></path></svg></button>
+  </div>
+  <div style="position:relative;display:flex;gap:2px;padding:0 12px 10px">
+    <div style="{{pill}}"></div>
+    <sc-for list="{{filters}}" as="f" hint-placeholder-count="5">
+      <button onClick="{{f.pick}}" style="position:relative;width:80px;height:28px;border-radius:6px;font-size:13px;color:{{f.ink}};text-align:center;transition:color 150ms linear">{{f.label}}</button>
+    </sc-for>
+  </div>
+  <div style="flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;padding:0 8px">
+    <sc-for list="{{items}}" as="it" hint-placeholder-count="5">
+      <div style="{{it.wrap}}"><div style="overflow:hidden;min-height:0">
+        <div style="padding:12px 12px 14px;margin-bottom:2px;border-radius:8px;background:{{it.fill}};display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;align-items:center;gap:8px;font-size:13px">
+            <span style="width:6px;height:6px;border-radius:50%;background:{{it.dot}};flex:none"></span>
+            <span style="color:#aeaeae">{{it.kind}}</span>
+            <span style="color:#5c5c5c">·</span>
+            <span style="color:#808080;flex:1;white-space:nowrap;overflow:hidden">{{it.where}}</span>
+            <span class="m" style="color:#808080;font-size:12px">{{it.ago}}</span>
+          </div>
+          <div style="font-weight:500">{{it.title}}</div>
+          <sc-if value="{{it.isCmd}}" hint-placeholder-val="{{ false }}"><div class="m" style="background:#121212;border:1px solid #ffffff14;border-radius:6px;padding:8px 10px;font-size:12.5px">{{it.body}}</div></sc-if>
+          <sc-if value="{{it.isText}}" hint-placeholder-val="{{ true }}"><div style="color:#aeaeae">{{it.body}}</div></sc-if>
+          <div style="display:flex;gap:6px">
+            <sc-for list="{{it.actions}}" as="a"><button onClick="{{a.go}}" style="{{a.style}}">{{a.label}}</button></sc-for>
+          </div>
+        </div>
+      </div></div>
+    </sc-for>
+    <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}">
+      <div style="padding:40px 12px;text-align:center;color:#808080;animation:rise 382ms var(--crit)">Nothing is waiting for you.</div>
+    </sc-if>
+    <div style="padding:16px 12px 6px;color:#808080;font-size:13px">Earlier today</div>
+    <sc-for list="{{history}}" as="h" hint-placeholder-count="4">
+      <div style="height:30px;display:flex;align-items:center;gap:10px;padding:0 12px;font-size:13px;color:#aeaeae">
+        <span style="width:6px;height:6px;border-radius:50%;background:#3a3a3a;flex:none"></span>
+        <span style="flex:1;white-space:nowrap;overflow:hidden">{{h.t}}</span>
+        <span class="m" style="font-size:12px;color:#808080">{{h.at}}</span>
+      </div>
+    </sc-for>
+  </div>
+  </div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { filter: 0, gone: {}, open: true }; }
+  renderVals() {
+    const s = this.state;
+    const crit = (ms) => ms + 'ms var(--crit)';
+    const kinds = { perm: ['Permission', '#f2cf76'], ask: ['Question', '#a2bcff'], err: ['Error', '#f17471'], done: ['Finished', '#6bd586'] };
+    const raw = [
+      { id: 1, k: 'perm', where: 'krad-ade / runtime-split', ago: '40s', title: 'bus worker wants to run a command', body: 'cargo test -p krad-runtime -- bus::', acts: ['Allow once', 'Always', 'Deny'] },
+      { id: 2, k: 'perm', where: 'atria / main', ago: '2m', title: 'Lead wants to edit 3 files outside the group', body: 'crates/atria-gpui/**  crates/atria-rune/**', acts: ['Allow', 'Open'] },
+      { id: 3, k: 'ask', where: 'krad-ade / ACP v2 transport', ago: '3m', title: 'Keep the v1 framing as a fallback?', body: 'Both pass the conformance suite. Dropping v1 removes 410 lines.', acts: ['Keep fallback', 'Drop v1', 'Open'] },
+      { id: 4, k: 'err', where: 'build-01 · SSH', ago: '12m', title: 'Fix SSH reconnect stopped', body: 'Host unreachable after 3 retries. The worktree is intact.', acts: ['Retry', 'Open'] },
+      { id: 5, k: 'done', where: 'nervo / impact-graph', ago: '20m', title: 'Model picker redesign finished', body: '7 files changed, tests pass. Ready for review.', acts: ['Review', 'Mark seen'] }
+    ];
+    const fkeys = ['all', 'perm', 'ask', 'err', 'done'];
+    const flabels = ['All', 'Allow', 'Asks', 'Errors', 'Finished'];
+    const fk = fkeys[s.filter];
+    const shown = raw.filter((r) => !s.gone[r.id] && (fk === 'all' || r.k === fk));
+    const items = raw.map((r, i) => {
+      const vis = !s.gone[r.id] && (fk === 'all' || r.k === fk);
+      const resolve = () => this.setState({ gone: { ...s.gone, [r.id]: true } });
+      return {
+        kind: kinds[r.k][0], dot: kinds[r.k][1], where: r.where, ago: r.ago, title: r.title, body: r.body,
+        isCmd: r.k === 'perm', isText: r.k !== 'perm',
+        fill: i === 0 && vis ? '#1f1f1f' : '#1a1a1a',
+        wrap: 'display:grid;grid-template-rows:' + (vis ? '1fr' : '0fr') + ';opacity:' + (vis ? 1 : 0) + ';transition:grid-template-rows ' + (vis ? crit(509) : crit(407)) + ',opacity ' + (vis ? '140ms linear 80ms' : '90ms linear'),
+        actions: r.acts.map((a, j) => ({
+          label: a, go: resolve,
+          style: 'height:28px;padding:0 10px;border-radius:6px;font-size:13px;' + (j === 0 ? 'background:#ede8e4;color:#121212;font-weight:500' : 'border:1px solid #ffffff1a;color:#dbdbdb')
+        }))
+      };
+    });
+    return {
+      count: shown.length,
+      empty: shown.length === 0,
+      toggle: () => this.setState({ open: !s.open }),
+      bellClick: () => this.setState({ open: !s.open }),
+      panelStyle: 'flex:none;overflow:hidden;background:#161616;border-radius:10px;width:' + (s.open ? 440 : 0) + 'px;transition:width ' + crit(407),
+      pill: 'position:absolute;left:12px;top:0;width:80px;height:28px;border-radius:6px;background:#242424;transform:translateX(' + (82 * s.filter) + 'px);transition:transform ' + crit(318),
+      filters: flabels.map((l, i) => ({ label: l, ink: i === s.filter ? '#fafafa' : '#aeaeae', pick: () => this.setState({ filter: i }) })),
+      items,
+      history: [
+        { t: 'Pipeline passed on !412 Split runtime from UI', at: '11:02' },
+        { t: 'Bolt finished Nightly deps audit, nothing to update', at: '03:04' },
+        { t: 'Variant B won Model picker redesign', at: 'yesterday' },
+        { t: 'Worktree wt/rs-docs removed', at: 'yesterday' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

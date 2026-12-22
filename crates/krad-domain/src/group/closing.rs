@@ -1,7 +1,9 @@
 use super::Session;
+use crate::cloud::CloudPlacement;
 use crate::environment::EnvironmentData;
 use crate::ids::{GroupId, SessionId, TerminalId};
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -37,11 +39,18 @@ pub enum CloseRefusal {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClosingCloud {
+    pub placement: CloudPlacement,
+    pub base: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClosePlan {
     pub subject: CloseSubject,
     pub terminals: Vec<TerminalId>,
     pub cancel: Vec<TerminalId>,
     pub worktree: Option<GroupId>,
+    pub cloud: Option<ClosingCloud>,
 }
 
 fn tiles_of(session: &Session) -> impl Iterator<Item = TerminalId> + '_ {
@@ -79,15 +88,42 @@ impl EnvironmentData {
         if !cancel.is_empty() && when_working == WhenWorking::Refuse {
             return Err(CloseRefusal::Working);
         }
+        let session = match subject {
+            CloseSubject::Worker(terminal) => self.session_of(terminal),
+            CloseSubject::Session(session) => Some(session),
+        };
+        let in_cloud = session.is_some_and(|session| self.cloud_of(session).is_some());
+        let cloud = session.and_then(|session| self.closing_cloud(lead, session));
         let worktree = group.filter(|group| {
-            self.group(*group)
-                .is_some_and(|group| group.worktree.is_some())
+            !in_cloud
+                && self
+                    .group(*group)
+                    .is_some_and(|group| group.worktree.is_some())
         });
         Ok(ClosePlan {
             subject,
             terminals,
             cancel,
             worktree,
+            cloud,
+        })
+    }
+
+    fn cloud_of(&self, session: SessionId) -> Option<&CloudPlacement> {
+        self.session(session)?.cloud.as_ref()
+    }
+
+    fn closing_cloud(&self, lead: SessionId, session: SessionId) -> Option<ClosingCloud> {
+        let placement = self.cloud_of(session)?;
+        let beside = self
+            .cloud_of(lead)
+            .filter(|lead| lead.runner == placement.runner);
+        if beside.is_some_and(|lead| lead.worktree == placement.worktree) {
+            return None;
+        }
+        Some(ClosingCloud {
+            placement: placement.clone(),
+            base: beside.map_or_else(|| placement.repo_dir.clone(), |lead| lead.worktree.clone()),
         })
     }
 

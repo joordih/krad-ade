@@ -286,9 +286,10 @@ them, the Agents API v1.
 | macOS | `Info.plist` and `.icns` icon of `Krad ADE.app` | [`packaging/macos`](packaging/macos) |
 | All | Install marker and public key of in-app updates | [`packaging/update`](packaging/update) |
 
-All icons come from one source, `packaging/icon/krad-ade-logo.png`:
-`python3 packaging/icon/generate_icons.py` regenerates the PNG, ICO and ICNS files and the banner
-above.
+The [Krad symbol](packaging/icon/krad.svg) is the source for the app icons and the README banner.
+With Inkscape 1.2+, Inter and Pillow installed, `python3 packaging/icon/generate_icons.py`
+regenerates the stable assets. The Beta icons are in [`packaging/channels/beta`](packaging/channels/beta);
+`--channel beta --output packaging/channels/beta` regenerates them without changing the stable ones.
 
 ### Keyboard
 

@@ -1,4 +1,6 @@
-use krad_agents::{CLI_NAME, CLI_PROGRAM};
+use krad_agents::{
+    CLI_NAME, CLI_PROGRAM, ENV_ENDPOINT, ENV_ENDPOINT_FILE, ENV_TERMINAL, ENV_TOKEN, ENV_TOKEN_FILE,
+};
 use krad_chat::Runner;
 use krad_domain::{
     code_tools_launch_args, hook_launch_args, launch_with_prompt, quote_for_shell, resume_line,
@@ -6,14 +8,30 @@ use krad_domain::{
 };
 use krad_protocol::RemoteBusInfo;
 use krad_session::{clear_screen_prefix, SHELL_QUOTING};
+use std::borrow::Cow;
 
 use crate::bus::BusAccess;
 
 const CLI_WSL_NAME: &str = "krad-ade-agents.exe";
 const CLI_WSL_SHORT_NAME: &str = "krad.exe";
 
+const BUS_VARIABLES: [&str; 6] = [
+    ENV_ENDPOINT,
+    ENV_ENDPOINT_FILE,
+    ENV_TERMINAL,
+    ENV_TOKEN,
+    ENV_TOKEN_FILE,
+    super::vars::WSLENV_VAR,
+];
+
 pub const BUS_HINT: &str = "You run inside Krad ADE next to other coding agents. Run 'krad-ade-agents help' to see them, message them and wait for them.";
 pub const LEAD_HINT: &str = "You lead this Krad ADE session: you split the work and start and direct the other coding agents of its group. Run 'krad-ade-agents help lead' first to learn how, and follow it.";
+
+pub const CHAT_HINT: &str = "You run inside Krad ADE, which can start other coding agents as your subagents and shows them to the user. When the user asks for a subagent, or for another agent, harness or model to do something, start it with this shell command, never with your own subagent tool and never by running that agent's CLI: krad-ade-agents spawn --agent <claude|codex|opencode|gateway|acp-agent-id> [--model <model>] [--worktree <name>] \"<task>\". Pass exactly the harness and the model the user named, as they wrote them; Krad finds the model or answers with the ones it offers, so do not look for harnesses or models yourself. If they named none, use your own harness. Write into the task everything the subagent needs, since it does not see this conversation. The command prints the subagent's id and returns at once. Do not wait for it or poll it: go on with work of your own that does not depend on it, or tell the user in one line what you started and end your turn. Krad sends you its result in a new message when it finishes, and the user answers its permission requests themselves. Start several at once when their work is independent. krad-ade-agents read <id> --lines 80 shows how far one is, if the user asks. krad-ade-agents send <id> \"<message>\" continues one, also after it finished. When the user wants it on another machine or in another environment, add --environment \"<name>\" with the name they gave to spawn and to every later command about that subagent; a wrong name answers with the ones there are. When the user wants this whole session on a cloud runner, krad-ade-agents move [--runner <name>] [\"<what to go on with there>\"] asks them to confirm it. Run each command on its own, without pipes.";
+
+const LEADS: &str = "You lead this Krad ADE session: you split the work, start other coding agents of its group as your subagents, direct them and check what they did.";
+
+pub const TOOLS_HINT: &str = "You run inside Krad ADE, which can start other coding agents as your subagents and shows them to the user. When the user asks for a subagent, or for another agent, harness or model to do something, call the agent_spawn tool of the krad_code MCP server right away, as your first step and without writing anything before it. Never do it with your own subagent tool, a workflow, a shell command, the krad CLI or that agent's CLI. Krad's tools may load late: try agent_spawn by its name once before you say it is missing. Give it a short title in the user's language and a task with everything the subagent needs, since it does not see this conversation. Pass the model and the harness as the user wrote them and leave out what they did not name: Krad finds the harness that offers the model, or answers with the ones there are, so do not look for them yourself. The tool returns the subagent's id at once. Do not wait for it or poll it: go on with work of your own that does not depend on it, or end your turn with at most one short line. Krad sends you its result in a new message when it finishes; answer the user with that result then, without telling how you got it. The user answers its permission requests themselves. Start several at once when their work is independent. agent_read shows how far one is, if the user asks, and agent_send continues one, also after it finished. When the user wants it on another machine or in another environment, pass that name as environment to agent_spawn and to every later call about that subagent. When the user wants this whole session on a cloud runner, session_move asks them to confirm it.";
 
 #[must_use]
 pub const fn cli_name(in_wsl: bool) -> &'static str {
@@ -33,6 +51,26 @@ pub(crate) const fn trusted_cli_names(runner: &Runner) -> &'static [&'static str
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BusReach {
+    Tools,
+    Cli,
+}
+
+impl BusReach {
+    pub(crate) const fn of(harness: AgentPreset, in_cloud: bool) -> Self {
+        match harness {
+            AgentPreset::ClaudeCode | AgentPreset::Codex | AgentPreset::Gateway => Self::Tools,
+            AgentPreset::Acp(_) if !in_cloud => Self::Tools,
+            AgentPreset::Acp(_)
+            | AgentPreset::Opencode
+            | AgentPreset::Antigravity
+            | AgentPreset::CommandCode
+            | AgentPreset::Shell => Self::Cli,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentRole {
     Member,
     Lead,
@@ -44,6 +82,15 @@ impl AgentRole {
         match self {
             Self::Member => BUS_HINT,
             Self::Lead => LEAD_HINT,
+        }
+    }
+
+    pub(crate) fn chat_hint(self, reach: BusReach) -> Cow<'static, str> {
+        match (self, reach) {
+            (Self::Member, BusReach::Tools) => Cow::Borrowed(TOOLS_HINT),
+            (Self::Lead, BusReach::Tools) => Cow::Owned(format!("{LEADS} {TOOLS_HINT}")),
+            (Self::Member, BusReach::Cli) => Cow::Borrowed(CHAT_HINT),
+            (Self::Lead, BusReach::Cli) => Cow::Borrowed(LEAD_HINT),
         }
     }
 }
@@ -136,7 +183,7 @@ impl LineContext<'_> {
                 line = format!("{line} {args}");
             }
             if self.tools_offered {
-                if let Some(args) = code_tools_launch_args(preset, cli, quoting) {
+                if let Some(args) = code_tools_launch_args(preset, cli, &BUS_VARIABLES, quoting) {
                     line = format!("{line} {args}");
                 }
             }

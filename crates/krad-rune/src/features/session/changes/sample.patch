@@ -1,0 +1,61 @@
+diff --git a/crates/store/src/panel.rs b/crates/store/src/panel.rs
+index 1111111..2222222 100644
+--- a/crates/store/src/panel.rs
++++ b/crates/store/src/panel.rs
+@@ -1,3 +1,4 @@
+ use std::path::Path;
+-fn read(path: &Path) {}
++fn read(path: &Path) -> bool { path.exists() }
++fn write(path: &Path) {}
+ 
+diff --git a/crates/ui/src/changes/listing.rs b/crates/ui/src/changes/listing.rs
+new file mode 100644
+index 0000000..2222222
+--- /dev/null
++++ b/crates/ui/src/changes/listing.rs
+@@ -0,0 +1 @@
++pub struct Row;
+diff --git a/crates/ui/src/changes/files.rs b/crates/ui/src/changes/files.rs
+index 1111111..2222222 100644
+--- a/crates/ui/src/changes/files.rs
++++ b/crates/ui/src/changes/files.rs
+@@ -1,3 +1,4 @@
+ use std::path::Path;
+-fn read(path: &Path) {}
++fn read(path: &Path) -> bool { path.exists() }
++fn write(path: &Path) {}
+ 
+diff --git a/crates/ui/src/changes/folders.rs b/crates/ui/src/changes/folders.rs
+deleted file mode 100644
+index 1111111..0000000
+--- a/crates/ui/src/changes/folders.rs
++++ /dev/null
+@@ -1 +0,0 @@
+-pub struct Old;
+diff --git a/crates/ui/src/session.rs b/crates/ui/src/session.rs
+index 1111111..2222222 100644
+--- a/crates/ui/src/session.rs
++++ b/crates/ui/src/session.rs
+@@ -1,3 +1,4 @@
+ use std::path::Path;
+-fn read(path: &Path) {}
++fn read(path: &Path) -> bool { path.exists() }
++fn write(path: &Path) {}
+ 
+diff --git a/README.md b/README.md
+index 1111111..2222222 100644
+--- a/README.md
++++ b/README.md
+@@ -1,3 +1,4 @@
+ use std::path::Path;
+-fn read(path: &Path) {}
++fn read(path: &Path) -> bool { path.exists() }
++fn write(path: &Path) {}
+ 
+diff --git a/docs/panel.md b/docs/panel.md
+new file mode 100644
+index 0000000..2222222
+--- /dev/null
++++ b/docs/panel.md
+@@ -0,0 +1 @@
++pub struct Row;

@@ -13,6 +13,7 @@ fn a_kraddie_the_runtime_cannot_save_is_told_to_its_clients() -> TestResult {
     let blocked = folder.0.join("blocked");
     std::fs::write(&blocked, "not a folder")?;
     let setup = KraddiesSetup {
+        manual_only: false,
         shelf: Some(KraddieShelf::at(blocked)),
         ordinary: None,
         clock: TestClock::new().clock(),

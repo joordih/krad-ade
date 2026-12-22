@@ -5,18 +5,22 @@ use krad_agents::{
 };
 use krad_chat::{new_session_id, LiveSession};
 use krad_domain::{
-    worker_mode, AgentState, ClosePlan, CloseRefusal, CloseSubject, EnvironmentName, GroupId,
-    NodeEdit, NodePlace, Prompt, SessionEdit, SessionId, TerminalId, WhenWorking,
+    worker_mode, AgentPreset, AgentState, ClosePlan, CloseRefusal, CloseSubject, EnvironmentData,
+    EnvironmentName, GroupId, ModelId, NodeEdit, NodeKind, NodePlace, Prompt, SessionEdit,
+    SessionId, SessionLead, TerminalId, WhenWorking,
 };
 use krad_protocol::AgentRef;
 
 use super::Runtime;
-use crate::chats::{ChatBrief, ChatRole, ChatStart};
+use crate::chats::{ChatBrief, ChatRole, ChatStart, Launch};
 use crate::environments::UNKNOWN_ENVIRONMENT;
 use crate::workers::{
-    closed_target, plan_worker, refusal_error, worker_node, PendingWorker, SpawnPlan, WorkerAsker,
-    WorkerOrder, WorkerWish,
+    closed_target, harness_offering, lead_terminal, named_model, plan_worker, refusal_error,
+    runs_as_worker, worker_node, PendingWorker, SpawnPlan, WorkerAsker, WorkerOrder, WorkerWish,
 };
+
+const NOT_A_SPAWN: &str = "Only a spawn starts a subagent";
+const NAME_A_HARNESS: &str = "Name the harness the subagent runs on";
 
 pub(super) enum LeadClose {
     Removing(Vec<ClosePlan>),
@@ -44,27 +48,14 @@ pub(super) fn agent(environment: &EnvironmentName, terminal: TerminalId) -> Agen
 
 impl Runtime {
     pub(super) fn answer_for_leads(&mut self, incoming: Incoming) -> Option<Incoming> {
-        if let (
-            Caller::Terminal(caller),
-            Request::Spawn {
-                agent,
-                worktree,
-                task,
-                model,
-            },
-        ) = (&incoming.from, &incoming.request)
+        if let (Caller::Terminal(caller), Request::Spawn { .. }) =
+            (&incoming.from, &incoming.request)
         {
             let caller = AgentRef {
                 environment: EnvironmentName::new(caller.environment.clone()),
                 terminal: TerminalId(caller.terminal),
             };
-            let wish = WorkerWish {
-                preset: *agent,
-                worktree: worktree.as_deref(),
-                task,
-                model: model.as_ref(),
-            };
-            self.spawn_for_caller(&caller, wish, incoming.reply);
+            self.spawn_from_terminal(&caller, &incoming.request, incoming.reply);
             return None;
         }
         let Caller::Lead(lead) = &incoming.from else {
@@ -72,21 +63,16 @@ impl Runtime {
         };
         let lead = lead.clone();
         match &incoming.request {
-            Request::Spawn {
-                agent,
-                worktree,
-                task,
-                model,
-            } => {
-                let (agent, worktree, task, model) =
-                    (*agent, worktree.clone(), task.clone(), model.clone());
-                let wish = WorkerWish {
-                    preset: agent,
-                    worktree: worktree.as_deref(),
-                    task: &task,
-                    model: model.as_ref(),
-                };
-                self.spawn_worker(&lead, wish, incoming)
+            Request::Spawn { .. } => {
+                let own = self
+                    .asking_agent(&incoming.from)
+                    .and_then(|asker| self.own_harness(&asker));
+                let place = EnvironmentName::new(lead.environment.clone());
+                match self.wished(&place, own, &incoming.request) {
+                    Ok(wish) => self.spawn_worker(&lead, wish, incoming.reply),
+                    Err(response) => reply_with(incoming.reply, response),
+                }
+                None
             }
             Request::Close(order) => {
                 let order = *order;
@@ -129,16 +115,149 @@ impl Runtime {
         }
     }
 
+    pub(super) fn wished<'a>(
+        &self,
+        place: &EnvironmentName,
+        own: Option<AgentPreset>,
+        request: &'a Request,
+    ) -> Result<WorkerWish<'a>, Response> {
+        let Request::Spawn {
+            agent,
+            worktree,
+            title,
+            task,
+            model,
+        } = request
+        else {
+            return Err(Response::error(ErrorCode::Unsupported, NOT_A_SPAWN));
+        };
+        Ok(WorkerWish {
+            preset: self.spawned_harness(place, own, (*agent, model.as_ref()))?,
+            worktree: worktree.as_deref(),
+            title: title.as_deref(),
+            task,
+            effort: None,
+            model: model.as_ref(),
+        })
+    }
+
+    fn spawn_from_terminal(
+        &mut self,
+        caller: &AgentRef,
+        request: &Request,
+        reply: oneshot::Sender<Response>,
+    ) {
+        let own = self.own_harness(caller);
+        let wish = self
+            .wished(&caller.environment, own, request)
+            .and_then(|wish| self.spawn_allowed(caller, wish).map(|()| wish));
+        let wish = match wish {
+            Ok(wish) => wish,
+            Err(response) => {
+                reply_with(reply, response);
+                return;
+            }
+        };
+        match self.adopted_lead(caller) {
+            Some(lead) => self.spawn_worker(&lead, wish, reply),
+            None => self.spawn_for_caller(caller, wish, reply),
+        }
+    }
+
     fn spawn_worker(
         &mut self,
         lead: &LeadHandle,
         wish: WorkerWish<'_>,
-        incoming: Incoming,
-    ) -> Option<Incoming> {
-        if let Err(refused) = self.start_worker(lead, wish, incoming.reply) {
+        reply: oneshot::Sender<Response>,
+    ) {
+        if let Err(refused) = self.start_worker(lead, wish, reply) {
             reply_with(refused.reply, refused.response);
         }
-        None
+    }
+
+    fn spawn_allowed(&self, caller: &AgentRef, wish: WorkerWish<'_>) -> Result<(), Response> {
+        let data = self
+            .environments
+            .data(&caller.environment)
+            .ok_or_else(|| Response::error(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT))?;
+        let order = WorkerOrder {
+            asker: WorkerAsker::Caller(caller.terminal),
+            wish,
+        };
+        plan_worker(data, &self.settings.current.acp, &order)?;
+        self.worker_model(data, wish).map(drop)
+    }
+
+    pub(super) fn own_harness(&self, asker: &AgentRef) -> Option<AgentPreset> {
+        let data = self.environments.data(&asker.environment)?;
+        let node = data.nodes.iter().find(|node| node.id == asker.terminal)?;
+        node.harness.filter(|harness| runs_as_worker(*harness))
+    }
+
+    fn spawned_harness(
+        &self,
+        place: &EnvironmentName,
+        own: Option<AgentPreset>,
+        (named, model): (Option<AgentPreset>, Option<&ModelId>),
+    ) -> Result<AgentPreset, Response> {
+        if let Some(named) = named {
+            return Ok(named);
+        }
+        let data = self
+            .environments
+            .data(place)
+            .ok_or_else(|| Response::error(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT))?;
+        let Some(model) = model else {
+            return own.ok_or_else(|| Response::error(ErrorCode::NotFound, NAME_A_HARNESS));
+        };
+        let others = AgentPreset::NATIVE
+            .into_iter()
+            .filter(|harness| Some(*harness) != own && runs_as_worker(*harness));
+        let listings: Vec<_> = own
+            .into_iter()
+            .chain(others)
+            .map(|harness| (harness, self.models.offers(&data.host, harness)))
+            .collect();
+        harness_offering(model, &listings)
+            .map_err(|message| Response::error(ErrorCode::NotFound, message))
+    }
+
+    pub(super) fn worker_model(
+        &self,
+        data: &EnvironmentData,
+        wish: WorkerWish<'_>,
+    ) -> Result<Option<ModelId>, Response> {
+        let offers = self.models.offers(&data.host, wish.preset);
+        wish.model
+            .map(|model| named_model(model, offers))
+            .transpose()
+            .map_err(|message| Response::error(ErrorCode::NotFound, message))
+    }
+
+    pub(super) fn adopted_lead(&mut self, caller: &AgentRef) -> Option<LeadHandle> {
+        let data = self.environments.data(&caller.environment)?;
+        let node = data
+            .nodes
+            .iter()
+            .find(|node| node.id == caller.terminal && node.kind == NodeKind::Chat)?;
+        let session = data.session(data.session_of(caller.terminal)?)?;
+        if session.lead.is_some() || session.group.is_none() {
+            return None;
+        }
+        let (session, lead) = (
+            session.id,
+            SessionLead::spawned_by(caller.terminal, node.harness?),
+        );
+        self.environments.edit(
+            caller.environment.clone(),
+            &SessionEdit::MakeLead { session, lead }.into(),
+            None,
+            &mut self.outbox,
+        );
+        Some(LeadHandle {
+            environment: caller.environment.as_str().to_owned(),
+            session: session.as_u64(),
+        })
     }
 
     pub(super) fn start_worker(
@@ -184,6 +303,10 @@ impl Runtime {
             Ok(plan) => plan,
             Err(response) => return Err(SpawnRefused { reply, response }),
         };
+        let model = match self.worker_model(data, order.wish) {
+            Ok(model) => model,
+            Err(response) => return Err(SpawnRefused { reply, response }),
+        };
         let SpawnPlan {
             group,
             spawn,
@@ -191,6 +314,12 @@ impl Runtime {
             mode_of,
             cloud,
         } = plan;
+        let report_to = match order.asker {
+            WorkerAsker::Lead(lead) => lead_terminal(data, lead),
+            WorkerAsker::Caller(caller) => Some(caller),
+        }
+        .map(|asker| agent(environment, asker))
+        .filter(|asker| self.chats.is_open(asker));
         let mode =
             mode_of.and_then(|terminal| self.chats.permission_mode(&agent(environment, terminal)));
         let pending = PendingWorker {
@@ -198,8 +327,10 @@ impl Runtime {
             preset: order.wish.preset,
             brief,
             mode,
-            model: order.wish.model.cloned(),
+            model,
+            effort: order.wish.effort,
             cloud,
+            report_to,
             reply,
         };
         match order.wish.worktree {
@@ -228,14 +359,18 @@ impl Runtime {
             brief,
             mode,
             model,
+            effort,
             cloud,
+            report_to,
             reply,
         } = pending;
         let id = TerminalId(data.next_id);
         let opened_session = data.next_session_id();
         let label = self.settings.current.acp.harness_name(preset);
+        let task = spawn.task.clone();
         let mut node = worker_node(id, &label, preset, Some(group));
         node.choice.model.clone_from(&model);
+        node.choice.effort = effort;
         let opened = NodeEdit::Open {
             node: Box::new(node),
             place: NodePlace::Worker {
@@ -247,11 +382,15 @@ impl Runtime {
         self.environments
             .edit(environment.clone(), &opened.into(), None, &mut self.outbox);
         let worker = agent(environment, id);
+        if let Some(to) = report_to {
+            self.note_away(&worker, &to, &task);
+            self.owe_report(&worker, to, &task);
+        }
         let start = ChatStart {
             harness: preset,
             brief: ChatBrief {
                 model,
-                effort: None,
+                effort,
                 permission_mode: worker_mode(mode, preset),
                 mcp_servers: None,
                 role: ChatRole::Agent,
@@ -269,17 +408,29 @@ impl Runtime {
     }
 
     pub(super) fn follow_workers(&mut self) {
-        let chats = &self.chats;
-        for failed in self.workers.follow(|worker| chats.launch(worker)) {
+        let (chats, hosts) = (&self.chats, &self.hosts);
+        let launch = |worker: &AgentRef| match chats.launch(worker) {
+            Launch::Pending => hosts
+                .unreachable(&worker.environment)
+                .map_or(Launch::Pending, |reason| Launch::Failed(reason.to_owned())),
+            launch => launch,
+        };
+        for failed in self.workers.follow(launch) {
+            self.report_collected(&failed);
+            self.forget_away(&failed);
             self.close_worker(&failed, true);
         }
     }
 
-    pub(super) fn close_worker(&mut self, worker: &AgentRef, forget: bool) {
+    pub(super) fn stop_worker(&mut self, worker: &AgentRef) {
         self.workers.closed(worker);
         self.chats.close(worker, &mut self.outbox);
         self.terminals.close(worker);
         self.stop_cloud_node(worker);
+    }
+
+    pub(super) fn close_worker(&mut self, worker: &AgentRef, forget: bool) {
+        self.stop_worker(worker);
         let environment = worker.environment.clone();
         if forget {
             let forgotten = NodeEdit::ForgetWorker {
@@ -347,7 +498,9 @@ impl Runtime {
             Err(refusal) => return LeadClose::Refused(refusal),
         };
         let removes = order.worktree == WorktreeFate::Remove
-            && plans.iter().any(|plan| plan.worktree.is_some());
+            && plans
+                .iter()
+                .any(|plan| plan.worktree.is_some() || plan.cloud.is_some());
         if removes {
             return LeadClose::Removing(plans);
         }
@@ -365,17 +518,17 @@ impl Runtime {
         plan: &ClosePlan,
     ) -> Closed {
         tracing::info!(subject = ?plan.subject, "lead closes in the runtime");
-        let worktree = plan.worktree.and_then(|group| {
-            let root = self
-                .environments
-                .data(environment)?
-                .group(group)?
-                .root
-                .clone();
-            Some(WorktreeLeft {
-                path: root,
-                outcome: WorktreeOutcome::Kept,
-            })
+        let local = plan.worktree.and_then(|group| {
+            let data = self.environments.data(environment)?;
+            Some(data.group(group)?.root.clone())
+        });
+        let on_runner = plan
+            .cloud
+            .as_ref()
+            .map(|cloud| cloud.placement.worktree.clone());
+        let worktree = on_runner.or(local).map(|path| WorktreeLeft {
+            path,
+            outcome: WorktreeOutcome::Kept,
         });
         if let CloseSubject::Session(session) = plan.subject {
             let archived = if self.settings.current.archive_retention.keeps() {
@@ -397,6 +550,7 @@ impl Runtime {
             self.chats.stop_turn(&agent(environment, *terminal));
         }
         for terminal in &plan.terminals {
+            self.report_collected(&agent(environment, *terminal));
             self.close_worker(&agent(environment, *terminal), false);
         }
         if let CloseSubject::Session(session) = plan.subject {

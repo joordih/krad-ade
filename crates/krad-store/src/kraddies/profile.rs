@@ -75,6 +75,12 @@ impl KraddieShelf {
     }
 
     /// # Errors
+    /// Returns the read or parse error without moving the original file.
+    pub fn read_digests_in_place(&self, id: &KraddieId) -> Result<DigestBook, DigestStoreError> {
+        crate::chat_digests::read_book_in_place(&self.profile_dir(id).join(DIGESTS_FILE))
+    }
+
+    /// # Errors
     /// Fails when the digests cannot be written.
     pub fn write_digests(&self, id: &KraddieId, book: &DigestBook) -> Result<(), DigestStoreError> {
         write_book(&self.profile_dir(id).join(DIGESTS_FILE), book)

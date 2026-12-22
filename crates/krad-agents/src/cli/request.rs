@@ -26,7 +26,10 @@ const FLAG_TIMEOUT: &str = "--timeout";
 const FLAG_LINES: &str = "--lines";
 const FLAG_AGENT: &str = "--agent";
 const FLAG_WORKTREE: &str = "--worktree";
+const FLAG_TITLE: &str = "--title";
 const FLAG_GROUP: &str = "--group";
+pub(super) const FLAG_ENVIRONMENT: &str = "--environment";
+const FLAG_RUNNER: &str = "--runner";
 const FLAG_ALL: &str = "--all";
 const FLAG_ALL_IDLE: &str = "--all-idle";
 const FLAG_SESSION: &str = "--session";
@@ -37,7 +40,7 @@ const FLAG_TERMINAL: &str = "--terminal";
 const FLAG_SINCE: &str = "--since";
 const FLAG_STREAM: &str = "--stream";
 const FLAG_SHOW_TOKEN: &str = "--show-token";
-pub(super) const FLAGS: [&str; 18] = [
+pub(super) const FLAGS: [&str; 21] = [
     FLAG_JSON,
     FLAG_QUIET,
     FLAG_WAIT,
@@ -45,7 +48,10 @@ pub(super) const FLAGS: [&str; 18] = [
     FLAG_LINES,
     FLAG_AGENT,
     FLAG_WORKTREE,
+    FLAG_TITLE,
     FLAG_GROUP,
+    FLAG_ENVIRONMENT,
+    FLAG_RUNNER,
     FLAG_ALL,
     FLAG_ALL_IDLE,
     FLAG_SESSION,
@@ -75,7 +81,7 @@ pub(super) enum CliError {
     SendNeedsMessage,
     #[error("spawn needs a task")]
     SpawnNeedsTask,
-    #[error("spawn needs --agent <harness or ACP agent id>")]
+    #[error("spawn needs --agent <harness or ACP agent id> or --model <model>")]
     SpawnNeedsAgent,
     #[error("{UNKNOWN_AGENT}: `{0}`")]
     UnknownAgent(String),
@@ -153,7 +159,10 @@ pub(super) struct Options {
     lines: Option<usize>,
     agent: Option<String>,
     worktree: Option<String>,
+    title: Option<String>,
     pub(super) group: Option<String>,
+    environment: Option<String>,
+    runner: Option<String>,
     pub(super) harness: Option<String>,
     pub(super) terminals: Vec<u64>,
     pub(super) since: Option<u64>,
@@ -181,7 +190,10 @@ pub(super) fn parse_options(args: &[String]) -> Result<Options, CliError> {
             FLAG_QUIET => options.listing = Listing::Names,
             FLAG_AGENT => options.agent = Some(value()?.clone()),
             FLAG_WORKTREE => options.worktree = Some(value()?.clone()),
+            FLAG_TITLE => options.title = Some(value()?.clone()),
             FLAG_GROUP => options.group = Some(value()?.clone()),
+            FLAG_ENVIRONMENT => options.environment = Some(value()?.clone()),
+            FLAG_RUNNER => options.runner = Some(value()?.clone()),
             FLAG_HARNESS => options.harness = Some(value()?.clone()),
             FLAG_TERMINAL => options.terminals.push(parse_value(TERMINAL_ID, value()?)?),
             FLAG_SINCE => options.since = Some(parse_value(SEQ, value()?)?),
@@ -224,6 +236,10 @@ pub(super) fn build_request(verb: Verb, options: &Options) -> Result<Option<Requ
         Verb::List | Verb::Status => Request::List,
         Verb::Agents => super::agents::agents_request(options)?,
         Verb::Close => Request::Close(close_order(options)?),
+        Verb::Move => Request::ProposeMove {
+            runner: options.runner.clone(),
+            task: (!options.positional.is_empty()).then(|| options.positional.join(WORD_SEPARATOR)),
+        },
         Verb::Api => super::api_calls::api_request(options, super::agents::api_action(options)?)?,
         Verb::Sessions => Request::Sessions,
         Verb::Session => session_request(options)?,
@@ -269,7 +285,17 @@ pub(super) fn build_request(verb: Verb, options: &Options) -> Result<Option<Requ
         },
         Verb::Spawn => spawn_request(options)?,
     };
-    Ok(Some(request))
+    Ok(Some(elsewhere(options.environment.clone(), request)))
+}
+
+pub(crate) fn elsewhere(environment: Option<String>, request: Request) -> Request {
+    match environment.filter(|name| !name.trim().is_empty()) {
+        Some(environment) => Request::Elsewhere {
+            environment,
+            request: Box::new(request),
+        },
+        None => request,
+    }
 }
 
 fn spawn_request(options: &Options) -> Result<Request, CliError> {
@@ -284,7 +310,7 @@ fn spawn_request(options: &Options) -> Result<Request, CliError> {
         let text = words
             .next()
             .ok_or_else(|| CliError::FlagNeedsValue(word.clone()))?;
-        model = Some(ModelId::parse(text).ok_or_else(|| CliError::InvalidValue {
+        model = Some(ModelId::spoken(text).ok_or_else(|| CliError::InvalidValue {
             what: FLAG_MODEL.to_owned(),
             text: text.clone(),
         })?);
@@ -293,9 +319,14 @@ fn spawn_request(options: &Options) -> Result<Request, CliError> {
     if task.trim().is_empty() {
         return Err(CliError::SpawnNeedsTask);
     }
+    let agent = match (&options.agent, &model) {
+        (None, Some(_)) => None,
+        (agent, _) => Some(spawned_agent(agent.as_deref())?),
+    };
     Ok(Request::Spawn {
-        agent: spawned_agent(options.agent.as_deref())?,
+        agent,
         worktree: options.worktree.clone(),
+        title: options.title.clone(),
         task,
         model,
     })

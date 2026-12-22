@@ -11,7 +11,7 @@ use krad_protocol::{
 };
 use krad_protocol::{RunnerLogins, Scope};
 use krad_runtime::{
-    EnvironmentsSetup, HostTools, Runtime, RuntimeHandle, RuntimeSetup, SettingsSetup,
+    BusSetup, EnvironmentsSetup, HostTools, Runtime, RuntimeHandle, RuntimeSetup, SettingsSetup,
 };
 use krad_store::Secrets;
 use std::error::Error;
@@ -81,7 +81,11 @@ pub fn install_id() -> Result<InstallId, Box<dyn Error>> {
     Ok(new_install_id().ok_or(NO_INSTALL)?)
 }
 
-pub fn start(root: &Path, install: InstallId) -> Result<Started, Box<dyn Error>> {
+pub fn start(
+    root: &Path,
+    install: InstallId,
+    file: Option<std::path::PathBuf>,
+) -> Result<Started, Box<dyn Error>> {
     let mut data = EnvironmentData::empty(environment());
     let group = data.add_group(root.to_path_buf(), None);
     data.enter_sessions();
@@ -94,12 +98,14 @@ pub fn start(root: &Path, install: InstallId) -> Result<Started, Box<dyn Error>>
         offline_webhooks: OfflineWebhooks::default(),
     });
     let runtime = Runtime::start(RuntimeSetup {
+        bus: Some(BusSetup::default()),
+        save_after_client_edits: file.is_some(),
         environments: EnvironmentsSetup {
             state: RuntimeState {
                 environments: vec![data],
                 ..RuntimeState::default()
             },
-            file: None,
+            file,
         },
         settings: SettingsSetup {
             settings: Settings {

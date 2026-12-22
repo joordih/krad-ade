@@ -106,3 +106,56 @@ fn a_kraddie_file_without_its_automations_file_hands_them_over() -> TestResult {
     std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
+
+#[test]
+fn reading_without_migration_hands_over_automations_and_writes_nothing() -> TestResult {
+    let dir = scratch("untouched");
+    std::fs::create_dir_all(&dir)?;
+    let kraddie = Kraddie::new("Lantern".parse()?, AgentPreset::ClaudeCode);
+    let automations = vec![routine(1, "Sweep")?];
+    let text = KraddieFile::new(kraddie.clone(), automations.clone()).write()?;
+    std::fs::write(dir.join("lantern.kraddie"), text)?;
+    let shelf = KraddieShelf::at(dir.clone());
+    let read = shelf.read_all_without_migration();
+    let [shelved] = read.as_slice() else {
+        unreachable!("one Kraddie");
+    };
+    assert_eq!(shelved.kraddie, kraddie);
+    assert_eq!(shelved.migration_problem, None);
+    let handed: Vec<Automation> = shelved
+        .automations
+        .iter()
+        .map(|shelved| shelved.automation.clone())
+        .collect();
+    assert_eq!(handed, automations);
+    let files: Vec<PathBuf> = std::fs::read_dir(&dir)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<_, _>>()?;
+    assert_eq!(files, vec![dir.join("lantern.kraddie")]);
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn reading_without_migration_matches_a_migrated_shelf() -> TestResult {
+    let dir = scratch("migrated");
+    let shelf = KraddieShelf::at(dir.clone());
+    let kraddie = Kraddie::new("Night Owl".parse()?, AgentPreset::ClaudeCode);
+    shelf.write(&kraddie)?;
+    shelf.write_automations(&kraddie.id(), &[routine(1, "Bugs")?])?;
+    shelf.write_history(
+        &AutomationKey::new(kraddie.id(), AutomationId(1)),
+        &finished_once(),
+    )?;
+    assert_eq!(shelf.read_all_without_migration(), shelf.read_all());
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn reading_without_migration_of_a_missing_folder_creates_nothing() {
+    let dir = scratch("absent");
+    let shelf = KraddieShelf::at(dir.clone());
+    assert_eq!(shelf.read_all_without_migration(), Vec::new());
+    assert!(!dir.exists());
+}

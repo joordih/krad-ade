@@ -84,6 +84,7 @@ impl EnvironmentData {
                 task,
                 session: Some(at),
                 reopen: None,
+                reports_to: None,
                 spent: Spend::default(),
             }),
         }
@@ -107,6 +108,21 @@ impl EnvironmentData {
             .filter_map(|session| session.lead.as_mut())
             .flat_map(|lead| lead.workers.iter_mut())
             .find(|worker| worker.terminal == terminal)
+    }
+
+    pub(crate) fn owe_report(&mut self, terminal: TerminalId, to: Option<TerminalId>) -> bool {
+        let Some(worker) = self.worker_mut(terminal) else {
+            return false;
+        };
+        std::mem::replace(&mut worker.reports_to, to) != to
+    }
+
+    pub fn owed_reports(&self) -> impl Iterator<Item = (&Worker, TerminalId)> {
+        self.sessions
+            .iter()
+            .filter_map(|session| session.lead.as_ref())
+            .flat_map(|lead| &lead.workers)
+            .filter_map(|worker| Some((worker, worker.reports_to?)))
     }
 
     #[must_use]
@@ -133,6 +149,21 @@ impl EnvironmentData {
     pub fn workers_closing_with(&self, terminal: TerminalId) -> Vec<TerminalId> {
         self.session_led_by(terminal)
             .map_or_else(Vec::new, |lead| self.open_workers(lead))
+    }
+
+    #[must_use]
+    pub fn team_of(&self, lead: SessionId) -> Vec<TerminalId> {
+        let mut team = self.open_workers(lead);
+        let mut next = 0;
+        while let Some(worker) = team.get(next).copied() {
+            for nested in self.workers_closing_with(worker) {
+                if !team.contains(&nested) {
+                    team.push(nested);
+                }
+            }
+            next += 1;
+        }
+        team
     }
 
     pub fn retire_worker(&mut self, terminal: TerminalId) -> bool {

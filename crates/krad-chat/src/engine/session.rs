@@ -34,7 +34,7 @@ pub(crate) enum Record {
 }
 
 impl Record {
-    const fn is_prompt(&self) -> bool {
+    pub(super) const fn is_prompt(&self) -> bool {
         matches!(self, Self::Message(Message::User { .. }))
     }
 }

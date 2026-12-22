@@ -7,7 +7,7 @@ use ureq::Agent;
 
 use crate::error::UpdateError;
 use crate::installation::{AfterInstall, Installation};
-use crate::manifest::{ReleaseBuild, ReleaseManifest};
+use crate::manifest::{ReleaseBuild, ReleaseManifest, ReleaseTarget};
 use crate::signature::{ReleaseKey, ReleaseSignature};
 use crate::version::AppVersion;
 
@@ -115,6 +115,22 @@ fn verified_manifest(agent: &Agent) -> Result<ReleaseManifest, UpdateError> {
     Ok(serde_json::from_slice(&manifest)?)
 }
 
+/// # Errors
+///
+/// Returns an error if release metadata cannot be verified or no matching build exists.
+pub fn latest_version() -> Result<AppVersion, UpdateError> {
+    let target = ReleaseTarget::running().ok_or(UpdateError::NoBuild)?;
+    version_for(&verified_manifest(&agent())?, target)
+}
+
+fn version_for(
+    manifest: &ReleaseManifest,
+    target: ReleaseTarget,
+) -> Result<AppVersion, UpdateError> {
+    manifest.build(target).ok_or(UpdateError::NoBuild)?;
+    Ok(manifest.version)
+}
+
 fn newer_build(
     manifest: ReleaseManifest,
     running: AppVersion,
@@ -185,7 +201,20 @@ impl StagedUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manifest::ReleaseTarget;
+    #[test]
+    fn version_check_requires_a_matching_build_without_an_installation() -> TestResult {
+        let release = manifest("0.3.2")?;
+        assert_eq!(
+            version_for(&release, ReleaseTarget::MacosAarch64)?,
+            release.version
+        );
+        assert!(matches!(
+            version_for(&release, ReleaseTarget::LinuxX86_64),
+            Err(UpdateError::NoBuild)
+        ));
+        Ok(())
+    }
+
     use crate::signature::tests::SIGNATURE;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;

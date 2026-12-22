@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 mod repo;
 
 const FAKE_CLAUDE: &str = "../krad-chat/tests/fixtures/fake-harness/claude";
-const RECORDED_ANSWER: &str = "Two tabs rotate at once.";
+pub(super) const RECORDED_ANSWER: &str = "Two tabs rotate at once.";
 const TASK: &str = "Find why the rotation races";
 const WAIT: Duration = Duration::from_secs(10);
 const TIMED_OUT: &str = "the awaited event never came";
@@ -50,6 +50,12 @@ pub(super) fn lead_environment(root: &Path) -> Result<EnvironmentData, Box<dyn E
 }
 
 pub(super) fn start(data: EnvironmentData) -> Result<RuntimeHandle, Box<dyn Error>> {
+    start_all(vec![data])
+}
+
+pub(super) fn start_all(
+    environments: Vec<EnvironmentData>,
+) -> Result<RuntimeHandle, Box<dyn Error>> {
     let fake = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(FAKE_CLAUDE)
         .canonicalize()?;
@@ -61,7 +67,7 @@ pub(super) fn start(data: EnvironmentData) -> Result<RuntimeHandle, Box<dyn Erro
         bus: Some(BusSetup::default()),
         environments: EnvironmentsSetup {
             state: RuntimeState {
-                environments: vec![data],
+                environments,
                 ..RuntimeState::default()
             },
             file: None,
@@ -121,8 +127,9 @@ fn a_lead_starts_a_worker_and_closes_it() -> TestResult {
         Reply::Accepted
     );
     let spawn = Request::Spawn {
-        agent: AgentPreset::ClaudeCode,
+        agent: Some(AgentPreset::ClaudeCode),
         worktree: None,
+        title: None,
         task: TASK.to_owned(),
         model: None,
     };
@@ -228,8 +235,9 @@ fn a_chat_that_leads_nothing_spawns_a_worker_the_runtime_starts_itself() -> Test
 
 pub(super) fn spawned(runtime: &RuntimeHandle) -> Result<TerminalId, Box<dyn Error>> {
     let spawn = Request::Spawn {
-        agent: AgentPreset::ClaudeCode,
+        agent: Some(AgentPreset::ClaudeCode),
         worktree: None,
+        title: None,
         task: TASK.to_owned(),
         model: None,
     };
@@ -441,8 +449,9 @@ fn a_lead_starts_a_worker_in_its_own_worktree_and_removes_it_when_closing() -> T
     block_on(runtime.send(runtime.next_request(), made_lead))?;
     git_read(&mut events, &repo.0)?;
     let spawn = Request::Spawn {
-        agent: AgentPreset::ClaudeCode,
+        agent: Some(AgentPreset::ClaudeCode),
         worktree: Some("race fix".to_owned()),
+        title: None,
         task: TASK.to_owned(),
         model: None,
     };

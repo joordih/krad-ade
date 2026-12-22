@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad session view</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+a{color:#C9C6BF}a:hover{color:#F2F0EB}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#0D0D0C;color:#E9E7E2;font-family:Inter,system-ui,sans-serif;font-size:13px;display:flex;flex-direction:column;overflow:hidden">
+
+<!-- titlebar -->
+<div style="height:40px;flex:none;display:flex;align-items:center;gap:16px;padding:0 12px 0 84px;border-bottom:1px solid #1F1E1C;background:#0D0D0C">
+  <div style="display:flex;align-items:center;gap:8px;color:#8E8B84"><span style="width:16px;height:16px;border-radius:4px;background:{{accent}}"></span><span style="color:#E9E7E2;font-weight:600">krad</span><span>/</span><span>krad-ade</span><span>/</span><span class="mono" style="font-size:12px">runtime-split</span></div>
+  <div style="flex:1"></div>
+  <div style="display:flex;background:#161615;border:1px solid #242321;border-radius:7px;padding:2px">
+    <button style="padding:4px 12px;border-radius:5px;background:#26251F;color:#F2F0EB;font-size:12px">ADE</button>
+    <button style="padding:4px 12px;border-radius:5px;color:#8E8B84;font-size:12px">Editor</button>
+  </div>
+  <div style="flex:1"></div>
+  <button style="display:flex;align-items:center;gap:8px;height:28px;padding:0 10px;border:1px solid #242321;border-radius:7px;color:#8E8B84;font-size:12px;width:220px">Search or run a command<span style="flex:1"></span><span class="mono" style="font-size:11px;color:#6E6B65">⌘K</span></button>
+  <button aria-label="Attention queue" style="height:28px;padding:0 10px;border-radius:7px;background:#2A2113;color:{{accent}};font-size:12px;font-weight:500">2 need you</button>
+</div>
+
+<div style="flex:1;display:flex;min-height:0">
+
+<!-- sidebar -->
+<div style="width:268px;flex:none;border-right:1px solid #1F1E1C;display:flex;flex-direction:column;background:#0F0F0E">
+  <div style="padding:12px;display:flex;gap:8px">
+    <button style="flex:1;height:32px;border-radius:7px;background:#E9E7E2;color:#0D0D0C;font-weight:600;font-size:12px">New session</button>
+    <button aria-label="New worktree" style="width:32px;height:32px;border-radius:7px;border:1px solid #242321;color:#8E8B84">+</button>
+  </div>
+
+  <div style="padding:8px 16px 6px;font-size:11px;color:#6E6B65;letter-spacing:.06em;text-transform:uppercase;display:flex"><span>Needs you</span><span style="flex:1"></span><span style="color:{{accent}}">2</span></div>
+  <div style="padding:0 8px;display:flex;flex-direction:column;gap:1px">
+    <div style="display:flex;align-items:center;gap:10px;padding:8px;border-radius:7px;background:#1A1917">
+      <span style="width:7px;height:7px;border-radius:50%;background:{{accent}};flex:none"></span>
+      <div style="flex:1;min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#F2F0EB">Split runtime from UI</div><div style="font-size:11px;color:#8E8B84">Permission · bash cargo test</div></div>
+      <span class="mono" style="font-size:10px;color:#8E8B84;border:1px solid #2C2B28;border-radius:4px;padding:1px 4px">CC</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;padding:8px;border-radius:7px">
+      <span style="width:7px;height:7px;border-radius:50%;background:{{accent}};flex:none"></span>
+      <div style="flex:1;min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">ACP v2 transport</div><div style="font-size:11px;color:#8E8B84">Question · which schema?</div></div>
+      <span class="mono" style="font-size:10px;color:#8E8B84;border:1px solid #2C2B28;border-radius:4px;padding:1px 4px">oc</span>
+    </div>
+  </div>
+
+  <div style="padding:16px 16px 6px;font-size:11px;color:#6E6B65;letter-spacing:.06em;text-transform:uppercase;display:flex"><span>Working</span><span style="flex:1"></span><span>3</span></div>
+  <div style="padding:0 8px;display:flex;flex-direction:column;gap:1px">
+    <div style="display:flex;align-items:center;gap:10px;padding:8px;border-radius:7px">
+      <span style="width:7px;height:7px;border-radius:50%;border:1.5px solid #7FB8A4;box-sizing:border-box;flex:none"></span>
+      <div style="flex:1;min-width:0"><div>Worker · theme tokens</div><div style="font-size:11px;color:#8E8B84">Editing 4 files · 2m</div></div>
+      <span class="mono" style="font-size:10px;color:#8E8B84;border:1px solid #2C2B28;border-radius:4px;padding:1px 4px">cx</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;padding:8px;border-radius:7px">
+      <span style="width:7px;height:7px;border-radius:50%;border:1.5px solid #7FB8A4;box-sizing:border-box;flex:none"></span>
+      <div style="flex:1;min-width:0"><div>Worker · sidebar view</div><div style="font-size:11px;color:#8E8B84">Running tests · 5m</div></div>
+      <span class="mono" style="font-size:10px;color:#8E8B84;border:1px solid #2C2B28;border-radius:4px;padding:1px 4px">CC</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;padding:8px;border-radius:7px">
+      <span style="width:7px;height:7px;border-radius:50%;border:1.5px solid #7FB8A4;box-sizing:border-box;flex:none"></span>
+      <div style="flex:1;min-width:0"><div>Nightly deps audit</div><div style="font-size:11px;color:#8E8B84">Kraddie · Bolt · scheduled</div></div>
+      <span class="mono" style="font-size:10px;color:#8E8B84;border:1px solid #2C2B28;border-radius:4px;padding:1px 4px">oc</span>
+    </div>
+  </div>
+
+  <div style="padding:16px 16px 6px;font-size:11px;color:#6E6B65;letter-spacing:.06em;text-transform:uppercase">Today</div>
+  <div style="padding:0 8px;display:flex;flex-direction:column;gap:1px;color:#A9A69F">
+    <div style="display:flex;align-items:center;gap:10px;padding:8px;border-radius:7px"><span style="width:7px;height:7px;border-radius:50%;background:#3A3935;flex:none"></span><span style="flex:1">Model picker redesign</span><span style="font-size:11px;color:#6E6B65">merged</span></div>
+    <div style="display:flex;align-items:center;gap:10px;padding:8px;border-radius:7px"><span style="width:7px;height:7px;border-radius:50%;background:#3A3935;flex:none"></span><span style="flex:1">Fix SSH reconnect</span><span style="font-size:11px;color:#6E6B65">idle</span></div>
+  </div>
+
+  <div style="flex:1"></div>
+  <div style="border-top:1px solid #1F1E1C;padding:10px 16px;display:flex;align-items:center;gap:8px;font-size:12px;color:#8E8B84"><span style="width:6px;height:6px;border-radius:50%;background:#7FB8A4"></span>local · 3 agents · 1 remote host<span style="flex:1"></span><span class="mono" style="font-size:11px">0.6.0</span></div>
+</div>
+
+<!-- center thread -->
+<div style="flex:1;min-width:0;display:flex;flex-direction:column">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:1px solid #1F1E1C">
+    <span style="font-weight:600;font-size:14px">Split runtime from UI</span>
+    <span class="mono" style="font-size:11px;color:#8E8B84;background:#161615;border:1px solid #242321;border-radius:5px;padding:2px 6px">wt/runtime-split</span>
+    <span style="flex:1"></span>
+    <span style="font-size:12px;color:#8E8B84">Lead · 3 workers</span>
+    <span class="mono" style="font-size:12px;color:#22C55E">+412</span><span class="mono" style="font-size:12px;color:#E5675C">−188</span>
+  </div>
+
+  <div style="flex:1;overflow:hidden;padding:24px 0;display:flex;justify-content:center">
+  <div style="width:100%;max-width:720px;padding:0 24px;box-sizing:border-box;display:flex;flex-direction:column;gap:18px">
+
+    <div style="align-self:flex-end;max-width:520px;background:#1A1917;border:1px solid #262522;border-radius:12px;padding:10px 14px;line-height:1.5">Move session state out of the GPUI layer. Keep the UI as a thin client over the runtime, then split the work across workers.</div>
+
+    <div style="line-height:1.6;color:#D6D3CC">I mapped the crates that touch UI state. Three can move as-is, two need an event bus. Splitting into workers:</div>
+
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+      <div style="border:1px solid #242321;border-radius:10px;padding:10px 12px;background:#121211">
+        <div style="display:flex;align-items:center;gap:6px;font-size:12px"><span style="width:6px;height:6px;border-radius:50%;background:#7FB8A4"></span>theme tokens<span style="flex:1"></span><span class="mono" style="font-size:10px;color:#8E8B84">cx</span></div>
+        <div style="height:3px;background:#242321;border-radius:2px;margin:10px 0 6px"><div style="width:64%;height:3px;background:#7FB8A4;border-radius:2px"></div></div>
+        <div style="font-size:11px;color:#8E8B84">Editing krad-ui/theme.rs</div>
+      </div>
+      <div style="border:1px solid #242321;border-radius:10px;padding:10px 12px;background:#121211">
+        <div style="display:flex;align-items:center;gap:6px;font-size:12px"><span style="width:6px;height:6px;border-radius:50%;background:#7FB8A4"></span>sidebar view<span style="flex:1"></span><span class="mono" style="font-size:10px;color:#8E8B84">CC</span></div>
+        <div style="height:3px;background:#242321;border-radius:2px;margin:10px 0 6px"><div style="width:82%;height:3px;background:#7FB8A4;border-radius:2px"></div></div>
+        <div style="font-size:11px;color:#8E8B84">cargo test -p krad-sidebar</div>
+      </div>
+      <div style="border:1px solid #4A3A1E;border-radius:10px;padding:10px 12px;background:#17140E">
+        <div style="display:flex;align-items:center;gap:6px;font-size:12px"><span style="width:6px;height:6px;border-radius:50%;background:{{accent}}"></span>event bus<span style="flex:1"></span><span class="mono" style="font-size:10px;color:#8E8B84">CC</span></div>
+        <div style="height:3px;background:#242321;border-radius:2px;margin:10px 0 6px"><div style="width:40%;height:3px;background:{{accent}};border-radius:2px"></div></div>
+        <div style="font-size:11px;color:{{accent}}">Waiting for permission</div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:2px;font-size:12px">
+      <div style="display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:6px;color:#8E8B84"><span class="mono" style="width:44px;color:#6E6B65">Read</span><span class="mono" style="color:#C9C6BF">crates/krad-runtime/src/session.rs</span></div>
+      <div style="display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:6px;color:#8E8B84"><span class="mono" style="width:44px;color:#6E6B65">Grep</span><span class="mono" style="color:#C9C6BF">cx.notify  ·  38 matches</span></div>
+      <div style="display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:6px;background:#141413;color:#8E8B84"><span class="mono" style="width:44px;color:#6E6B65">Edit</span><span class="mono" style="color:#C9C6BF">crates/krad-runtime/src/bus.rs</span><span style="flex:1"></span><span class="mono" style="color:#22C55E">+64</span><span class="mono" style="color:#E5675C">−0</span></div>
+    </div>
+
+    <div style="border:1px solid #4A3A1E;background:#17140E;border-radius:12px;padding:14px">
+      <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:{{accent}};font-weight:500">Worker "event bus" wants to run a command</div>
+      <div class="mono" style="margin:10px 0 12px;background:#0D0D0C;border:1px solid #2A2620;border-radius:8px;padding:10px 12px;font-size:12px;color:#E9E7E2">cargo test --workspace -- bus::</div>
+      <div style="display:flex;gap:8px">
+        <button style="height:30px;padding:0 14px;border-radius:7px;background:{{accent}};color:#14110A;font-weight:600;font-size:12px">Allow once</button>
+        <button style="height:30px;padding:0 14px;border-radius:7px;border:1px solid #3A3226;font-size:12px">Always for cargo test</button>
+        <button style="height:30px;padding:0 14px;border-radius:7px;color:#8E8B84;font-size:12px">Deny</button>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- composer -->
+  <div style="padding:0 24px 20px;display:flex;justify-content:center">
+    <div style="width:100%;max-width:720px;border:1px solid #2A2926;background:#131312;border-radius:14px;padding:12px 12px 10px">
+      <div style="color:#6E6B65;line-height:1.5;padding:2px 4px 12px">Ask the lead, @mention a worker, / for commands</div>
+      <div style="display:flex;align-items:center;gap:6px;font-size:12px">
+        <button style="height:26px;padding:0 8px;border-radius:6px;background:#1E1D1A;display:flex;align-items:center;gap:6px"><span class="mono" style="font-size:10px;color:#8E8B84">CC</span>Opus 4.5</button>
+        <button style="height:26px;padding:0 8px;border-radius:6px;color:#8E8B84">High effort</button>
+        <button style="height:26px;padding:0 8px;border-radius:6px;color:#8E8B84">Supervised</button>
+        <span style="flex:1"></span>
+        <span style="color:#6E6B65;font-size:11px">42% context</span>
+        <button aria-label="Send" style="width:28px;height:28px;border-radius:7px;background:#E9E7E2;color:#0D0D0C;font-weight:700">↑</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- right panel -->
+<div style="width:400px;flex:none;border-left:1px solid #1F1E1C;display:flex;flex-direction:column;background:#0F0F0E">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:4px;padding:0 12px;border-bottom:1px solid #1F1E1C;font-size:12px">
+    <button style="padding:5px 10px;border-radius:6px;background:#1E1D1A;color:#F2F0EB">Changes <span style="color:#8E8B84">6</span></button>
+    <button style="padding:5px 10px;border-radius:6px;color:#8E8B84">Preview</button>
+    <button style="padding:5px 10px;border-radius:6px;color:#8E8B84">PR</button>
+    <span style="flex:1"></span>
+    <button style="padding:5px 10px;border-radius:6px;color:#8E8B84">Review all</button>
+  </div>
+  <div style="padding:8px;display:flex;flex-direction:column;gap:1px;font-size:12px">
+    <div style="display:flex;gap:8px;padding:6px 8px;border-radius:6px;background:#1A1917"><span class="mono" style="flex:1;color:#E9E7E2">runtime/src/bus.rs</span><span class="mono" style="color:#22C55E">+64</span></div>
+    <div style="display:flex;gap:8px;padding:6px 8px"><span class="mono" style="flex:1;color:#A9A69F">runtime/src/session.rs</span><span class="mono" style="color:#22C55E">+120</span><span class="mono" style="color:#E5675C">−97</span></div>
+    <div style="display:flex;gap:8px;padding:6px 8px"><span class="mono" style="flex:1;color:#A9A69F">krad-ui/src/theme.rs</span><span class="mono" style="color:#22C55E">+88</span><span class="mono" style="color:#E5675C">−41</span></div>
+    <div style="display:flex;gap:8px;padding:6px 8px"><span class="mono" style="flex:1;color:#A9A69F">krad-ui/src/sidebar.rs</span><span class="mono" style="color:#22C55E">+140</span><span class="mono" style="color:#E5675C">−50</span></div>
+  </div>
+  <div class="mono" style="margin:4px 12px;border:1px solid #1F1E1C;border-radius:8px;overflow:hidden;font-size:11.5px;line-height:20px">
+    <div style="padding:4px 10px;background:#141413;color:#6E6B65">@@ -1,4 +1,18 @@</div>
+    <div style="padding:0 10px;color:#A9A69F"> use std::sync::Arc;</div>
+    <div style="padding:0 10px;background:#11241A;color:#B7E4C7">+use tokio::sync::broadcast;</div>
+    <div style="padding:0 10px;background:#11241A;color:#B7E4C7">+</div>
+    <div style="padding:0 10px;background:#11241A;color:#B7E4C7">+pub struct EventBus {</div>
+    <div style="padding:0 10px;background:#11241A;color:#B7E4C7">+    tx: broadcast::Sender&lt;Event&gt;,</div>
+    <div style="padding:0 10px;background:#11241A;color:#B7E4C7">+}</div>
+    <div style="padding:0 10px;background:#2A1513;color:#F1B5AE">-pub fn notify(cx: &amp;mut App) {</div>
+  </div>
+  <div style="flex:1"></div>
+  <div style="border-top:1px solid #1F1E1C;height:250px;display:flex;flex-direction:column">
+    <div style="height:34px;display:flex;align-items:center;gap:4px;padding:0 12px;font-size:12px">
+      <button style="padding:4px 8px;border-radius:5px;background:#1E1D1A">zsh · runtime-split</button>
+      <button style="padding:4px 8px;border-radius:5px;color:#8E8B84">Activity</button>
+      <span style="flex:1"></span><button aria-label="New terminal" style="color:#8E8B84;padding:4px 8px">+</button>
+    </div>
+    <div class="mono" style="flex:1;padding:6px 14px;font-size:11.5px;line-height:19px;color:#A9A69F;background:#0B0B0A">
+      <div><span style="color:#7FB8A4">~/krad-ade</span> <span style="color:#6E6B65">runtime-split</span> cargo check</div>
+      <div>   Compiling krad-runtime v0.6.0</div>
+      <div>   Compiling krad-ui v0.6.0</div>
+      <div><span style="color:#E8B04A">warning</span>: unused import `cx`</div>
+      <div>    Finished dev in 14.2s</div>
+      <div><span style="color:#7FB8A4">~/krad-ade</span> <span style="color:#6E6B65">runtime-split</span> <span style="background:#E9E7E2;color:#0B0B0A"> </span></div>
+    </div>
+  </div>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E8A23A","options":["#E8A23A","#7FB8A4","#8DA4F0","#E9E7E2"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#E8A23A' };
+  }
+}
+</script>
+</body>
+</html>

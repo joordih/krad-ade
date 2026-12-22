@@ -171,6 +171,19 @@ impl EnvironmentData {
         let kept_meta: Vec<TerminalId> = self.meta.keys().copied().collect();
         let edited = self.edit(edit);
         let mut changes = EnvironmentChange::between_items(&before, self);
+        if matches!(edited, Edited::Reopened(_)) {
+            changes.extend(
+                self.nodes
+                    .iter()
+                    .skip(before.nodes.len())
+                    .filter_map(|node| {
+                        self.meta.get(&node.id).map(|meta| EnvironmentChange::Meta {
+                            terminal: node.id,
+                            meta: meta.clone(),
+                        })
+                    }),
+            );
+        }
         changes.extend(
             kept_meta
                 .into_iter()

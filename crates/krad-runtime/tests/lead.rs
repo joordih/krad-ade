@@ -229,11 +229,17 @@ fn waits_on_terminals_the_app_never_opened_are_answered_by_the_runtime() -> Test
 
 #[path = "lead/acp_worker.rs"]
 mod acp_worker;
+#[path = "lead/elsewhere.rs"]
+mod elsewhere;
 #[path = "lead/peer_chat.rs"]
 mod peer_chat;
+#[path = "lead/real_tools.rs"]
+mod real_tools;
 #[path = "lead/worker.rs"]
 mod worker;
 #[path = "lead/worker_choice.rs"]
 mod worker_choice;
 #[path = "lead/worker_commands.rs"]
 mod worker_commands;
+#[path = "lead/worker_report.rs"]
+mod worker_report;

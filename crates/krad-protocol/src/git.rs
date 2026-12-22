@@ -96,6 +96,12 @@ pub enum ChangesAct {
     Unaccept {
         hunks: Vec<HunkFingerprint>,
     },
+    SetReviewed {
+        root: PathBuf,
+        baseline: krad_domain::GitObjectId,
+        hunks: Vec<HunkFingerprint>,
+        reviewed: bool,
+    },
     #[cfg_attr(feature = "ts", ts(skip))]
     #[serde(other)]
     Unknown,
@@ -204,6 +210,21 @@ mod tests {
                 ..
             })
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn setting_review_marks_carries_the_expected_tree_and_project() -> serde_json::Result<()> {
+        let wire = r#"{"area":"changes","environment":"main","session":4,"act":{"verb":"set_reviewed","root":"/project","baseline":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","hunks":[9,12],"reviewed":true}}"#;
+        let command = serde_json::from_str::<Command>(wire)?;
+        assert!(matches!(
+            &command,
+            Command::Changes(ChangesCommand {
+                act: ChangesAct::SetReviewed { reviewed: true, .. },
+                ..
+            })
+        ));
+        assert_eq!(serde_json::to_string(&command)?, wire);
         Ok(())
     }
 

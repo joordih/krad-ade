@@ -16,6 +16,7 @@ pub use name::{
 pub use offer::{ModelOffer, ModelSource, SourceRank};
 pub use preference::{Marked, ModelPreferences};
 
+const SPOKEN_JOINER: &str = "-";
 const MODEL_PUNCTUATION: &str = "._/:@-[]";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -41,6 +42,12 @@ impl ModelId {
         let name = name.trim();
         let allowed = |c: char| c.is_ascii_alphanumeric() || MODEL_PUNCTUATION.contains(c);
         (!name.is_empty() && name.chars().all(allowed)).then(|| Self(name.to_owned()))
+    }
+
+    #[must_use]
+    pub fn spoken(name: &str) -> Option<Self> {
+        let words: Vec<&str> = name.split_whitespace().collect();
+        Self::parse(&words.join(SPOKEN_JOINER))
     }
 
     #[must_use]

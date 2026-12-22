@@ -14,6 +14,8 @@ const PROMPT: &str = "Reply with exactly: pong";
 const EXPECTED: &str = "pong";
 const RECALL_PROMPT: &str = "What exact word did you reply with before? Reply with that word only.";
 const TIMEOUT: Duration = Duration::from_mins(2);
+const LONG_PROMPT: &str =
+    "Without tools, write a Markdown table of eight planets with two columns, then one paragraph.";
 const SECOND_PROMPT: &str = "Reply with exactly: ping";
 const EDITED_PROMPT: &str = "Reply with exactly: pang";
 const HOME_VAR: &str = "HOME";
@@ -43,7 +45,8 @@ fn answer(receiver: &Receiver<ChatEvent>) -> String {
             | ChatEvent::Model(_)
             | ChatEvent::PermissionMode(_)
             | ChatEvent::ContextTokens(_)
-            | ChatEvent::ContextWindow(_) => {}
+            | ChatEvent::ContextWindow(_)
+            | ChatEvent::ContextSources(_) => {}
             ChatEvent::Done => break,
             ChatEvent::Error(error) => {
                 assert!(error.is_empty(), "the answer failed: {error}");
@@ -68,6 +71,7 @@ fn a_live_claude_answers_and_resumes_its_conversation() {
         effort: None,
         permission_mode: None,
         bus_vars: BusVars::default(),
+        tools_cli: None,
         usage_budget: std::sync::Arc::default(),
     };
     let id = new_session_id();
@@ -149,6 +153,7 @@ fn a_live_claude_rewinds_to_an_edited_last_prompt() {
         effort: None,
         permission_mode: None,
         bus_vars: BusVars::default(),
+        tools_cli: None,
         usage_budget: std::sync::Arc::default(),
     };
     let spawn = |session: &LiveSession| {
@@ -210,4 +215,43 @@ fn a_live_claude_rewinds_to_an_edited_last_prompt() {
     assert!(kept.contains(PROMPT), "the first exchange stays");
     assert!(!kept.contains(SECOND_PROMPT), "the edited prompt is gone");
     assert!(kept.contains(EDITED_PROMPT), "the edit takes its place");
+}
+
+#[test]
+#[ignore = "runs the real claude CLI"]
+fn a_live_claude_writes_its_answer_in_pieces() {
+    let Some(program) = find(PROGRAM) else {
+        unreachable!("{PROGRAM} must be on PATH to run this test");
+    };
+    let config = LiveConfig {
+        runner: Runner::Native(program),
+        model: ModelId::parse(MODEL),
+        cwd: std::env::temp_dir(),
+        system_prompt: None,
+        effort: None,
+        permission_mode: None,
+        bus_vars: BusVars::default(),
+        tools_cli: None,
+        usage_budget: std::sync::Arc::default(),
+    };
+    let (sender, receiver) = channel();
+    let session = LiveSession::Start(new_session_id());
+    let live = start_chat(ChatBackend::Claude(config), &session, move |event| {
+        sender.send(event).unwrap_or_default();
+    });
+    let Ok(live) = live else {
+        unreachable!("the live chat starts");
+    };
+    live.send(LONG_PROMPT);
+    let events = turn(&receiver);
+    let blocks = events
+        .iter()
+        .filter(|event| matches!(event, LiveEvent::Chat(ChatEvent::Text(_))))
+        .count();
+    let pieces = events
+        .iter()
+        .filter(|event| matches!(event, LiveEvent::Chat(ChatEvent::TextDelta(_))))
+        .count();
+    assert_eq!(blocks, 1, "the whole block is not repeated: {events:?}");
+    assert!(pieces > 1, "{events:?}");
 }

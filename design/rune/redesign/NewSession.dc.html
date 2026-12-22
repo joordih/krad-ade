@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad new session</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#0D0D0C;color:#E9E7E2;font-family:Inter,system-ui,sans-serif;font-size:13px;display:flex;flex-direction:column;align-items:center;overflow:hidden;position:relative">
+
+<div style="height:40px;width:100%;flex:none;border-bottom:1px solid #1F1E1C;display:flex;align-items:center;padding:0 12px 0 84px;box-sizing:border-box;color:#8E8B84;gap:8px">
+  <span style="width:16px;height:16px;border-radius:4px;background:{{accent}}"></span><span style="color:#E9E7E2;font-weight:600">krad</span><span>/</span><span>new session</span>
+</div>
+
+<div style="width:760px;margin-top:150px;display:flex;flex-direction:column;gap:18px">
+  <h1 style="margin:0;font-size:28px;font-weight:600;letter-spacing:-.01em">What should the agents work on?</h1>
+
+  <div style="display:flex;gap:8px;font-size:12px">
+    <button style="height:28px;padding:0 10px;border-radius:7px;border:1px solid #2C2B28;display:flex;align-items:center;gap:6px"><span style="color:#8E8B84">Project</span>krad-ade</button>
+    <button style="height:28px;padding:0 10px;border-radius:7px;border:1px solid #2C2B28;display:flex;align-items:center;gap:6px"><span style="color:#8E8B84">Base</span><span class="mono">main</span></button>
+    <button style="height:28px;padding:0 10px;border-radius:7px;border:1px solid #2C2B28;display:flex;align-items:center;gap:6px"><span style="color:#8E8B84">Run on</span>this machine</button>
+    <button style="height:28px;padding:0 10px;border-radius:7px;background:#1E1D1A;display:flex;align-items:center;gap:6px">New worktree</button>
+  </div>
+
+  <div style="border:1px solid #3A3935;background:#131312;border-radius:16px;padding:16px 14px 12px">
+    <div style="line-height:1.6;min-height:72px;padding:0 4px">Port the sidebar and session list to Rune. Keep the runtime API unchanged<span style="display:inline-block;width:2px;height:16px;background:{{accent}};vertical-align:-3px;margin-left:1px"></span></div>
+    <div style="display:flex;align-items:center;gap:6px;font-size:12px;margin-top:10px">
+      <button style="height:28px;padding:0 10px;border-radius:7px;background:#26251F;border:1px solid #3A3935;display:flex;align-items:center;gap:6px"><span class="mono" style="font-size:10px;color:#8E8B84">CC</span>Opus</button>
+      <div style="display:flex;background:#0D0D0C;border:1px solid #2C2B28;border-radius:7px;padding:2px">
+        <button style="padding:3px 9px;border-radius:5px;background:#26251F">Single</button>
+        <button style="padding:3px 9px;border-radius:5px;color:#8E8B84">Lead + workers</button>
+        <button style="padding:3px 9px;border-radius:5px;color:#8E8B84">Variants</button>
+        <button style="padding:3px 9px;border-radius:5px;color:#8E8B84">Kraddie</button>
+      </div>
+      <button style="height:28px;padding:0 10px;border-radius:7px;color:#8E8B84">Plan first</button>
+      <span style="flex:1"></span>
+      <span class="mono" style="font-size:11px;color:#6E6B65">⌘↵ start</span>
+      <button aria-label="Start" style="width:30px;height:30px;border-radius:8px;background:#E9E7E2;color:#0D0D0C;font-weight:700">↑</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- model picker popover -->
+<div style="position:absolute;left:340px;top:470px;width:420px;background:#171716;border:1px solid #33322E;border-radius:12px;box-shadow:0 18px 48px rgba(0,0,0,.55);overflow:hidden">
+  <div style="padding:10px 12px;border-bottom:1px solid #26251F;color:#6E6B65">Search models and harnesses</div>
+  <div style="display:flex;gap:4px;padding:8px 10px;font-size:12px">
+    <button style="padding:4px 9px;border-radius:5px;background:#26251F">All</button>
+    <button style="padding:4px 9px;border-radius:5px;color:#8E8B84">Claude Code</button>
+    <button style="padding:4px 9px;border-radius:5px;color:#8E8B84">Codex</button>
+    <button style="padding:4px 9px;border-radius:5px;color:#8E8B84">opencode</button>
+    <button style="padding:4px 9px;border-radius:5px;color:#8E8B84">Gateway</button>
+  </div>
+  <div style="padding:4px 6px 8px;display:flex;flex-direction:column;gap:1px">
+    <sc-for list="{{models}}" as="m" hint-placeholder-count="5">
+      <div style="display:flex;align-items:center;gap:10px;padding:8px;border-radius:7px;background:{{m.bg}}">
+        <span class="mono" style="width:22px;font-size:10px;color:#8E8B84;border:1px solid #2C2B28;border-radius:4px;padding:1px 0;text-align:center">{{m.h}}</span>
+        <span style="flex:1">{{m.name}}</span>
+        <span class="mono" style="font-size:11px;color:#8E8B84">{{m.ctx}}</span>
+        <span style="width:44px;text-align:right;font-size:11px;color:{{m.noteColor}}">{{m.note}}</span>
+      </div>
+    </sc-for>
+  </div>
+  <div style="border-top:1px solid #26251F;padding:8px 12px;font-size:11px;color:#6E6B65;display:flex;gap:14px"><span>↑↓ move</span><span>↵ select</span><span>⇥ effort</span></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E8A23A","options":["#E8A23A","#7FB8A4","#8DA4F0","#E9E7E2"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#E8A23A';
+    const r = { bg: 'transparent', note: '', noteColor: '#6E6B65' };
+    return {
+      accent,
+      models: [
+        { ...r, h: 'CC', name: 'Opus', ctx: '200k', bg: '#26251F', note: 'last', noteColor: accent },
+        { ...r, h: 'CC', name: 'Sonnet', ctx: '1M' },
+        { ...r, h: 'cx', name: 'gpt-5 codex', ctx: '400k' },
+        { ...r, h: 'oc', name: 'Sonnet via opencode', ctx: '1M' },
+        { ...r, h: 'gw', name: 'CLIProxyAPI · gemini', ctx: '1M', note: 'remote' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -79,7 +79,12 @@ impl Runtime {
         });
     }
 
-    pub(super) fn bring_cloud_home(&mut self, environment: &EnvironmentName, session: SessionId) {
+    pub(super) fn bring_cloud_home(
+        &mut self,
+        request: krad_protocol::RequestId,
+        environment: &EnvironmentName,
+        session: SessionId,
+    ) {
         let Some(work) = self.cloud_work(environment, session) else {
             return;
         };
@@ -105,6 +110,7 @@ impl Runtime {
         };
         self.cloud_news(CloudNews::Bringing);
         self.run_cloud_job(move || CloudDone::BroughtHome {
+            request,
             environment: work.env.clone(),
             repo_root: local.root.clone(),
             branch: work.placement.branch.clone(),
@@ -143,13 +149,14 @@ impl Runtime {
                 }
             },
             CloudDone::BroughtHome {
+                request,
                 environment,
                 repo_root,
                 branch,
                 brought,
             } => match brought {
                 Ok(worktree) => {
-                    self.open_worktree_group(&environment, repo_root, worktree);
+                    self.register_worktree(&environment, repo_root, worktree, Some(request));
                     CloudNews::BroughtHome { branch }
                 }
                 Err(error) => CloudNews::ResultFailed {
@@ -157,6 +164,7 @@ impl Runtime {
                 },
             },
             CloudDone::RemoteRead { .. }
+            | CloudDone::WorkerWorktree { .. }
             | CloudDone::Prepared { .. }
             | CloudDone::HandedOver { .. } => return,
         };

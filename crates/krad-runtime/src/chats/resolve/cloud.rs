@@ -7,6 +7,7 @@ use super::super::brief::{ChatBrief, ChatRole};
 use super::super::cloud::CloudChat;
 use super::{caller, problem, LaunchFacts, LiveParts, NO_PROGRAM_TEXT};
 use crate::hosts::remote_detached_caller_vars;
+use crate::launches::BusReach;
 
 const TOKEN_VAR: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 
@@ -58,7 +59,7 @@ impl LaunchFacts<'_> {
 
     pub(in crate::chats) fn cloud_prompt(
         &self,
-        chat: &AgentRef,
+        (chat, harness): (&AgentRef, AgentPreset),
         brief: &ChatBrief,
         cloud: &CloudChat,
     ) -> Option<String> {
@@ -71,7 +72,8 @@ impl LaunchFacts<'_> {
         match brief.role {
             ChatRole::Digest => None,
             ChatRole::Agent if on_bus => {
-                self.system_prompt(self.role(chat), false, memory.as_deref())
+                let reach = BusReach::of(harness, true);
+                self.system_prompt((self.role(chat), reach), false, memory.as_deref())
             }
             ChatRole::Agent => memory,
         }
@@ -90,6 +92,11 @@ impl LaunchFacts<'_> {
             ChatRole::Digest => Vec::new(),
             ChatRole::Agent => self.cloud_bus_vars(chat, harness, cloud),
         };
-        Ok((runner, cwd, self.cloud_prompt(chat, brief, cloud), vars))
+        Ok((
+            runner,
+            cwd,
+            self.cloud_prompt((chat, harness), brief, cloud),
+            vars,
+        ))
     }
 }

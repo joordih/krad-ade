@@ -8,7 +8,7 @@ mod typed;
 mod view;
 mod watch;
 
-pub use action::TerminalAction;
+pub use action::{TerminalAction, TerminalTail};
 pub use launch::{
     remote_terminal, remote_terminal_opener, HostShell, OutputTap, TerminalLaunch, TerminalPlace,
 };
@@ -208,6 +208,18 @@ impl Terminals {
 
     pub(crate) fn cwd(&self, terminal: &AgentRef) -> Option<PathBuf> {
         self.live.get(terminal).and_then(Terminal::cwd)
+    }
+
+    pub(crate) fn close_environment(&mut self, environment: &str) {
+        let closing: Vec<_> = self
+            .live
+            .keys()
+            .filter(|key| key.environment.as_str() == environment)
+            .cloned()
+            .collect();
+        for key in closing {
+            self.close(&key);
+        }
     }
 
     pub(crate) fn close(&mut self, terminal: &AgentRef) -> bool {

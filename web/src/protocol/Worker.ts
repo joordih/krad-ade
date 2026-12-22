@@ -4,4 +4,4 @@ import type { Spend } from "./Spend";
 import type { TerminalId } from "./TerminalId";
 import type { WorkerReopen } from "./WorkerReopen";
 
-export type Worker = { terminal: TerminalId, task: string, session?: SessionId | null, reopen?: WorkerReopen | null, spent?: Spend, };
+export type Worker = { terminal: TerminalId, task: string, session?: SessionId | null, reopen?: WorkerReopen | null, reports_to?: TerminalId | null, spent?: Spend, };

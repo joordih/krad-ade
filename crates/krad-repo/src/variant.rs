@@ -1,6 +1,8 @@
+mod recovery;
 pub use krad_domain::VariantRemoval;
 use krad_domain::{ChangedLines, DiffSummary, GitObjectId};
 use krad_host::HostLink;
+pub use recovery::VariantApplication;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -67,14 +69,22 @@ pub fn variant_changes(
     base_root: &Path,
     variant_root: &Path,
 ) -> Result<VariantChanges, RepoError> {
-    let base_head = object_id(&run_git(host, base_root, &HEAD_ARGS)?, HEAD_ARGS[0])?;
-    let base = base_head.to_string();
-    let fork = object_id(
-        &run_git(host, variant_root, &[MERGE_BASE, HEAD, base.as_str()])?,
-        MERGE_BASE,
-    )?;
+    let fork = variant_fork(host, base_root, variant_root)?;
     let tree = snapshot_tree(host, variant_root)?;
     Ok(VariantChanges { fork, tree })
+}
+
+pub(crate) fn variant_fork(
+    host: &HostLink,
+    base_root: &Path,
+    variant_root: &Path,
+) -> Result<GitObjectId, RepoError> {
+    let base_head = object_id(&run_git(host, base_root, &HEAD_ARGS)?, HEAD_ARGS[0])?;
+    let base = base_head.to_string();
+    object_id(
+        &run_git(host, variant_root, &[MERGE_BASE, HEAD, base.as_str()])?,
+        MERGE_BASE,
+    )
 }
 
 /// # Errors
@@ -143,13 +153,34 @@ pub fn apply_variant(
     }
     let changes = variant_changes(host, base_root, variant_root)?;
     let summary = summary_of(host, variant_root, &changes)?;
-    let (fork, tree) = (changes.fork.to_string(), changes.tree.to_string());
-    let mut args: Vec<&str> = PATCH_ARGS.to_vec();
-    args.extend([fork.as_str(), tree.as_str()]);
-    let patch = run_git(host, variant_root, &args)?;
-    if patch.is_empty() {
-        return Ok(summary);
+    let patch = patch_between(host, variant_root, &changes.fork, &changes.tree)?;
+    if !patch.is_empty() {
+        let ((), cleanup) = with_patch(host, base_root, &patch, |target| {
+            apply_patch(host, base_root, target)
+        })?;
+        cleanup?;
     }
+    Ok(summary)
+}
+
+fn patch_between(
+    host: &HostLink,
+    root: &Path,
+    from: &GitObjectId,
+    to: &GitObjectId,
+) -> Result<Vec<u8>, RepoError> {
+    let (from, to) = (from.to_string(), to.to_string());
+    let mut args = PATCH_ARGS.to_vec();
+    args.extend([from.as_str(), to.as_str()]);
+    run_git(host, root, &args)
+}
+
+fn with_patch<T>(
+    host: &HostLink,
+    base_root: &Path,
+    patch: &[u8],
+    operation: impl FnOnce(&OsStr) -> Result<T, RepoError>,
+) -> Result<(T, Result<(), RepoError>), RepoError> {
     let serial = PATCH_COUNTER.fetch_add(1, Ordering::Relaxed);
     let name = format!("{PATCH_FILE}.{}-{serial}", std::process::id());
     let printed = String::from_utf8_lossy(&run_git(
@@ -164,22 +195,21 @@ pub fn apply_variant(
     } else {
         PathBuf::from(&printed)
     };
-    host.write(&file, &patch)?;
+    host.write(&file, patch)?;
     let target = git_path(host, base_root, &file);
-    let applied = run_git(
+    let result = operation(&target);
+    let cleanup = host.remove_file(&file).map_err(RepoError::from);
+    Ok((result?, cleanup))
+}
+
+fn apply_patch(host: &HostLink, base_root: &Path, target: &OsStr) -> Result<(), RepoError> {
+    run_git(
         host,
         base_root,
-        &[
-            OsStr::new(APPLY),
-            OsStr::new(APPLY_CHECK),
-            target.as_os_str(),
-        ],
+        &[OsStr::new(APPLY), OsStr::new(APPLY_CHECK), target],
     )
-    .and_then(|_| run_git(host, base_root, &[OsStr::new(APPLY), target.as_os_str()]));
-    let removed = host.remove_file(&file).map_err(RepoError::from);
-    applied?;
-    removed?;
-    Ok(summary)
+    .and_then(|_| run_git(host, base_root, &[OsStr::new(APPLY), target]))
+    .map(drop)
 }
 
 /// # Errors

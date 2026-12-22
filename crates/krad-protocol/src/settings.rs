@@ -9,6 +9,9 @@ pub enum SettingsCommand {
     Save {
         settings: Box<Settings>,
     },
+    ToggleAppearance {
+        system_dark: bool,
+    },
     SetMcpProjectTrust {
         folder: PathBuf,
         trust: McpProjectTrust,
@@ -26,6 +29,18 @@ mod tests {
     use super::*;
     use crate::{Command, Event, EventKind, Seq};
     use krad_domain::AppearanceMode;
+
+    #[test]
+    fn appearance_toggle_carries_only_the_system_preference() -> serde_json::Result<()> {
+        let command = Command::Settings(SettingsCommand::ToggleAppearance { system_dark: true });
+        let json = serde_json::to_string(&command)?;
+        assert_eq!(
+            json,
+            r#"{"area":"settings","verb":"toggle_appearance","system_dark":true}"#
+        );
+        assert_eq!(serde_json::from_str::<Command>(&json)?, command);
+        Ok(())
+    }
 
     #[test]
     fn saving_settings_and_hearing_them_have_a_stable_wire_shape() -> serde_json::Result<()> {

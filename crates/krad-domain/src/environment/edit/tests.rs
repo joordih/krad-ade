@@ -235,3 +235,57 @@ fn edits_have_a_stable_wire_shape_and_newer_verbs_read_as_unknown() -> serde_jso
     assert_eq!(newer, NodeEdit::Unknown);
     Ok(())
 }
+
+#[test]
+fn archived_shells_reopen_once_and_replicate_their_directory() -> Result<(), &'static str> {
+    let Bench {
+        mut data,
+        group,
+        chat,
+        shell,
+    } = bench();
+    let session = data.active_session.ok_or("session")?;
+    let archived = data.archive_session(session, now()).ok_or("archive")?;
+    data.drop_terminal(chat);
+    data.drop_terminal(shell);
+    data.close_session(session);
+    let mut mirror = data.clone();
+    let reopen = |closed| {
+        SessionEdit::ReopenWithIdleShells {
+            archived,
+            group,
+            closed,
+        }
+        .into()
+    };
+    assert_eq!(
+        data.edit(&reopen(now() + std::time::Duration::from_secs(1))),
+        Edited::Ignored
+    );
+    assert_eq!(data.archive, mirror.archive);
+    assert_eq!(data.nodes, mirror.nodes);
+    let edit = reopen(now());
+    let (Edited::Reopened(opened), changes) = data.edit_with_changes(&edit) else {
+        return Err("reopen");
+    };
+    assert_eq!(opened.shells, Vec::new());
+    for change in changes {
+        mirror.apply(change);
+    }
+    assert_eq!(mirror.meta, data.meta);
+    assert_eq!(mirror.nodes, data.nodes);
+    assert_eq!(mirror.sessions, data.sessions);
+    let node = data
+        .nodes
+        .iter()
+        .find(|node| node.kind == NodeKind::Terminal)
+        .ok_or("terminal")?;
+    assert_ne!(node.id, shell);
+    assert_eq!(data.session_of(node.id), Some(opened.session));
+    assert!(node.harness.is_none() && node.resume.is_none());
+    let meta = data.meta.get(&node.id).ok_or("directory")?;
+    assert_eq!(meta.cwd, "/work/api");
+    assert_eq!(meta.scrollback, Vec::<String>::new());
+    assert_eq!(data.edit(&edit), Edited::Ignored);
+    Ok(())
+}

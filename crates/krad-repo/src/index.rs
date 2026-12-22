@@ -96,24 +96,47 @@ impl FileIndex {
 /// Returns [`RepoError`] when git fails or the folder cannot be read.
 pub fn index_files(host: &HostLink, root: &Path) -> Result<FileIndex, RepoError> {
     if repo_root(host, root)?.is_none() {
-        if !host.is_local() {
-            return Ok(FileIndex::new(on_host::list_files(
-                host,
-                root,
-                MAX_WALKED_FILES,
-            )?));
-        }
-        let mut files = Vec::new();
-        walk(host, root, Path::new(""), &mut files)?;
-        return Ok(FileIndex::new(files));
+        return Ok(FileIndex::new(plain_files(host, root)?));
     }
     let output = run_git(host, root, &LS_FILES_ARGS)?;
-    Ok(FileIndex::new(
-        output
-            .split(|&byte| byte == RECORD_SEPARATOR)
-            .filter(|record| !record.is_empty())
-            .map(|record| PathBuf::from(String::from_utf8_lossy(record).into_owned())),
-    ))
+    Ok(FileIndex::new(git_paths(&output)))
+}
+
+fn git_paths(output: &[u8]) -> impl Iterator<Item = PathBuf> + '_ {
+    output
+        .split(|&byte| byte == RECORD_SEPARATOR)
+        .filter(|record| !record.is_empty())
+        .map(|record| PathBuf::from(String::from_utf8_lossy(record).into_owned()))
+}
+
+fn plain_files(host: &HostLink, root: &Path) -> Result<Vec<PathBuf>, RepoError> {
+    if !host.is_local() {
+        return on_host::list_files(host, root, MAX_WALKED_FILES);
+    }
+    let mut files = Vec::new();
+    walk(host, root, Path::new(""), &mut files)?;
+    Ok(files)
+}
+
+/// # Errors
+///
+/// Returns [`RepoError`] when Git fails or the folder cannot be read.
+pub fn visit_project_files(
+    host: &HostLink,
+    root: &Path,
+    mut visit: impl FnMut(PathBuf) -> std::ops::ControlFlow<()>,
+) -> Result<(), RepoError> {
+    if repo_root(host, root)?.is_some() {
+        let output = run_git(host, root, &LS_FILES_ARGS)?;
+        let _ = git_paths(&output).try_for_each(visit);
+    } else {
+        for path in plain_files(host, root)? {
+            if visit(path).is_break() {
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn walk(

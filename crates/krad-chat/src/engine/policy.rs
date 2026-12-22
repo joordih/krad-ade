@@ -1,6 +1,6 @@
 mod commands;
 
-use krad_domain::PermissionMode;
+use krad_domain::{AgentTool, PermissionMode};
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -142,6 +142,9 @@ fn fetch_verdict(url: &WebUrl, mode: PermissionMode, allowed: &Allowed) -> Verdi
 }
 
 fn mcp_verdict(name: &str, mode: PermissionMode, allowed: &Allowed) -> Verdict {
+    if AgentTool::called(name).is_some() {
+        return Verdict::Allow;
+    }
     match mode {
         PermissionMode::Auto | PermissionMode::BypassPermissions => Verdict::Allow,
         PermissionMode::Manual | PermissionMode::AcceptEdits

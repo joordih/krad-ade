@@ -1,9 +1,13 @@
 use krad_domain::review::MergeRequest;
-use krad_domain::{CloudRunnerId, EnvironmentName, GroupId, HostedOrigin, SessionId};
-use krad_protocol::{CloudChatStart, CloudDraftId, CloudReach};
+use krad_domain::{
+    CloudPlacement, CloudRunnerId, EnvironmentName, GroupId, HostedOrigin, SessionId,
+};
+use krad_protocol::{CloudChatStart, CloudDraftId, CloudReach, PatchAnswer};
 use krad_repo::{RepoError, Worktree};
 use std::collections::HashMap;
 use std::path::PathBuf;
+
+use crate::workers::PendingWorker;
 
 mod carry;
 mod hand_over;
@@ -25,11 +29,13 @@ pub(crate) use results::{
     bring_home, open_request, push_branch, CloudWork, LocalRepo, ResultError,
 };
 pub(crate) use workspace::{
-    placement_on, prepare_workspace, PreparedWorkspace, WorkspaceError, WorkspaceRequest,
+    placement_on, prepare_worker_worktree, prepare_workspace, Commits, PreparedWorkspace,
+    WorkspaceError, WorkspaceRequest,
 };
 
 #[derive(Clone, Debug)]
 pub(crate) struct CloudDraft {
+    pub(crate) client: Option<krad_protocol::RequestId>,
     pub(crate) environment: EnvironmentName,
     pub(crate) group: GroupId,
     pub(crate) name: String,
@@ -43,6 +49,7 @@ pub(crate) struct CloudDraft {
 
 #[derive(Debug)]
 pub(crate) struct DraftFacts {
+    pub(crate) client: Option<krad_protocol::RequestId>,
     pub(crate) environment: EnvironmentName,
     pub(crate) group: GroupId,
     pub(crate) runner: CloudRunnerId,
@@ -53,6 +60,7 @@ pub(crate) struct DraftFacts {
     pub(crate) starts: Vec<CloudChatStart>,
     pub(crate) reach: CloudReach,
     pub(crate) moving: Option<SessionId>,
+    pub(crate) patch: Option<PatchAnswer>,
 }
 
 #[derive(Debug)]
@@ -61,6 +69,7 @@ pub(crate) enum CloudDone {
         facts: Box<DraftFacts>,
         url: Result<Option<String>, RepoError>,
         diff: String,
+        commits: Result<Option<Vec<u8>>, RepoError>,
     },
     Prepared {
         draft: Box<CloudDraft>,
@@ -76,10 +85,17 @@ pub(crate) enum CloudDone {
         opened: Result<Box<MergeRequest>, ResultError>,
     },
     BroughtHome {
+        request: krad_protocol::RequestId,
         environment: EnvironmentName,
         repo_root: PathBuf,
         branch: String,
         brought: Result<Worktree, ResultError>,
+    },
+    WorkerWorktree {
+        environment: EnvironmentName,
+        group: GroupId,
+        pending: Box<PendingWorker>,
+        made: Result<CloudPlacement, WorkspaceError>,
     },
     HandedOver {
         runner: CloudRunnerId,
@@ -126,6 +142,7 @@ mod tests {
 
     fn draft(runner: u64) -> CloudDraft {
         CloudDraft {
+            client: None,
             environment: EnvironmentName::new("api".to_owned()),
             group: GroupId(1),
             name: "Cloud · api".to_owned(),
@@ -135,6 +152,7 @@ mod tests {
                 upstream_branch: None,
                 session_slug: "api-1".to_owned(),
                 patch: None,
+                commits: None,
             },
             carried: Vec::new(),
             starts: Vec::new(),

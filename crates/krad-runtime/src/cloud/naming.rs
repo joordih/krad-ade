@@ -87,6 +87,14 @@ pub(crate) fn placement_for(
     }
 }
 
+pub(crate) fn worker_placement(lead: &CloudPlacement, name: &str) -> CloudPlacement {
+    CloudPlacement {
+        worktree: lead.worktree.with_file_name(name),
+        branch: name.to_owned(),
+        ..lead.clone()
+    }
+}
+
 #[must_use]
 pub fn node_process_id(
     placement: &CloudPlacement,

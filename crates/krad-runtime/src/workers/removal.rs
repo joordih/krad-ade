@@ -7,9 +7,16 @@ use std::path::PathBuf;
 
 pub(crate) const WORKTREE_IN_USE: &str = "Other sessions still use that worktree, so it was kept";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RemovalPlace {
+    Group(GroupId),
+    Runner,
+}
+
 #[derive(Debug)]
 pub(crate) struct Removal {
-    pub(crate) group: GroupId,
+    pub(crate) place: RemovalPlace,
+    pub(crate) link: HostLink,
     pub(crate) repo_root: PathBuf,
     pub(crate) path: PathBuf,
 }
@@ -37,14 +44,11 @@ pub fn removal_outcome(removed: Result<(), RepoError>) -> WorktreeOutcome {
 }
 
 #[tracing::instrument(skip_all, fields(removals = removals.len()))]
-pub(crate) fn remove_settled(
-    link: &HostLink,
-    removals: Vec<Removal>,
-) -> Vec<(Removal, Result<(), RepoError>)> {
+pub(crate) fn remove_settled(removals: Vec<Removal>) -> Vec<(Removal, Result<(), RepoError>)> {
     removals
         .into_iter()
         .map(|removal| {
-            let removed = remove_settled_worktree(link, &removal.repo_root, &removal.path);
+            let removed = remove_settled_worktree(&removal.link, &removal.repo_root, &removal.path);
             (removal, removed)
         })
         .collect()

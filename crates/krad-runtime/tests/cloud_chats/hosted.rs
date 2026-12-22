@@ -108,7 +108,7 @@ pub fn a_cloud_session_handed_to_the_runner_s_runtime_chats_there_and_survives_i
     let local = cloned_with_remote(&origin, "hl")?;
     install_host_cli(&runner_home.0)?;
     let mut daemon = start_daemon(&runner_home.0)?;
-    let started = start(&local.0.join("work"), install_id()?)?;
+    let started = start(&local.0.join("work"), install_id()?, None)?;
 
     let create = CloudCommand::Create {
         environment: environment(),

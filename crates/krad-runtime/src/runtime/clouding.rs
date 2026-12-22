@@ -4,7 +4,9 @@ use krad_protocol::{
     CloudCommand, CloudDraftId, CloudNews, CloudOpened, CloudReach, ErrorCode, EventKind,
     FirstChat, PatchAnswer, Reply, SentPrompt,
 };
-use krad_repo::{resolved_remote_url, working_patch_with_untracked, ORIGIN_REMOTE};
+use krad_repo::{
+    resolved_remote_url, unpushed_commits, working_patch_with_untracked, ORIGIN_REMOTE,
+};
 
 use super::working::agent;
 use super::{refused, Runtime, UNSUPPORTED_COMMAND};
@@ -12,7 +14,8 @@ use crate::cloud::{
     carried_chats, carry_chats, cloud_chat_harness, cloud_session_name, draft_nonce, first_start,
     fresh_start, holds_cloud_work, offered_patch, prepare_workspace, reached_limit, session_slug,
     upstream_branch, upstream_remote, with_sent_prompt, CarriedChat, CarrySource, CloudDone,
-    CloudDraft, DraftFacts, MovedChat, PreparedWorkspace, WorkspaceError, WorkspaceRequest,
+    CloudDraft, Commits, DraftFacts, MovedChat, PreparedWorkspace, WorkspaceError,
+    WorkspaceRequest,
 };
 use crate::jobs::JobDone;
 use krad_protocol::CloudChatStart;
@@ -26,7 +29,11 @@ impl From<CloudDone> for JobDone {
 }
 
 impl Runtime {
-    pub(super) fn execute_cloud(&mut self, command: CloudCommand) -> Reply {
+    pub(super) fn execute_cloud(
+        &mut self,
+        request: krad_protocol::RequestId,
+        command: CloudCommand,
+    ) -> Reply {
         match command {
             CloudCommand::Create {
                 environment,
@@ -34,13 +41,13 @@ impl Runtime {
                 runner,
                 reach,
                 first,
-            } => self.new_cloud_session((environment, group, runner), reach, first),
+            } => self.new_cloud_session(request, (environment, group, runner), reach, first),
             CloudCommand::Send {
                 environment,
                 session,
                 runner,
                 prompt,
-            } => self.send_to_cloud(environment, session, runner, prompt),
+            } => self.send_to_cloud(Some(request), (environment, session), runner, prompt, None),
             CloudCommand::Host { session } => return self.host_cloud_session(*session),
             CloudCommand::AnswerPatch { draft, answer } => self.answer_patch(draft, answer),
             CloudCommand::Push {
@@ -54,13 +61,14 @@ impl Runtime {
             CloudCommand::BringHome {
                 environment,
                 session,
-            } => self.bring_cloud_home(&environment, session),
+            } => self.bring_cloud_home(request, &environment, session),
             CloudCommand::Unknown => return refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND),
         }
         Reply::Accepted
     }
 
     pub(super) fn cloud_news(&mut self, news: CloudNews) {
+        self.tell_failed_move(&news);
         self.outbox.push(EventKind::CloudNews(news));
     }
 
@@ -85,6 +93,7 @@ impl Runtime {
 
     fn new_cloud_session(
         &mut self,
+        client: krad_protocol::RequestId,
         place: (EnvironmentName, GroupId, CloudRunnerId),
         reach: CloudReach,
         first: Option<FirstChat>,
@@ -94,15 +103,16 @@ impl Runtime {
             .map(|first| first_start(first, &candidates))
             .into_iter()
             .collect();
-        self.create_cloud_session(place, reach, None, (Vec::new(), starts));
+        self.create_cloud_session(Some(client), place, reach, None, (Vec::new(), starts));
     }
 
-    fn send_to_cloud(
+    pub(super) fn send_to_cloud(
         &mut self,
-        environment: EnvironmentName,
-        session: SessionId,
+        client: Option<krad_protocol::RequestId>,
+        (environment, session): (EnvironmentName, SessionId),
         runner: CloudRunnerId,
         prompt: Option<SentPrompt>,
+        patch: Option<PatchAnswer>,
     ) {
         let Some(data) = self.environments.data(&environment) else {
             return self.cloud_news(CloudNews::NoSession);
@@ -131,15 +141,22 @@ impl Runtime {
         tracing::info!(%runner, chats = carried.len(), "moving a session to the cloud");
         let reach = CloudReach::ProcessWire;
         let chats = (carried, Vec::new());
-        self.create_cloud_session((environment, group, runner), reach, Some(session), chats);
+        self.create_cloud_session(
+            client,
+            (environment, group, runner),
+            reach,
+            Some((session, patch)),
+            chats,
+        );
     }
 
     #[tracing::instrument(skip_all, fields(%runner))]
     fn create_cloud_session(
         &mut self,
+        client: Option<krad_protocol::RequestId>,
         (environment, group, runner): (EnvironmentName, GroupId, CloudRunnerId),
         reach: CloudReach,
-        moving: Option<SessionId>,
+        moving: Option<(SessionId, Option<PatchAnswer>)>,
         (carried, starts): (Vec<CarriedChat>, Vec<CloudChatStart>),
     ) {
         let max = self.settings.current.cloud.max_sessions;
@@ -162,9 +179,10 @@ impl Runtime {
             .to_owned();
         let root = found.root.clone();
         let name = moving
-            .and_then(|session| data.session(session))
+            .and_then(|(session, _)| data.session(session))
             .map(|session| session.name.clone());
         let facts = Box::new(DraftFacts {
+            client,
             environment,
             group,
             runner,
@@ -174,7 +192,8 @@ impl Runtime {
             carried,
             starts,
             reach,
-            moving,
+            moving: moving.map(|(session, _)| session),
+            patch: moving.and_then(|(_, patch)| patch),
         });
         self.run_cloud_job(move || {
             let home = std::env::home_dir();
@@ -183,14 +202,31 @@ impl Runtime {
                 tracing::debug!(%error, "no uncommitted changes to offer");
                 String::new()
             });
-            CloudDone::RemoteRead { facts, url, diff }
+            let commits = unpushed_commits(&link, &root, &remote);
+            CloudDone::RemoteRead {
+                facts,
+                url,
+                diff,
+                commits,
+            }
         });
     }
 
     pub(super) fn cloud_done(&mut self, done: CloudDone) {
         match done {
-            CloudDone::RemoteRead { facts, url, diff } => self.remote_read(*facts, url, diff),
+            CloudDone::RemoteRead {
+                facts,
+                url,
+                diff,
+                commits,
+            } => self.remote_read(*facts, url, diff, commits),
             CloudDone::Prepared { draft, prepared } => self.cloud_prepared(*draft, prepared),
+            CloudDone::WorkerWorktree {
+                environment,
+                group,
+                pending,
+                made,
+            } => self.cloud_worktree_made(&environment, group, *pending, made),
             CloudDone::HandedOver {
                 runner,
                 slug,
@@ -205,6 +241,7 @@ impl Runtime {
         facts: DraftFacts,
         url: Result<Option<String>, krad_repo::RepoError>,
         diff: String,
+        commits: Result<Option<Vec<u8>>, krad_repo::RepoError>,
     ) {
         let remote_url = match url {
             Ok(Some(url)) => url,
@@ -212,6 +249,13 @@ impl Runtime {
             Err(error) => {
                 let error = error.to_string();
                 return self.cloud_news(CloudNews::RemoteUnread { error });
+            }
+        };
+        let commits = match commits {
+            Ok(commits) => commits.map(Commits),
+            Err(error) => {
+                let error = error.to_string();
+                return self.cloud_news(CloudNews::NotPrepared { error });
             }
         };
         let ordinal = self
@@ -223,7 +267,8 @@ impl Runtime {
                     .count()
             })
             + 1;
-        let draft = CloudDraft {
+        let mut draft = CloudDraft {
+            client: facts.client,
             name: facts
                 .name
                 .unwrap_or_else(|| cloud_session_name(&facts.group_name, ordinal)),
@@ -233,6 +278,7 @@ impl Runtime {
                 upstream_branch: upstream_branch(facts.upstream.as_deref()).map(str::to_owned),
                 session_slug: session_slug(&facts.group_name, &draft_nonce()),
                 patch: None,
+                commits,
             },
             environment: facts.environment,
             group: facts.group,
@@ -242,12 +288,16 @@ impl Runtime {
             origin: None,
             moving: facts.moving,
         };
-        match offered_patch(diff) {
-            Some(patch) => {
+        match (offered_patch(diff), facts.patch) {
+            (Some(patch), Some(PatchAnswer::Bring)) => {
+                draft.request.patch = Some(patch);
+                self.queue_cloud_session(draft);
+            }
+            (Some(patch), None) => {
                 let draft = self.cloud.ask(draft, patch);
                 self.outbox.push(EventKind::CloudPatchOffered { draft });
             }
-            None => self.queue_cloud_session(draft),
+            _ => self.queue_cloud_session(draft),
         }
     }
 
@@ -333,9 +383,15 @@ impl Runtime {
         }
         if let Some(session) = draft.moving {
             let environment = draft.environment;
-            return self.cloud_moved((environment, session), prepared.placement, moved);
+            return self.cloud_moved(
+                draft.client,
+                (environment, session),
+                prepared.placement,
+                moved,
+            );
         }
         let CloudDraft {
+            client,
             environment,
             group,
             name,
@@ -363,8 +419,13 @@ impl Runtime {
             },
             SessionEdit::SetCloud { session, cloud },
         ] {
+            let answer = if matches!(edit, SessionEdit::SetCloud { .. }) {
+                client
+            } else {
+                None
+            };
             self.environments
-                .edit(environment.clone(), &edit.into(), None, &mut self.outbox);
+                .edit(environment.clone(), &edit.into(), answer, &mut self.outbox);
         }
         tracing::info!(%runner, session = session.as_u64(), "cloud session opened");
         let starts = if starts.is_empty() {

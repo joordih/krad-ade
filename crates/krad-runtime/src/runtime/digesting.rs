@@ -109,7 +109,11 @@ impl Runtime {
     }
 
     pub(super) fn digest_ended_chats(&mut self) {
-        for source in self.chats.take_ended() {
+        let ended = self.chats.take_ended();
+        if self.kraddies.manual_only {
+            return;
+        }
+        for source in ended {
             self.kraddies.digests.quiet.remove(&source.chat);
             self.consider_digest(source, ChatPhase::Ended, self.clock.instant());
         }

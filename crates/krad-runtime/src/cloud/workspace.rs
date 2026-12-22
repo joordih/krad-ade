@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::Duration;
 
-use super::naming::{placement_for, repo_slug};
+use super::naming::{placement_for, repo_slug, worker_placement};
 
 const GIT_PROGRAM: &str = "git";
 const DIR_FLAG: &str = "-C";
@@ -14,6 +14,10 @@ const PROMPT_VAR: &str = "GIT_TERMINAL_PROMPT";
 const PROMPT_DISABLED: &str = "0";
 const CLONE_WAIT: Duration = Duration::from_secs(600);
 const GIT_WAIT: Duration = Duration::from_secs(120);
+const BUNDLE_SUFFIX: &str = ".bundle";
+const CARRIED_REFS: &str = "refs/krad/";
+const COMMITS_FAILED: &str = "Your unpushed commits could not be carried to the runner";
+const HEAD: &str = "HEAD";
 const GIT_MARKER: &str = ".git";
 const ORIGIN: &str = "origin";
 const DEFAULT_BASE: &str = "origin/HEAD";
@@ -33,6 +37,16 @@ pub(crate) struct WorkspaceRequest {
     pub(crate) upstream_branch: Option<String>,
     pub(crate) session_slug: String,
     pub(crate) patch: Option<String>,
+    pub(crate) commits: Option<Commits>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Commits(pub(crate) Vec<u8>);
+
+impl fmt::Debug for Commits {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Commits({} bytes)", self.0.len())
+    }
 }
 
 #[derive(Debug)]
@@ -47,6 +61,7 @@ pub(crate) enum WorkspaceError {
     Clone(String),
     Fetch(String),
     Worktree(String),
+    Commits(String),
     Host(HostError),
 }
 
@@ -57,6 +72,7 @@ impl fmt::Display for WorkspaceError {
             Self::Clone(stderr) => write!(formatter, "{CLONE_FAILED}: {stderr}"),
             Self::Fetch(stderr) => write!(formatter, "{FETCH_FAILED}: {stderr}"),
             Self::Worktree(stderr) => write!(formatter, "{WORKTREE_FAILED}: {stderr}"),
+            Self::Commits(stderr) => write!(formatter, "{COMMITS_FAILED}: {stderr}"),
             Self::Host(error) => write!(formatter, "{HOST_FAILED}: {error}"),
         }
     }
@@ -134,6 +150,51 @@ fn base_of(link: &HostLink, repo: &Path, upstream: Option<&str>) -> Result<Strin
     })
 }
 
+fn beside(worktree: &Path, suffix: &str) -> PathBuf {
+    let mut file = worktree.as_os_str().to_owned();
+    file.push(suffix);
+    PathBuf::from(file)
+}
+
+pub(crate) fn upload_commits(
+    link: &HostLink,
+    placement: &CloudPlacement,
+    commits: &Commits,
+) -> Result<(), WorkspaceError> {
+    if let Some(parent) = placement.worktree.parent() {
+        link.create_dir_all(parent)?;
+    }
+    link.write(&beside(&placement.worktree, BUNDLE_SUFFIX), &commits.0)?;
+    Ok(())
+}
+
+fn carried_head(
+    link: &HostLink,
+    placement: &CloudPlacement,
+) -> Result<Option<String>, WorkspaceError> {
+    let bundle = beside(&placement.worktree, BUNDLE_SUFFIX);
+    if !link.exists(&bundle) {
+        return Ok(None);
+    }
+    let kept = format!("{CARRIED_REFS}{}", placement.branch);
+    let mut fetch = git(Some(&placement.repo_dir));
+    fetch.args([
+        "fetch",
+        "--quiet",
+        &remote_path(&bundle),
+        &format!("+{HEAD}:{kept}"),
+    ]);
+    let output = run(link, &fetch, GIT_WAIT)?;
+    if let Err(error) = link.remove_file(&bundle) {
+        tracing::debug!(%error, "the uploaded commits stayed on the runner");
+    }
+    if output.status.success() {
+        Ok(Some(kept))
+    } else {
+        Err(WorkspaceError::Commits(stderr_of(&output)))
+    }
+}
+
 fn add_worktree(
     link: &HostLink,
     placement: &CloudPlacement,
@@ -160,10 +221,30 @@ fn add_worktree(
     }
 }
 
+fn head_of(link: &HostLink, worktree: &Path) -> Result<String, WorkspaceError> {
+    let mut read = git(Some(worktree));
+    read.args(["rev-parse", "--verify", HEAD]);
+    let output = run(link, &read, GIT_WAIT)?;
+    if !output.status.success() {
+        return Err(WorkspaceError::Worktree(stderr_of(&output)));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+#[tracing::instrument(skip_all, fields(runner = %lead.runner))]
+pub(crate) fn prepare_worker_worktree(
+    link: &HostLink,
+    lead: &CloudPlacement,
+    name: &str,
+) -> Result<CloudPlacement, WorkspaceError> {
+    let placement = worker_placement(lead, name);
+    let base = head_of(link, &lead.worktree)?;
+    add_worktree(link, &placement, &base)?;
+    Ok(placement)
+}
+
 fn apply_patch(link: &HostLink, worktree: &Path, patch: &str) -> Option<String> {
-    let mut file = worktree.as_os_str().to_owned();
-    file.push(PATCH_SUFFIX);
-    let file = PathBuf::from(file);
+    let file = beside(worktree, PATCH_SUFFIX);
     if let Err(error) = link.write(&file, patch.as_bytes()) {
         return Some(format!("{APPLY_FAILED}: {error}"));
     }
@@ -209,11 +290,17 @@ pub(crate) fn prepare_workspace(
 ) -> Result<PreparedWorkspace, WorkspaceError> {
     let placement = placement_on(link, request)?;
     ensure_clone(link, request, &placement.repo_dir)?;
-    let base = base_of(
-        link,
-        &placement.repo_dir,
-        request.upstream_branch.as_deref(),
-    )?;
+    if let Some(commits) = &request.commits {
+        upload_commits(link, &placement, commits)?;
+    }
+    let base = match carried_head(link, &placement)? {
+        Some(head) => head,
+        None => base_of(
+            link,
+            &placement.repo_dir,
+            request.upstream_branch.as_deref(),
+        )?,
+    };
     add_worktree(link, &placement, &base)?;
     let patch_problem = request
         .patch

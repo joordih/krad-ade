@@ -80,6 +80,8 @@ pub(crate) fn start_desktop_runtime(clock: Clock) -> io::Result<Started> {
         own_runner: None,
         startup_problems,
         clock: RuntimeClock::default(),
+        terminals_on_demand: false,
+        save_after_client_edits: false,
     })?;
     Ok(Started {
         layout,

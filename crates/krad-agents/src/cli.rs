@@ -14,7 +14,8 @@ mod verb;
 mod watch;
 
 pub(crate) use exit::exit_codes_help;
-pub(crate) use request::DEFAULT_READ_LINES;
+pub(crate) use render::MOVE_PROPOSED;
+pub(crate) use request::{elsewhere, DEFAULT_READ_LINES};
 
 use crate::client::call;
 use crate::discovery::ApiFile;
@@ -316,6 +317,14 @@ fn emit(output: Output) {
         Output::Stdout(text) => println!("{text}"),
         Output::Stderr(text) => eprintln!("{text}"),
     }
+}
+
+pub(crate) fn named_agent(name: Option<&str>) -> Result<AgentPreset, String> {
+    request::spawned_agent(name).map_err(|error| error.to_string())
+}
+
+pub(crate) fn render_answer(request: &Request, response: &Response) -> String {
+    render(Verb::List, request, response)
 }
 
 #[cfg(test)]

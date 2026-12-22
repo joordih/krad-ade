@@ -186,13 +186,16 @@ Commands:
   {cli} read <id> [--lines N]
       Show the last lines of terminal <id>'s screen.
       Example: {cli} read 4 --lines {DEFAULT_READ_LINES}
-  {cli} spawn --agent <{agents}> [--worktree <name>] [--model <model>] \"<task>\"
+  {cli} spawn --agent <{agents}> [--worktree <name>] [--model <model>] [--title \"<short name>\"] \"<task>\"
       Start a worker agent in a session of its own in your group (or a new
       git worktree of it). Follow it with {cli} wait <id> --timeout {report_wait}
       and {cli} read <id>. --model picks its model by the name its harness
       takes; without it the worker starts on the harness's default model.
       An ACP agent starts by the id Settings shows for it; write acp:<id>
       when the id is also a harness program, as in acp:opencode.
+      --environment <name> starts it in the same project of another
+      environment of the app, such as an SSH server. Give the same name to
+      list, wait, read, send and close to follow it there.
   {cli} status
       The agents grouped by state: working, waiting-for-input, done, idle
       and exited.
@@ -275,13 +278,15 @@ Commands:
   {cli} list [--all]
       The agents of the environment: id, title, state and group. With --all,
       also the workers that were closed, as closed.
-  {cli} spawn --agent <{agents}> [--worktree <name>] [--model <model>] \"<task>\"
+  {cli} spawn --agent <{agents}> [--worktree <name>] [--model <model>] [--title \"<short name>\"] \"<task>\"
       Start a worker in a session of its own in the group, as a chat, and
       print its id once it has started; if it cannot start, the error says
       why. Use --worktree for workers that edit the same repository in
       parallel. Use --model when the user asks for a model, by the name the
       worker's harness takes (as in opus or sonnet for claude);
       without it the worker starts on its harness's default model.
+      Add --environment <name> to start it in the same project of another
+      environment, such as an SSH server, and to every later command about it.
   {cli} send <id> \"<instruction>\"
       Send worker <id> an instruction as its next message, as the user would.
       A closed worker reopens with its conversation to take it.
@@ -388,6 +393,7 @@ mod tests {
         for line in [
             "krad-ade-agents spawn --agent <claude|codex|opencode|agy|commandcode|acp-agent-id> [--worktree <name>] [--model <model>]",
             "will be removed in the next agents API version (v2).",
+            "--environment <name> starts it in the same project of another",
             "Example: krad-ade-agents read 4 --lines 40",
             "Follow it with krad-ade-agents wait <id> --timeout 900",
             "krad-ade-agents session create [NAME] [--group GROUP]",
@@ -404,6 +410,7 @@ mod tests {
         for line in [
             "krad-ade-agents spawn --agent <claude|codex|opencode|agy|commandcode|acp-agent-id> [--worktree <name>] [--model <model>]",
             "krad-ade-agents wait <id> --timeout 1500",
+            "Add --environment <name> to start it in the same project of another",
             "krad-ade-agents read <id> --lines 80",
             "krad-ade-agents list [--all]",
             "krad-ade-agents close <id> [--force] [--remove-worktree]",

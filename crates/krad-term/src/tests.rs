@@ -179,6 +179,19 @@ fn recent_lines_span_history_and_screen_without_trailing_blanks() {
 }
 
 #[test]
+fn live_lines_preserve_the_cursor_on_a_blank_row_and_follow_ansi_moves() {
+    let mut vt = engine(COLS, 4);
+    vt.push(b"1\r\n2\r\n3\r\n4\r\n5\r\n");
+    let (lines, cursor) = vt.live_lines(3);
+    assert_eq!(lines, ["4", "5", ""]);
+    assert_eq!(cursor, Some(CellPoint { row: 2, col: 0 }));
+    vt.push(b"hello\x1b[2D");
+    assert_eq!(vt.live_lines(3).1, Some(CellPoint { row: 2, col: 3 }));
+    vt.push(b"\x1b[?25l");
+    assert_eq!(vt.live_lines(3).1, None);
+}
+
+#[test]
 fn search_selects_the_next_older_match() {
     let mut engine = engine(COLS, 4);
     for index in 0..10 {

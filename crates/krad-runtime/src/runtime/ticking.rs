@@ -20,6 +20,7 @@ impl Runtime {
         self.tick_code_hosts();
         self.uploads.tick(&mut self.outbox);
         self.prompted.tick(self.clock.instant(), &mut self.outbox);
+        self.tick_moves();
         self.performing.tick(self.clock.instant());
         self.tick_folders();
         self.tick_archive_sweep(self.clock.instant());

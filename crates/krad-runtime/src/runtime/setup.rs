@@ -23,6 +23,8 @@ pub struct RuntimeSetup {
     pub own_runner: Option<OwnRunner>,
     pub startup_problems: Vec<Problem>,
     pub clock: RuntimeClock,
+    pub terminals_on_demand: bool,
+    pub save_after_client_edits: bool,
 }
 
 impl Default for RuntimeSetup {
@@ -39,6 +41,8 @@ impl Default for RuntimeSetup {
             own_runner: None,
             startup_problems: Vec::new(),
             clock: RuntimeClock::default(),
+            terminals_on_demand: false,
+            save_after_client_edits: false,
         }
     }
 }

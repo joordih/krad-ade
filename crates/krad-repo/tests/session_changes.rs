@@ -205,3 +205,32 @@ fn a_file_or_hunk_edited_after_its_diff_was_read_is_left_alone() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn visiting_project_files_includes_untracked_paths_and_stops_on_demand() -> TestResult {
+    use std::ops::ControlFlow;
+    with_repo("visit", |repo| {
+        fs::write(repo.join("new file.txt"), "untracked")?;
+        fs::write(repo.join(".gitignore"), "ignored.txt\n")?;
+        fs::write(repo.join("ignored.txt"), "ignored")?;
+        let mut files = Vec::new();
+        krad_repo::visit_project_files(&HOST, repo, |file| {
+            files.push(file);
+            ControlFlow::Continue(())
+        })?;
+        files.sort();
+        assert_eq!(
+            files,
+            [".gitignore", "new file.txt", "other.txt", "story.txt"].map(PathBuf::from)
+        );
+        let index = krad_repo::index_files(&HOST, repo)?;
+        assert!(index.files().eq(files.iter().map(PathBuf::as_path)));
+        let mut count = 0;
+        krad_repo::visit_project_files(&HOST, repo, |_| {
+            count += 1;
+            ControlFlow::Break(())
+        })?;
+        assert_eq!(count, 1);
+        Ok(())
+    })
+}

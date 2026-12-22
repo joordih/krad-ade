@@ -37,8 +37,9 @@ fn spawn_needs_an_agent_and_a_task() -> Result<(), CliError> {
     assert_eq!(
         request_of("spawn", &["--agent", "claude", "fix", "it"])?,
         Some(Request::Spawn {
-            agent: AgentPreset::ClaudeCode,
+            agent: Some(AgentPreset::ClaudeCode),
             worktree: None,
+            title: None,
             task: "fix it".to_owned(),
             model: None,
         })
@@ -73,8 +74,9 @@ fn spawn_starts_a_worker_on_the_model_it_names() -> Result<(), CliError> {
             &["--agent", "claude", "--model", "opus", "fix", "it"]
         )?,
         Some(Request::Spawn {
-            agent: AgentPreset::ClaudeCode,
+            agent: Some(AgentPreset::ClaudeCode),
             worktree: None,
+            title: None,
             task: "fix it".to_owned(),
             model: ModelId::parse("opus"),
         })
@@ -100,7 +102,7 @@ fn spawn_starts_a_worker_on_the_model_it_names() -> Result<(), CliError> {
 fn the_usage_names_every_public_verb_under_the_invoked_name() {
     assert_eq!(
         usage(CLI_NAME),
-        "Usage: krad <list|agents|status|send|check|wait|read|spawn|close|sessions|session|worktree|open|changes|diff|kraddie|automation|variants|code|tools|tool|commands|do|api|help> [args] [--json]"
+        "Usage: krad <list|agents|status|send|check|wait|read|spawn|close|move|sessions|session|worktree|open|changes|diff|kraddie|automation|variants|code|tools|tool|commands|do|api|help> [args] [--json]"
     );
     assert_eq!(program_name(OsStr::new("/usr/local/bin/krad")), CLI_NAME);
     assert_eq!(program_name(OsStr::new("krad.exe")), CLI_NAME);
@@ -319,8 +321,9 @@ fn spawn_starts_an_acp_agent_by_its_id_and_list_names_it() -> Result<(), CliErro
     assert_eq!(
         request_of("spawn", &["--agent", "gemini", "write", "tests"])?,
         Some(Request::Spawn {
-            agent: gemini,
+            agent: Some(gemini),
             worktree: None,
+            title: None,
             task: "write tests".to_owned(),
             model: None,
         })

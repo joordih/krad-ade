@@ -98,6 +98,7 @@ fn fold_into_answer(messages: &mut [ChatMessage], event: &ChatEvent) -> Option<u
         | ChatEvent::PermissionMode(_)
         | ChatEvent::ContextTokens(_)
         | ChatEvent::ContextWindow(_)
+        | ChatEvent::ContextSources(_)
         | ChatEvent::Prompted(_)
         | ChatEvent::TurnStarted
         | ChatEvent::Edited { .. }

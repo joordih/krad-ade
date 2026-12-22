@@ -1,9 +1,10 @@
 mod client_side;
 
 use krad_domain::{
-    line_diff, ChatEvent, Checklist, ChecklistItem, ChecklistStatus, FileEdit, ReportedUsage,
-    ToolCall, ToolKind as ShownKind, ToolUseId, UsageReport,
+    line_diff, AgentTool, ChatEvent, Checklist, ChecklistItem, ChecklistStatus, FileEdit,
+    ReportedUsage, ToolCall, ToolKind as ShownKind, ToolUseId, UsageReport,
 };
+use serde_json::Value;
 use std::collections::HashMap;
 use std::mem;
 
@@ -14,6 +15,7 @@ use crate::acp::update::{
     AvailableCommand, Diff, Plan, PlanEntryStatus, SessionUpdate, ToolCall as AgentToolCall,
     ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolKind, UsageUpdate,
 };
+use crate::agent_call::{agent_tool_kind, agent_tool_summary, agent_tool_titled};
 use crate::control::{Catalog, CommandOffer, LiveEvent};
 use crate::parse::tool_summary;
 
@@ -219,7 +221,7 @@ impl Translator {
 
     fn called(&mut self, call: AgentToolCall) -> Vec<LiveEvent> {
         let summary = call.locations.first().map_or_else(
-            || tool_summary(call.raw_input.as_ref()),
+            || input_summary(&call.title, call.raw_input.as_ref()),
             |location| self.paths.shown(&location.path),
         );
         let state = ToolState {
@@ -289,7 +291,7 @@ impl Translator {
         {
             state.summary = paths.shown(&location.path);
         } else if state.summary.is_empty() {
-            state.summary = tool_summary(update.raw_input.as_ref());
+            state.summary = input_summary(&state.title, update.raw_input.as_ref());
         }
         if let Some(content) = &update.content {
             let edits = diff_edits(content, paths);
@@ -318,11 +320,20 @@ fn shown_summary(state: &ToolState) -> String {
     state.summary.clone()
 }
 
+fn input_summary(title: &str, input: Option<&Value>) -> String {
+    agent_tool_titled(title).map_or_else(
+        || tool_summary(input),
+        |tool| agent_tool_summary(tool, input),
+    )
+}
+
 fn tool_call(id: &ToolCallId, state: &ToolState) -> ToolCall {
+    let kind = shown_kind(state.kind);
+    let agent_tool = agent_tool_titled(&state.title).filter(|_| kind == ShownKind::Other);
     ToolCall {
         id: Some(ToolUseId::from(id.0.as_str())),
-        name: state.title.clone(),
-        kind: shown_kind(state.kind),
+        name: agent_tool.map_or_else(|| state.title.clone(), AgentTool::mcp_name),
+        kind: agent_tool.map_or(kind, agent_tool_kind),
         summary: shown_summary(state),
         edits: state.edits.clone(),
     }

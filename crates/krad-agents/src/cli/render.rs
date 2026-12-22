@@ -1,4 +1,5 @@
 use super::memory::{render_chat_opened, render_entry, render_hits, render_recall, render_shared};
+use super::request::FLAG_ENVIRONMENT;
 use super::status::AgentStates;
 use super::variants::render_runs;
 use super::verb::Verb;
@@ -10,6 +11,7 @@ use crate::protocol::{
 };
 use krad_domain::{ChangeKind, Resolution, TargetCandidate};
 
+pub(crate) const MOVE_PROPOSED: &str = "The user has been asked. If they agree, the session moves when your turn ends and goes on there; end your turn now.";
 const NO_AGENTS: &str = "No agents";
 const NO_SESSIONS: &str = "No sessions";
 const NO_MESSAGES: &str = "No new messages";
@@ -45,26 +47,17 @@ pub(super) fn render(verb: Verb, request: &Request, response: &Response) -> Stri
             Request::Send { to, .. } => format!("Sent message {id} to terminal {to}"),
             _ => format!("Sent message {id}"),
         },
-        Response::Messages(messages) => {
-            let mail: Vec<&Message> = messages
-                .iter()
-                .filter(|message| message.deprecated.is_none())
-                .collect();
-            if mail.is_empty() {
-                NO_MESSAGES.to_owned()
-            } else {
-                lines(mail.into_iter().map(render_message))
-            }
-        }
+        Response::Messages(messages) => render_mail(messages),
         Response::Settled { target, state } => format!("Terminal {target} is {state}"),
         Response::TimedOut => TIMED_OUT.to_owned(),
         Response::Screen(screen) => screen.clone(),
+        Response::Noted if matches!(request, Request::ProposeMove { .. }) => {
+            MOVE_PROPOSED.to_owned()
+        }
         Response::Noted | Response::Decided(_) | Response::Answered(_) | Response::Unknown => {
             String::new()
         }
-        Response::Spawned { terminal } => {
-            format!("Started worker {terminal} in a session of its own")
-        }
+        Response::Spawned { terminal } => render_spawned(*terminal, request),
         Response::Submitted { terminal } => format!("Typed the message into terminal {terminal}"),
         Response::Code(answer) => answer.render(),
         Response::Tools(catalog) => render_catalog(catalog),
@@ -136,6 +129,27 @@ pub(super) fn render(verb: Verb, request: &Request, response: &Response) -> Stri
         Response::Catalog(catalog) => {
             super::api_calls::render_catalog(request, catalog, super::request::Listing::Full)
         }
+    }
+}
+
+fn render_mail(messages: &[Message]) -> String {
+    let mail: Vec<&Message> = messages
+        .iter()
+        .filter(|message| message.deprecated.is_none())
+        .collect();
+    if mail.is_empty() {
+        NO_MESSAGES.to_owned()
+    } else {
+        lines(mail.into_iter().map(render_message))
+    }
+}
+
+fn render_spawned(terminal: u64, request: &Request) -> String {
+    match request {
+        Request::Elsewhere { environment, .. } => format!(
+            "Started worker {terminal} in the {environment} environment; add {FLAG_ENVIRONMENT} \"{environment}\" to read, send, wait and close to follow it"
+        ),
+        _ => format!("Started worker {terminal} in a session of its own"),
     }
 }
 

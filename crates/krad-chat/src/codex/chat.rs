@@ -1,4 +1,4 @@
-use krad_domain::{ChatEvent, Effort, PermissionMode, Prompt, ResumeId};
+use krad_domain::{krad_tools_overrides, ChatEvent, Effort, PermissionMode, Prompt, ResumeId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::borrow::Cow;
@@ -333,6 +333,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             .network
             .then(|| BUS_NETWORK.to_owned())
             .into_iter()
+            .chain(self.config.tools_cli.map_or_default(|cli| {
+                let variables = self.config.bus_vars.0.iter();
+                krad_tools_overrides(cli, variables.map(|(name, _)| name.as_str()))
+            }))
             .collect();
         AppServer::start(
             &self.config.runner,

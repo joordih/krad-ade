@@ -43,6 +43,8 @@ use crate::jobs::{JobDone, Jobs};
 use crate::runtime::refused;
 use crate::terminals::Terminals;
 
+const NEEDS_SIGN_IN: &str =
+    "the user has to sign in to that server first; ask them to open its environment in Krad";
 const UNKNOWN_ENVIRONMENT: &str = "this runtime has no environment of that name";
 const JOB_FAILED: &str = "Could not start connecting";
 
@@ -128,6 +130,27 @@ impl Hosts {
             self.connect(&environment, Attempt::First, work);
         }
         Some(Reply::Accepted)
+    }
+
+    pub(crate) fn unreachable(&self, environment: &EnvironmentName) -> Option<&str> {
+        match &self.envs.get(environment)?.tracked.state {
+            HostState::Failed { reason } => Some(reason),
+            HostState::SigningIn { .. } => Some(NEEDS_SIGN_IN),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn wake_command(&self, environment: &EnvironmentName) -> Option<HostCommand> {
+        let environment = environment.clone();
+        match self
+            .envs
+            .get(&environment)
+            .map(|entry| &entry.tracked.state)
+        {
+            None | Some(HostState::NotShown) => Some(HostCommand::Show { environment }),
+            Some(state) if state.can_reconnect() => Some(HostCommand::Reconnect { environment }),
+            Some(_) => None,
+        }
     }
 
     fn entry(&mut self, environment: &EnvironmentName, host: Host) -> &mut Entry {

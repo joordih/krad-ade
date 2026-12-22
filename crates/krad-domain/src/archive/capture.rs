@@ -5,19 +5,22 @@ use crate::ids::{SessionId, TerminalId};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-fn archived_chat(node: &TerminalNode) -> Option<ArchivedChat> {
-    if node.kind != NodeKind::Chat {
-        return None;
+impl TerminalNode {
+    #[must_use]
+    pub fn archived_chat(&self) -> Option<ArchivedChat> {
+        if self.kind != NodeKind::Chat {
+            return None;
+        }
+        Some(ArchivedChat {
+            terminal: self.id,
+            title: self.title.clone(),
+            harness: self.harness.filter(|harness| harness.is_agent())?,
+            resume: self.resume.clone()?,
+            choice: self.choice.clone(),
+            bookmarks: self.bookmarks.clone(),
+            checkpoints: self.checkpoints.clone(),
+        })
     }
-    Some(ArchivedChat {
-        terminal: node.id,
-        title: node.title.clone(),
-        harness: node.harness.filter(|harness| harness.is_agent())?,
-        resume: node.resume.clone()?,
-        choice: node.choice.clone(),
-        bookmarks: node.bookmarks.clone(),
-        checkpoints: node.checkpoints.clone(),
-    })
 }
 
 fn tiles(session: &Session) -> impl Iterator<Item = TerminalId> + '_ {
@@ -68,7 +71,7 @@ impl EnvironmentData {
         };
         for node in tiles(session).filter_map(|id| self.node(id)) {
             match node.kind {
-                NodeKind::Chat => contents.chats.extend(archived_chat(node)),
+                NodeKind::Chat => contents.chats.extend(node.archived_chat()),
                 NodeKind::Terminal => contents.shells.push(self.shell_of(node)),
                 NodeKind::File => contents
                     .files
@@ -91,7 +94,7 @@ impl EnvironmentData {
             let Some(node) = self.node(worker.terminal) else {
                 continue;
             };
-            let Some(chat) = archived_chat(node) else {
+            let Some(chat) = node.archived_chat() else {
                 continue;
             };
             worker.reopen = Some(WorkerReopen {
@@ -141,7 +144,7 @@ impl EnvironmentData {
         if self.worker(terminal).is_some() {
             return None;
         }
-        let chat = self.node(terminal).and_then(archived_chat)?;
+        let chat = self.node(terminal)?.archived_chat()?;
         let session = self.session(self.session_of(terminal)?)?;
         Some(LooseChat {
             group: session.group?,

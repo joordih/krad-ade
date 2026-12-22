@@ -4,6 +4,7 @@ import type { ProjectTask } from "./ProjectTask";
 import type { RunDecision } from "./RunDecision";
 import type { SerdeSystemTime } from "./SerdeSystemTime";
 import type { Variant } from "./Variant";
+import type { VariantRecovery } from "./VariantRecovery";
 import type { VariantRunId } from "./VariantRunId";
 
-export type VariantRun = { id: VariantRunId, group: GroupId, base_root: string, prompt: string, test?: ProjectTask | null, created_at: SerdeSystemTime, variants: Array<Variant>, decision?: RunDecision | null, announced_finished: boolean, };
+export type VariantRun = { id: VariantRunId, group: GroupId, base_root: string, prompt: string, test?: ProjectTask | null, created_at: SerdeSystemTime, variants: Array<Variant>, decision?: RunDecision | null, recovery?: VariantRecovery | null, announced_finished: boolean, };

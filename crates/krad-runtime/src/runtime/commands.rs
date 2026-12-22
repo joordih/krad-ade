@@ -104,7 +104,7 @@ impl Runtime {
             Command::Review(command) => self.execute_review(id, command),
             Command::CodeHost(command) => self.execute_code_host(command),
             Command::Runner(command) => self.execute_runner(command),
-            Command::Cloud(command) => self.execute_cloud(command),
+            Command::Cloud(command) => self.execute_cloud(id, command),
             Command::Runtime(RuntimeCommand::Settle | RuntimeCommand::Unknown)
             | Command::Unknown => refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND),
         }
@@ -157,6 +157,28 @@ impl Runtime {
             self.environments
                 .edit(environment, &edit, Some(id), &mut self.outbox);
             return refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND);
+        }
+        if let EnvironmentEdit::Group(krad_domain::GroupEdit::Remove { group }) = &edit {
+            let workers: Vec<_> = self
+                .environments
+                .data(&environment)
+                .into_iter()
+                .flat_map(|env| &env.nodes)
+                .filter(|node| node.group == Some(*group))
+                .map(|node| super::working::agent(&environment, node.id))
+                .collect();
+            if workers
+                .iter()
+                .any(|worker| self.chats.is_busy(worker) || self.workers.is_launching(worker))
+            {
+                return refused(
+                    ErrorCode::Busy,
+                    "Stop active agents before removing this project.",
+                );
+            }
+            for worker in workers {
+                self.stop_worker(&worker);
+            }
         }
         if let EnvironmentEdit::Node(NodeEdit::Close { terminal }) = &edit {
             let node = AgentRef {
@@ -215,6 +237,12 @@ impl Runtime {
             }
             return;
         }
+        let Some((from, request, reply)) = self.answer_elsewhere(from, request, reply) else {
+            return;
+        };
+        let Some((from, request, reply)) = self.answer_move_proposals(from, request, reply) else {
+            return;
+        };
         let data = match &from {
             Caller::Terminal(terminal) => self
                 .environments
@@ -305,6 +333,9 @@ impl Runtime {
             | Input::TerminalPalette(_)
             | Input::Runner(_)
             | Input::MachineChannel { .. }
+            | Input::ArchiveChange { .. }
+            | Input::Team { .. }
+            | Input::Handoff { .. }
             | Input::OpenChat { .. }
             | Input::OfferBuffers { .. }
             | Input::Opencode(_)

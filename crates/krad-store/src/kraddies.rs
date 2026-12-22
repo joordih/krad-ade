@@ -43,6 +43,12 @@ pub struct ShelvedKraddie {
     pub migration_problem: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AutomationsHandover {
+    Write,
+    Keep,
+}
+
 #[derive(Clone, Debug)]
 pub struct KraddieShelf {
     dir: PathBuf,
@@ -84,6 +90,15 @@ impl KraddieShelf {
 
     #[must_use]
     pub fn read_all(&self) -> Vec<ShelvedKraddie> {
+        self.read_shelved(AutomationsHandover::Write)
+    }
+
+    #[must_use]
+    pub fn read_all_without_migration(&self) -> Vec<ShelvedKraddie> {
+        self.read_shelved(AutomationsHandover::Keep)
+    }
+
+    fn read_shelved(&self, handover: AutomationsHandover) -> Vec<ShelvedKraddie> {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Vec::new();
         };
@@ -96,14 +111,14 @@ impl KraddieShelf {
         for read in reads {
             let id = read.kraddie.id();
             if kraddies.iter().all(|known| known.kraddie.id() != id) {
-                kraddies.push(self.shelved(read));
+                kraddies.push(self.shelved(read, handover));
             }
         }
         kraddies.sort_by_key(|shelved| shelved.kraddie.name.as_str().to_lowercase());
         kraddies
     }
 
-    fn shelved(&self, read: ReadKraddie) -> ShelvedKraddie {
+    fn shelved(&self, read: ReadKraddie, handover: AutomationsHandover) -> ShelvedKraddie {
         let id = read.kraddie.id();
         let mut migration_problem = None;
         let automations = match self.read_automations(&id) {
@@ -112,6 +127,7 @@ impl KraddieShelf {
                 migration_problem = Some(error.to_string());
                 read.automations
             }
+            None if handover == AutomationsHandover::Keep => read.automations,
             None => {
                 migration_problem = self
                     .write_automations(&id, &read.automations)

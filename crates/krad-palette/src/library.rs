@@ -18,12 +18,13 @@ const MAGENTA: usize = 5;
 const CYAN: usize = 6;
 const BRIGHT_BLUE: usize = 12;
 
-const SHIPPED_THEMES: [&str; 25] = [
+const SHIPPED_THEMES: [&str; 26] = [
     include_str!("../../../assets/themes/builtin/xcode-light.json"),
     include_str!("../../../assets/themes/builtin/xcode-dark.json"),
     include_str!("../../../assets/themes/builtin/krad-paper.json"),
     include_str!("../../../assets/themes/builtin/krad-dusk.json"),
     include_str!("../../../assets/themes/builtin/krad-forest.json"),
+    include_str!("../../../assets/themes/builtin/opencode-dark.json"),
     include_str!("../../../assets/themes/library/ayu-dark.json"),
     include_str!("../../../assets/themes/library/ayu-light.json"),
     include_str!("../../../assets/themes/library/ayu-mirage.json"),

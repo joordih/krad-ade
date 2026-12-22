@@ -47,8 +47,10 @@ impl Runtime {
                 task,
             } => {
                 let wish = WorkerWish {
+                    effort: None,
                     preset: agent,
                     worktree: worktree.as_deref(),
+                    title: None,
                     task: &task,
                     model: None,
                 };

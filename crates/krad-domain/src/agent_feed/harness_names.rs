@@ -63,6 +63,38 @@ pub mod program {
     }
 }
 
+pub mod optional_program {
+    use super::program;
+    use crate::AgentPreset;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    #[derive(Deserialize)]
+    struct Named(#[serde(with = "program")] AgentPreset);
+
+    /// # Errors
+    ///
+    /// Fails when the harness has no name on the bus.
+    #[allow(clippy::ref_option, clippy::trivially_copy_pass_by_ref)]
+    pub fn serialize<S: Serializer>(
+        preset: &Option<AgentPreset>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match preset {
+            Some(preset) => program::serialize(preset, serializer),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    /// # Errors
+    ///
+    /// Fails on a name that names no harness.
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<AgentPreset>, D::Error> {
+        Ok(Option::<Named>::deserialize(deserializer)?.map(|named| named.0))
+    }
+}
+
 pub mod display_name {
     use super::{bus_name, preset_by_bus_name, preset_by_display_name};
     use crate::AgentPreset;

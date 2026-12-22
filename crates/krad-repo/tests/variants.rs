@@ -222,3 +222,50 @@ fn a_settled_discard_removes_a_clean_worktree_and_its_branch() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn undo_restores_the_original_base_including_deleted_and_binary_files() -> TestResult {
+    with_repo("recover", |repo| {
+        let variant = variant_with_changes(repo, "variant-recover")?;
+        fs::remove_file(variant.join("lib.rs"))?;
+        fs::write(variant.join("image.bin"), [0, 255, 1])?;
+        let mut errors = Vec::new();
+        let mut report = |error| errors.push(error);
+        let applied = krad_repo::VariantApplication::apply(&HOST, repo, &variant, &mut report)?;
+        assert!(!repo.join("lib.rs").exists());
+        assert_eq!(fs::read(repo.join("image.bin"))?, [0, 255, 1]);
+        fs::write(variant.join("notes.md"), "later")?;
+        applied.undo(&HOST, &mut report)?;
+        assert_eq!(git(repo, &["status", "--porcelain"])?, "");
+        assert_eq!(fs::read_to_string(repo.join("lib.rs"))?, "fn one() {}\n");
+        assert_eq!(fs::read_to_string(variant.join("notes.md"))?, "later");
+        assert!(!repo.join("image.bin").exists());
+        assert!(!repo.join("notes.md").exists());
+        assert!(applied.undo(&HOST, &mut report).is_err());
+        assert!(errors.is_empty(), "{errors:?}");
+        Ok(())
+    })
+}
+
+#[test]
+fn undo_leaves_edits_staged_changes_and_commits_alone() -> TestResult {
+    with_repo("recover-edit", |repo| {
+        let variant = variant_with_changes(repo, "variant-edit")?;
+        let mut errors = Vec::new();
+        let mut report = |error| errors.push(error);
+        let applied = krad_repo::VariantApplication::apply(&HOST, repo, &variant, &mut report)?;
+        let file = repo.join("notes.md");
+        fs::write(&file, "changed")?;
+        assert!(applied.undo(&HOST, &mut report).is_err());
+        assert_eq!(fs::read_to_string(&file)?, "changed");
+        fs::write(&file, "new\nfile\n")?;
+        git(repo, &["add", "notes.md"])?;
+        assert!(applied.undo(&HOST, &mut report).is_err());
+        assert_eq!(git(repo, &["diff", "--cached", "--name-only"])?, "notes.md");
+        git(repo, &["commit", "-qm", "save"])?;
+        assert!(applied.undo(&HOST, &mut report).is_err());
+        assert_eq!(fs::read_to_string(&file)?, "new\nfile\n");
+        assert!(errors.is_empty(), "{errors:?}");
+        Ok(())
+    })
+}

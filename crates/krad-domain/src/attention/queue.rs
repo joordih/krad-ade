@@ -46,7 +46,8 @@ impl AttentionKind {
         matches!(self, Self::Permission | Self::Ask)
     }
 
-    const fn rank(self) -> u8 {
+    #[must_use]
+    pub const fn rank(self) -> u8 {
         match self {
             Self::Permission => 0,
             Self::Ask => 1,

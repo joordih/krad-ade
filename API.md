@@ -189,7 +189,7 @@ compares them in constant time.
 |---|---|---|
 | `"Client"` | A program outside the app's terminals | `Hello`, `List` and `ListAll` across every open environment, and `SubscribeAgents`. Anything else is refused with `forbidden`. |
 | `{"Terminal":{"environment":E,"terminal":N}}` | A terminal or chat of environment `E`; the app sets `KRAD_ADE_TERMINAL=E:N` | Its own environment and group. Every request except those that direct Workers. |
-| The same, when terminal `N` is a session's lead chat | A lead | For `Spawn`, `Send`, `Close`, `CloseSession` and `PickVariant`, and for `Read` and `Wait` on its own Workers, the app treats it as the lead of that session. Leads are the only callers allowed to direct Workers; anyone else gets `forbidden`. |
+| The same, when terminal `N` is a session's lead chat | A lead | For `Send`, `Close`, `CloseSession` and `PickVariant`, and for `Read` and `Wait` on its own Workers, the app treats it as the lead of that session. Leads are the only callers allowed to direct Workers; anyone else gets `forbidden`. |
 | `{"Git":"main"}` | The app's own `git` credential prompts | Internal; only the askpass request. |
 
 The CLI fills `from` from `KRAD_ADE_TERMINAL` inside the app, and with `"Client"` when it found the
@@ -336,13 +336,44 @@ given and goes away in v2.
 
 ### Workers
 
-**`Spawn`** (lead only): starts a Worker in a session of its own in the lead's group, as a chat, and
-answers once it has started. `agent` is a harness program (`claude`, `codex`, `opencode`) or
-`acp:<id>`; `worktree`, optional, names a new git worktree to run it in.
+**`Spawn`**: starts a Worker in a session of its own in the caller's group, as a chat, and
+answers once it has started. A chat that spawns becomes the lead of its session and is woken with
+the Worker's report when it finishes; any other caller gets a Worker without a lead. `agent` is a harness program (`claude`, `codex`, `opencode`) or
+`acp:<id>`. Leave it out to run on the harness that offers `model`, or on the caller's own when there
+is no `model` either. `model`, optional, may be written loosely, as in `gpt-6-luna` or `GPT6Luna`; a
+name that fits none or several is refused with the choices. `title`, optional, is the Worker's short
+name; without it, the first line of `task` is used. `worktree`, optional, names a new git worktree to
+run it in.
 
 ```json
-{"Spawn":{"agent":"codex","worktree":"fix-login","task":"Fix the login redirect. Done when ..."}}
+{"Spawn":{"agent":"codex","worktree":"fix-login","title":"Fix the login","task":"Fix the login redirect. Done when ..."}}
 {"Spawned":{"terminal":12}}
+```
+
+**`Elsewhere`** (revision 7): runs one request about a Worker in another environment of the app,
+such as an SSH server. Only a chat in an environment of this computer may send it, only for `Spawn`,
+`List`, `Wait`, `Read`, `Send` and `Close` of one agent, and past `Spawn` only for the Workers it
+started there. `Spawn` lands in the project with the same name, or else the same folder name. A
+Worker started this way cannot start its own in a third environment. An unknown environment or
+project answers `not_found` and names the ones there are; any other caller gets `forbidden`. `Spawn` and
+`Send` connect the server first when it is not connected; one that cannot be reached, or that needs
+the user to sign in, answers `failed` with the reason.
+
+```json
+{"Elsewhere":{"environment":"my-server","request":{"Spawn":{"agent":"codex","task":"Run the migration"}}}}
+{"Spawned":{"terminal":12}}
+```
+
+**`ProposeMove`** (revision 7, any chat of a session on this computer): asks the user to move the
+caller's session to a cloud runner. `runner`, optional when there is only one, is its name; `task`,
+optional, is what the chat goes on with there. It answers `"Noted"` at once: nothing moves unless
+the user agrees in the app, who also chooses whether the uncommitted changes go along, and then
+only once the session's chats finish their turns. If the move fails, the chat gets a message with
+the reason. The question stays open for 24 hours and a declined one sends nothing.
+
+```json
+{"ProposeMove":{"runner":"forge","task":"Run the slow tests"}}
+"Noted"
 ```
 
 **`Close`** (lead only): closes Workers or a session.
@@ -356,7 +387,7 @@ answers once it has started. `agent` is a harness program (`claude`, `codex`, `o
 |---|---|
 | `target` | `{"agent":N}`, `{"session":N}` or `"all_idle"` (every Worker of the lead that has finished) |
 | `when_working` | `"refuse"` (default): a Worker still working or waiting for input is refused with `busy`. `"cancel_turn"`: its turn is stopped first. |
-| `worktree` | `"keep"` (default) or `"remove"`: removes the Worker's worktree only when it has no uncommitted changes and no commits missing from the repository's checked-out branch, and no other session uses it. |
+| `worktree` | `"keep"` (default) or `"remove"`: removes the Worker's worktree only when it has no uncommitted changes and no commits missing from the repository's checked-out branch, and no other session uses it. A Worker of a cloud session has its worktree removed on its runner, compared with the lead's worktree there. |
 
 Each entry of `Closed` names what closed and, when it had one, where its worktree is and what
 happened to it: `"kept"`, `"removed"`, or `{"refused":{"code":"worktree_not_clean","message":"..."}}`.
@@ -773,9 +804,11 @@ instead of text (for `status`, an object with `working`, `waiting_for_input`, `d
 | `krad check [--wait SECS]` | `Check`; deprecated, removed in v2: prints `No new messages` and the deprecation notice on stderr |
 | `krad wait <target> [--timeout SECS]` | `Wait`; 600 seconds by default, at most 1800. A target that is not a number (a tab title or `@n`) is resolved first with `Resolve`, as for `read`, `send`, `close`, `changes` and `diff` |
 | `krad read <id> [--lines N]` | `Read`; 40 lines by default |
-| `krad spawn --agent <claude\|codex\|opencode\|acp-id> [--worktree NAME] <task>` | `Spawn` |
+| `krad spawn --agent <claude\|codex\|opencode\|acp-id> [--model MODEL] [--worktree NAME] [--title NAME] <task>` | `Spawn` |
+| `krad spawn\|list\|wait\|read\|send\|close ... --environment NAME` | The same request inside `Elsewhere`, in the environment called `NAME` |
 | `krad close <id> [--force] [--remove-worktree]` | `Close` an agent; `--force` is `cancel_turn`, `--remove-worktree` is `remove` |
 | `krad close --session <id> [--force] [--remove-worktree]` | `Close` a session |
+| `krad move [--runner NAME] [task]` | `ProposeMove` |
 | `krad close --all-idle [--remove-worktree]` | `Close` every finished Worker |
 | `krad sessions` | `Sessions` |
 | `krad session create [NAME] [--group GROUP]` | `CreateSession` |

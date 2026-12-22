@@ -29,11 +29,17 @@ const fn event_terminal(event: &AppEvent) -> Option<TerminalId> {
 
 impl Runtime {
     pub(super) fn catch_up_kraddies(&mut self) {
+        if self.kraddies.manual_only {
+            return;
+        }
         let missed = self.kraddies.missed();
         self.wake_kraddies(missed);
     }
 
     pub(super) fn tick_kraddies(&mut self) {
+        if self.kraddies.manual_only {
+            return;
+        }
         self.tick_digests(self.clock.instant());
         let now = self.kraddies.now();
         if !self.kraddies.schedule_due(now.at) {
@@ -44,11 +50,15 @@ impl Runtime {
         self.wake_kraddies(due);
     }
 
-    fn outcome_now(&self, chat: &AgentRef) -> Option<KraddieOutcome> {
+    fn outcome_now(&mut self, chat: &AgentRef) -> Option<KraddieOutcome> {
         if !self.chats.is_open(chat) {
             return Some(KraddieOutcome::Interrupted);
         }
         match self.chats.launch(chat) {
+            Launch::Pending if self.kraddies.check_ins.contains_key(chat) => self
+                .chats
+                .take_failed_check_in(chat, &mut self.outbox)
+                .map(|reason| KraddieOutcome::Failed { reason }),
             Launch::Pending => None,
             Launch::Failed(reason) => Some(KraddieOutcome::Failed { reason }),
             Launch::Started if self.chats.is_asking(chat) => Some(KraddieOutcome::NeedsYou),
@@ -73,12 +83,14 @@ impl Runtime {
             }
             let ended = !outcome.is_live();
             let interrupted = outcome == KraddieOutcome::Interrupted;
+            let failed_check = matches!(outcome, KraddieOutcome::Failed { .. })
+                && self.kraddies.check_ins.contains_key(&chat);
             self.kraddies.settle_run(&run.owner, run.run, outcome);
             if !ended {
                 continue;
             }
             self.kraddies.runs.remove(&chat);
-            if interrupted {
+            if interrupted || failed_check {
                 self.kraddies.check_ins.remove(&chat);
                 continue;
             }
@@ -220,6 +232,9 @@ impl Runtime {
         group: Option<GroupId>,
         event: AutomationEvent,
     ) {
+        if self.kraddies.manual_only {
+            return;
+        }
         let Some(repo) = group.and_then(|group| self.event_repo(environment, group)) else {
             return;
         };

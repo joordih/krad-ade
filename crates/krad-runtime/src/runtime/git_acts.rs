@@ -93,7 +93,16 @@ impl Runtime {
         let Some(origin) = group.worktree.clone() else {
             return refused(ErrorCode::Invalid, NOT_A_WORKTREE);
         };
-        self.close_group_nodes(environment, group.id);
+        if self.environments.data(environment).is_some_and(|env| {
+            env.nodes
+                .iter()
+                .any(|node| node.group == Some(group.id) && self.is_busy(environment, node.id))
+        }) {
+            return refused(
+                ErrorCode::Busy,
+                "Stop active agents before removing this worktree.",
+            );
+        }
         let Some(host) = self.environments.host_of(environment) else {
             return refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT);
         };
@@ -142,7 +151,7 @@ impl Runtime {
             Ok(Acted::Done) => GitOutcome::Done,
             Ok(Acted::Stale) => GitOutcome::Stale,
             Ok(Acted::Created(worktree)) => {
-                let opened = self.open_worktree_group(&environment, repo, worktree);
+                let opened = self.register_worktree(&environment, repo, worktree, Some(request));
                 if let (Some(from), Some(opened)) = (group, opened) {
                     self.events.publish_own(
                         &environment,
@@ -154,20 +163,9 @@ impl Runtime {
                 opened.map_or(GitOutcome::Done, |group| GitOutcome::Opened { group })
             }
             Ok(Acted::Opened(worktree)) => self
-                .open_worktree_group(&environment, repo, worktree)
+                .register_worktree(&environment, repo, worktree, Some(request))
                 .map_or(GitOutcome::Done, |group| GitOutcome::Opened { group }),
-            Ok(Acted::Removed) => {
-                if let Some(group) = group {
-                    self.events.publish_own(
-                        &environment,
-                        Some(group),
-                        &AppEvent::WorktreeRemoved,
-                        &mut self.outbox,
-                    );
-                    self.remove_group(&environment, group);
-                }
-                GitOutcome::Done
-            }
+            Ok(Acted::Removed(path)) => self.worktree_removed(&environment, group, &path, request),
             Err(error) => GitOutcome::Failed {
                 message: error.to_string(),
             },
@@ -186,6 +184,16 @@ impl Runtime {
         repo_root: PathBuf,
         worktree: Worktree,
     ) -> Option<GroupId> {
+        self.register_worktree(environment, repo_root, worktree, None)
+    }
+
+    pub(super) fn register_worktree(
+        &mut self,
+        environment: &EnvironmentName,
+        repo_root: PathBuf,
+        worktree: Worktree,
+        request: Option<RequestId>,
+    ) -> Option<GroupId> {
         let data = self.environments.data(environment)?;
         if let Some(open) = data.groups.iter().find(|group| group.root == worktree.path) {
             return Some(open.id);
@@ -199,8 +207,12 @@ impl Runtime {
             root: worktree.path,
             worktree: origin,
         };
-        self.environments
-            .edit(environment.clone(), &added.into(), None, &mut self.outbox);
+        self.environments.edit(
+            environment.clone(),
+            &added.into(),
+            request,
+            &mut self.outbox,
+        );
         self.git.refresh(environment);
         Some(group)
     }
@@ -221,15 +233,54 @@ impl Runtime {
         }
     }
 
-    pub(super) fn remove_group(&mut self, environment: &EnvironmentName, group: GroupId) {
-        self.close_group_nodes(environment, group);
-        for edit in [
-            SessionEdit::ForgetGroupArchive { group }.into(),
-            GroupEdit::Remove { group }.into(),
-        ] {
+    fn worktree_removed(
+        &mut self,
+        environment: &EnvironmentName,
+        group: Option<GroupId>,
+        path: &std::path::Path,
+        request: RequestId,
+    ) -> GitOutcome {
+        let Some(group) = group.filter(|id| {
             self.environments
-                .edit(environment.clone(), &edit, None, &mut self.outbox);
-        }
+                .data(environment)
+                .and_then(|env| env.group(*id))
+                .is_some_and(|g| g.root == path)
+        }) else {
+            return GitOutcome::Stale;
+        };
+        self.events.publish_own(
+            environment,
+            Some(group),
+            &AppEvent::WorktreeRemoved,
+            &mut self.outbox,
+        );
+        self.forget_group(environment, group, Some(request));
+        GitOutcome::Done
+    }
+
+    pub(super) fn remove_group(&mut self, environment: &EnvironmentName, group: GroupId) {
+        self.forget_group(environment, group, None);
+    }
+
+    fn forget_group(
+        &mut self,
+        environment: &EnvironmentName,
+        group: GroupId,
+        request: Option<RequestId>,
+    ) {
+        self.close_group_nodes(environment, group);
+        self.environments.edit(
+            environment.clone(),
+            &SessionEdit::ForgetGroupArchive { group }.into(),
+            None,
+            &mut self.outbox,
+        );
+        self.environments.edit(
+            environment.clone(),
+            &GroupEdit::Remove { group }.into(),
+            request,
+            &mut self.outbox,
+        );
     }
 }
 

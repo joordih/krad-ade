@@ -10,14 +10,17 @@ use std::collections::HashMap;
 use crate::chats::{runs_in_runtime, Launch};
 
 mod closing;
+mod naming;
 mod removal;
 mod spawning;
 
 pub use closing::{closed_target, refusal_error};
+pub(crate) use naming::{harness_offering, named_model};
 pub use removal::removal_outcome;
-pub(crate) use removal::{remove_settled, LeadRemovals, Removal, WORKTREE_IN_USE};
+pub(crate) use removal::{remove_settled, LeadRemovals, Removal, RemovalPlace, WORKTREE_IN_USE};
 pub(crate) use spawning::{
-    lead_terminal, plan_worker, PendingWorker, SpawnPlan, WorkerAsker, WorkerOrder, WorkerWish,
+    can_work, lead_terminal, plan_worker, PendingWorker, SpawnPlan, WorkerAsker, WorkerOrder,
+    WorkerWish,
 };
 
 const WORKER_FAILED: &str = "The worker could not start";
@@ -58,6 +61,22 @@ pub(crate) fn worker_node(
 pub(crate) struct Workers {
     launches: HashMap<AgentRef, oneshot::Sender<Response>>,
     waiters: Vec<(AgentRef, oneshot::Sender<Response>)>,
+    owed: Vec<OwedReport>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OwedReport {
+    pub(crate) worker: AgentRef,
+    pub(crate) to: AgentRef,
+    pub(crate) task: String,
+    pub(crate) ran_on: String,
+    pub(crate) origin: OwedSince,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OwedSince {
+    ThisRun,
+    EarlierRun,
 }
 
 impl Workers {
@@ -99,6 +118,20 @@ impl Workers {
                 failed
             })
             .collect()
+    }
+
+    pub(crate) fn owe(&mut self, report: OwedReport) {
+        self.forget_owed(&report.worker);
+        self.owed.push(report);
+    }
+
+    pub(crate) fn owed(&self) -> &[OwedReport] {
+        &self.owed
+    }
+
+    pub(crate) fn forget_owed(&mut self, worker: &AgentRef) -> Option<OwedReport> {
+        let at = self.owed.iter().position(|owed| owed.worker == *worker)?;
+        Some(self.owed.remove(at))
     }
 
     pub(crate) fn wait(&mut self, target: AgentRef, reply: oneshot::Sender<Response>) {

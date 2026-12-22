@@ -8,8 +8,9 @@ use chat_support::{
 };
 use futures::executor::block_on;
 use krad_chat::{new_session_id, LiveSession};
-use krad_domain::{ChatOpener, Speaker};
+use krad_domain::{AgentPreset, ChatChoice, ChatOpener, EnvironmentData, Prompt, Speaker};
 use krad_protocol::{Answer, ChatCommand, ChatMirror, Command, ErrorCode, EventKind, Reply};
+use krad_runtime::{ChatHandoff, Runtime, RuntimeSetup};
 use std::path::PathBuf;
 
 const HOME_VAR: &str = "HOME";
@@ -67,7 +68,10 @@ fn a_long_history_opens_at_its_tail_and_pages_in_the_start_with_its_origin() -> 
     let id = chat(21);
     runtime.open_chat(
         id.clone(),
-        claude_start(fake_runner(CLAUDE_HARNESS), LiveSession::Resume(resume)),
+        claude_start(
+            fake_runner(CLAUDE_HARNESS),
+            LiveSession::Resume(resume.clone()),
+        ),
     );
     feed.until(|event| matches!(event, EventKind::ChatOpened { .. }))?;
     feed.until_chat(&id, |mirror| {
@@ -115,5 +119,71 @@ fn a_long_history_opens_at_its_tail_and_pages_in_the_start_with_its_origin() -> 
             ..
         }
     ));
+    handoff_before_paging(&home, LiveSession::Resume(resume))
+}
+
+// Share the disposable HOME and transcript with the uninterrupted read above.
+fn handoff_before_paging(home: &Home, session: LiveSession) -> TestResult {
+    let id = chat(22);
+    let mut env = EnvironmentData::empty(id.environment.clone());
+    let group = env.add_group(home.0.clone(), None);
+    env.nodes.push(serde_json::from_value(serde_json::json!({
+        "id": id.terminal.0, "title": "continued", "state": "Idle", "group": group.0,
+        "kind": "Chat", "harness": "ClaudeCode",
+    }))?);
+    env.enter_sessions();
+    let mut setup = RuntimeSetup::default();
+    setup.environments.state.environments.push(env);
+    let codex = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../krad-chat/tests/fixtures/fake-harness/codex")
+        .canonicalize()?;
+    setup
+        .settings
+        .settings
+        .harness_commands
+        .insert(AgentPreset::Codex, codex.to_string_lossy().into_owned());
+    let runtime = Runtime::start(setup)?;
+    let mut feed = ChatFeed::follow(&runtime)?;
+    runtime.open_chat(
+        id.clone(),
+        claude_start(fake_runner(CLAUDE_HARNESS), session),
+    );
+    feed.until_chat(&id, |c| c.len() == 2 && c.state.earlier)?;
+    let original = feed.mirror(&id)?;
+    let reply = block_on(runtime.handoff(ChatHandoff {
+        chat: id.clone(),
+        source: AgentPreset::ClaudeCode,
+        target: AgentPreset::Codex,
+        expected_len: 2,
+        choice: ChatChoice::default(),
+        prompt: Prompt::new("Continue", vec![]),
+    }))?;
+    assert_eq!(reply, Reply::Accepted);
+    feed.until_chat(&id, |c| c.state.harness == AgentPreset::Codex)?;
+    assert!(runtime.chat_snapshot(&id)?.state.earlier);
+    feed.until_chat(&id, |c| {
+        c.len() == 4
+            && !c.state.working
+            && c.state.queued.is_empty()
+            && c.messages
+                .last()
+                .is_some_and(|m| !m.running && m.text.contains("Two tabs rotate"))
+    })?;
+    let switched = feed.mirror(&id)?;
+    assert_eq!(switched.messages[..2], original.messages[..]);
+    assert_eq!(switched, ChatMirror::from(runtime.chat_snapshot(&id)?));
+    assert_eq!(
+        runtime.send_now(Command::Chat(ChatCommand::ShowEarlier { chat: id.clone() }))?,
+        Reply::Accepted
+    );
+    feed.until_chat(&id, |c| !c.state.earlier)?;
+    let loaded = feed.mirror(&id)?;
+    assert_eq!((loaded.from, loaded.len()), (2, 6));
+    assert_eq!(loaded.messages, switched.messages);
+    assert_eq!(
+        loaded.state.origin.ok_or("no original opener")?.opener,
+        ChatOpener::User
+    );
+    assert_eq!(loaded.state.harness, AgentPreset::Codex);
     Ok(())
 }

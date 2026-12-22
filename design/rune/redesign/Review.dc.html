@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad review and variants</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#0D0D0C;color:#E9E7E2;font-family:Inter,system-ui,sans-serif;font-size:13px;display:flex;flex-direction:column;overflow:hidden">
+
+<!-- header -->
+<div style="height:56px;flex:none;display:flex;align-items:center;gap:14px;padding:0 24px;border-bottom:1px solid #1F1E1C">
+  <span style="font-weight:600;font-size:15px">Review · Model picker redesign</span>
+  <span style="color:#8E8B84">3 variants, same prompt</span>
+  <span style="flex:1"></span>
+  <button style="height:30px;padding:0 12px;border-radius:7px;border:1px solid #2C2B28;font-size:12px">Hand off</button>
+  <button style="height:30px;padding:0 12px;border-radius:7px;background:#E9E7E2;color:#0D0D0C;font-weight:600;font-size:12px">Use variant B</button>
+</div>
+
+<!-- variants -->
+<div style="flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:14px 24px;border-bottom:1px solid #1F1E1C">
+  <sc-for list="{{variants}}" as="v" hint-placeholder-count="3">
+    <button style="text-align:left;border:1px solid {{v.border}};background:{{v.bg}};border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;align-items:center;gap:8px;width:100%"><span class="mono" style="font-size:12px;color:#8E8B84">{{v.id}}</span><span style="font-weight:600">{{v.agent}}</span><span style="flex:1"></span><span style="font-size:11px;color:{{v.tagColor}}">{{v.tag}}</span></div>
+      <div style="display:flex;gap:18px;font-size:12px;color:#8E8B84;width:100%">
+        <span><span class="mono" style="color:{{v.testColor}}">{{v.tests}}</span> tests</span>
+        <span><span class="mono" style="color:#22C55E">{{v.add}}</span> <span class="mono" style="color:#E5675C">{{v.del}}</span></span>
+        <span class="mono">{{v.time}}</span>
+        <span class="mono">{{v.cost}}</span>
+      </div>
+    </button>
+  </sc-for>
+</div>
+
+<div style="flex:1;display:flex;min-height:0">
+  <!-- files -->
+  <div style="width:260px;flex:none;border-right:1px solid #1F1E1C;padding:12px 8px;display:flex;flex-direction:column;gap:1px;font-size:12px;background:#0F0F0E">
+    <div style="padding:4px 8px 8px;font-size:11px;color:#6E6B65;text-transform:uppercase;letter-spacing:.06em">Files · 7</div>
+    <div style="display:flex;gap:8px;padding:6px 8px;border-radius:6px;background:#1A1917"><span style="width:6px;height:6px;margin-top:5px;border-radius:50%;background:{{accent}}"></span><span class="mono" style="flex:1">picker/mod.rs</span><span style="color:#8E8B84">2/4</span></div>
+    <div style="display:flex;gap:8px;padding:6px 8px"><span style="width:6px;height:6px;margin-top:5px;border-radius:50%;background:#7FB8A4"></span><span class="mono" style="flex:1;color:#A9A69F">picker/provider.rs</span><span style="color:#8E8B84">done</span></div>
+    <div style="display:flex;gap:8px;padding:6px 8px"><span style="width:6px;height:6px;margin-top:5px;border-radius:50%;background:#7FB8A4"></span><span class="mono" style="flex:1;color:#A9A69F">picker/search.rs</span><span style="color:#8E8B84">done</span></div>
+    <div style="display:flex;gap:8px;padding:6px 8px"><span style="width:6px;height:6px;margin-top:5px;border-radius:50%;background:#3A3935"></span><span class="mono" style="flex:1;color:#A9A69F">composer/bar.rs</span><span style="color:#8E8B84">0/2</span></div>
+    <div style="display:flex;gap:8px;padding:6px 8px"><span style="width:6px;height:6px;margin-top:5px;border-radius:50%;background:#3A3935"></span><span class="mono" style="flex:1;color:#A9A69F">theme/tokens.rs</span><span style="color:#8E8B84">0/1</span></div>
+    <div style="display:flex;gap:8px;padding:6px 8px"><span style="width:6px;height:6px;margin-top:5px;border-radius:50%;background:#3A3935"></span><span class="mono" style="flex:1;color:#A9A69F">tests/picker.rs</span><span style="color:#8E8B84">0/3</span></div>
+    <div style="flex:1"></div>
+    <div style="border:1px solid #242321;border-radius:10px;padding:12px;margin:0 4px;display:flex;flex-direction:column;gap:8px">
+      <div style="font-size:11px;color:#6E6B65;text-transform:uppercase;letter-spacing:.06em">Checks</div>
+      <div style="display:flex;gap:8px"><span style="color:#7FB8A4">pass</span><span style="flex:1">cargo test</span><span class="mono" style="color:#8E8B84">48s</span></div>
+      <div style="display:flex;gap:8px"><span style="color:#7FB8A4">pass</span><span style="flex:1">clippy</span><span class="mono" style="color:#8E8B84">21s</span></div>
+      <div style="display:flex;gap:8px"><span style="color:{{accent}}">run</span><span style="flex:1">snapshot render</span><span class="mono" style="color:#8E8B84">…</span></div>
+    </div>
+  </div>
+
+  <!-- split diff -->
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+    <div style="height:40px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid #1F1E1C;font-size:12px">
+      <span class="mono">crates/krad-ui/src/picker/mod.rs</span><span style="flex:1"></span>
+      <div style="display:flex;background:#161615;border:1px solid #242321;border-radius:6px;padding:2px">
+        <button style="padding:3px 9px;border-radius:4px;background:#26251F">Split</button><button style="padding:3px 9px;border-radius:4px;color:#8E8B84">Unified</button>
+      </div>
+    </div>
+
+    <div style="flex:1;overflow:hidden;padding:14px 16px;display:flex;flex-direction:column;gap:14px">
+      <!-- hunk 1 accepted -->
+      <div style="border:1px solid #1F3A2C;border-radius:10px;overflow:hidden">
+        <div style="display:flex;align-items:center;gap:10px;padding:6px 12px;background:#101A14;font-size:12px"><span class="mono" style="color:#6E6B65">@@ -12,6 +12,9 @@ fn providers()</span><span style="flex:1"></span><span style="color:#7FB8A4">Accepted</span><button style="color:#8E8B84">Undo</button></div>
+        <div class="mono" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));font-size:11.5px;line-height:20px">
+          <div style="border-right:1px solid #1F1E1C">
+            <div style="padding:0 12px;color:#A9A69F">  let list = vec![</div>
+            <div style="padding:0 12px;background:#2A1513;color:#F1B5AE">-     Provider::Anthropic,</div>
+            <div style="padding:0 12px;background:#2A1513;color:#F1B5AE">-     Provider::OpenAi,</div>
+            <div style="padding:0 12px;color:#A9A69F">  ];</div>
+          </div>
+          <div>
+            <div style="padding:0 12px;color:#A9A69F">  let list = registry</div>
+            <div style="padding:0 12px;background:#11241A;color:#B7E4C7">+     .providers()</div>
+            <div style="padding:0 12px;background:#11241A;color:#B7E4C7">+     .filter(|p| p.is_authed())</div>
+            <div style="padding:0 12px;background:#11241A;color:#B7E4C7">+     .collect::&lt;Vec&lt;_&gt;&gt;();</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- hunk 2 pending -->
+      <div style="border:1px solid #4A3A1E;border-radius:10px;overflow:hidden">
+        <div style="display:flex;align-items:center;gap:10px;padding:6px 12px;background:#17140E;font-size:12px"><span class="mono" style="color:#6E6B65">@@ -40,8 +43,14 @@ fn render_row()</span><span style="flex:1"></span>
+          <button style="height:24px;padding:0 10px;border-radius:5px;background:{{accent}};color:#14110A;font-weight:600">Accept</button>
+          <button style="height:24px;padding:0 10px;border-radius:5px;border:1px solid #3A3226">Revert</button>
+          <button style="height:24px;padding:0 10px;border-radius:5px;color:#8E8B84">Comment</button>
+        </div>
+        <div class="mono" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));font-size:11.5px;line-height:20px">
+          <div style="border-right:1px solid #1F1E1C">
+            <div style="padding:0 12px;color:#A9A69F">  row()</div>
+            <div style="padding:0 12px;background:#2A1513;color:#F1B5AE">-     .child(text(model.name))</div>
+            <div style="padding:0 12px;color:#A9A69F">      .on_press(select)</div>
+            <div style="padding:0 12px;color:#4A4843"> </div>
+            <div style="padding:0 12px;color:#4A4843"> </div>
+          </div>
+          <div>
+            <div style="padding:0 12px;color:#A9A69F">  row()</div>
+            <div style="padding:0 12px;background:#11241A;color:#B7E4C7">+     .child(badge(model.provider))</div>
+            <div style="padding:0 12px;background:#11241A;color:#B7E4C7">+     .child(text(model.name).grow())</div>
+            <div style="padding:0 12px;background:#11241A;color:#B7E4C7">+     .child(text(model.ctx).muted())</div>
+            <div style="padding:0 12px;color:#A9A69F">      .on_press(select)</div>
+          </div>
+        </div>
+        <div style="border-top:1px solid #2A2620;padding:10px 12px;display:flex;gap:10px;align-items:flex-start;background:#121110">
+          <div style="width:22px;height:22px;border-radius:6px;background:#1E1D1A;font-size:11px;display:flex;align-items:center;justify-content:center;flex:none">B</div>
+          <div style="line-height:1.5;color:#C9C6BF">Added the context window so you can compare models without opening the details card. The provider badge reuses the chip from the composer.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- commit card -->
+    <div style="flex:none;margin:0 16px 16px;border:1px solid #2A2926;border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:14px;background:#121211">
+      <span class="mono" style="font-size:12px;color:#8E8B84">wt/picker-b → main</span>
+      <span style="font-size:12px;color:#8E8B84">7 files · <span class="mono" style="color:#22C55E">+232</span> <span class="mono" style="color:#E5675C">−96</span></span>
+      <span style="flex:1"></span>
+      <button style="height:30px;padding:0 12px;border-radius:7px;border:1px solid #2C2B28;font-size:12px">Open pull request</button>
+      <button style="height:30px;padding:0 12px;border-radius:7px;background:#E9E7E2;color:#0D0D0C;font-weight:600;font-size:12px">Commit and push</button>
+    </div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E8A23A","options":["#E8A23A","#7FB8A4","#8DA4F0","#E9E7E2"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#E8A23A';
+    const off = { border: '#242321', bg: '#121211', tagColor: '#8E8B84', testColor: '#E9E7E2' };
+    return {
+      accent,
+      variants: [
+        { ...off, id: 'A', agent: 'Codex · gpt-5', tag: '', tests: '46/48', testColor: '#E5675C', add: '+301', del: '−120', time: '9m', cost: '$1.10' },
+        { ...off, id: 'B', agent: 'Claude Code · Opus', tag: 'Reviewing', tagColor: accent, border: '#4A3A1E', bg: '#17140E', tests: '48/48', add: '+232', del: '−96', time: '7m', cost: '$1.80' },
+        { ...off, id: 'C', agent: 'opencode · Sonnet', tag: '', tests: '48/48', add: '+410', del: '−88', time: '12m', cost: '$0.90' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

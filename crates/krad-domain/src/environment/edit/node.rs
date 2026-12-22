@@ -51,6 +51,10 @@ pub enum NodeEdit {
         terminal: TerminalId,
         resume: ResumeId,
     },
+    OweReport {
+        terminal: TerminalId,
+        to: Option<TerminalId>,
+    },
     ArchiveChat {
         terminal: TerminalId,
         #[cfg_attr(feature = "ts", ts(as = "crate::ts_shapes::SerdeSystemTime"))]
@@ -167,6 +171,7 @@ impl NodeEdit {
                 data.resume_worker_usage(*terminal);
                 Edited::Applied
             }
+            Self::OweReport { terminal, to } => Edited::of(data.owe_report(*terminal, *to)),
             Self::ArchiveChat { terminal, at } => Edited::of(data.archive_chat(*terminal, *at)),
             Self::ReopenArchivedChat { terminal } => data
                 .reopen_archived_chat(*terminal)

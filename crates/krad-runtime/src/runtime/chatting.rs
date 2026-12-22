@@ -55,6 +55,20 @@ impl Runtime {
 
     pub(super) fn apply_chat_input(&mut self, input: Input) {
         match input {
+            Input::Team { id, request, reply } => {
+                let _ = reply.send(self.start_team(id, *request));
+            }
+            Input::Handoff { change, reply } => {
+                let key = change.chat.clone();
+                let target = change.target;
+                let choice = change.choice.clone();
+                let result = self.with_chat_work(|chats, work| chats.handoff(*change, work));
+                if result == Reply::Accepted {
+                    self.environments
+                        .keep_handoff(&key, target, choice, &mut self.outbox);
+                }
+                let _ = reply.send(result);
+            }
             Input::OpenChat { chat, start } => self.open_chat(&chat, *start),
             Input::OfferBuffers {
                 environment,

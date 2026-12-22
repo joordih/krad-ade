@@ -22,6 +22,40 @@ pub struct TerminalLaunch {
     pub tap: Option<OutputTap>,
 }
 
+impl TerminalLaunch {
+    #[must_use]
+    pub fn local_wsl() -> Option<Self> {
+        if !cfg!(windows) {
+            return None;
+        }
+        let root = PathBuf::from(std::env::var_os("SystemRoot")?);
+        let launch = Self::wsl_in(&root.join("System32"))?;
+        Path::new(&launch.program).is_file().then_some(launch)
+    }
+
+    fn wsl_in(directory: &Path) -> Option<Self> {
+        if !directory.is_absolute() {
+            return None;
+        }
+        let (program, args) = krad_session::wsl_shell(None);
+        Some(Self {
+            program: directory
+                .join(program)
+                .into_os_string()
+                .into_string()
+                .ok()?,
+            args,
+            cwd: None,
+            vars: Vec::new(),
+            place: TerminalPlace::Here,
+            harness: None,
+            prefill: Vec::new(),
+            typed: None,
+            tap: None,
+        })
+    }
+}
+
 impl fmt::Debug for TerminalLaunch {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -171,6 +205,18 @@ mod tests {
     use std::sync::Arc;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn wsl_uses_the_system_launcher_and_default_distribution_home() -> TestResult {
+        let dir = std::env::temp_dir();
+        let launch = super::TerminalLaunch::wsl_in(&dir).ok_or("missing launcher")?;
+        assert_eq!(std::path::Path::new(&launch.program), dir.join("wsl.exe"));
+        assert_eq!(launch.args, ["~", "-e", "bash"]);
+        assert!(launch.cwd.is_none() && launch.typed.is_none());
+        assert!(matches!(launch.place, super::TerminalPlace::Here));
+        assert!(super::TerminalLaunch::wsl_in(std::path::Path::new("relative")).is_none());
+        Ok(())
+    }
 
     fn ssh_link() -> Result<HostLink, krad_domain::SshDestinationError> {
         Ok(HostLink::Remote(Arc::new(RemoteLink::new(SshArgs::new(

@@ -51,6 +51,7 @@ fn a_bus_remember_and_a_keepsake_edit_both_survive() -> TestResult {
     let kraddie = Kraddie::new("Night Owl".parse()?, AgentPreset::ClaudeCode);
     shelf.write(&kraddie)?;
     let setup = KraddiesSetup {
+        manual_only: false,
         shelf: Some(shelf),
         ordinary: None,
         clock: TestClock::new().clock(),
@@ -119,6 +120,7 @@ fn a_kraddie_reads_another_s_memory_once_shared_and_never_its_own() -> TestResul
     shelf.write(&reader)?;
     shelf.write(&from)?;
     let setup = KraddiesSetup {
+        manual_only: false,
         shelf: Some(shelf),
         ordinary: None,
         clock: TestClock::new().clock(),

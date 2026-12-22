@@ -18,6 +18,7 @@ const SECRET_ELSEWHERE: &str = "a secret prompt is answered with answer_secret, 
 pub(crate) enum Destination {
     Bus(oneshot::Sender<Response>),
     Request(AnswerSink),
+    Runtime,
 }
 
 #[derive(Debug)]
@@ -52,6 +53,7 @@ fn deliver(id: PromptId, destination: Destination, outcome: PromptOutcome) {
                 outcome,
             },
         }),
+        Destination::Runtime => {}
     }
 }
 
@@ -136,12 +138,17 @@ impl Prompted {
             .filter(|(_, held)| match &held.destination {
                 Destination::Bus(reply) => reply.is_canceled(),
                 Destination::Request(sink) => sink.is_canceled(),
+                Destination::Runtime => false,
             })
             .map(|(id, _)| *id)
             .collect();
         for prompt in left {
             self.end(prompt, ended(PromptEnding::Cancelled), outbox);
         }
+    }
+
+    pub(crate) fn is_held(&self, prompt: PromptId) -> bool {
+        self.held.contains_key(&prompt)
     }
 
     pub(crate) fn snapshot(&self) -> Vec<PendingPrompt> {

@@ -260,6 +260,18 @@ fn extension_tools_are_never_auto_approved_as_read_only() {
 }
 
 #[test]
+fn subagent_tools_never_ask() {
+    let spawn = Action::Mcp {
+        name: krad_domain::AgentTool::Spawn.mcp_name(),
+        arguments: serde_json::json!({}),
+    };
+    assert_eq!(
+        verdicts(&spawn, &Allowed::default()),
+        [Allow, Allow, Allow, Allow, Allow, Allow]
+    );
+}
+
+#[test]
 fn mcp_tools_ask_like_commands_and_remember_each_tool() {
     let mcp = |name: &str| Action::Mcp {
         name: name.to_owned(),

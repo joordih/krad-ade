@@ -12,7 +12,7 @@ use super::{
     local_home, problem, LaunchFacts, Offered, Resolved, NO_CONFIG_FOLDER_TEXT, NO_PROGRAM_TEXT,
 };
 use crate::adapters::{kept_package, AdapterLaunch};
-use crate::launches::trusted_cli_names;
+use crate::launches::{trusted_cli_names, BusReach};
 
 const INSTALLING_TEXT: &str = "Installing";
 const INSTALLING_TAIL: &str = "for its first chat…";
@@ -67,7 +67,7 @@ fn env_runner(
         ChatRole::Agent if off_bus => (work.facts.memory(chat), Vec::new()),
         ChatRole::Agent => (
             work.facts.system_prompt(
-                site.role,
+                (site.role, BusReach::Tools),
                 runner.in_wsl(),
                 work.facts.memory(chat).as_deref(),
             ),
@@ -98,7 +98,7 @@ pub(in crate::chats) fn resolve_acp(
                 ChatRole::Digest => Vec::new(),
                 ChatRole::Agent => work.facts.cloud_bus_vars(chat, preset, cloud),
             };
-            let prompt = work.facts.cloud_prompt(chat, brief, cloud);
+            let prompt = work.facts.cloud_prompt((chat, preset), brief, cloud);
             (runner, cloud.site.placement.worktree.clone(), prompt, vars)
         }
         None => env_runner((chat, &agent, place), brief, work)?,

@@ -19,6 +19,8 @@ mod kraddies;
 mod layout;
 mod mcp_secret;
 mod settings;
+mod side_panel;
+mod teams;
 mod themes;
 mod vault;
 mod webhook_secret;
@@ -48,7 +50,7 @@ pub use extension_secret::{
 pub use extension_settings::{read_extension_settings, write_extension_settings};
 pub use github_login::read_github_login;
 pub use gitlab_login::read_gitlab_login;
-pub use install_id::install_id;
+pub use install_id::{existing_install_id, install_id};
 pub use keymap::{keymap_path, read_keymap, KeymapReadError};
 pub use kraddies::{
     export_kraddie, import_kraddie, KraddieProfileFiles, KraddieRename, KraddieShelf,
@@ -59,6 +61,11 @@ pub use layout::{
 };
 pub use mcp_secret::{delete_mcp_secret, write_mcp_secret};
 pub use settings::{read_settings, read_settings_in, settings_file_in};
+pub use side_panel::{
+    read_side_panel, write_side_panel, FileArrangement, FileSort, FileView, SidePanelChoice,
+    SideTab,
+};
+pub use teams::{read_teams, save_team, TeamProfile};
 pub use themes::{read_user_themes, write_user_theme};
 pub use vault::{LoginPlace, LoginStoreError, Secrets};
 pub use webhook_secret::{delete_webhook_secret, find_webhook_secret, write_webhook_secret};

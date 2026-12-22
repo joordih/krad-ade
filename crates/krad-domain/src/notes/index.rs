@@ -1,3 +1,5 @@
+mod lookup;
+
 use super::{
     note_links, note_tags, title_from_stem, LinkSyntax, Note, NoteLink, KEY_ALIASES, KEY_TAGS,
     NOTE_EXTENSION,
@@ -21,6 +23,42 @@ pub struct VaultNote {
 }
 
 impl VaultNote {
+    fn index(path: String, note: Note) -> Self {
+        let body_lines: Vec<&str> = note.body.lines().collect();
+        let links = note_links(&note.body)
+            .into_iter()
+            .map(|link| {
+                let text = body_lines
+                    .get(link.line)
+                    .map_or_default(|line| line.trim().to_owned());
+                (link, text)
+            })
+            .collect();
+        let mut tags = note.properties.list(KEY_TAGS);
+        for tag in note_tags(&note.body) {
+            if !tags.contains(&tag) {
+                tags.push(tag);
+            }
+        }
+        let stem = path
+            .rsplit(PATH_SEPARATOR)
+            .next()
+            .unwrap_or(&path)
+            .trim_end_matches(&format!("{EXTENSION_DOT}{NOTE_EXTENSION}"))
+            .to_owned();
+        VaultNote {
+            generated: note.is_generated(),
+            edited: note.is_edited(),
+
+            title: note.title(&title_from_stem(&stem)),
+            aliases: note.properties.list(KEY_ALIASES),
+            tags,
+            links,
+            path,
+            body: note.body,
+        }
+    }
+
     #[must_use]
     pub fn stem(&self) -> &str {
         let name = self
@@ -50,6 +88,7 @@ pub struct Backlink {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VaultIndex {
     notes: Vec<VaultNote>,
+    lookup: lookup::Lookup,
 }
 
 fn normalise(path: &str) -> Option<String> {
@@ -77,43 +116,20 @@ impl VaultIndex {
     pub fn new(notes: impl IntoIterator<Item = (String, Note)>) -> Self {
         let mut notes: Vec<VaultNote> = notes
             .into_iter()
-            .map(|(path, note)| {
-                let body_lines: Vec<&str> = note.body.lines().collect();
-                let links = note_links(&note.body)
-                    .into_iter()
-                    .map(|link| {
-                        let text = body_lines
-                            .get(link.line)
-                            .map_or_default(|line| line.trim().to_owned());
-                        (link, text)
-                    })
-                    .collect();
-                let mut tags = note.properties.list(KEY_TAGS);
-                for tag in note_tags(&note.body) {
-                    if !tags.contains(&tag) {
-                        tags.push(tag);
-                    }
-                }
-                let stem = path
-                    .rsplit(PATH_SEPARATOR)
-                    .next()
-                    .unwrap_or(&path)
-                    .trim_end_matches(&format!("{EXTENSION_DOT}{NOTE_EXTENSION}"))
-                    .to_owned();
-                VaultNote {
-                    generated: note.is_generated(),
-                    edited: note.is_edited(),
-                    body: note.body.clone(),
-                    title: note.title(&title_from_stem(&stem)),
-                    aliases: note.properties.list(KEY_ALIASES),
-                    tags,
-                    links,
-                    path,
-                }
-            })
+            .map(|(path, note)| VaultNote::index(path, note))
             .collect();
         notes.sort_by_key(|note| note.path.to_lowercase());
-        Self { notes }
+        let lookup = lookup::Lookup::new(&notes);
+        Self { notes, lookup }
+    }
+
+    pub fn replace(&mut self, path: &str, note: Note) -> Option<VaultNote> {
+        let index = self.position(path)?;
+        let updated = VaultNote::index(path.to_owned(), note);
+        let old = std::mem::replace(&mut self.notes[index], updated);
+        self.lookup
+            .replace_aliases(index, &old.aliases, &self.notes[index].aliases);
+        Some(old)
     }
 
     #[must_use]
@@ -123,7 +139,12 @@ impl VaultIndex {
 
     #[must_use]
     pub fn note(&self, path: &str) -> Option<&VaultNote> {
-        self.notes.iter().find(|note| note.path == path)
+        self.position(path).map(|i| &self.notes[i])
+    }
+
+    #[must_use]
+    pub fn position(&self, path: &str) -> Option<usize> {
+        self.lookup.position(path)
     }
 
     #[must_use]
@@ -160,45 +181,9 @@ impl VaultIndex {
             .trim_end_matches(&format!("{EXTENSION_DOT}{NOTE_EXTENSION}"));
         if name.contains(PATH_SEPARATOR) {
             let wanted = format!("{}{EXTENSION_DOT}{NOTE_EXTENSION}", normalise(name)?);
-            return self
-                .notes
-                .iter()
-                .find(|note| {
-                    note.path.eq_ignore_ascii_case(&wanted)
-                        || note
-                            .path
-                            .to_lowercase()
-                            .ends_with(&format!("{PATH_SEPARATOR}{}", wanted.to_lowercase()))
-                })
-                .map(|note| note.path.as_str());
+            return self.lookup.suffix(&self.notes, &wanted);
         }
-        let by_stem: Vec<&VaultNote> = self
-            .notes
-            .iter()
-            .filter(|note| note.stem().eq_ignore_ascii_case(name))
-            .collect();
-        let candidates = if by_stem.is_empty() {
-            self.notes
-                .iter()
-                .filter(|note| {
-                    note.aliases
-                        .iter()
-                        .any(|alias| alias.eq_ignore_ascii_case(name))
-                })
-                .collect()
-        } else {
-            by_stem
-        };
-        candidates
-            .into_iter()
-            .min_by_key(|note| {
-                (
-                    note.folder() != from_folder,
-                    note.path.matches(PATH_SEPARATOR).count(),
-                    note.path.clone(),
-                )
-            })
-            .map(|note| note.path.as_str())
+        self.lookup.named(&self.notes, from_folder, name)
     }
 
     #[must_use]
@@ -294,6 +279,37 @@ mod tests {
         ])
     }
 
+    #[test]
+    fn replacing_one_note_matches_reindexing_without_copying_other_bodies() {
+        let build = |text: &str| {
+            VaultIndex::new([
+                (
+                    "a.md".into(),
+                    Note::parse("---\naliases: [Shared]\n---\n[[Old]]"),
+                ),
+                ("b.md".into(), Note::parse(text)),
+                (
+                    "c.md".into(),
+                    Note::parse("---\naliases: [Shared]\n---\n[[New]]"),
+                ),
+            ])
+        };
+        let mut index = build("---\naliases: [Old, Shared]\n---\n# Before");
+        let body = index.notes()[0].body.as_ptr();
+        for text in [
+            "---\naliases: [New, shared]\n---\n# After\n[[a]] #tag",
+            "# No aliases",
+            "---\naliases: [Shared]\n---\n# Back",
+        ] {
+            assert!(index.replace("b.md", Note::parse(text)).is_some());
+            assert_eq!(index, build(text));
+            assert_eq!(index.notes()[0].body.as_ptr(), body);
+        }
+        let before = index.clone();
+        assert!(index.replace("missing.md", Note::parse("")).is_none());
+        assert_eq!(index, before);
+    }
+
     fn link(target: &str, syntax: LinkSyntax) -> NoteLink {
         NoteLink {
             target: target.to_owned(),
@@ -352,6 +368,39 @@ mod tests {
             index.resolve("Archive/Ideas.md", &link("Ideas", LinkSyntax::Wiki)),
             Some("Archive/Ideas.md")
         );
+    }
+
+    #[test]
+    fn exact_paths_and_wiki_names_keep_distinct_matching_rules() {
+        let index = VaultIndex::new([
+            (
+                "Other/Start.md".into(),
+                Note::parse("---\naliases: [Guide, Entry]\n---\n# Start"),
+            ),
+            ("Other/Here.md".into(), Note::parse("# Here")),
+            ("Folder/Guide.md".into(), Note::parse("# Guide")),
+            ("Archive/Folder/Guide.md".into(), Note::parse("# Older")),
+            (
+                "EntryPoint.md".into(),
+                Note::parse("---\naliases: [Entry]\n---\n# Entry point"),
+            ),
+        ]);
+        let from = "Other/Here.md";
+        let wiki = |name| index.resolve(from, &link(name, LinkSyntax::Wiki));
+        assert_eq!(wiki("GUIDE"), Some("Folder/Guide.md"));
+        assert_eq!(wiki("entry"), Some("Other/Start.md"));
+        assert_eq!(wiki("folder/GUIDE"), Some("Archive/Folder/Guide.md"));
+        assert_eq!(
+            index.resolve(from, &link("../Folder/Guide", LinkSyntax::Markdown)),
+            Some("Folder/Guide.md")
+        );
+        assert_eq!(
+            index.resolve(from, &link("../folder/guide", LinkSyntax::Markdown)),
+            None
+        );
+        for (i, note) in index.notes().iter().enumerate() {
+            assert_eq!(index.position(&note.path), Some(i));
+        }
     }
 
     #[test]

@@ -156,23 +156,7 @@ fn forgetting_an_archive_removes_its_chats_images_under_the_runtime_s_root() -> 
         "krad-runtime-archive-files-{}",
         new_session_id().as_str()
     )));
-    let mut data = EnvironmentData::empty(chat().environment);
-    let group = data.add_group(folder.0.join("repo"), None);
-    data.archive.chats.push(LooseChat {
-        group,
-        home: ChatHome::Gone,
-        session_name: "session".to_owned(),
-        closed: SystemTime::now(),
-        chat: ArchivedChat {
-            terminal: chat().terminal,
-            title: "chat".to_owned(),
-            harness: AgentPreset::ClaudeCode,
-            resume: new_session_id(),
-            choice: ChatChoice::default(),
-            bookmarks: ChatBookmarks::default(),
-            checkpoints: ChatCheckpoints::default(),
-        },
-    });
+    let data = archived_environment(&folder.0, SystemTime::now());
     let runtime = Runtime::start(RuntimeSetup {
         chat_images: Some(ChatImages::new(folder.0.clone())),
         environments: EnvironmentsSetup {
@@ -202,5 +186,61 @@ fn forgetting_an_archive_removes_its_chats_images_under_the_runtime_s_root() -> 
     while image.path.exists() {
         std::thread::yield_now();
     }
+    Ok(())
+}
+
+fn archived_environment(root: &std::path::Path, closed: SystemTime) -> EnvironmentData {
+    let mut data = EnvironmentData::empty(chat().environment);
+    let group = data.add_group(root.join("repo"), None);
+    data.archive.chats.push(LooseChat {
+        group,
+        home: ChatHome::Gone,
+        session_name: "session".to_owned(),
+        closed,
+        chat: ArchivedChat {
+            terminal: chat().terminal,
+            title: "chat".to_owned(),
+            harness: AgentPreset::ClaudeCode,
+            resume: new_session_id(),
+            choice: ChatChoice::default(),
+            bookmarks: ChatBookmarks::default(),
+            checkpoints: ChatCheckpoints::default(),
+        },
+    });
+    data
+}
+
+#[test]
+fn attachments_only_preserves_expired_archive_files_at_startup() -> TestResult {
+    let folder = Folder(std::env::temp_dir().join(format!(
+        "krad-runtime-attachments-only-{}",
+        new_session_id().as_str()
+    )));
+    let files = ChatImages::attachments_only(folder.0.clone());
+    let saved = files.save(&chat().environment, chat().terminal, ImageFormat::Png, PNG)?;
+    let data = archived_environment(&folder.0, SystemTime::UNIX_EPOCH);
+    let runtime = Runtime::start(RuntimeSetup {
+        chat_images: Some(files),
+        environments: EnvironmentsSetup {
+            state: RuntimeState {
+                environments: vec![data],
+                ..RuntimeState::default()
+            },
+            file: None,
+        },
+        ..RuntimeSetup::default()
+    })?;
+    let snapshot = block_on(runtime.snapshot(krad_protocol::Scope::Runtime))?;
+    assert_eq!(snapshot.environments[0].archive.chats.len(), 1);
+    let forget = Command::Session(SessionCommand {
+        environment: chat().environment,
+        edit: SessionEdit::ForgetArchive,
+    });
+    assert_eq!(
+        block_on(runtime.send(runtime.next_request(), forget))?,
+        Reply::Accepted
+    );
+    block_on(runtime.settle())?;
+    assert_eq!(std::fs::read(saved.path)?, PNG);
     Ok(())
 }

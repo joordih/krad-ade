@@ -43,6 +43,7 @@ fn a_kraddie_chat_opens_in_the_runtime_from_a_client_and_from_the_bus() -> TestR
     let kraddie = Kraddie::new("Night Owl".parse()?, AgentPreset::ClaudeCode);
     shelf.write(&kraddie)?;
     let setup = KraddiesSetup {
+        manual_only: false,
         shelf: Some(shelf),
         ordinary: None,
         clock: TestClock::new().clock(),

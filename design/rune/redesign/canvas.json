@@ -1,0 +1,185 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "01 Sesión (ADE)",
+      "page": "v1"
+    },
+    {
+      "file": "Fleet.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "02 Lead, workers y atención",
+      "page": "v1"
+    },
+    {
+      "file": "Review.dc.html",
+      "x": 0,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "03 Review y variantes",
+      "page": "v1"
+    },
+    {
+      "file": "NewSession.dc.html",
+      "x": 1520,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "04 Nueva sesión y model picker",
+      "page": "v1"
+    },
+    {
+      "file": "Tokens.dc.html",
+      "x": 0,
+      "y": 2040,
+      "w": 1440,
+      "h": 760,
+      "title": "05 Tokens para Rune",
+      "page": "v1"
+    },
+    {
+      "file": "RuneSession.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Sesión (prototipo)",
+      "page": "v2",
+      "is_interactive": true
+    },
+    {
+      "file": "RuneMotion.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Motion (tokens de Rune)",
+      "page": "v2",
+      "is_interactive": true
+    },
+    {
+      "file": "RuneAttention.dc.html",
+      "x": 0,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "Attention inbox",
+      "page": "v2",
+      "is_interactive": true
+    },
+    {
+      "file": "RuneReview.dc.html",
+      "x": 1520,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "Review (merge requests)",
+      "page": "v2",
+      "is_interactive": true
+    },
+    {
+      "file": "RuneVariants.dc.html",
+      "x": 0,
+      "y": 2040,
+      "w": 1440,
+      "h": 900,
+      "title": "Variants",
+      "page": "v2",
+      "is_interactive": true
+    },
+    {
+      "file": "RuneKraddie.dc.html",
+      "x": 1520,
+      "y": 2040,
+      "w": 1440,
+      "h": 900,
+      "title": "Kraddie page",
+      "page": "v2",
+      "is_interactive": true
+    },
+    {
+      "file": "RuneAutomations.dc.html",
+      "x": 0,
+      "y": 3060,
+      "w": 1440,
+      "h": 900,
+      "title": "Automations",
+      "page": "v2",
+      "is_interactive": true
+    },
+    {
+      "file": "RuneEditor.dc.html",
+      "x": 1520,
+      "y": 3060,
+      "w": 1440,
+      "h": 900,
+      "title": "Editor mode",
+      "page": "v2",
+      "is_interactive": true
+    },
+    {
+      "file": "RuneNotes.dc.html",
+      "x": 0,
+      "y": 4080,
+      "w": 1440,
+      "h": 900,
+      "title": "Notes (vault)",
+      "page": "v2",
+      "is_interactive": true
+    },
+    {
+      "file": "RuneSettings.dc.html",
+      "x": 1520,
+      "y": 4080,
+      "w": 1440,
+      "h": 900,
+      "title": "Settings",
+      "page": "v2",
+      "is_interactive": true
+    },
+    {
+      "file": "RuneNewChat.dc.html",
+      "x": 0,
+      "y": 5100,
+      "w": 1440,
+      "h": 900,
+      "title": "Chat nuevo, Arcade y paleta",
+      "page": "v2",
+      "is_interactive": true
+    }
+  ],
+  "annotations": [
+    {
+      "id": "refs",
+      "x": -600,
+      "y": 0,
+      "w": 480,
+      "text": "Referencias\n\nopencode Rune: cliente nativo Rust/GPU, sidebar de sesiones + panel de terminal Ghostty, diffs y flowcharts pintados en GPU.\n\nT3 Code: una sola lista de threads de todos los agentes, secciones Approval / Working, panel de diff al lado del chat, commit card.\n\nSynara: worktree + terminal + diff por tarea, sesiones lado a lado, handoff entre agentes.\n\nMonoCode: tabs por agente, chat + editor + terminal en una ventana.\n\nDirección: denso, casi monocromo, un solo acento (ámbar Krad) para lo que pide tu atención.",
+      "size": 24,
+      "fill": "gray",
+      "page": "v1"
+    }
+  ],
+  "launch": {
+    "view": "canvas",
+    "page": "v2"
+  },
+  "pages": [
+    {
+      "id": "v2",
+      "name": "v2 Rune"
+    },
+    {
+      "id": "v1",
+      "name": "v1 descartada"
+    }
+  ]
+}

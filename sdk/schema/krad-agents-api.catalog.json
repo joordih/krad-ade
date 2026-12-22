@@ -1,6 +1,6 @@
 {
   "api_version": 1,
-  "revision": 6,
+  "revision": 7,
   "min_revision": 0,
   "requests": [
     {
@@ -221,6 +221,7 @@
         "Spawn": {
           "agent": "codex",
           "worktree": "fix-login",
+          "title": "Fix the login",
           "task": "Fix the login redirect. Done when the tests pass"
         }
       }
@@ -240,6 +241,41 @@
           },
           "when_working": "refuse",
           "worktree": "keep"
+        }
+      }
+    },
+    {
+      "name": "Elsewhere",
+      "summary": "Spawn, List, Wait, Read, Send or Close for the subagents a chat on this computer has in another environment.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 7,
+      "example": {
+        "Elsewhere": {
+          "environment": "build-server",
+          "request": {
+            "Read": {
+              "target": 12,
+              "lines": 40
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "ProposeMove",
+      "summary": "Asks the user to move the caller's session to a cloud runner; it moves only if they agree.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 7,
+      "example": {
+        "ProposeMove": {
+          "runner": "forge",
+          "task": "Fix the login redirect. Done when the tests pass"
         }
       }
     },

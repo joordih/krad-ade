@@ -118,8 +118,9 @@ fn lead() -> Caller {
 
 fn spawn() -> Request {
     Request::Spawn {
-        agent: AgentPreset::Codex,
+        agent: Some(AgentPreset::Codex),
         worktree: None,
+        title: None,
         task: "Replay-protection tests".to_owned(),
         model: None,
     }

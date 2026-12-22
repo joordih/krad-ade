@@ -43,6 +43,9 @@ impl Runtime {
             KraddieCommand::Run { automation, prompt } => {
                 self.run_now(automation, KraddieWake::Manual, prompt)
             }
+            KraddieCommand::RunRounds { kraddie } => {
+                self.check_in_kraddie(&kraddie, self.kraddies.now())
+            }
             KraddieCommand::RunKraddie { kraddie, prompt } => {
                 self.run_kraddie_now(&kraddie, prompt)
             }

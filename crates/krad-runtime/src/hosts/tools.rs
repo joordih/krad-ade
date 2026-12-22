@@ -26,6 +26,16 @@ impl HostTools {
         }
     }
 
+    #[must_use]
+    pub fn existing_profile(dir: &std::path::Path) -> Self {
+        Self {
+            config_dir: Some(dir.to_owned()),
+            install_id: krad_store::existing_install_id(dir),
+            local_cli: local_cli(),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn context(&self, timeouts: HostTimeouts) -> HostContext {
         HostContext {
             config_dir: self.config_dir.clone(),

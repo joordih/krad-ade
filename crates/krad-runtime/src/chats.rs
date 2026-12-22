@@ -7,7 +7,9 @@ mod chat;
 mod checkpoints;
 mod cloud;
 mod digest_source;
+mod handoff;
 mod heard;
+pub use handoff::ChatHandoff;
 mod history;
 mod mcp_prep;
 mod mentions;
@@ -197,6 +199,16 @@ impl Chats {
         if self.rejoin(id, work.outbox) {
             return;
         }
+        self.launch_chat(id, start, None, work);
+    }
+
+    fn launch_chat(
+        &mut self,
+        id: &AgentRef,
+        start: ChatStart,
+        previous: Option<&Chat>,
+        work: &mut ChatWork<'_>,
+    ) {
         if !runs_in_runtime(start.harness) {
             tracing::warn!("a chat the runtime cannot run was handed to it");
             return;
@@ -219,10 +231,17 @@ impl Chats {
                 transcript.start_from(source.clone());
             }
         }
-        work.outbox.push(EventKind::ChatOpened {
-            chat: id.clone(),
-            state: Box::new(chat.state()),
-        });
+        if let Some(previous) = previous {
+            // Subscribers already hold these messages. Opening again resets their mirrors.
+            chat.shown = previous.shown.clone();
+            chat.origin = previous.origin;
+            chat.tell_state(work.outbox);
+        } else {
+            work.outbox.push(EventKind::ChatOpened {
+                chat: id.clone(),
+                state: Box::new(chat.state()),
+            });
+        }
         history::read(&mut chat, work);
         tracing::info!("chat opened in the runtime");
         self.open.insert(id.clone(), chat);

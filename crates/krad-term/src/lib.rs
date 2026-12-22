@@ -362,6 +362,39 @@ impl VtEngine {
         lines.split_off(start)
     }
 
+    #[must_use]
+    pub fn live_lines(&self, limit: usize) -> (Vec<String>, Option<CellPoint>) {
+        let term = self.term.borrow();
+        let cursor = (|| {
+            if !term.is_cursor_visible().ok()? {
+                return None;
+            }
+            Some(CellPoint {
+                row: term.scrollback_rows().ok()? + usize::from(term.cursor_y().ok()?),
+                col: usize::from(term.cursor_x().ok()?),
+            })
+        })();
+        drop(term);
+        let mut lines = self.plain_lines();
+        let end = cursor.map_or(0, |cell| cell.row + 1);
+        while lines.len() > end && lines.last().is_some_and(|line| line.trim().is_empty()) {
+            lines.pop();
+        }
+        if lines.len() < end {
+            lines.resize_with(end, String::new);
+        }
+        let start = lines.len().saturating_sub(limit);
+        (
+            lines.split_off(start),
+            cursor.and_then(|cell| {
+                Some(CellPoint {
+                    row: cell.row.checked_sub(start)?,
+                    ..cell
+                })
+            }),
+        )
+    }
+
     pub fn push_text_lines(&mut self, lines: &[String]) {
         for line in lines {
             let clean: String = line.chars().filter(|c| *c != ESC && *c != BEL).collect();

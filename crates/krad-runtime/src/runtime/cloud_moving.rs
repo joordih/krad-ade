@@ -10,10 +10,12 @@ impl Runtime {
     #[tracing::instrument(skip_all, fields(session = session.as_u64(), runner = %placement.runner))]
     pub(super) fn cloud_moved(
         &mut self,
+        client: Option<krad_protocol::RequestId>,
         (environment, session): (EnvironmentName, SessionId),
         placement: CloudPlacement,
         moved: Vec<MovedChat>,
     ) {
+        self.proposed_move_done(&environment, session);
         let still_here = self
             .environments
             .data(&environment)
@@ -27,8 +29,12 @@ impl Runtime {
             session,
             cloud: Some(placement),
         };
-        self.environments
-            .edit(environment.clone(), &placed.into(), None, &mut self.outbox);
+        self.environments.edit(
+            environment.clone(),
+            &placed.into(),
+            client,
+            &mut self.outbox,
+        );
         for chat in moved {
             let id = agent(&environment, chat.terminal);
             self.move_chat(&id, chat);

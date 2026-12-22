@@ -33,6 +33,14 @@ impl NavigationHistory {
         }
     }
 
+    #[must_use]
+    pub fn can_step(&self, step: NavigationStep) -> bool {
+        match step {
+            NavigationStep::Back => !self.back.is_empty(),
+            NavigationStep::Forward => !self.forward.is_empty(),
+        }
+    }
+
     pub fn step(
         &mut self,
         step: NavigationStep,

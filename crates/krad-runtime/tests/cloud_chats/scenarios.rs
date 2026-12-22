@@ -39,10 +39,10 @@ const NOT_SAVED: &str = "the cloud chat's offset was never kept";
 const RUNNER_ENVIRONMENT: &str = "runner";
 const UNKNOWN_RUNNER: CloudRunnerId = CloudRunnerId(9);
 
-struct CloudChat {
-    started: Started,
-    chats: ChatFeed,
-    id: AgentRef,
+pub struct CloudChat {
+    pub started: Started,
+    pub chats: ChatFeed,
+    pub id: AgentRef,
     install: InstallId,
     _daemon: Daemon,
     runner_home: Folder,
@@ -51,7 +51,7 @@ struct CloudChat {
     _config: Folder,
 }
 
-fn open_cloud_chat(name: &str) -> Result<CloudChat, Box<dyn Error>> {
+pub fn open_cloud_chat(name: &str) -> Result<CloudChat, Box<dyn Error>> {
     let config = temp_folder(&format!("{name}c"))?;
     let runner_home = temp_folder(&format!("{name}h"))?;
     use_fake_runner(&config.0, &runner_home.0);
@@ -60,7 +60,7 @@ fn open_cloud_chat(name: &str) -> Result<CloudChat, Box<dyn Error>> {
     install_host_cli(&runner_home.0)?;
     let daemon = start_daemon(&runner_home.0)?;
     let install = install_id()?;
-    let started = start(&local.0.join("work"), install.clone())?;
+    let started = start(&local.0.join("work"), install.clone(), None)?;
     let mut chats = ChatFeed::follow(&started.runtime);
     let (_, opened) = create_cloud_session(&started, krad_protocol::CloudReach::ProcessWire, None)?;
     let EventKind::ChatOpened { chat: id, .. } =

@@ -61,7 +61,14 @@ pub(super) enum HistoryWait {
     ForHost,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Participation {
+    Viewing,
+    Prompted,
+}
+
 pub(super) struct Chat {
+    participation: Participation,
     pub(super) id: AgentRef,
     pub(super) place: ChatPlace,
     pub(super) harness: AgentPreset,
@@ -136,6 +143,7 @@ impl Chat {
             generation: 0,
             opened: 0,
             home: None,
+            participation: Participation::Viewing,
             confirmed: false,
             fell_back: false,
             messages: start.messages,
@@ -299,9 +307,14 @@ impl Chat {
     pub(super) fn handed_over(&mut self, batch: Batch) {
         self.outstanding += batch.results();
         if batch.message.is_some() {
+            self.participation = Participation::Prompted;
             self.begin_work();
         }
         self.last_batch = Some(batch);
+    }
+
+    pub(super) fn prompted(&self) -> bool {
+        self.participation == Participation::Prompted
     }
 
     pub(super) fn session_reported(&mut self, resume: ResumeId) {

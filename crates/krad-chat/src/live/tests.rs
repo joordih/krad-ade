@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 
 const INIT_ID: &str = "krad_0";
 
-fn routed(lines: &[&str], routing: &Routing) -> Vec<LiveEvent> {
+fn routed(lines: &[&str], routing: &mut Routing) -> Vec<LiveEvent> {
     let mut events = Vec::new();
     for line in lines {
         routing.route_line(line, LineOrigin::Live, &mut |event| events.push(event));
@@ -19,7 +19,7 @@ fn routed(lines: &[&str], routing: &Routing) -> Vec<LiveEvent> {
 
 #[test]
 fn control_lines_are_routed_apart_from_the_conversation() {
-    let routing = Routing::new(INIT_ID, 1);
+    let mut routing = Routing::new(INIT_ID, 1);
     let events = routed(
         &[
             r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}"#,
@@ -30,7 +30,7 @@ fn control_lines_are_routed_apart_from_the_conversation() {
             "not json",
             r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Hi"}]}}"#,
         ],
-        &routing,
+        &mut routing,
     );
     assert_eq!(events.len(), 3, "{events:?}");
     assert!(matches!(
@@ -48,9 +48,9 @@ fn control_lines_are_routed_apart_from_the_conversation() {
 
 #[test]
 fn a_closed_answer_is_no_longer_pending_and_the_count_stays_at_zero() {
-    let routing = Routing::new(INIT_ID, 1);
+    let mut routing = Routing::new(INIT_ID, 1);
     let result = r#"{"type":"result","subtype":"success","result":"Hi"}"#;
-    let events = routed(&[result, result], &routing);
+    let events = routed(&[result, result], &mut routing);
     assert_eq!(
         events
             .iter()
@@ -63,22 +63,22 @@ fn a_closed_answer_is_no_longer_pending_and_the_count_stays_at_zero() {
 
 #[test]
 fn a_turn_claude_code_opens_by_itself_is_pending_until_it_closes() {
-    let routing = Routing::new(INIT_ID, 0);
+    let mut routing = Routing::new(INIT_ID, 0);
     let init =
         r#"{"type":"system","subtype":"init","session_id":"0b7c3a52-9f1e-4d2a-8c6b-1f2e3d4c5b6a"}"#;
-    routed(&[init], &routing);
+    routed(&[init], &mut routing);
     assert_eq!(routing.pending.load(Ordering::SeqCst), 1);
     routed(
         &[r#"{"type":"result","subtype":"success","result":"Hi"}"#],
-        &routing,
+        &mut routing,
     );
     assert_eq!(routing.pending.load(Ordering::SeqCst), 0);
 }
 
 #[test]
 fn a_turn_started_for_a_sent_message_is_not_counted_twice() {
-    let routing = Routing::new(INIT_ID, 1);
-    routed(&[r#"{"type":"system","subtype":"init"}"#], &routing);
+    let mut routing = Routing::new(INIT_ID, 1);
+    routed(&[r#"{"type":"system","subtype":"init"}"#], &mut routing);
     assert_eq!(routing.pending.load(Ordering::SeqCst), 1);
 }
 
@@ -93,6 +93,7 @@ fn a_live_config_never_prints_the_bus_token() {
         effort: None,
         permission_mode: None,
         bus_vars: BusVars(vec![("KRAD_ADE_TOKEN".to_owned(), token.to_owned())]),
+        tools_cli: None,
         usage_budget: std::sync::Arc::default(),
     };
     let printed = format!("{config:?}");
@@ -144,14 +145,14 @@ fn claude_code_refusals_to_resume_are_told_apart_from_other_failures() {
 
 #[test]
 fn a_usage_reply_reaches_the_chat_as_its_plan_usage_and_a_failed_one_is_left_out() {
-    let routing = Routing::new(INIT_ID, 0);
+    let mut routing = Routing::new(INIT_ID, 0);
     let events = routed(
         &[
             r#"{"type":"control_response","response":{"subtype":"success","request_id":"krad_usage_0","response":{"subscription_type":"pro","rate_limits":{"limits":[{"kind":"session","group":"session","percent":12,"resets_at":null,"severity":"normal","is_active":true}]}}}}"#,
             r#"{"type":"control_response","response":{"subtype":"error","request_id":"krad_usage_1","error":"Unknown subtype"}}"#,
             r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1794249000},"uuid":"u","session_id":"s"}"#,
         ],
-        &routing,
+        &mut routing,
     );
     let [LiveEvent::Usage(read), LiveEvent::Limit(Some(alert))] = events.as_slice() else {
         unreachable!("a reading and an alert: {events:?}");
@@ -163,7 +164,7 @@ fn a_usage_reply_reaches_the_chat_as_its_plan_usage_and_a_failed_one_is_left_out
 
 #[test]
 fn a_replayed_claude_journal_shows_only_the_asks_still_pending() {
-    let routing = Routing::new(INIT_ID, 0);
+    let mut routing = Routing::new(INIT_ID, 0);
     let mut events = Vec::new();
     for line in [
         r#"{"type":"control_response","response":{"subtype":"success","request_id":"krad_0","response":{"models":[]}}}"#,

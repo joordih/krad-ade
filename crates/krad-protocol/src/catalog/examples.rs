@@ -358,6 +358,10 @@ fn workspace_commands() -> Vec<(&'static str, Value)> {
             json!({ "area": "changes", "environment": ENVIRONMENT, "session": 2, "act": { "verb": "accept", "hunks": [9_187_331_004_u64, 42] } }),
         ),
         (
+            "kraddie_run_rounds",
+            json!({ "area": "kraddie", "verb": "run_rounds", "kraddie": "night-owl" }),
+        ),
+        (
             "kraddie_run_kraddie",
             json!({ "area": "kraddie", "verb": "run_kraddie", "kraddie": "night-owl", "prompt": "Check the nightly build" }),
         ),

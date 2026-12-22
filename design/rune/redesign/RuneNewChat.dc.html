@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad new chat and palette</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.rk{--crit:linear(0,.045,.144,.264,.385,.496,.594,.677,.745,.801,.845,.881,.908,.93,.947,.96,.969,.977,.983,.987,.99,.993,.995,.996,1);--morph:linear(0,.042,.141,.266,.396,.519,.629,.722,.798,.858,.904,.939,.964,.982,.993,1.001,1.005,1.007,1.008,1.008,1.007,1.006,1.005,1.004,1);--pop:linear(0,.042,.139,.262,.39,.511,.62,.712,.788,.849,.896,.931,.957,.976,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.005,1.004,1)}
+.rk button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.rk .m{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.rk .gh:hover{background:#ffffff0f}
+.rk .ib{width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#aeaeae;flex:none}
+.shim{background:linear-gradient(90deg,#808080 0,#808080 35%,#fafafa 50%,#808080 65%,#808080 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sweep 1.4s linear infinite}
+@keyframes sweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes tick{from{transform:scale(.7)}to{transform:scale(1)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.rk *{transition-duration:0s!important;animation:none!important}.shim{color:#808080}}
+</style>
+</helmet>
+<div class="rk" style="width:1440px;height:900px;background:#080808;color:#fafafa;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:20px;display:flex;flex-direction:column;overflow:hidden;position:relative">
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px">
+  <button class="gh ib" aria-label="Toggle sidebar"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"></path></svg></button>
+  <button class="gh ib" aria-label="All sessions"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"></rect><path d="M11.25 9v4.5M9 11.25h4.5"></path></svg></button>
+  <button class="gh ib" aria-label="Search" style="margin-right:4px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg></button>
+  <div style="position:relative;display:flex;gap:4px">
+  <div style="position:absolute;left:0;top:0;width:164px;height:32px;border-radius:6px;background:#242424"></div>
+  <button style="position:relative;width:164px;height:32px;border-radius:6px;display:flex;align-items:center;gap:8px;padding:0 10px;box-sizing:border-box;font-size:13px"><span style="width:18px;height:18px;border-radius:4px;background:#3a3a3a;color:#dbdbdb;font-size:11px;font-weight:600;line-height:18px;text-align:center">K</span>New chat</button>
+  <button style="width:164px;height:32px;border-radius:6px;display:flex;align-items:center;gap:8px;padding:0 10px;box-sizing:border-box;font-size:13px;color:#aeaeae;white-space:nowrap;overflow:hidden"><span style="width:18px;height:18px;border-radius:4px;background:#3a3a3a;color:#dbdbdb;font-size:11px;font-weight:600;line-height:18px;text-align:center">K</span>Split runtime from UI</button>
+</div>
+  <div style="flex:1"></div>
+  <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px;color:#aeaeae;font-size:13px"><span style="width:6px;height:6px;border-radius:50%;background:#6bd586"></span>krad-ade<span style="color:#5c5c5c">·</span><span style="color:#808080">this Mac</span></button>
+  <button class="gh ib" aria-label="Attention, 2 waiting" onClick="{{bellClick}}" style="position:relative"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11ZM6.5 14h3"></path></svg><span style="position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:#f2cf76"></span></button>
+  <div style="display:flex;gap:2px;color:#808080;margin-left:4px">
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1 6h10"></path></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="9" height="9" rx="1"></rect></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m1.5 1.5 9 9m0-9-9 9"></path></svg></span>
+  </div>
+</div><div style="flex:1;min-height:0;margin:0 8px 8px;background:#161616;border-radius:10px;display:flex;flex-direction:column;align-items:center;position:relative;overflow:hidden">
+  <div style="margin-top:120px;display:flex;flex-direction:column;align-items:center;gap:10px">
+    <div style="display:grid;grid-template-columns:repeat(56,7px);grid-auto-rows:7px;gap:3px">
+      <sc-for list="{{dots}}" as="d"><span style="{{d}}"></span></sc-for>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;font-size:12.5px;color:#808080;height:28px">
+      <span class="m">{{game}}</span><span>·</span><span>best <span class="m">{{best}}</span></span>
+      <button class="gh" onClick="{{nextGame}}" style="height:26px;padding:0 8px;border-radius:6px;color:#aeaeae">Next game</button>
+    </div>
+  </div>
+
+  <div style="width:720px;margin-top:40px">
+    <div style="background:#242424;border:1px solid #ffffff1a;border-radius:10px">
+      <div style="padding:16px 16px 0;height:64px;box-sizing:border-box;color:#808080">Ask anything, / for commands, @ for context, $ for a Kraddie's memory...</div>
+      <div style="display:flex;align-items:center;gap:4px;padding:8px">
+        <button class="gh ib" aria-label="Attach"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M8 3v10M3 8h10"></path></svg></button>
+        <button class="gh" style="height:32px;padding:0 8px;border-radius:6px;display:flex;align-items:center;gap:6px;color:#dbdbdb">Claude Code<svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="#808080" stroke-width="1.2" style="flex:none"><path d="m4 6 4 4 4-4"></path></svg></button>
+        <button class="gh" style="height:32px;padding:0 8px;border-radius:6px;display:flex;align-items:center;gap:6px"><span style="color:#808080">anthropic /</span>Claude Opus 5.5<svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="#808080" stroke-width="1.2" style="flex:none"><path d="m4 6 4 4 4-4"></path></svg></button>
+        <button class="gh" style="height:32px;padding:0 8px;border-radius:6px;display:flex;align-items:center;gap:6px;color:#dbdbdb">Accept edits<svg aria-hidden="true" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="#808080" stroke-width="1.2" style="flex:none"><path d="m4 6 4 4 4-4"></path></svg></button>
+        <span style="flex:1"></span>
+        <button aria-label="Send" style="width:32px;height:32px;border-radius:8px;background:#3a3a3a;color:#808080;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7 11.5v-9M3 6.5l4-4 4 4"></path></svg></button>
+      </div>
+    </div>
+    <div style="display:flex;gap:6px;margin-top:12px;font-size:13px;color:#aeaeae">
+      <span style="color:#808080;height:28px;display:flex;align-items:center;margin-right:4px">Templates</span>
+      <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;border:1px solid #ffffff14">Lead with workers</button>
+      <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;border:1px solid #ffffff14">Variant run</button>
+      <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;border:1px solid #ffffff14">Review my diff</button>
+      <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;border:1px solid #ffffff14">Chat with Bolt</button>
+      <span style="flex:1"></span>
+      <button onClick="{{openPal}}" class="gh" style="height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px;color:#aeaeae">Command palette<span class="m" style="font-size:12px;color:#808080">⌘K</span></button>
+    </div>
+  </div>
+
+  <button aria-label="Close palette" onClick="{{closePal}}" style="{{scrim}}"></button>
+  <div style="{{pal}}">
+    <div style="height:48px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid #ffffff14"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#808080" stroke-width="1.2" style="flex:none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg>
+      <label for="pal-q" style="position:absolute;width:1px;height:1px;overflow:hidden">Search commands</label>
+      <input id="pal-q" value="{{q}}" onChange="{{onQ}}" placeholder="Run a command, search chats or open a file" style="flex:1;background:none;border:0;outline:none;color:#fafafa;font:inherit;font-size:15px">
+      <span class="m" style="font-size:12px;color:#808080">esc</span>
+    </div>
+    <div style="position:relative;padding:6px">
+      <div style="{{hi}}"></div>
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="9">
+        <sc-if value="{{r.head}}" hint-placeholder-val="{{ false }}"><div style="height:28px;display:flex;align-items:flex-end;padding:0 10px 4px;font-size:12px;color:#808080">{{r.label}}</div></sc-if>
+        <sc-if value="{{r.item}}" hint-placeholder-val="{{ true }}">
+          <button onMouseEnter="{{r.hover}}" onClick="{{closePal}}" style="position:relative;width:100%;height:36px;display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:6px">
+            <span style="flex:1;white-space:nowrap;overflow:hidden">{{r.label}}<span style="color:#808080;margin-left:8px;font-size:13px">{{r.sub}}</span></span>
+            <span class="m" style="font-size:12px;color:#808080">{{r.key}}</span>
+          </button>
+        </sc-if>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tick: 0, game: 3, pal: false, q: '', hov: 0 }; }
+  componentDidMount() {
+    let red = false; try { red = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+    if (!red) this.iv = setInterval(() => this.setState((s) => ({ tick: s.tick + 1 })), 90);
+  }
+  componentWillUnmount() { clearInterval(this.iv); }
+  renderVals() {
+    const s = this.state;
+    const crit = (ms) => ms + 'ms var(--crit)';
+    const W = 56, H = 10, t = s.tick;
+    const lit = {};
+    const on = (x, y, v) => { if (x >= 0 && x < W && y >= 0 && y < H) lit[y * W + x] = Math.max(lit[y * W + x] || 0, v); };
+    if (s.game === 3) { // token trail: a snake following a sine path, tokens to eat
+      for (let k = 0; k < 14; k++) { const x = (t - k + W * 4) % W; const y = Math.round(4.5 + 3.5 * Math.sin((t - k) / 6)); on(x, y, 1 - k / 16); }
+      [[12, 2], [30, 7], [47, 3]].forEach(([x, y]) => { if ((t % W) < x || (t % W) > x + 3) on(x, y, 0.55); });
+    } else if (s.game === 0) { // byte run: runner jumping over bytes
+      const jump = Math.max(0, Math.round(3 * Math.sin(((t % 14) / 14) * Math.PI)));
+      for (let x = 0; x < W; x++) on(x, 9, 0.25);
+      on(8, 8 - jump, 1); on(8, 7 - jump, 1);
+      [0, 19, 37].forEach((o) => { const x = W - 1 - ((t + o) % W); on(x, 8, 0.7); on(x, 7, 0.7); });
+    } else if (s.game === 1) { // bug hunt: falling bugs and a cursor
+      for (let i = 0; i < 7; i++) { const x = (i * 8 + 3) % W; const y = (t + i * 3) % (H + 4) - 2; on(x, y, 0.8); on(x + 1, y, 0.5); }
+      const cx = Math.round(W / 2 + 20 * Math.sin(t / 12)); on(cx - 1, 9, 1); on(cx, 9, 1); on(cx + 1, 9, 1); on(cx, 8, 1);
+    } else { // line break: bricks and a ball
+      for (let y = 0; y < 3; y++) for (let x = 0; x < W; x++) if ((x + y) % 7 !== 0 && !(Math.abs(x - (t % W)) < 3 && y === 2)) on(x, y, 0.35 + y * 0.1);
+      const bx = Math.abs(((t * 1) % (2 * (W - 1))) - (W - 1)); const by = 3 + Math.abs(((t % 10)) - 5);
+      on(bx, by, 1); const px = Math.round(W / 2 + 18 * Math.sin(t / 9)); for (let k = -3; k <= 3; k++) on(px + k, 9, 0.9);
+    }
+    const dots = [];
+    for (let i = 0; i < W * H; i++) { const v = lit[i] || 0; dots.push('width:7px;height:7px;border-radius:2px;background:' + (v ? 'rgba(250,250,250,' + (0.15 + 0.85 * v).toFixed(2) + ')' : '#222')); }
+    const games = ['byte run', 'bug hunt', 'line break', 'token trail'];
+    const best = [312, 48, 1290, 87];
+    const groups = [
+      ['Sessions', [['New chat', 'in krad-ade', '⌘N'], ['New worktree session', 'from main', '⌥⌘N'], ['Start a variant run', '2 to 4 agents', '']]],
+      ['Project tasks', [['cargo test', 'krad-runtime', ''], ['just build-release', 'justfile', ''], ['cargo clippy --workspace', 'Cargo', '']]],
+      ['Chats', [['"backpressure"', 'Split runtime from UI · today', ''], ['"snapshot threshold"', 'Review !412 · 2h', '']]],
+      ['App', [['Toggle work mode', 'ADE / Editor', '⌘E'], ['Open attention inbox', '5 waiting', '⇧⌘A']]]
+    ];
+    const q = s.q.toLowerCase();
+    const rows = []; let idx = 0; const tops = []; let y = 0;
+    groups.forEach(([g, items]) => {
+      const hits = items.filter((it) => !q || (it[0] + ' ' + it[1]).toLowerCase().includes(q));
+      if (!hits.length) return;
+      rows.push({ head: true, item: false, label: g }); y += 28;
+      hits.forEach((it) => { const i = idx++; tops.push(y); y += 36; rows.push({ head: false, item: true, label: it[0], sub: it[1], key: it[2], hover: () => this.setState({ hov: i }) }); });
+    });
+    const hov = Math.min(s.hov, Math.max(0, tops.length - 1));
+    return {
+      dots, game: games[s.game], best: best[s.game],
+      nextGame: () => this.setState({ game: (s.game + 1) % 4 }),
+      openPal: () => this.setState({ pal: true }), closePal: () => this.setState({ pal: false }),
+      scrim: 'position:absolute;inset:0;background:#00000080;opacity:' + (s.pal ? 1 : 0) + ';pointer-events:' + (s.pal ? 'auto' : 'none') + ';transition:opacity ' + (s.pal ? '200ms' : '150ms') + ' linear',
+      pal: 'position:absolute;left:50%;top:96px;width:640px;margin-left:-320px;background:#1c1c1c;border:1px solid #ffffff1a;border-radius:10px;box-shadow:0 16px 48px -6px #000000b0;overflow:hidden;transform-origin:50% 0;' + (s.pal ? 'opacity:1;transform:scale(1);transition:opacity 254ms var(--crit),transform 254ms var(--crit)' : 'opacity:0;transform:scale(.96);pointer-events:none;transition:opacity 190ms var(--crit),transform 190ms var(--crit)'),
+      q: s.q, onQ: (e) => this.setState({ q: e.target.value, hov: 0 }),
+      rows,
+      hi: 'position:absolute;left:6px;right:6px;top:6px;height:36px;border-radius:6px;background:#2e2e2e;opacity:' + (tops.length ? 1 : 0) + ';transform:translateY(' + (tops[hov] || 0) + 'px);transition:transform ' + crit(127)
+    };
+  }
+}
+</script>
+</body>
+</html>

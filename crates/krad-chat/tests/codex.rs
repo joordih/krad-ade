@@ -39,6 +39,7 @@ fn a_codex_chat_opens_a_thread_answers_and_reads_back() {
         effort: Some(krad_domain::Effort::Low),
         permission_mode: Some(PermissionMode::Manual),
         bus_vars: BusVars::default(),
+        tools_cli: None,
         usage_budget: std::sync::Arc::default(),
     };
     let (sender, receiver) = channel();
@@ -68,7 +69,9 @@ fn a_codex_chat_opens_a_thread_answers_and_reads_back() {
     let mut answer = String::new();
     while let Some(event) = next(&receiver) {
         match event {
-            LiveEvent::Chat(ChatEvent::Text(text)) => answer.push_str(&text),
+            LiveEvent::Chat(ChatEvent::Text(text) | ChatEvent::TextDelta(text)) => {
+                answer.push_str(&text);
+            }
             LiveEvent::Chat(ChatEvent::Done) => break,
             LiveEvent::Chat(ChatEvent::Error(error)) => unreachable!("codex failed: {error}"),
             _ => {}

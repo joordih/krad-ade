@@ -16,6 +16,7 @@ fn live_config() -> LiveConfig {
         effort: None,
         permission_mode: None,
         bus_vars: BusVars::default(),
+        tools_cli: None,
         usage_budget: std::sync::Arc::default(),
     }
 }
@@ -45,6 +46,7 @@ fn a_live_claude_reads_stream_json_and_starts_or_resumes_its_session() {
             "--output-format",
             "stream-json",
             "--verbose",
+            "--include-partial-messages",
             "--model",
             "opus",
             CLAUDE_SESSION_ID,
@@ -85,6 +87,40 @@ fn a_live_claude_asks_approvals_and_takes_its_prompt_and_effort_last() {
         ]
         .map(str::to_owned)
     ));
+}
+
+#[test]
+fn a_claude_on_the_bus_runs_the_subagent_verbs_without_asking() {
+    let command = live_chat_command(
+        &LiveConfig {
+            bus_vars: BusVars(vec![("KRAD".to_owned(), "1".to_owned())]),
+            ..live_config()
+        },
+        &LiveSession::Start(session_id()),
+    );
+    let allowed = command
+        .iter()
+        .find(|arg| arg.starts_with(CLAUDE_ALLOWED_TOOLS))
+        .map_or("", String::as_str);
+    assert!(allowed.contains("Bash(krad-ade-agents spawn:*)"));
+    assert!(!allowed.contains("close"));
+    assert!(!command.iter().any(|arg| arg.starts_with(CLAUDE_MCP_CONFIG)));
+    let tooled = live_chat_command(
+        &LiveConfig {
+            bus_vars: BusVars(vec![("KRAD".to_owned(), "1".to_owned())]),
+            tools_cli: Some("krad-ade-agents"),
+            ..live_config()
+        },
+        &LiveSession::Start(session_id()),
+    );
+    let starting = |flag: &str| tooled.iter().find(|arg| arg.starts_with(flag)).cloned();
+    assert!(starting(CLAUDE_MCP_CONFIG).is_some_and(|config| config.contains("krad_code")));
+    assert!(starting(CLAUDE_ALLOWED_TOOLS)
+        .is_some_and(|tools| tools.contains("mcp__krad_code__agent_spawn")));
+    let alone = live_chat_command(&live_config(), &LiveSession::Start(session_id()));
+    assert!(!alone
+        .iter()
+        .any(|arg| arg.starts_with(CLAUDE_ALLOWED_TOOLS)));
 }
 
 #[test]

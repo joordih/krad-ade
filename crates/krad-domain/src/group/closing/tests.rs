@@ -106,6 +106,7 @@ fn a_lead_closes_its_own_workers_and_learns_their_worktree() {
             terminals: vec![WORKER],
             cancel: Vec::new(),
             worktree: None,
+            cloud: None,
         })
     );
     let in_worktree = plan(&fixture, CloseSubject::Worker(WORKTREE_WORKER));
@@ -218,4 +219,43 @@ fn a_closed_worker_leaves_the_persisted_layout_and_cannot_close_twice() -> serde
         .worker(WORKER)
         .is_some_and(|(owner, worker)| owner == fixture.lead && worker.session.is_none()));
     Ok(())
+}
+
+#[test]
+fn a_cloud_worker_leaves_its_own_worktree_but_never_its_leads() {
+    let mut fixture = fixture();
+    let placed = |name: &str| crate::cloud::CloudPlacement {
+        runner: crate::cloud::CloudRunnerId(1),
+        repo_dir: PathBuf::from("/runner/repos/api"),
+        worktree: PathBuf::from("/runner/worktrees").join(name),
+        branch: name.to_owned(),
+        origin: None,
+    };
+    let place = |fixture: &mut Fixture, session: SessionId, name: &str| {
+        if let Some(found) = fixture
+            .environment
+            .sessions
+            .iter_mut()
+            .find(|found| found.id == session)
+        {
+            found.cloud = Some(placed(name));
+        }
+    };
+    let lead = fixture.lead;
+    let worker = session_of(&fixture, WORKTREE_WORKER);
+    place(&mut fixture, lead, "lead");
+    place(&mut fixture, worker, "fix");
+    let own = plan(&fixture, CloseSubject::Worker(WORKTREE_WORKER))
+        .unwrap_or_else(|refusal| unreachable!("{refusal:?}"));
+    assert_eq!(own.worktree, None);
+    assert_eq!(
+        own.cloud,
+        Some(ClosingCloud {
+            placement: placed("fix"),
+            base: placed("lead").worktree,
+        })
+    );
+    place(&mut fixture, worker, "lead");
+    let shared = plan(&fixture, CloseSubject::Worker(WORKTREE_WORKER));
+    assert_eq!(shared.map(|plan| plan.cloud), Ok(None));
 }

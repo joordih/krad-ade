@@ -2,4 +2,4 @@
 import type { McpProjectTrust } from "./McpProjectTrust";
 import type { Settings } from "./Settings";
 
-export type SettingsCommand = { "verb": "save", settings: Settings, } | { "verb": "set_mcp_project_trust", folder: string, trust: McpProjectTrust, } | { "verb": "forget_mcp_project_trust", folder: string, };
+export type SettingsCommand = { "verb": "save", settings: Settings, } | { "verb": "toggle_appearance", system_dark: boolean, } | { "verb": "set_mcp_project_trust", folder: string, trust: McpProjectTrust, } | { "verb": "forget_mcp_project_trust", folder: string, };

@@ -3,6 +3,7 @@ mod agent;
 mod agent_feed;
 mod agent_integration;
 mod agent_status;
+mod agent_tools;
 mod agent_track;
 pub mod agents_api;
 mod app_command;
@@ -106,6 +107,7 @@ mod view;
 mod voice;
 mod warn_percent;
 mod work_mode;
+mod worker_report;
 mod worktree_settings;
 mod wsl;
 
@@ -119,6 +121,7 @@ pub use agent_integration::{
     UnknownIntegrationAgent, INTEGRATION_MARKER, INTEGRATION_SKILL, INTEGRATION_VERSION,
 };
 pub use agent_status::*;
+pub use agent_tools::{AgentTool, KRAD_TOOLS_SERVER};
 pub use agent_track::{AgentTrack, Decision, StateReport, StateSource};
 pub use app_command::{AppCommandInfo, CommandOrigin, PerformOutcome};
 pub use arcade::*;
@@ -227,5 +230,6 @@ pub use view::*;
 pub use voice::{MicrophoneName, VoiceModel, VoiceSettings};
 pub use warn_percent::{InvalidWarnPercent, WarnPercent};
 pub use work_mode::*;
+pub use worker_report::{WorkerOutcome, WorkerReport};
 pub use worktree_settings::*;
 pub use wsl::*;

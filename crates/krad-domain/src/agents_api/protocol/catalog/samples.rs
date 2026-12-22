@@ -69,8 +69,9 @@ fn agents() -> Vec<Request> {
         },
         Request::Check { wait_secs: None },
         Request::Spawn {
-            agent: AgentPreset::Codex,
+            agent: Some(AgentPreset::Codex),
             worktree: Some("fix-login".to_owned()),
+            title: Some("Fix the login".to_owned()),
             task: TASK.to_owned(),
             model: None,
         },
@@ -79,6 +80,17 @@ fn agents() -> Vec<Request> {
             when_working: WhenWorking::Refuse,
             worktree: WorktreeFate::Keep,
         }),
+        Request::Elsewhere {
+            environment: "build-server".to_owned(),
+            request: Box::new(Request::Read {
+                target: WORKER,
+                lines: 40,
+            }),
+        },
+        Request::ProposeMove {
+            runner: Some("forge".to_owned()),
+            task: Some(TASK.to_owned()),
+        },
     ]
 }
 

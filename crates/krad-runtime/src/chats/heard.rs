@@ -139,6 +139,7 @@ fn hear_chat(
         ChatEvent::PermissionMode(mode) => chat.choices.permission_mode = Some(mode),
         ChatEvent::ContextTokens(tokens) => chat.context.tokens = Some(tokens),
         ChatEvent::ContextWindow(window) => chat.context.window = Some(window),
+        ChatEvent::ContextSources(sources) => chat.context.sources = sources,
         ChatEvent::TurnStarted => {
             if chat.opens_turn() {
                 chat.fold(&ChatEntry::Event(ChatEvent::TurnStarted), work.outbox);

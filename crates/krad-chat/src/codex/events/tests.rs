@@ -216,3 +216,31 @@ fn each_token_notice_adds_the_last_request_priced_by_the_thread_model() {
         })]
     );
 }
+
+#[test]
+fn a_message_arrives_in_pieces_and_is_not_repeated_when_it_completes() {
+    let mut translator = Translator::default();
+    let notices = [
+        (
+            ITEM_STARTED,
+            json!({"item": {"type": "agentMessage", "id": "m1", "text": ""}}),
+        ),
+        (MESSAGE_DELTA, json!({"itemId": "m1", "delta": "Clean"})),
+        (MESSAGE_DELTA, json!({"itemId": "m1", "delta": " tree."})),
+        (
+            ITEM_COMPLETED,
+            json!({"item": {"type": "agentMessage", "id": "m1", "text": "Clean tree."}}),
+        ),
+    ];
+    let events: Vec<ChatEvent> = notices
+        .iter()
+        .flat_map(|(method, params)| chat(translator.translate(method, params)))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            ChatEvent::Text("Clean".to_owned()),
+            ChatEvent::TextDelta(" tree.".to_owned()),
+        ]
+    );
+}

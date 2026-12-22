@@ -1,4 +1,4 @@
-use krad_domain::{CloudProcessId, CloudRunnerId, McpProjectTrust, Settings};
+use krad_domain::{AppearanceMode, CloudProcessId, CloudRunnerId, McpProjectTrust, Settings};
 use krad_protocol::{EventKind, Reply, SettingsCommand};
 use krad_store::{config_dir, settings_file_in, LayoutWriter};
 use std::path::{Path, PathBuf};
@@ -27,6 +27,7 @@ pub(crate) struct AppSettings {
     pub(crate) current: Settings,
     writer: Option<LayoutWriter>,
     dirty: bool,
+    write_failed: bool,
 }
 
 impl AppSettings {
@@ -46,6 +47,7 @@ impl AppSettings {
             current: setup.settings,
             writer,
             dirty: false,
+            write_failed: false,
         }
     }
 
@@ -58,11 +60,29 @@ impl AppSettings {
             SettingsCommand::Save { mut settings } => {
                 settings.cloud.keep_runtime_fields_from(&self.current.cloud);
                 settings.mcp.keep_projects_from(&self.current.mcp);
+                self.dirty |= self.write_failed;
                 if *settings != self.current {
                     self.current = (*settings).clone();
                     self.dirty = true;
                     outbox.push(EventKind::SettingsChanged { settings });
                 }
+                Some(Reply::Accepted)
+            }
+            SettingsCommand::ToggleAppearance { system_dark } => {
+                let dark = match self.current.appearance {
+                    AppearanceMode::System => system_dark,
+                    AppearanceMode::Light => false,
+                    AppearanceMode::Dark => true,
+                };
+                self.current.appearance = if dark {
+                    AppearanceMode::Light
+                } else {
+                    AppearanceMode::Dark
+                };
+                self.dirty = true;
+                outbox.push(EventKind::SettingsChanged {
+                    settings: self.snapshot(),
+                });
                 Some(Reply::Accepted)
             }
             SettingsCommand::SetMcpProjectTrust { folder, trust } => {
@@ -132,7 +152,8 @@ impl AppSettings {
         });
     }
 
-    pub(crate) fn not_saved(error: String, outbox: &mut Vec<EventKind>) {
+    pub(crate) fn not_saved(&mut self, error: String, outbox: &mut Vec<EventKind>) {
+        self.write_failed = true;
         tracing::warn!(%error, "could not save the settings");
         outbox.push(EventKind::SettingsNotSaved { error });
     }
@@ -142,6 +163,7 @@ impl AppSettings {
             return;
         }
         if let Some(writer) = &self.writer {
+            self.write_failed = false;
             writer.persist(&self.current);
         }
     }
@@ -163,6 +185,39 @@ impl AppSettings {
 mod tests {
     use super::*;
     use std::sync::mpsc::sync_channel;
+
+    #[test]
+    fn toggling_uses_the_current_mode_and_keeps_all_other_settings() {
+        for system_dark in [false, true] {
+            let (inbox, _input) = sync_channel(1);
+            let mut kept = AppSettings::start(SettingsSetup::default(), &inbox);
+            kept.current.appearance = AppearanceMode::System;
+            kept.current.interface_font.family = Some("Test".into());
+            let mut expected = kept.current.clone();
+            for dark in [!system_dark, system_dark] {
+                let mut events = Vec::new();
+                let result = kept.execute(
+                    SettingsCommand::ToggleAppearance { system_dark },
+                    &mut events,
+                );
+                assert_eq!(result, Some(Reply::Accepted));
+                expected.appearance = if dark {
+                    AppearanceMode::Dark
+                } else {
+                    AppearanceMode::Light
+                };
+                assert_eq!(kept.current, expected);
+                assert!(kept.dirty);
+                assert_eq!(
+                    events,
+                    vec![EventKind::SettingsChanged {
+                        settings: Box::new(expected.clone())
+                    }]
+                );
+                kept.flush();
+            }
+        }
+    }
 
     #[test]
     fn queued_stops_of_a_runner_are_taken_once_and_announced(

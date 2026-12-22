@@ -152,6 +152,9 @@ pub enum KraddieCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt: Option<String>,
     },
+    RunRounds {
+        kraddie: KraddieId,
+    },
     OpenChat {
         kraddie: KraddieId,
         environment: EnvironmentName,

@@ -2,9 +2,10 @@ use futures::channel::oneshot;
 use krad_agents::{ErrorCode, Response};
 use krad_domain::{
     chat_worker_brief, parse_wsl_path, worker_brief, AcpSettings, AgentPreset, CloudPlacement,
-    EnvironmentData, GroupId, ModelId, NodeKind, PermissionMode, SessionId, TerminalId,
+    Effort, EnvironmentData, GroupId, ModelId, NodeKind, PermissionMode, SessionId, TerminalId,
     WorkerSpawn,
 };
+use krad_protocol::AgentRef;
 
 use super::runs_as_worker;
 use crate::launches::cli_name;
@@ -14,8 +15,6 @@ const NO_LEAD_GROUP: &str = "The lead's session belongs to no group, so it canno
 const NO_GROUP: &str = "Run spawn from a terminal that belongs to a group";
 const NOT_A_WORKER: &str = "That agent cannot work as a worker";
 const UNKNOWN_ACP_AGENT: &str = "is not an ACP agent; add it in Settings, ACP agents";
-const CLOUD_WORKTREE: &str =
-    "Workers of a cloud session run in its worktree on the cloud runner; start them without --worktree";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WorkerAsker {
@@ -29,8 +28,10 @@ pub(crate) struct PendingWorker {
     pub(crate) preset: AgentPreset,
     pub(crate) brief: String,
     pub(crate) mode: Option<PermissionMode>,
+    pub(crate) effort: Option<Effort>,
     pub(crate) model: Option<ModelId>,
     pub(crate) cloud: Option<CloudPlacement>,
+    pub(crate) report_to: Option<AgentRef>,
     pub(crate) reply: oneshot::Sender<Response>,
 }
 
@@ -47,8 +48,16 @@ pub(crate) struct SpawnPlan {
 pub(crate) struct WorkerWish<'a> {
     pub(crate) preset: AgentPreset,
     pub(crate) worktree: Option<&'a str>,
+    pub(crate) title: Option<&'a str>,
     pub(crate) task: &'a str,
+    pub(crate) effort: Option<Effort>,
     pub(crate) model: Option<&'a ModelId>,
+}
+
+impl<'a> WorkerWish<'a> {
+    pub(crate) fn name(&self) -> &'a str {
+        self.title.unwrap_or(self.task)
+    }
 }
 
 pub(crate) struct WorkerOrder<'a> {
@@ -65,7 +74,11 @@ pub(crate) fn lead_terminal(data: &EnvironmentData, lead: SessionId) -> Option<T
     data.lead(lead).and_then(|led| led.terminal)
 }
 
-fn lead_plan(data: &EnvironmentData, lead: SessionId, task: &str) -> Result<SpawnPlan, Response> {
+fn lead_plan(
+    data: &EnvironmentData,
+    lead: SessionId,
+    wish: WorkerWish<'_>,
+) -> Result<SpawnPlan, Response> {
     let session = data
         .session(lead)
         .filter(|session| session.lead.is_some())
@@ -78,9 +91,9 @@ fn lead_plan(data: &EnvironmentData, lead: SessionId, task: &str) -> Result<Spaw
         group,
         spawn: WorkerSpawn {
             lead: Some(lead),
-            task: task.to_owned(),
+            task: wish.name().to_owned(),
         },
-        brief: chat_worker_brief(task),
+        brief: chat_worker_brief(wish.task),
         mode_of: lead_terminal(data, lead),
         cloud: session.cloud.clone(),
     })
@@ -89,7 +102,7 @@ fn lead_plan(data: &EnvironmentData, lead: SessionId, task: &str) -> Result<Spaw
 fn caller_plan(
     data: &EnvironmentData,
     caller: TerminalId,
-    task: &str,
+    wish: WorkerWish<'_>,
 ) -> Result<SpawnPlan, Response> {
     let group = data
         .group_of(caller)
@@ -99,10 +112,10 @@ fn caller_plan(
         .iter()
         .any(|node| node.id == caller && node.kind == NodeKind::Chat);
     let brief = if from_chat {
-        chat_worker_brief(task)
+        chat_worker_brief(wish.task)
     } else {
         let in_wsl = parse_wsl_path(&group.root).is_some();
-        worker_brief(caller.as_u64(), cli_name(in_wsl), task)
+        worker_brief(caller.as_u64(), cli_name(in_wsl), wish.task)
     };
     let cloud = data
         .session_of(caller)
@@ -112,7 +125,7 @@ fn caller_plan(
         group: group.id,
         spawn: WorkerSpawn {
             lead: None,
-            task: String::new(),
+            task: wish.title.map_or_default(str::to_owned),
         },
         brief,
         mode_of: Some(caller),
@@ -125,9 +138,16 @@ pub(crate) fn plan_worker(
     acp: &AcpSettings,
     order: &WorkerOrder<'_>,
 ) -> Result<SpawnPlan, Response> {
+    can_work(acp, order.wish.preset)?;
     let wish = order.wish;
-    if let Some(agent) = wish
-        .preset
+    match order.asker {
+        WorkerAsker::Lead(lead) => lead_plan(data, lead, wish),
+        WorkerAsker::Caller(caller) => caller_plan(data, caller, wish),
+    }
+}
+
+pub(crate) fn can_work(acp: &AcpSettings, preset: AgentPreset) -> Result<(), Response> {
+    if let Some(agent) = preset
         .acp_agent()
         .filter(|agent| acp.agent(*agent).is_none())
     {
@@ -136,17 +156,10 @@ pub(crate) fn plan_worker(
             format!("{agent} {UNKNOWN_ACP_AGENT}"),
         ));
     }
-    if !runs_as_worker(wish.preset) {
+    if !runs_as_worker(preset) {
         return Err(refused(ErrorCode::Unsupported, NOT_A_WORKER));
     }
-    let plan = match order.asker {
-        WorkerAsker::Lead(lead) => lead_plan(data, lead, wish.task)?,
-        WorkerAsker::Caller(caller) => caller_plan(data, caller, wish.task)?,
-    };
-    if plan.cloud.is_some() && wish.worktree.is_some() {
-        return Err(refused(ErrorCode::Unsupported, CLOUD_WORKTREE));
-    }
-    Ok(plan)
+    Ok(())
 }
 
 #[cfg(test)]

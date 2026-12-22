@@ -324,6 +324,7 @@ enum OutgoingRequest<'a> {
     SetPermissionMode { mode: PermissionMode },
     RewindFiles { user_message_id: &'a str },
     GetUsage { skip_behaviors: bool },
+    GetContextUsage,
 }
 
 #[derive(Serialize)]
@@ -396,6 +397,10 @@ pub(crate) fn usage_line(request_id: &str) -> String {
             skip_behaviors: true,
         },
     )
+}
+
+pub(crate) fn context_usage_line(request_id: &str) -> String {
+    control_request(request_id, OutgoingRequest::GetContextUsage)
 }
 
 pub(crate) fn interrupt_line(request_id: &str) -> String {

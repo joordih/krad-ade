@@ -101,3 +101,53 @@ fn api_info_is_the_only_api_action() -> Result<(), CliError> {
     );
     Ok(())
 }
+
+#[test]
+fn an_environment_wraps_the_orders_about_its_subagents() -> Result<(), CliError> {
+    let there = |request| {
+        Some(Request::Elsewhere {
+            environment: "my-server".to_owned(),
+            request: Box::new(request),
+        })
+    };
+    assert_eq!(
+        request_of(
+            "spawn",
+            &["--agent", "codex", "--environment", "my-server", "Fix it"]
+        )?,
+        there(Request::Spawn {
+            agent: Some(AgentPreset::Codex),
+            worktree: None,
+            title: None,
+            task: "Fix it".to_owned(),
+            model: None,
+        })
+    );
+    assert_eq!(
+        request_of("list", &["--environment", "my-server"])?,
+        there(Request::List)
+    );
+    assert_eq!(
+        request_of("list", &["--environment", " "])?,
+        Some(Request::List)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_move_asks_for_a_runner_by_name_with_the_task_to_go_on_with() {
+    assert_eq!(
+        request_of("move", &["--runner", "forge", "Run", "the", "tests"]),
+        Ok(Some(Request::ProposeMove {
+            runner: Some("forge".to_owned()),
+            task: Some("Run the tests".to_owned()),
+        }))
+    );
+    assert_eq!(
+        request_of("move", &[]),
+        Ok(Some(Request::ProposeMove {
+            runner: None,
+            task: None,
+        }))
+    );
+}

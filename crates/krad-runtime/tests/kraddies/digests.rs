@@ -19,6 +19,7 @@ fn a_chat_the_runtime_closes_leaves_a_digest_of_what_was_said() -> TestResult {
     let memory = Folder::new("kraddie-digest-memory")?;
     let ordinary = OrdinaryDigests::in_folder(&memory.0);
     let setup = KraddiesSetup {
+        manual_only: false,
         shelf: None,
         ordinary: Some(ordinary.clone()),
         clock: TestClock::new().clock(),

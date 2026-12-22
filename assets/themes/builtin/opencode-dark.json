@@ -1,0 +1,63 @@
+{
+  "id": "opencode-dark",
+  "name": "OpenCode",
+  "appearance": "dark",
+  "credit": {
+    "author": "Anomaly (OpenCode)",
+    "license": "MIT",
+    "url": "https://github.com/anomalyco/opencode"
+  },
+  "interface": {
+    "background": "#080808",
+    "surface": "#161616",
+    "panel": "#1c1c1c",
+    "text": "#f9f9f9",
+    "muted_text": "#808080",
+    "accent": "#fab283",
+    "on_accent": "#080808",
+    "success": "#7fd88f",
+    "warning": "#f5a742",
+    "error": "#e06c75",
+    "info": "#56b6c2"
+  },
+  "terminal": {
+    "background": "#161616",
+    "foreground": "#eeeeee",
+    "cursor": "#fab283",
+    "selection": "#3a3a3a",
+    "ansi": [
+      "#1c1c1c",
+      "#e06c75",
+      "#7fd88f",
+      "#e5c07b",
+      "#5c9cf5",
+      "#9d7cd8",
+      "#56b6c2",
+      "#c8c8c8",
+      "#606060",
+      "#ec8b93",
+      "#9ae3a7",
+      "#f0d399",
+      "#82b4f8",
+      "#b79ae6",
+      "#7ccbd5",
+      "#ffffff"
+    ]
+  },
+  "syntax": {
+    "comment": "#808080",
+    "keyword": "#9d7cd8",
+    "string": "#7fd88f",
+    "escape": "#56b6c2",
+    "number": "#f5a742",
+    "constant": "#f5a742",
+    "attribute": "#f5a742",
+    "type": "#e5c07b",
+    "operator": "#56b6c2",
+    "function": "#fab283",
+    "property": "#e06c75",
+    "tag": "#e06c75",
+    "variable": "#eeeeee",
+    "punctuation": "#eeeeee"
+  }
+}

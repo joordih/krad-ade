@@ -137,6 +137,7 @@ impl Runtime {
             terminals,
             cancel,
             worktree: None,
+            cloud: None,
         };
         self.close_planned(environment, &plan);
         Ok(Response::SessionClosed {

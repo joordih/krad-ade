@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad review</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.rk{--crit:linear(0,.045,.144,.264,.385,.496,.594,.677,.745,.801,.845,.881,.908,.93,.947,.96,.969,.977,.983,.987,.99,.993,.995,.996,1);--morph:linear(0,.042,.141,.266,.396,.519,.629,.722,.798,.858,.904,.939,.964,.982,.993,1.001,1.005,1.007,1.008,1.008,1.007,1.006,1.005,1.004,1);--pop:linear(0,.042,.139,.262,.39,.511,.62,.712,.788,.849,.896,.931,.957,.976,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.005,1.004,1)}
+.rk button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.rk .m{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.rk .gh:hover{background:#ffffff0f}
+.rk .ib{width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#aeaeae;flex:none}
+.shim{background:linear-gradient(90deg,#808080 0,#808080 35%,#fafafa 50%,#808080 65%,#808080 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sweep 1.4s linear infinite}
+@keyframes sweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes tick{from{transform:scale(.7)}to{transform:scale(1)}}
+@keyframes tick{from{transform:scale(.7)}to{transform:scale(1)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.rk *{transition-duration:0s!important;animation:none!important}.shim{color:#808080}}
+</style>
+</helmet>
+<div class="rk" style="width:1440px;height:900px;background:#080808;color:#fafafa;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:20px;display:flex;flex-direction:column;overflow:hidden;position:relative">
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px">
+  <button class="gh ib" aria-label="Toggle sidebar"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"></path></svg></button>
+  <button class="gh ib" aria-label="All sessions"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"></rect><path d="M11.25 9v4.5M9 11.25h4.5"></path></svg></button>
+  <button class="gh ib" aria-label="Search" style="margin-right:4px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg></button>
+  <div style="position:relative;display:flex;gap:2px"><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Sessions</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Notes</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:#242424;color:#fafafa;font-size:13px">Review</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Kraddies</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Automations</button></div>
+  <div style="flex:1"></div>
+  <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px;color:#aeaeae;font-size:13px"><span style="width:6px;height:6px;border-radius:50%;background:#6bd586"></span>krad-ade<span style="color:#5c5c5c">·</span><span style="color:#808080">this Mac</span></button>
+  <button class="gh ib" aria-label="Attention, 2 waiting" onClick="{{bellClick}}" style="position:relative"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11ZM6.5 14h3"></path></svg><span style="position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:#f2cf76"></span></button>
+  <div style="display:flex;gap:2px;color:#808080;margin-left:4px">
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1 6h10"></path></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="9" height="9" rx="1"></rect></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m1.5 1.5 9 9m0-9-9 9"></path></svg></span>
+  </div>
+</div><div style="flex:1;min-height:0;display:flex;gap:8px;padding:0 8px 8px">
+<div style="width:320px;flex:none;background:#161616;border-radius:10px;display:flex;flex-direction:column;overflow:hidden">
+  <div style="height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 16px">
+    <span style="font-weight:500">Merge requests</span><span style="color:#808080;font-size:13px">gitlab · krad/krad-ade</span>
+  </div>
+  <div style="position:relative;padding:0 8px;display:flex;flex-direction:column;gap:2px">
+    <div style="{{listHi}}"></div>
+    <sc-for list="{{mrs}}" as="r" hint-placeholder-count="6">
+      <button onClick="{{r.pick}}" style="position:relative;height:64px;border-radius:8px;padding:10px 10px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px">
+        <div style="display:flex;align-items:center;gap:8px;width:100%"><span style="flex:1;white-space:nowrap;overflow:hidden;color:{{r.ink}}">{{r.title}}</span><span style="width:6px;height:6px;border-radius:50%;background:{{r.dot}};flex:none"></span></div>
+        <div style="display:flex;gap:8px;font-size:12px;color:#808080"><span class="m">{{r.num}}</span><span>{{r.author}}</span><span style="flex:1"></span><span>{{r.when}}</span></div>
+      </button>
+    </sc-for>
+  </div>
+</div>
+
+<div style="flex:1;min-width:0;background:#161616;border-radius:10px;display:flex;flex-direction:column;overflow:hidden">
+  <div style="padding:18px 24px 0;display:flex;align-items:flex-start;gap:16px">
+    <div style="flex:1;min-width:0">
+      <div style="font-size:16px;font-weight:500">Split runtime from UI</div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px;color:#808080">
+        <span class="m">!412</span><span>by jordi</span><span style="color:#5c5c5c">·</span>
+        <span class="m" style="color:#aeaeae">runtime-split</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#808080" stroke-width="1.2" style="flex:none"><path d="m6 4 4 4-4 4"></path></svg><span class="m" style="color:#aeaeae">main</span>
+        <span style="color:#5c5c5c">·</span><span>14 commits</span>
+      </div>
+    </div>
+    <button onClick="{{approve}}" style="{{approveStyle}}">
+      <sc-if value="{{approved}}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#6bd586" stroke-width="1.5" style="flex:none;animation:tick 250ms var(--pop)"><path d="m3.5 8.5 3 3 6-7"></path></svg></sc-if>
+      <span>{{approveLabel}}</span>
+    </button>
+    <button style="height:32px;padding:0 14px;border-radius:6px;background:#ede8e4;color:#121212;font-weight:500">Merge</button>
+  </div>
+  <div style="position:relative;display:flex;gap:2px;padding:16px 20px 12px;border-bottom:1px solid #ffffff14">
+    <div style="{{tabPill}}"></div>
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+      <button onClick="{{t.pick}}" style="position:relative;width:116px;height:30px;border-radius:6px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px;color:{{t.ink}};transition:color 150ms linear">{{t.label}}<span style="color:#808080">{{t.n}}</span></button>
+    </sc-for>
+  </div>
+
+  <div style="flex:1;min-height:0;position:relative">
+    <!-- overview -->
+    <div style="{{face0}}">
+      <div style="max-width:720px;padding:20px 24px;display:flex;flex-direction:column;gap:18px">
+        <div style="color:#dbdbdb;line-height:22px">Moves session, chat and agent state into <span class="m" style="font-size:13px;color:#c3d4fd">krad-runtime</span>. The window becomes a client of the runtime: it starts from a snapshot and follows events. Prepares the web client and cloud runners.</div>
+        <div style="display:flex;gap:24px;font-size:13px;color:#808080">
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:6px;height:6px;border-radius:50%;background:#6bd586"></span>Pipeline passed</span>
+          <span>{{approvals}} of 2 approvals</span><span>2 open threads</span>
+        </div>
+        <sc-for list="{{threads}}" as="th" hint-placeholder-count="2">
+          <div style="border-top:1px solid #ffffff14;padding-top:14px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;align-items:center;gap:8px;font-size:13px">
+              <span style="width:20px;height:20px;border-radius:50%;background:{{th.av}};font-size:11px;font-weight:600;text-align:center;line-height:20px">{{th.ini}}</span>
+              <span style="font-weight:500">{{th.who}}</span><span class="m" style="color:#808080;font-size:12px">{{th.file}}</span><span style="flex:1"></span>
+              <button class="gh" onClick="{{th.toggle}}" style="height:26px;padding:0 8px;border-radius:6px;color:#aeaeae">{{th.action}}</button>
+            </div>
+            <div style="{{th.fold}}"><div style="overflow:hidden;min-height:0">
+              <div style="color:#dbdbdb;padding:0 0 4px 28px">{{th.text}}</div>
+              <div style="padding:6px 0 0 28px;color:#808080;font-size:13px">{{th.reply}}</div>
+            </div></div>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+    <!-- changes -->
+    <div style="{{face1}}">
+      <div style="width:240px;flex:none;padding:10px 8px;border-right:1px solid #ffffff14;display:flex;flex-direction:column;gap:2px;font-size:13px">
+        <sc-for list="{{files}}" as="f" hint-placeholder-count="6"><div style="height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:6px;background:{{f.fill}};color:{{f.ink}}"><span style="color:{{f.mc}};font-size:12px;width:10px">{{f.m}}</span><span style="flex:1;white-space:nowrap;overflow:hidden">{{f.n}}</span><span class="m" style="font-size:11.5px;color:#808080">{{f.d}}</span></div></sc-for>
+      </div>
+      <div class="m" style="flex:1;min-width:0;font-size:12.5px;line-height:22px;padding-top:8px">
+        <sc-for list="{{diff}}" as="l" hint-placeholder-count="10"><div style="display:flex;background:{{l.bg}};box-shadow:{{l.bar}}"><span style="width:48px;flex:none;text-align:right;padding-right:14px;color:{{l.nc}}">{{l.n}}</span><span style="white-space:pre;color:{{l.c}}">{{l.t}}</span></div></sc-for>
+        <div style="margin:8px 16px 0 48px;background:#1f1f1f;border:1px solid #ffffff14;border-radius:8px;padding:10px 12px;font-family:Inter;font-size:13px;line-height:20px;animation:rise 382ms var(--crit)">
+          <div style="display:flex;gap:8px;color:#808080;margin-bottom:4px"><span style="color:#fafafa;font-weight:500">Diff comment</span>for the session agent</div>
+          <div style="color:#dbdbdb">Batch size should come from settings, not a constant.</div>
+        </div>
+      </div>
+    </div>
+    <!-- pipeline -->
+    <div style="{{face2}}">
+      <div style="padding:20px 24px;display:flex;gap:32px">
+        <sc-for list="{{stages}}" as="st" hint-placeholder-count="4">
+          <div style="width:200px;display:flex;flex-direction:column;gap:6px">
+            <div style="color:#808080;font-size:13px;margin-bottom:4px">{{st.name}}</div>
+            <sc-for list="{{st.jobs}}" as="j"><div style="height:36px;border:1px solid #ffffff14;border-radius:8px;display:flex;align-items:center;gap:10px;padding:0 12px;font-size:13px">
+              <sc-if value="{{j.run}}" hint-placeholder-val="{{ false }}"><span style="width:10px;height:10px;border-radius:50%;border:1.5px solid #3a3a3a;border-top-color:#aeaeae;animation:spin .8s linear infinite;box-sizing:border-box;flex:none"></span></sc-if>
+              <sc-if value="{{j.ok}}" hint-placeholder-val="{{ true }}"><span style="width:6px;height:6px;margin:0 2px;border-radius:50%;background:#6bd586;flex:none"></span></sc-if>
+              <span style="flex:1;color:{{j.ink}}" class="{{j.cls}}">{{j.name}}</span><span class="m" style="font-size:12px;color:#808080">{{j.t}}</span>
+            </div></sc-for>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+    <!-- commits -->
+    <div style="{{face3}}">
+      <div style="padding:12px 16px">
+        <sc-for list="{{commits}}" as="c" hint-placeholder-count="6"><div style="height:36px;display:flex;align-items:center;gap:12px;padding:0 8px;font-size:13px;border-bottom:1px solid #ffffff0a"><span class="m" style="color:#808080;font-size:12px;width:64px">{{c.h}}</span><span style="flex:1">{{c.m}}</span><span style="color:#808080">{{c.when}}</span></div></sc-for>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { mr: 0, tab: 0, approved: false, shut: {} }; }
+  renderVals() {
+    const s = this.state;
+    const crit = (ms) => ms + 'ms var(--crit)';
+    const mrsRaw = [
+      ['Split runtime from UI', '!412', 'jordi', '2h', '#6bd586'], ['ACP v2 transport behind a flag', '!409', 'bus worker', '5h', '#f2cf76'],
+      ['Kraddie studio layers', '!405', 'Iris', '1d', '#6bd586'], ['Fix SSH reconnect backoff', '!401', 'jordi', '2d', '#f17471'],
+      ['Notes graph view', '!398', 'Moss', '3d', '#6bd586'], ['Toolchain picker for JDKs', '!392', 'jordi', '4d', '#808080']
+    ];
+    const face = (i, extra) => 'position:absolute;inset:0;overflow:hidden;' + (extra || '') + 'opacity:' + (s.tab === i ? 1 : 0) + ';pointer-events:' + (s.tab === i ? 'auto' : 'none') + ';transition:opacity ' + crit(300);
+    const add = { bg: '#001401', bar: 'inset 2px 0 #49c970', nc: '#6bd586', c: '#fafafa' };
+    const del = { bg: '#240200', bar: 'inset 2px 0 #f17471', nc: '#f17471', c: '#fafafa' };
+    const ctx = { bg: 'transparent', bar: 'none', nc: '#808080', c: '#aeaeae' };
+    const diff = [
+      [ctx, '30', 'impl Client {'], [ctx, '31', '    pub fn follow(&mut self, from: Seq) {'], [del, '32', '        let events = self.rt.poll();'],
+      [add, '32', '        let events = self.rt.events_after(from);'], [add, '33', '        for batch in events.chunks(32) {'], [add, '34', '            self.apply(batch);'],
+      [add, '35', '        }'], [ctx, '36', '    }'], [ctx, '37', '}']
+    ].map(([k, n, t]) => ({ ...k, n, t }));
+    const threads = [
+      { ini: 'I', av: '#33304a', who: 'Iris', file: 'client.rs:33', text: 'A client that falls behind by more than one page should drop to a snapshot instead of replaying.', reply: 'jordi: agreed, adding the threshold in this MR.' },
+      { ini: 'M', av: '#2b3a33', who: 'Moss', file: 'CHANGELOG.md', text: 'The changelog entry still says GPUI window state.', reply: 'Resolved by 3f2c1a9' }
+    ].map((t, i) => ({
+      ...t,
+      action: s.shut[i] ? 'Show' : 'Resolve',
+      toggle: () => this.setState({ shut: { ...s.shut, [i]: !s.shut[i] } }),
+      fold: 'display:grid;grid-template-rows:' + (s.shut[i] ? '0fr' : '1fr') + ';opacity:' + (s.shut[i] ? 0 : 1) + ';transition:grid-template-rows ' + crit(254) + ',opacity 140ms linear'
+    }));
+    const job = (name, t, run) => ({ name, t, run: !!run, ok: !run, ink: run ? '#808080' : '#dbdbdb', cls: run ? 'shim' : '' });
+    return {
+      mrs: mrsRaw.map((r, i) => ({ title: r[0], num: r[1], author: r[2], when: r[3], dot: r[4], ink: i === s.mr ? '#fafafa' : '#aeaeae', pick: () => this.setState({ mr: i }) })),
+      listHi: 'position:absolute;left:8px;right:8px;top:0;height:64px;border-radius:8px;background:#242424;transform:translateY(' + (66 * s.mr) + 'px);transition:transform ' + crit(318),
+      tabs: [['Overview', '2'], ['Changes', '12'], ['Pipeline', ''], ['Commits', '14']].map((t, i) => ({ label: t[0], n: t[1], ink: i === s.tab ? '#fafafa' : '#aeaeae', pick: () => this.setState({ tab: i }) })),
+      tabPill: 'position:absolute;left:20px;top:16px;width:116px;height:30px;border-radius:6px;background:#242424;transform:translateX(' + (118 * s.tab) + 'px);transition:transform ' + crit(318),
+      face0: face(0), face1: face(1, 'display:flex;'), face2: face(2), face3: face(3),
+      approved: s.approved,
+      approvals: s.approved ? 2 : 1,
+      approveLabel: s.approved ? 'Approved' : 'Approve',
+      approve: () => this.setState({ approved: !s.approved }),
+      approveStyle: 'height:32px;padding:0 14px;border-radius:6px;display:flex;align-items:center;gap:6px;border:1px solid #ffffff1a;transition:background 150ms linear;background:' + (s.approved ? '#14361d' : 'transparent'),
+      threads,
+      files: [['M', 'client.rs', '+48 −12'], ['A', 'events.rs', '+120'], ['M', 'session.rs', '+30 −97'], ['M', 'sidebar.rs', '+64 −50'], ['M', 'window.rs', '+22 −41'], ['M', 'CHANGELOG.md', '+3']].map((f, i) => ({ m: f[0], n: f[1], d: f[2], mc: f[0] === 'A' ? '#6bd586' : '#fde280', fill: i === 0 ? '#242424' : 'transparent', ink: i === 0 ? '#fafafa' : '#aeaeae' })),
+      diff,
+      stages: [
+        { name: 'Check', jobs: [job('fmt', '8s'), job('clippy', '1m 12s')] },
+        { name: 'Test', jobs: [job('unit', '2m 40s'), job('headless snapshots', '3m 02s'), job('web client', '1m 50s')] },
+        { name: 'Package', jobs: [job('macos-arm64', '', true), job('linux-x64', '', true), job('windows-x64', '4m 11s')] }
+      ],
+      commits: [['3f2c1a9', 'Changelog: runtime owns session state', '2h'], ['a81e004', 'Client drops to snapshot after one page', '3h'], ['77b9d12', 'Batch events by 32 per frame', '5h'], ['c0e5f31', 'Event bus with backpressure', '6h'], ['19ad7e2', 'Move chat store to krad-runtime', '1d'], ['e4b0c88', 'Snapshot and seq for clients', '1d']].map((c) => ({ h: c[0], m: c[1], when: c[2] }))
+    };
+  }
+}
+</script>
+</body>
+</html>

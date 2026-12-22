@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-12 0 500 500">
+  <title>Krad</title>
+  <g id="mark">
+    <path id="blade" d="M240 16C328 16 402 78 402 155C402 206 373 252 340 270C326 278 314 273 311 255C300 179 249 140 171 132C144 129 130 115 130 91C130 49 181 16 240 16Z"/>
+    <use xlink:href="#blade" transform="rotate(120 240 261)"/>
+    <use xlink:href="#blade" transform="rotate(240 240 261)"/>
+  </g>
+</svg>

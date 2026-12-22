@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad Kraddie page</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.rk{--crit:linear(0,.045,.144,.264,.385,.496,.594,.677,.745,.801,.845,.881,.908,.93,.947,.96,.969,.977,.983,.987,.99,.993,.995,.996,1);--morph:linear(0,.042,.141,.266,.396,.519,.629,.722,.798,.858,.904,.939,.964,.982,.993,1.001,1.005,1.007,1.008,1.008,1.007,1.006,1.005,1.004,1);--pop:linear(0,.042,.139,.262,.39,.511,.62,.712,.788,.849,.896,.931,.957,.976,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.005,1.004,1)}
+.rk button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.rk .m{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.rk .gh:hover{background:#ffffff0f}
+.rk .ib{width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#aeaeae;flex:none}
+.shim{background:linear-gradient(90deg,#808080 0,#808080 35%,#fafafa 50%,#808080 65%,#808080 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sweep 1.4s linear infinite}
+@keyframes sweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes tick{from{transform:scale(.7)}to{transform:scale(1)}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.rk *{transition-duration:0s!important;animation:none!important}.shim{color:#808080}}
+</style>
+</helmet>
+<div class="rk" style="width:1440px;height:900px;background:#080808;color:#fafafa;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:20px;display:flex;flex-direction:column;overflow:hidden;position:relative">
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px">
+  <button class="gh ib" aria-label="Toggle sidebar"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"></path></svg></button>
+  <button class="gh ib" aria-label="All sessions"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"></rect><path d="M11.25 9v4.5M9 11.25h4.5"></path></svg></button>
+  <button class="gh ib" aria-label="Search" style="margin-right:4px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg></button>
+  <div style="position:relative;display:flex;gap:2px"><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Sessions</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Notes</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Review</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:#242424;color:#fafafa;font-size:13px">Kraddies</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Automations</button></div>
+  <div style="flex:1"></div>
+  <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px;color:#aeaeae;font-size:13px"><span style="width:6px;height:6px;border-radius:50%;background:#6bd586"></span>krad-ade<span style="color:#5c5c5c">·</span><span style="color:#808080">this Mac</span></button>
+  <button class="gh ib" aria-label="Attention, 2 waiting" onClick="{{bellClick}}" style="position:relative"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11ZM6.5 14h3"></path></svg><span style="position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:#f2cf76"></span></button>
+  <div style="display:flex;gap:2px;color:#808080;margin-left:4px">
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1 6h10"></path></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="9" height="9" rx="1"></rect></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m1.5 1.5 9 9m0-9-9 9"></path></svg></span>
+  </div>
+</div><div style="flex:1;min-height:0;display:flex;gap:8px;padding:0 8px 8px">
+<div style="width:260px;flex:none;background:#161616;border-radius:10px;display:flex;flex-direction:column;padding:8px;box-sizing:border-box">
+  <div style="height:36px;display:flex;align-items:center;padding:0 8px;font-weight:500">Kraddies<span style="flex:1"></span><button class="gh ib" aria-label="New Kraddie" style="width:28px;height:28px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M8 3v10M3 8h10"></path></svg></button></div>
+  <div style="position:relative;display:flex;flex-direction:column;gap:2px">
+    <div style="{{denHi}}"></div>
+    <sc-for list="{{den}}" as="k" hint-placeholder-count="4">
+      <button onClick="{{k.pick}}" style="position:relative;height:52px;border-radius:8px;display:flex;align-items:center;gap:10px;padding:0 10px">
+        <span style="width:32px;height:32px;border-radius:8px;background:{{k.bg}};display:flex;align-items:center;justify-content:center"><span style="width:12px;height:12px;border-radius:3px;background:{{k.c}}"></span></span>
+        <span style="flex:1;min-width:0"><span style="display:block;color:{{k.ink}}">{{k.name}}</span><span style="display:block;font-size:12px;color:#808080;white-space:nowrap;overflow:hidden">{{k.state}}</span></span>
+        <span style="width:6px;height:6px;border-radius:50%;background:{{k.dot}}"></span>
+      </button>
+    </sc-for>
+  </div>
+</div>
+
+<div style="flex:1;min-width:0;background:#161616;border-radius:10px;display:flex;flex-direction:column;overflow:hidden">
+  <div style="height:220px;flex:none;display:flex;align-items:center;gap:32px;padding:0 40px;background:linear-gradient(#1a1a1a,#161616)">
+    <div style="width:144px;height:144px;display:grid;grid-template-columns:repeat(12,12px);animation:bob 2.4s ease-in-out infinite">
+      <sc-for list="{{pix}}" as="p"><span style="width:12px;height:12px;background:{{p}}"></span></sc-for>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div style="font-size:20px;font-weight:600">{{name}}</div>
+      <div style="color:#aeaeae">{{mood}}</div>
+      <div style="display:flex;gap:16px;font-size:13px;color:#808080;margin-top:4px"><span>Claude Code · Opus 5.5 · high</span><span>Reads memory of Iris</span></div>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <button style="height:32px;padding:0 12px;border-radius:6px;background:#ede8e4;color:#121212;font-weight:500;font-size:13px">New chat</button>
+        <button class="gh" style="height:32px;padding:0 12px;border-radius:6px;border:1px solid #ffffff1a;font-size:13px">Studio</button>
+        <button class="gh" style="height:32px;padding:0 12px;border-radius:6px;border:1px solid #ffffff1a;font-size:13px">Run Rounds now</button>
+      </div>
+    </div>
+  </div>
+  <div style="padding:0 40px 12px;position:relative;display:flex;gap:2px">
+    <div style="{{segPill}}"></div>
+    <sc-for list="{{segs}}" as="g" hint-placeholder-count="5"><button onClick="{{g.pick}}" style="position:relative;width:112px;height:30px;border-radius:6px;font-size:13px;text-align:center;color:{{g.ink}};transition:color 150ms linear">{{g.label}}</button></sc-for>
+  </div>
+  <div style="flex:1;min-height:0;position:relative;border-top:1px solid #ffffff14">
+    <div style="{{f0}}">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><span style="font-weight:500">Trail</span><span style="color:#808080;font-size:13px">last six months</span><span style="flex:1"></span>
+        <div style="position:relative;display:flex;gap:2px;background:#121212;border-radius:6px;padding:2px"><div style="{{byPill}}"></div><sc-for list="{{bys}}" as="b"><button onClick="{{b.pick}}" style="position:relative;width:64px;height:24px;border-radius:4px;font-size:12px;text-align:center;color:{{b.ink}}">{{b.label}}</button></sc-for></div>
+      </div>
+      <div style="display:grid;grid-template-rows:repeat(7,12px);grid-auto-flow:column;grid-auto-columns:12px;gap:3px">
+        <sc-for list="{{trail}}" as="c"><span style="{{c}}"></span></sc-for>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:24px">
+        <div><div style="color:#808080;font-size:13px;margin-bottom:6px">Day so far</div><div class="m" style="font-size:20px">4 runs</div><div style="color:#aeaeae;font-size:13px">1,204 lines · $3.12</div></div>
+        <div><div style="color:#808080;font-size:13px;margin-bottom:6px">On the horizon</div><div style="color:#dbdbdb">Nightly deps audit at 03:00</div><div style="color:#aeaeae;font-size:13px">Rounds after 2 h quiet</div></div>
+        <div><div style="color:#808080;font-size:13px;margin-bottom:6px">Fresh from today</div><div style="color:#dbdbdb">Bumped tokio to 1.48</div><div style="color:#aeaeae;font-size:13px">MR !414 opened</div></div>
+      </div>
+    </div>
+    <div style="{{f1}}">
+      <div style="max-width:640px;color:#dbdbdb;line-height:22px;display:flex;flex-direction:column;gap:10px">
+        <div style="font-size:16px;font-weight:600;color:#fafafa">Compass</div>
+        <div>You keep krad-ade's dependencies healthy. Prefer the smallest bump that fixes the advisory. Never touch the GPUI pin without asking.</div>
+        <div style="color:#aeaeae">Before opening a merge request run <span class="m" style="font-size:13px;color:#c3d4fd">cargo deny check</span> and the headless snapshots. Write the changelog line yourself.</div>
+        <div style="color:#808080;font-size:13px">compass.md · edited 3 days ago</div>
+      </div>
+    </div>
+    <div style="{{f2}}">
+      <div style="max-width:640px;display:flex;flex-direction:column">
+        <sc-for list="{{keeps}}" as="kp" hint-placeholder-count="4">
+          <div style="{{kp.wrap}}"><div style="overflow:hidden;min-height:0"><div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #ffffff0f"><span style="flex:1;color:#dbdbdb">{{kp.t}}</span><span style="color:#808080;font-size:12px">{{kp.from}}</span><button class="gh ib" aria-label="Forget" onClick="{{kp.forget}}" style="width:28px;height:28px"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="m4 4 8 8m0-8-8 8"></path></svg></button></div></div></div>
+        </sc-for>
+      </div>
+    </div>
+    <div style="{{f3}}">
+      <sc-for list="{{autos}}" as="a" hint-placeholder-count="3">
+        <div style="display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid #ffffff0f;max-width:720px">
+          <span style="flex:1"><span style="display:block">{{a.name}}</span><span style="display:block;font-size:13px;color:#808080">{{a.when}}</span></span>
+          <span style="font-size:13px;color:#aeaeae">{{a.last}}</span>
+          <button onClick="{{a.flip}}" aria-label="Active" style="{{a.track}}"><span style="{{a.knob}}"></span></button>
+        </div>
+      </sc-for>
+    </div>
+    <div style="{{f4}}">
+      <sc-for list="{{chats}}" as="c" hint-placeholder-count="4"><div style="height:40px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #ffffff0f;max-width:720px"><span style="flex:1">{{c.t}}</span><span style="color:#808080;font-size:13px">{{c.when}}</span></div></sc-for>
+    </div>
+  </div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { k: 0, seg: 0, by: 0, forgot: {}, off: {} }; }
+  renderVals() {
+    const s = this.state;
+    const crit = (ms) => ms + 'ms var(--crit)';
+    const kr = [
+      { name: 'Bolt', c: '#6bd586', bg: '#14361d', state: 'Idle · next run 03:00', dot: '#3a3a3a', mood: 'Content. Nothing to update since Tuesday.' },
+      { name: 'Iris', c: '#a2bcff', bg: '#021945', state: 'Reviewing !412', dot: '#3b5cf6', mood: 'Focused on a long review.' },
+      { name: 'Moss', c: '#f2cf76', bg: '#4b4025', state: 'Waiting for permission', dot: '#f2cf76', mood: 'Wants to push a changelog.' },
+      { name: 'Wren', c: '#f799c6', bg: '#4a1d35', state: 'Rounds in 40 min', dot: '#3a3a3a', mood: 'Resting after a quiet spell.' }
+    ];
+    const cur = kr[s.k];
+    const shape = [
+      '....XXXX....', '..XXXXXXXX..', '.XXXXXXXXXX.', '.XX.XXXX.XX.', '.XX.XXXX.XX.', '.XXXXXXXXXX.',
+      '.XXXX..XXXX.', '..XXXXXXXX..', '...XXXXXX...', '..XX.XX.XX..', '..X..XX..X..', '............'
+    ];
+    const pix = [];
+    shape.forEach((row) => row.split('').forEach((ch) => pix.push(ch === 'X' ? cur.c : 'transparent')));
+    const seed = (i, by) => { const x = Math.sin(i * 12.9898 + by * 78.233) * 43758.5453; return x - Math.floor(x); };
+    const levels = ['#1f1f1f', '#22392a', '#2c6b3f', '#49c970', '#96e3a6'];
+    const trail = [];
+    for (let i = 0; i < 182; i++) {
+      const r = seed(i, s.by); const lv = i > 175 ? 0 : (r < 0.35 ? 0 : r < 0.6 ? 1 : r < 0.8 ? 2 : r < 0.93 ? 3 : 4);
+      trail.push('width:12px;height:12px;border-radius:3px;background:' + levels[lv] + ';transition:background 382ms var(--crit) ' + ((i % 26) * 6) + 'ms');
+    }
+    const face = (i) => 'position:absolute;inset:0;padding:20px 40px;overflow:hidden;opacity:' + (s.seg === i ? 1 : 0) + ';transform:translateY(' + (s.seg === i ? 0 : 4) + 'px);pointer-events:' + (s.seg === i ? 'auto' : 'none') + ';transition:opacity ' + crit(300) + ',transform ' + crit(382);
+    const segL = ['At a glance', 'Compass', 'Keepsakes', 'Automations', 'Chats'];
+    const byL = ['Runs', 'Lines', 'Tokens', 'Cost'];
+    const keepsRaw = ['GPUI is pinned to a fork, never bump it.', 'cargo-deny allows the MPL licence for webrender.', 'Jordi wants one MR per advisory.', 'Release builds need the macOS 13 SDK.'];
+    const autosRaw = [['Nightly deps audit', 'Every day at 03:00', 'Ran 03:04, no changes'], ['Advisory watch', 'On GitHub security advisory', 'Last fired 4 days ago'], ['Release notes draft', 'Manual · krad automation run', 'Never run']];
+    return {
+      den: kr.map((k, i) => ({ ...k, ink: i === s.k ? '#fafafa' : '#aeaeae', pick: () => this.setState({ k: i }) })),
+      denHi: 'position:absolute;left:0;right:0;top:0;height:52px;border-radius:8px;background:#242424;transform:translateY(' + (54 * s.k) + 'px);transition:transform ' + crit(318),
+      name: cur.name, mood: cur.mood, pix,
+      segs: segL.map((l, i) => ({ label: l, ink: i === s.seg ? '#fafafa' : '#aeaeae', pick: () => this.setState({ seg: i }) })),
+      segPill: 'position:absolute;left:40px;top:0;width:112px;height:30px;border-radius:6px;background:#242424;transform:translateX(' + (114 * s.seg) + 'px);transition:transform ' + crit(318),
+      f0: face(0), f1: face(1), f2: face(2), f3: face(3), f4: face(4),
+      bys: byL.map((l, i) => ({ label: l, ink: i === s.by ? '#fafafa' : '#808080', pick: () => this.setState({ by: i }) })),
+      byPill: 'position:absolute;left:2px;top:2px;width:64px;height:24px;border-radius:4px;background:#2e2e2e;transform:translateX(' + (66 * s.by) + 'px);transition:transform ' + crit(318),
+      trail,
+      keeps: keepsRaw.map((t, i) => ({ t, from: i === 2 ? 'you' : 'krad kraddie remember', forget: () => this.setState({ forgot: { ...s.forgot, [i]: true } }), wrap: 'display:grid;grid-template-rows:' + (s.forgot[i] ? '0fr' : '1fr') + ';opacity:' + (s.forgot[i] ? 0 : 1) + ';transition:grid-template-rows ' + crit(407) + ',opacity 90ms linear' })),
+      autos: autosRaw.map((a, i) => {
+        const on = !s.off[i];
+        return { name: a[0], when: a[1], last: a[2], flip: () => this.setState({ off: { ...s.off, [i]: on } }),
+          track: 'width:36px;height:20px;border-radius:10px;position:relative;flex:none;transition:background 150ms linear;background:' + (on ? '#ede8e4' : '#3a3a3a'),
+          knob: 'position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;transition:transform ' + crit(318) + ',background 150ms linear;background:' + (on ? '#121212' : '#808080') + ';transform:translateX(' + (on ? 16 : 0) + 'px)' };
+      }),
+      chats: [['Why did cargo-deny flag ring?', 'today'], ['Plan the tokio 1.48 bump', 'yesterday'], ['Draft MR !414 description', '2 days ago'], ['Check licences for the web client', 'last week']].map((c) => ({ t: c[0], when: c[1] }))
+    };
+  }
+}
+</script>
+</body>
+</html>

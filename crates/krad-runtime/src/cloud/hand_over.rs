@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::carry::{carry_chats, CarriedChat};
-use super::workspace::{placement_on, WorkspaceError, WorkspaceRequest};
+use super::workspace::{placement_on, upload_commits, WorkspaceError, WorkspaceRequest};
 use crate::runners::{open_runner_line, RunnerLine, RunnerLineError};
 
 const FIRST_REQUEST: RequestId = RequestId(1);
@@ -144,8 +144,12 @@ pub(crate) fn hand_over(over: HandOver) -> Result<(), HandOverError> {
         upstream_branch,
         session_slug,
         patch,
+        commits,
         ..
     } = over.request;
+    if let Some(commits) = commits {
+        upload_commits(&over.link, &placement, &commits)?;
+    }
     let session = Box::new(HostedSession {
         name: over.name,
         workspace: HostedWorkspace {

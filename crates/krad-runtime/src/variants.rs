@@ -53,6 +53,17 @@ pub(crate) enum VariantJob {
         variant: (VariantRunId, VariantId),
         outcome: TestOutcome,
     },
+    Recoverable {
+        environment: EnvironmentName,
+        plan: CleanupPlan,
+        result: Result<krad_repo::VariantApplication, String>,
+    },
+    Undone {
+        environment: EnvironmentName,
+        run: VariantRunId,
+        winner: VariantId,
+        result: Result<(), String>,
+    },
     Applied {
         pick: PickAsked,
         applied: Result<(), String>,

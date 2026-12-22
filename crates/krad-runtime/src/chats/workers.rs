@@ -1,4 +1,4 @@
-use krad_domain::{ChatMessage, PermissionMode, Prompt, ResumeId, Speaker};
+use krad_domain::{ChatMessage, Effort, PermissionMode, Prompt, ResumeId, Speaker};
 use krad_protocol::{AgentRef, ChatLaunch, EventKind, Reply};
 
 use super::{asks_of, Chat, ChatWork, Chats};
@@ -64,6 +64,12 @@ impl Chats {
         true
     }
 
+    pub(crate) fn busy_in(&self, environment: &str) -> bool {
+        self.open
+            .keys()
+            .any(|key| key.environment.as_str() == environment && self.is_busy(key))
+    }
+
     pub(crate) fn is_busy(&self, id: &AgentRef) -> bool {
         self.open
             .get(id)
@@ -72,6 +78,21 @@ impl Chats {
 
     pub(crate) fn permission_mode(&self, id: &AgentRef) -> Option<PermissionMode> {
         self.open.get(id)?.choices.permission_mode
+    }
+
+    pub(crate) fn take_failed_check_in(
+        &mut self,
+        id: &AgentRef,
+        outbox: &mut Vec<EventKind>,
+    ) -> Option<String> {
+        let chat = self.open.get_mut(id)?;
+        if chat.generation != 0 || chat.cloud.is_some() || !chat.has_work() {
+            return None;
+        }
+        let reason = chat.problem.clone()?;
+        chat.outbox.pop_front()?;
+        chat.tell_state(outbox);
+        Some(reason)
     }
 
     pub(crate) fn launch(&self, id: &AgentRef) -> Launch {
@@ -95,13 +116,61 @@ impl Chats {
         drop(self.interrupt(id));
     }
 
-    pub(crate) fn resumes(&self) -> impl Iterator<Item = (&AgentRef, &ResumeId)> {
+    pub(crate) fn resumes(&self) -> impl Iterator<Item = (&AgentRef, &ResumeId, bool)> {
         self.open
             .iter()
-            .filter_map(|(id, chat)| Some((id, chat.resume.as_ref()?)))
+            .filter_map(|(id, chat)| Some((id, chat.resume.as_ref()?, chat.prompted())))
     }
 
     pub(crate) fn tail(&self, id: &AgentRef) -> Option<&[ChatMessage]> {
         self.open.get(id).map(|chat| chat.messages.as_slice())
+    }
+}
+
+impl Chats {
+    pub(crate) fn send_leader_prompt(
+        &mut self,
+        id: &AgentRef,
+        effort: Option<Effort>,
+        prompt: Prompt,
+        work: &mut ChatWork<'_>,
+    ) -> Reply {
+        if let Some(level) = effort {
+            if self
+                .open
+                .get(id)
+                .is_some_and(|chat| chat.choices.effort != effort)
+            {
+                self.set_effort(id, level);
+            }
+        }
+        self.send_prompt(id, prompt, work)
+    }
+
+    pub(crate) fn matches_leader(&self, id: &AgentRef, role: &crate::TeamRole) -> bool {
+        self.open
+            .get(id)
+            .is_some_and(|c| c.harness == role.agent && c.choices.model == role.model)
+    }
+
+    pub(crate) fn team_answer(&self, id: &AgentRef) -> Result<Option<&str>, &'static str> {
+        let chat = self.open.get(id).ok_or("Chat closed")?;
+        if chat.problem.is_some() {
+            return Err("Agent unavailable");
+        }
+        if self.is_busy(id) || !chat.is_free() {
+            return Ok(None);
+        }
+        let reply = chat
+            .messages
+            .last()
+            .filter(|m| {
+                m.speaker == Speaker::Assistant
+                    && m.error.is_none()
+                    && !m.running
+                    && !m.text.trim().is_empty()
+            })
+            .ok_or("Agent stopped without a report")?;
+        Ok(Some(reply.text.as_str()))
     }
 }

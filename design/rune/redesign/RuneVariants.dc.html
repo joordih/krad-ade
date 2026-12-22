@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad variants</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.rk{--crit:linear(0,.045,.144,.264,.385,.496,.594,.677,.745,.801,.845,.881,.908,.93,.947,.96,.969,.977,.983,.987,.99,.993,.995,.996,1);--morph:linear(0,.042,.141,.266,.396,.519,.629,.722,.798,.858,.904,.939,.964,.982,.993,1.001,1.005,1.007,1.008,1.008,1.007,1.006,1.005,1.004,1);--pop:linear(0,.042,.139,.262,.39,.511,.62,.712,.788,.849,.896,.931,.957,.976,.988,.997,1.002,1.005,1.006,1.006,1.006,1.005,1.005,1.004,1)}
+.rk button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.rk .m{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.rk .gh:hover{background:#ffffff0f}
+.rk .ib{width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#aeaeae;flex:none}
+.shim{background:linear-gradient(90deg,#808080 0,#808080 35%,#fafafa 50%,#808080 65%,#808080 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sweep 1.4s linear infinite}
+@keyframes sweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes tick{from{transform:scale(.7)}to{transform:scale(1)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.rk *{transition-duration:0s!important;animation:none!important}.shim{color:#808080}}
+</style>
+</helmet>
+<div class="rk" style="width:1440px;height:900px;background:#080808;color:#fafafa;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:20px;display:flex;flex-direction:column;overflow:hidden;position:relative">
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px">
+  <button class="gh ib" aria-label="Toggle sidebar"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"></path></svg></button>
+  <button class="gh ib" aria-label="All sessions"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"></rect><path d="M11.25 9v4.5M9 11.25h4.5"></path></svg></button>
+  <button class="gh ib" aria-label="Search" style="margin-right:4px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path></svg></button>
+  <div style="position:relative;display:flex;gap:2px"><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:#242424;color:#fafafa;font-size:13px">Sessions</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Notes</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Review</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Kraddies</button><button class="gh" style="height:32px;padding:0 12px;border-radius:6px;background:transparent;color:#aeaeae;font-size:13px">Automations</button></div>
+  <div style="flex:1"></div>
+  <button class="gh" style="height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px;color:#aeaeae;font-size:13px"><span style="width:6px;height:6px;border-radius:50%;background:#6bd586"></span>krad-ade<span style="color:#5c5c5c">·</span><span style="color:#808080">this Mac</span></button>
+  <button class="gh ib" aria-label="Attention, 2 waiting" onClick="{{bellClick}}" style="position:relative"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" style="flex:none"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11ZM6.5 14h3"></path></svg><span style="position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:#f2cf76"></span></button>
+  <div style="display:flex;gap:2px;color:#808080;margin-left:4px">
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1 6h10"></path></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="9" height="9" rx="1"></rect></svg></span>
+    <span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m1.5 1.5 9 9m0-9-9 9"></path></svg></span>
+  </div>
+</div><div style="flex:1;min-height:0;display:flex;flex-direction:column;margin:0 8px 8px;background:#161616;border-radius:10px;overflow:hidden;position:relative">
+  <div style="height:56px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px 0 20px">
+    <span style="font-weight:500">Model picker redesign</span>
+    <span style="color:#808080;font-size:13px">Variant run · 4 attempts · started 12 min ago</span>
+    <span style="flex:1"></span>
+    <span style="color:#808080;font-size:13px">{{hint}}</span>
+    <button class="gh" onClick="{{reset}}" style="height:30px;padding:0 10px;border-radius:6px;color:#aeaeae;font-size:13px">Reset</button>
+  </div>
+  <div style="padding:0 20px 14px;color:#aeaeae;font-size:13px;border-bottom:1px solid #ffffff14">Redesign the composer model picker: provider marks, context window per model, keyboard first. Keep the public picker API.</div>
+  <div style="flex:1;min-height:0;display:flex;padding:12px;gap:0">
+    <sc-for list="{{cols}}" as="v" hint-placeholder-count="4">
+      <div style="{{v.wrap}}">
+        <div style="min-width:300px;height:100%;padding:4px 8px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="m" style="width:20px;height:20px;border-radius:4px;background:#3a3a3a;font-size:11px;line-height:20px;text-align:center">{{v.id}}</span>
+            <span style="font-weight:500">{{v.harness}}</span><span style="color:#808080">{{v.model}}</span>
+            <span style="flex:1"></span>
+            <sc-if value="{{v.won}}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;color:#6bd586;animation:tick 250ms var(--pop)">Winner</span></sc-if>
+          </div>
+          <div style="color:#808080;font-size:13px;min-height:20px">{{v.extra}}</div>
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:#ffffff0f;border-radius:8px;overflow:hidden">
+            <sc-for list="{{v.stats}}" as="st"><div style="background:#1a1a1a;padding:10px 12px"><div style="font-size:12px;color:#808080">{{st.k}}</div><div class="m" style="font-size:14px;color:{{st.c}}">{{st.v}}</div></div></sc-for>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:2px;font-size:13px">
+            <sc-for list="{{v.files}}" as="f"><div style="height:26px;display:flex;align-items:center;gap:8px;color:#aeaeae"><span class="m" style="flex:1;font-size:12.5px;white-space:nowrap;overflow:hidden">{{f.n}}</span><span class="m" style="font-size:12px;color:#6bd586">{{f.a}}</span><span class="m" style="font-size:12px;color:#f17471">{{f.d}}</span></div></sc-for>
+          </div>
+          <div style="flex:1;min-height:0;background:#121212;border:1px solid #ffffff0f;border-radius:8px;padding:12px;color:#dbdbdb;font-size:13px;line-height:19px;overflow:hidden;display:flex;flex-direction:column;gap:10px"><div>{{v.say}}</div><div class="m" style="display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:18px;color:#808080"><sc-for list="{{v.log}}" as="g"><div style="white-space:nowrap;overflow:hidden">{{g}}</div></sc-for></div></div>
+          <div style="display:flex;gap:6px">
+            <button onClick="{{v.pick}}" style="{{v.pickStyle}}">{{v.pickLabel}}</button>
+            <button class="gh" style="height:32px;padding:0 12px;border-radius:6px;border:1px solid #ffffff1a;font-size:13px">Open diff</button>
+          </div>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+  <div style="{{toast}}">
+    <span style="width:6px;height:6px;border-radius:50%;background:#6bd586"></span>
+    <span>Variant B kept. 3 worktrees discarded.</span><button class="gh" onClick="{{reset}}" style="height:26px;padding:0 8px;border-radius:6px;color:#a2bcff">Undo</button>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { win: -1 }; }
+  renderVals() {
+    const s = this.state;
+    const crit = (ms) => ms + 'ms var(--crit)';
+    const raw = [
+      { log: ['> read picker/mod.rs', '> edit picker/rows.rs (4 hunks)', '> cargo test -p krad-ui picker', 'test picker::marks_light ... FAILED', 'test picker::marks_dark ... FAILED', '46 passed; 2 failed'], id: 'A', harness: 'Codex', model: 'gpt-5.2', extra: 'No extra instruction', tests: '46/48', tc: '#f17471', diff: '+301 −120', cost: '$1.10', tok: '412k', time: '9m 12s',
+        files: [['picker/mod.rs', '+140', '−60'], ['picker/rows.rs', '+120', '−40'], ['composer/bar.rs', '+41', '−20']], say: 'Rewrote the picker as a virtual list. Two snapshot tests fail on the provider marks in light mode.' },
+      { log: ['> read composer/bar.rs', '> edit picker/provider.rs', '> edit picker/mod.rs (3 hunks)', '> cargo test -p krad-ui picker', '48 passed; 0 failed', '> headless snapshot picker ok'], id: 'B', harness: 'Claude Code', model: 'Opus 5.5', extra: 'Reuse the composer chip', tests: '48/48', tc: '#6bd586', diff: '+232 −96', cost: '$1.80', tok: '298k', time: '7m 40s',
+        files: [['picker/mod.rs', '+98', '−52'], ['picker/provider.rs', '+86', '−10'], ['composer/bar.rs', '+48', '−34']], say: 'Context window shows on every row; provider badge reuses the composer chip. Arrow keys and type-ahead work without the pointer.' },
+      { log: ['> grep ProviderMark', '> edit picker/search.rs', '> edit theme/tokens.rs', '> cargo test -p krad-ui', '48 passed; 0 failed', 'note: touched shared tokens'], id: 'C', harness: 'opencode', model: 'Sonnet 5.5', extra: 'No extra instruction', tests: '48/48', tc: '#6bd586', diff: '+410 −88', cost: '$0.90', tok: '520k', time: '12m 03s',
+        files: [['picker/mod.rs', '+210', '−40'], ['picker/search.rs', '+150', '−18'], ['theme/tokens.rs', '+50', '−30']], say: 'Adds fuzzy search across providers. Changes two theme tokens the editor also uses.' },
+      { log: ['> read picker/mod.rs', '> edit picker/rows.rs', '> cargo test -p krad-ui picker', 'test keys::type_ahead ... FAILED', 'retry: keys::type_ahead ... ok', '47 passed; 1 flaky'], id: 'D', harness: 'Gateway', model: 'gemini 3 pro', extra: 'Keep it under 200 lines', tests: '47/48', tc: '#f2cf76', diff: '+168 −74', cost: '$0.40', tok: '190k', time: '6m 55s',
+        files: [['picker/mod.rs', '+120', '−58'], ['picker/rows.rs', '+48', '−16']], say: 'Smallest change. One flaky test in the keyboard suite passed on retry.' }
+    ];
+    const decided = s.win >= 0;
+    const cols = raw.map((v, i) => {
+      const keep = !decided || s.win === i;
+      return {
+        log: v.log, id: v.id, harness: v.harness, model: v.model, extra: v.extra, say: v.say, won: decided && s.win === i,
+        stats: [{ k: 'Tests', v: v.tests, c: v.tc }, { k: 'Diff', v: v.diff, c: '#dbdbdb' }, { k: 'Cost', v: v.cost, c: '#dbdbdb' }, { k: 'Tokens', v: v.tok, c: '#dbdbdb' }, { k: 'Time', v: v.time, c: '#dbdbdb' }, { k: 'Checks', v: v.tests === '48/48' ? 'pass' : 'fail', c: v.tests === '48/48' ? '#6bd586' : '#f17471' }],
+        files: v.files.map((f) => ({ n: f[0], a: f[1], d: f[2] })),
+        wrap: 'flex:' + (keep ? (decided ? '0 0 50%' : '1 1 0') : '0 0 0') + ';min-width:0;overflow:hidden;opacity:' + (keep ? 1 : 0) + ';border-left:' + (i === 0 ? '0' : '1px solid #ffffff0f') + ';transition:flex ' + crit(509) + ',opacity ' + (keep ? '140ms linear' : '90ms linear'),
+        pickLabel: decided && s.win === i ? 'Merge into group' : 'Keep this one',
+        pickStyle: 'height:32px;padding:0 12px;border-radius:6px;font-size:13px;font-weight:500;background:#ede8e4;color:#121212',
+        pick: () => this.setState({ win: i })
+      };
+    });
+    return {
+      cols,
+      hint: decided ? '' : 'Pick a winner, the others are discarded with their worktrees',
+      reset: () => this.setState({ win: -1 }),
+      toast: 'position:absolute;left:50%;bottom:24px;display:flex;align-items:center;gap:10px;height:40px;padding:0 8px 0 14px;background:#242424;border:1px solid #ffffff1a;border-radius:8px;box-shadow:0 16px 48px -6px #00000099;font-size:13px;transform:translate(-50%,' + (decided ? 0 : 16) + 'px);opacity:' + (decided ? 1 : 0) + ';transition:transform ' + (decided ? crit(382) : crit(305)) + ',opacity ' + (decided ? '140ms linear 120ms' : '90ms linear')
+    };
+  }
+}
+</script>
+</body>
+</html>

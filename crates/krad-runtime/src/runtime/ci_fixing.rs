@@ -211,7 +211,7 @@ impl Runtime {
     ) {
         let worktree = match acted {
             Ok(Acted::Opened(worktree) | Acted::Created(worktree)) => worktree,
-            Ok(Acted::Done | Acted::Stale | Acted::Removed) => {
+            Ok(Acted::Done | Acted::Stale | Acted::Removed(_)) => {
                 return self.answer_fix(pending.reply, pending.job, FixOutcome::NoChat);
             }
             Err(error) => {

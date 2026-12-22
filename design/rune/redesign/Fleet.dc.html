@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Krad fleet and attention</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#0D0D0C;color:#E9E7E2;font-family:Inter,system-ui,sans-serif;font-size:13px;display:flex;overflow:hidden">
+
+<!-- rail -->
+<div style="width:56px;flex:none;border-right:1px solid #1F1E1C;display:flex;flex-direction:column;align-items:center;gap:6px;padding:52px 0 12px;background:#0F0F0E">
+  <button aria-label="Sessions" style="width:36px;height:36px;border-radius:8px;color:#8E8B84;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+  <button aria-label="Fleet" style="width:36px;height:36px;border-radius:8px;background:#1E1D1A;color:#F2F0EB;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
+  <button aria-label="Review" style="width:36px;height:36px;border-radius:8px;color:#8E8B84;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v16M4 9h5M15 9h5M4 15h5M15 15h5"/></svg></button>
+  <button aria-label="Kraddies" style="width:36px;height:36px;border-radius:8px;color:#8E8B84;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="6" width="14" height="12" rx="3"/><path d="M9 11v1M15 11v1M12 3v3"/></svg></button>
+  <div style="flex:1"></div>
+  <button aria-label="Settings" style="width:36px;height:36px;border-radius:8px;color:#8E8B84;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg></button>
+</div>
+
+<!-- attention inbox -->
+<div style="width:360px;flex:none;border-right:1px solid #1F1E1C;display:flex;flex-direction:column;background:#0F0F0E">
+  <div style="height:56px;display:flex;align-items:center;padding:0 20px;gap:10px;border-bottom:1px solid #1F1E1C">
+    <span style="font-weight:600;font-size:15px">Attention</span>
+    <span style="font-size:12px;color:{{accent}};background:#2A2113;border-radius:10px;padding:1px 8px">4</span>
+    <span style="flex:1"></span>
+    <button style="font-size:12px;color:#8E8B84">Clear done</button>
+  </div>
+
+  <div style="padding:10px;display:flex;flex-direction:column;gap:6px">
+    <div style="border:1px solid #4A3A1E;background:#17140E;border-radius:10px;padding:12px">
+      <div style="display:flex;gap:8px;font-size:11px;color:{{accent}};text-transform:uppercase;letter-spacing:.06em"><span>Permission</span><span style="flex:1"></span><span style="color:#8E8B84;text-transform:none;letter-spacing:0">40s</span></div>
+      <div style="margin:6px 0 4px;font-weight:500">event bus · Split runtime from UI</div>
+      <div class="mono" style="font-size:11.5px;color:#C9C6BF">cargo test --workspace -- bus::</div>
+      <div style="display:flex;gap:6px;margin-top:10px">
+        <button style="height:26px;padding:0 10px;border-radius:6px;background:{{accent}};color:#14110A;font-weight:600;font-size:12px">Allow</button>
+        <button style="height:26px;padding:0 10px;border-radius:6px;border:1px solid #3A3226;font-size:12px">Open</button>
+      </div>
+    </div>
+
+    <div style="border:1px solid #242321;border-radius:10px;padding:12px">
+      <div style="display:flex;gap:8px;font-size:11px;color:#8DA4F0;text-transform:uppercase;letter-spacing:.06em"><span>Question</span><span style="flex:1"></span><span style="color:#8E8B84;text-transform:none;letter-spacing:0">3m</span></div>
+      <div style="margin:6px 0 4px;font-weight:500">ACP v2 transport</div>
+      <div style="color:#A9A69F;line-height:1.5">Keep the legacy stdio framing as a fallback, or drop it?</div>
+      <div style="display:flex;gap:6px;margin-top:10px">
+        <button style="height:26px;padding:0 10px;border-radius:6px;border:1px solid #2C2B28;font-size:12px">Keep fallback</button>
+        <button style="height:26px;padding:0 10px;border-radius:6px;border:1px solid #2C2B28;font-size:12px">Drop it</button>
+      </div>
+    </div>
+
+    <div style="border:1px solid #242321;border-radius:10px;padding:12px">
+      <div style="display:flex;gap:8px;font-size:11px;color:#E5675C;text-transform:uppercase;letter-spacing:.06em"><span>Error</span><span style="flex:1"></span><span style="color:#8E8B84;text-transform:none;letter-spacing:0">12m</span></div>
+      <div style="margin:6px 0 4px;font-weight:500">Fix SSH reconnect · build-01</div>
+      <div class="mono" style="font-size:11.5px;color:#A9A69F">host unreachable after 3 retries</div>
+    </div>
+
+    <div style="border:1px solid #242321;border-radius:10px;padding:12px">
+      <div style="display:flex;gap:8px;font-size:11px;color:#7FB8A4;text-transform:uppercase;letter-spacing:.06em"><span>Finished</span><span style="flex:1"></span><span style="color:#8E8B84;text-transform:none;letter-spacing:0">20m</span></div>
+      <div style="margin:6px 0 4px;font-weight:500">Model picker redesign</div>
+      <div style="color:#A9A69F">7 files · ready for review</div>
+    </div>
+  </div>
+</div>
+
+<!-- fleet board -->
+<div style="flex:1;min-width:0;display:flex;flex-direction:column">
+  <div style="height:56px;display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:1px solid #1F1E1C">
+    <span style="font-weight:600;font-size:15px">Split runtime from UI</span>
+    <span style="color:#8E8B84">Lead + 3 workers</span>
+    <span style="flex:1"></span>
+    <div style="display:flex;background:#161615;border:1px solid #242321;border-radius:7px;padding:2px;font-size:12px">
+      <button style="padding:4px 10px;border-radius:5px;background:#26251F">Grid</button>
+      <button style="padding:4px 10px;border-radius:5px;color:#8E8B84">Timeline</button>
+    </div>
+    <button style="height:30px;padding:0 12px;border-radius:7px;background:#E9E7E2;color:#0D0D0C;font-weight:600;font-size:12px">Add worker</button>
+  </div>
+
+  <div style="flex:1;padding:20px 24px;display:flex;flex-direction:column;gap:12px;overflow:hidden">
+
+    <!-- lead -->
+    <div style="border:1px solid #2A2926;border-radius:12px;padding:16px;background:#121211;display:flex;gap:20px;align-items:center">
+      <div style="width:40px;height:40px;border-radius:10px;background:#1E1D1A;display:flex;align-items:center;justify-content:center;font-weight:600">L</div>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;gap:8px;align-items:center"><span style="font-weight:600">Lead</span><span class="mono" style="font-size:11px;color:#8E8B84">Claude Code · Opus</span></div>
+        <div style="color:#A9A69F;margin-top:4px">Waiting on 3 workers. Will merge into wt/runtime-split and run the full suite.</div>
+      </div>
+      <div style="display:flex;gap:24px;font-size:12px;color:#8E8B84">
+        <div><div class="mono" style="font-size:18px;color:#E9E7E2">3/5</div>tasks done</div>
+        <div><div class="mono" style="font-size:18px;color:#E9E7E2">18m</div>elapsed</div>
+        <div><div class="mono" style="font-size:18px;color:#E9E7E2">$2.40</div>spent</div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">
+      <sc-for list="{{workers}}" as="w" hint-placeholder-count="3">
+        <div style="border:1px solid {{w.border}};border-radius:12px;background:{{w.bg}};display:flex;flex-direction:column;overflow:hidden">
+          <div style="padding:14px 14px 10px">
+            <div style="display:flex;align-items:center;gap:8px"><span style="width:7px;height:7px;border-radius:50%;background:{{w.dot}}"></span><span style="font-weight:600">{{w.name}}</span><span style="flex:1"></span><span class="mono" style="font-size:10px;color:#8E8B84;border:1px solid #2C2B28;border-radius:4px;padding:1px 5px">{{w.harness}}</span></div>
+            <div class="mono" style="font-size:11px;color:#6E6B65;margin-top:4px">{{w.tree}}</div>
+            <div style="color:{{w.statusColor}};margin-top:10px;font-size:12px">{{w.status}}</div>
+            <div style="height:3px;background:#242321;border-radius:2px;margin-top:8px"><div style="width:{{w.pct}};height:3px;background:{{w.dot}};border-radius:2px"></div></div>
+          </div>
+          <div class="mono" style="background:#0B0B0A;border-top:1px solid #1F1E1C;padding:10px 14px;font-size:11px;line-height:18px;color:#8E8B84;height:92px;box-sizing:border-box;overflow:hidden">
+            <sc-for list="{{w.log}}" as="l" hint-placeholder-count="4"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{l}}</div></sc-for>
+          </div>
+          <div style="display:flex;gap:6px;padding:10px 14px;border-top:1px solid #1F1E1C;font-size:12px">
+            <span class="mono" style="color:#22C55E">{{w.add}}</span><span class="mono" style="color:#E5675C">{{w.del}}</span><span style="flex:1"></span>
+            <button style="color:#A9A69F">Open</button><button style="color:#A9A69F;margin-left:10px">Diff</button>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="font-size:11px;color:#6E6B65;letter-spacing:.06em;text-transform:uppercase;margin-top:6px">Kraddies</div>
+    <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">
+      <div style="border:1px solid #242321;border-radius:10px;padding:12px;display:flex;gap:10px;align-items:center"><div style="width:28px;height:28px;border-radius:6px;background:#2B3A33"></div><div><div style="font-weight:500">Bolt</div><div style="font-size:11px;color:#8E8B84">deps audit · nightly 03:00</div></div></div>
+      <div style="border:1px solid #242321;border-radius:10px;padding:12px;display:flex;gap:10px;align-items:center"><div style="width:28px;height:28px;border-radius:6px;background:#33304A"></div><div><div style="font-weight:500">Iris</div><div style="font-size:11px;color:#8E8B84">PR reviewer · on push</div></div></div>
+      <div style="border:1px solid #242321;border-radius:10px;padding:12px;display:flex;gap:10px;align-items:center"><div style="width:28px;height:28px;border-radius:6px;background:#4A3A1E"></div><div><div style="font-weight:500">Moss</div><div style="font-size:11px;color:#8E8B84">changelog · manual</div></div></div>
+      <button style="border:1px dashed #2C2B28;border-radius:10px;padding:12px;color:#8E8B84;text-align:left">New Kraddie</button>
+    </div>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E8A23A","options":["#E8A23A","#7FB8A4","#8DA4F0","#E9E7E2"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#E8A23A';
+    const base = { border: '#242321', bg: '#121211', dot: '#7FB8A4', statusColor: '#A9A69F' };
+    return {
+      accent,
+      workers: [
+        { ...base, name: 'theme tokens', harness: 'cx', tree: 'wt/rs-theme', status: 'Editing krad-ui/theme.rs', pct: '64%', add: '+88', del: '−41',
+          log: ['> read theme.rs', '> edit theme.rs (3 hunks)', '> edit tokens.rs', '> cargo check -p krad-ui'] },
+        { ...base, name: 'sidebar view', harness: 'CC', tree: 'wt/rs-sidebar', status: 'Running tests', pct: '82%', add: '+140', del: '−50',
+          log: ['running 24 tests', 'test sidebar::groups ... ok', 'test sidebar::filter ... ok', 'test sidebar::status ... ok'] },
+        { ...base, name: 'event bus', harness: 'CC', tree: 'wt/rs-bus', status: 'Waiting for permission', pct: '40%', add: '+64', del: '−0',
+          border: '#4A3A1E', bg: '#17140E', dot: accent, statusColor: accent,
+          log: ['> edit bus.rs', '> grep cx.notify (38)', '? cargo test --workspace -- bus::', 'paused'] },
+        { ...base, name: 'session store', harness: 'oc', tree: 'wt/rs-store', status: 'Done, merged into lead', pct: '100%', add: '+120', del: '−97', dot: '#5C5A55', statusColor: '#8E8B84',
+          log: ['> edit session.rs', 'test store::persist ... ok', 'test store::restore ... ok', 'merged'] },
+        { ...base, name: 'remote hosts', harness: 'cx', tree: 'build-01 · ssh', status: 'Host unreachable', pct: '20%', add: '+12', del: '−3', dot: '#E5675C', statusColor: '#E5675C',
+          log: ['> ssh build-01', 'retry 1/3', 'retry 2/3', 'error: host unreachable'] },
+        { ...base, name: 'docs', harness: 'CC', tree: 'wt/rs-docs', status: 'Queued after event bus', pct: '0%', add: '+0', del: '−0', dot: '#3A3935', statusColor: '#8E8B84',
+          log: ['waiting on: event bus', '', '', ''] }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

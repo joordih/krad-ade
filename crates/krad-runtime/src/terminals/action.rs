@@ -1,8 +1,14 @@
 use futures::channel::oneshot;
 use krad_session::{CellPoint, KeyModifiers, MouseAction, SearchDirection};
 
+pub struct TerminalTail {
+    pub lines: Vec<String>,
+    pub cursor: Option<CellPoint>,
+}
+
 #[derive(Debug)]
 pub enum TerminalAction {
+    Paste(String),
     Key {
         key: String,
         text: Option<String>,
@@ -33,6 +39,10 @@ pub enum TerminalAction {
         lines: usize,
         tail: oneshot::Sender<Option<Vec<String>>>,
     },
+    LiveLines {
+        lines: usize,
+        tail: oneshot::Sender<Option<TerminalTail>>,
+    },
     Hooked,
 }
 
@@ -42,7 +52,9 @@ impl TerminalAction {
             Self::Search { found, .. } => found.send(false).is_ok(),
             Self::CopySelection(text) => text.send(None).is_ok(),
             Self::RecentLines { tail, .. } => tail.send(None).is_ok(),
-            Self::Key { .. }
+            Self::LiveLines { tail, .. } => tail.send(None).is_ok(),
+            Self::Paste(_)
+            | Self::Key { .. }
             | Self::Wheel { .. }
             | Self::Press { .. }
             | Self::Mouse { .. }

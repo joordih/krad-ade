@@ -108,10 +108,16 @@ pub enum Request {
         call: Option<ToolUseId>,
     },
     Spawn {
-        #[cfg_attr(feature = "ts", ts(as = "String"))]
-        #[serde(with = "harness_name::program")]
-        agent: AgentPreset,
+        #[cfg_attr(feature = "ts", ts(as = "Option<String>"))]
+        #[serde(
+            default,
+            with = "harness_name::optional_program",
+            skip_serializing_if = "Option::is_none"
+        )]
+        agent: Option<AgentPreset>,
         worktree: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
         task: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<ModelId>,
@@ -164,6 +170,16 @@ pub enum Request {
         session: Option<u64>,
     },
     Close(CloseOrder),
+    Elsewhere {
+        environment: String,
+        request: Box<Request>,
+    },
+    ProposeMove {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        runner: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<String>,
+    },
     Kraddies,
     RunKraddie {
         name: String,
@@ -252,6 +268,7 @@ impl Request {
             | Self::CreateSession { .. }
             | Self::CloseSession { .. }
             | Self::OpenFile { .. }
+            | Self::ProposeMove { .. }
             | Self::Kraddies
             | Self::RunKraddie { .. }
             | Self::Automations
@@ -271,6 +288,7 @@ impl Request {
             | Self::Close(_)
             | Self::PickVariant { .. } => GIT_DEADLINE,
             Self::Spawn { .. } | Self::RunVariants(_) => SPAWN_DEADLINE,
+            Self::Elsewhere { request, .. } => request.deadline(),
             Self::Code(_) => CODE_DEADLINE,
             Self::ExtensionTool { .. } => EXTENSION_TOOL_DEADLINE,
             Self::Askpass { .. } => ASKPASS_WAIT + BLOCKING_MARGIN,

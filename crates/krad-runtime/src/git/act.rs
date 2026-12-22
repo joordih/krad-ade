@@ -84,7 +84,7 @@ pub(crate) enum Acted {
     Stale,
     Created(Worktree),
     Opened(Worktree),
-    Removed,
+    Removed(PathBuf),
 }
 
 #[derive(Debug)]
@@ -167,7 +167,9 @@ fn acting(
         Act::OpenBranchWorktree(branch) => {
             add_branch_worktree(link, repo, &branch).map(Acted::Opened)
         }
-        Act::RemoveWorktree { path } => remove_worktree(link, repo, &path).map(|()| Acted::Removed),
+        Act::RemoveWorktree { path } => {
+            remove_worktree(link, repo, &path).map(|()| Acted::Removed(path))
+        }
         Act::RevertSession { patch, hunk } => {
             let reverted = match hunk {
                 Some(hunk) => revert_session_hunk(link, repo, &patch, hunk),

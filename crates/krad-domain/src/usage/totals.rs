@@ -25,6 +25,11 @@ impl RetiredSpend {
         self.0.is_empty()
     }
 
+    #[must_use]
+    pub fn total(&self) -> Spend {
+        self.0.iter().map(|kept| kept.spent).sum()
+    }
+
     fn of(&self, group: Option<GroupId>) -> Spend {
         self.0
             .iter()

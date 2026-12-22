@@ -6,7 +6,7 @@ use crate::ids::{GroupId, SessionId, TerminalId};
 use crate::mosaic::MosaicState;
 use crate::view::EnvironmentView;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub const DEFAULT_SESSION_NAME: &str = "Main";
 
@@ -236,20 +236,19 @@ impl EnvironmentData {
     }
 
     pub(super) fn ensure_sessions(&mut self) {
-        let known: Vec<GroupId> = self.groups.iter().map(|group| group.id).collect();
+        let known: HashSet<_> = self.groups.iter().map(|group| group.id).collect();
         self.sessions
             .retain(|session| session.group.is_none_or(|group| known.contains(&group)));
-        let mut homes: Vec<Option<GroupId>> = Vec::new();
+        let mut covered: HashSet<_> = self.sessions.iter().map(|session| session.group).collect();
+        let mut missing = Vec::new();
         for node in &self.nodes {
-            let home = self.home_of(node);
-            if !homes.contains(&home) {
-                homes.push(home);
+            let home = node.group.filter(|id| known.contains(id));
+            if covered.insert(home) {
+                missing.push(home);
             }
         }
-        for home in homes {
-            if self.sessions_of(home).next().is_none() {
-                self.push_session(home, DEFAULT_SESSION_NAME.to_owned());
-            }
+        for home in missing {
+            self.push_session(home, DEFAULT_SESSION_NAME.to_owned());
         }
         if self.current_session().is_none() {
             self.active_session = self.sessions.first().map(|session| session.id);
@@ -257,19 +256,26 @@ impl EnvironmentData {
     }
 
     pub(super) fn assign_terminals(&mut self) {
+        let known: HashSet<_> = self.groups.iter().map(|group| group.id).collect();
+        let mut holders = HashMap::with_capacity(self.nodes.len());
+        let mut fallback = HashMap::new();
+        for session in &self.sessions {
+            for id in session.tiles() {
+                holders.entry((session.group, id)).or_insert(session.id);
+            }
+            let target = fallback.entry(session.group).or_insert(session.id);
+            if Some(session.id) == self.active_session {
+                *target = session.id;
+            }
+        }
         let mut assigned: HashMap<SessionId, Vec<TerminalId>> = HashMap::new();
         for node in &self.nodes {
-            let home = self.home_of(node);
-            let holder = self
-                .sessions_of(home)
-                .find(|session| session.tabs.tab_of(node.id).is_some())
-                .or_else(|| {
-                    self.sessions_of(home)
-                        .find(|session| Some(session.id) == self.active_session)
-                })
-                .or_else(|| self.sessions_of(home).next());
-            if let Some(holder) = holder {
-                assigned.entry(holder.id).or_default().push(node.id);
+            let home = node.group.filter(|id| known.contains(id));
+            if let Some(&id) = holders
+                .get(&(home, node.id))
+                .or_else(|| fallback.get(&home))
+            {
+                assigned.entry(id).or_default().push(node.id);
             }
         }
         for session in &mut self.sessions {
@@ -309,6 +315,30 @@ mod tests {
             .flat_map(|session| session.tabs.tabs.iter())
             .flat_map(|tab| tab.tiles.iter().map(|tile| tile.id))
             .collect()
+    }
+
+    #[test]
+    fn assignment_prefers_the_first_existing_tab_then_the_active_session_in_its_group() {
+        let (mut env, api, web) = grouped_environment();
+        let first = env.push_session(Some(api), "First".into());
+        let second = env.push_session(Some(api), "Second".into());
+        env.push_session(Some(web), "Elsewhere".into());
+        env.active_session = Some(second);
+        for session in &mut env.sessions {
+            session.tabs.add_terminal(TerminalId(1));
+        }
+        env.sessions[2].tabs.add_terminal(TerminalId(2));
+        env.enter_sessions();
+        assert_eq!(env.session_of(TerminalId(1)), Some(first));
+        assert_eq!(holders(&env, TerminalId(1)), 1);
+        assert_eq!(env.session_of(TerminalId(2)), Some(second));
+        assert_eq!(holders(&env, TerminalId(2)), 1);
+        assert_eq!(session_terminals(&env, None), [TerminalId(3)]);
+        assert_eq!(env.active_session, Some(second));
+        env.sessions[1].tabs.remove_terminal(TerminalId(2));
+        env.active_session = Some(env.sessions[2].id);
+        env.enter_sessions();
+        assert_eq!(env.session_of(TerminalId(2)), Some(first));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 mod untracked;
 
+pub(crate) use untracked::untracked_files;
 pub use untracked::working_patch_with_untracked;
 
 use std::collections::HashMap;
@@ -36,7 +37,7 @@ const NUMSTAT_FIELD_SEPARATOR: char = '\t';
 const HUNK_PREFIX: &str = "@@";
 const ADDED_PREFIX: char = '+';
 const NEWLINE: char = '\n';
-const MAX_UNTRACKED_BYTES: u64 = 2 * 1024 * 1024;
+pub(crate) const MAX_UNTRACKED_BYTES: u64 = 2 * 1024 * 1024;
 
 /// # Errors
 ///

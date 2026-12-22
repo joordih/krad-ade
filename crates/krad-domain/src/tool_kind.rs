@@ -1,3 +1,4 @@
+use crate::agent_tools::AgentTool;
 use serde::{Deserialize, Serialize};
 
 pub(crate) const CLAUDE_QUESTION_TOOL: &str = "AskUserQuestion";
@@ -41,6 +42,9 @@ pub enum ToolKind {
 impl ToolKind {
     #[must_use]
     pub fn of_claude_code(name: &str) -> Self {
+        if AgentTool::called(name) == Some(AgentTool::Spawn) {
+            return Self::Subagent;
+        }
         CLAUDE_TOOLS
             .iter()
             .find(|(tool, _)| *tool == name)
@@ -65,6 +69,14 @@ mod tests {
         );
         assert_eq!(
             ToolKind::of_claude_code("mcp__linear__create"),
+            ToolKind::Other
+        );
+        assert_eq!(
+            ToolKind::of_claude_code(&AgentTool::Spawn.mcp_name()),
+            ToolKind::Subagent
+        );
+        assert_eq!(
+            ToolKind::of_claude_code(&AgentTool::Wait.mcp_name()),
             ToolKind::Other
         );
     }

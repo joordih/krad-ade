@@ -1,6 +1,7 @@
 use krad_domain::{
     BudgetStatus, Edited, EnvironmentChange, EnvironmentData, EnvironmentEdit, EnvironmentName,
-    Host, Layout, RuntimeState, SpendSettings, TerminalId, TerminalMeta, UsageReport,
+    Host, Layout, NodeEdit, NodeField, ResumeId, RuntimeState, SpendSettings, TerminalId,
+    TerminalMeta, UsageReport,
 };
 use krad_protocol::{
     AgentRef, EnvironmentCommand, ErrorCode, EventKind, Problem, ProblemScope, Reply, RequestId,
@@ -97,11 +98,43 @@ impl EnvironmentsSetup {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Saving {
+    Always,
+    AfterClientEdits { armed: bool },
+}
+
+impl From<bool> for Saving {
+    fn from(after_client_edits: bool) -> Self {
+        if after_client_edits {
+            Self::AfterClientEdits { armed: false }
+        } else {
+            Self::Always
+        }
+    }
+}
+
+impl Saving {
+    fn arm(&mut self) {
+        if let Self::AfterClientEdits { armed } = self {
+            *armed = true;
+        }
+    }
+
+    fn take_permission(&mut self) -> bool {
+        match self {
+            Self::Always => true,
+            Self::AfterClientEdits { armed } => std::mem::take(armed),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Environments {
     state: RuntimeState,
     writer: Option<LayoutWriter>,
     dirty: bool,
+    saving: Saving,
 }
 
 pub(crate) struct UsageRecord {
@@ -111,7 +144,11 @@ pub(crate) struct UsageRecord {
 }
 
 impl Environments {
-    pub(crate) fn start(mut setup: EnvironmentsSetup, inbox: &SyncSender<Input>) -> Self {
+    pub(crate) fn start(
+        mut setup: EnvironmentsSetup,
+        save_after_client_edits: bool,
+        inbox: &SyncSender<Input>,
+    ) -> Self {
         for environment in &mut setup.state.environments {
             environment.restart();
         }
@@ -136,10 +173,26 @@ impl Environments {
             state: setup.state,
             writer,
             dirty: false,
+            saving: Saving::from(save_after_client_edits),
         }
     }
 
     pub(crate) fn execute(
+        &mut self,
+        command: EnvironmentCommand,
+        request: RequestId,
+        outbox: &mut Vec<EventKind>,
+    ) -> Option<Reply> {
+        let dirty_before = std::mem::take(&mut self.dirty);
+        let reply = self.execute_command(command, request, outbox);
+        if self.dirty {
+            self.saving.arm();
+        }
+        self.dirty |= dirty_before;
+        reply
+    }
+
+    fn execute_command(
         &mut self,
         command: EnvironmentCommand,
         request: RequestId,
@@ -199,6 +252,9 @@ impl Environments {
         let (edited, changes) = kept.edit_with_changes(edit);
         if !changes.is_empty() {
             self.dirty = true;
+            if answers.is_some() {
+                self.saving.arm();
+            }
         }
         if !changes.is_empty() || answers.is_some() {
             outbox.push(EventKind::EnvironmentChanged {
@@ -210,10 +266,60 @@ impl Environments {
         Some(edited)
     }
 
-    pub(crate) fn flush(&mut self) {
-        if !std::mem::take(&mut self.dirty) {
+    pub(crate) fn keep_handoff(
+        &mut self,
+        chat: &AgentRef,
+        target: krad_domain::AgentPreset,
+        choice: krad_domain::ChatChoice,
+        outbox: &mut Vec<EventKind>,
+    ) {
+        for field in [
+            NodeField::Resume(None),
+            NodeField::Harness(Some(target)),
+            NodeField::Choice(choice),
+            NodeField::Checkpoints(krad_domain::ChatCheckpoints::default()),
+        ] {
+            let edit = NodeEdit::Set {
+                terminal: chat.terminal,
+                field,
+            };
+            self.edit(chat.environment.clone(), &edit.into(), None, outbox);
+        }
+        self.saving.arm();
+    }
+
+    pub(crate) fn keep_chat_resume(
+        &mut self,
+        chat: &AgentRef,
+        resume: &ResumeId,
+        prompted: bool,
+        outbox: &mut Vec<EventKind>,
+    ) {
+        if !prompted && self.saving != Saving::Always {
             return;
         }
+        let Some(node) = self
+            .data(&chat.environment)
+            .and_then(|data| data.nodes.iter().find(|node| node.id == chat.terminal))
+        else {
+            return;
+        };
+        if node.resume.as_ref() == Some(resume) {
+            return;
+        }
+        let kept = NodeEdit::Set {
+            terminal: chat.terminal,
+            field: NodeField::Resume(Some(resume.clone())),
+        };
+        self.edit(chat.environment.clone(), &kept.into(), None, outbox);
+        self.saving.arm();
+    }
+
+    pub(crate) fn flush(&mut self) {
+        if !self.dirty || !self.saving.take_permission() {
+            return;
+        }
+        self.dirty = false;
         if let Some(writer) = &self.writer {
             writer.persist(&self.state);
         }

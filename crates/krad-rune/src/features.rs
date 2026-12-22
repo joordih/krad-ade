@@ -1,0 +1,13 @@
+pub(crate) mod arcade;
+pub(crate) mod attention;
+pub(crate) mod chat;
+pub(crate) mod drafts;
+pub(crate) mod editor;
+pub(crate) mod kraddies;
+pub(crate) mod notes;
+pub(crate) mod palette;
+pub(crate) mod review;
+pub(crate) mod session;
+pub(crate) mod settings;
+pub(crate) mod subagents;
+pub(crate) mod variants;
