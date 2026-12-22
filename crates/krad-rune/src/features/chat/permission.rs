@@ -5,6 +5,7 @@ use super::{
 };
 use krad_domain::ToolKind;
 
+mod options;
 mod response;
 pub(crate) use response::{valid_answer, Response};
 
@@ -342,7 +343,8 @@ pub(super) fn permission(
     let content = match &request.kind {
         AskKind::Questions(questions) => response.questions(request, questions),
         AskKind::Plan { plan } => response.plan(request, plan),
-        _ => ordinary(request),
+        AskKind::AcpPermission { .. } => options::agent_card(request),
+        AskKind::Permission { .. } | AskKind::Url { .. } => ordinary(request),
     };
     let mut title = row()
         .center_y()

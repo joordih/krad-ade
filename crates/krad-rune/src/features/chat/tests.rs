@@ -252,6 +252,96 @@ fn acp_permissions_reject_ambiguous_options_and_respect_allow_always() {
     );
 }
 
+fn repeated_options() -> ChatAsk {
+    let option = |id: &str, name: &str, kind| AcpPermissionOption {
+        id: AcpPermissionOptionId(id.into()),
+        name: name.into(),
+        kind,
+    };
+    let kind = AskKind::AcpPermission {
+        tool: ToolCall {
+            id: None,
+            name: "Shell".into(),
+            kind: ToolKind::Shell,
+            summary: "cargo test".into(),
+            edits: vec![],
+        },
+        options: vec![
+            option(
+                "all",
+                "Always allow every command",
+                AcpPermissionKind::AllowAlways,
+            ),
+            option(
+                "cargo",
+                "Always allow cargo",
+                AcpPermissionKind::AllowAlways,
+            ),
+            option("once", "Allow", AcpPermissionKind::AllowOnce),
+        ],
+    };
+    request(kind, true)
+}
+
+#[test]
+fn every_option_of_an_acp_permission_is_offered_by_the_name_the_agent_gives_it() {
+    let mut rt = rune::Runtime::new(
+        State::default(),
+        |s, _| {
+            view_with_meta(
+                &s.home.chat,
+                &[],
+                false,
+                None,
+                &[repeated_options()],
+                &Meta::default(),
+            )
+        },
+        (420., 500.),
+        rune::Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    for index in 0..4 {
+        let (bounds, _) = rt
+            .presented(&format!("chat-ask-5-option-{index}"))
+            .unwrap_or_else(|| unreachable!("option {index} is not shown"));
+        assert!(
+            bounds[0] >= 0. && bounds[0] + bounds[2] <= 420.,
+            "{bounds:?}"
+        );
+    }
+    assert!(rt.find("chat-ask-5-option-4").is_none());
+}
+
+#[test]
+fn repeated_options_and_leaving_without_one_are_valid_answers() {
+    let ask = repeated_options();
+    let answered = |answer| {
+        valid_answer(
+            &ask,
+            &ChatCommand::AnswerAsk {
+                chat: ask.chat.clone(),
+                ask: ask.ask,
+                answer,
+            },
+        )
+    };
+    for id in ["all", "cargo", "once"] {
+        assert!(answered(AskAnswer::Chosen(AcpPermissionOptionId(
+            id.into()
+        ))));
+    }
+    assert!(!answered(AskAnswer::Chosen(AcpPermissionOptionId(
+        "other".into()
+    ))));
+    assert!(answered(AskAnswer::Deny {
+        message: "The user declined this".into()
+    }));
+}
+
 #[test]
 fn tools_can_be_inspected_while_busy_without_sending_the_draft() {
     use crate::test_support::press;

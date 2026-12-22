@@ -72,6 +72,9 @@ pub(crate) fn valid_answer(request: &ChatAsk, candidate: &ChatCommand) -> bool {
         ) => !plan.trim().is_empty(),
         (AskKind::Plan { .. }, AskAnswer::Deny { message }) => !message.trim().is_empty(),
         (AskKind::Questions(q), AskAnswer::Answers(a)) => complete(q, a),
+        (AskKind::AcpPermission { .. }, _) => super::options::agent_options(request)
+            .iter()
+            .any(|option| option.command == *candidate),
         _ => permission_commands(request)
             .iter()
             .any(|(_, allowed)| allowed == candidate),
