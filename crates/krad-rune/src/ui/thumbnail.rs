@@ -1,7 +1,7 @@
 use crate::ui::tokens::{icon, label, DIM, FG};
 use rune::{el, provided, row, Color, El, Image, ImageCache, SurfaceFit, Waker};
 use std::{
-    cell::RefCell,
+    cell::{OnceCell, RefCell},
     collections::HashMap,
     path::{Path, PathBuf},
 };
@@ -15,10 +15,12 @@ const REMOVE_VEIL: f32 = 0.65;
 const CROSS: &str = "M3 3l4 4M7 3l-4 4";
 const PIXELS_PER_POINT: f32 = 2.;
 const KEPT_FILES: usize = 64;
+const ANTIGRAVITY: &[u8] = include_bytes!("../../../../assets/icons/brand-antigravity-color.svg");
 
 pub(crate) struct Gallery {
     cache: ImageCache,
     files: RefCell<HashMap<PathBuf, Image>>,
+    antigravity: OnceCell<Image>,
 }
 
 impl Gallery {
@@ -26,6 +28,7 @@ impl Gallery {
         Self {
             cache: ImageCache::new(waker),
             files: RefCell::default(),
+            antigravity: OnceCell::new(),
         }
     }
 
@@ -47,6 +50,15 @@ impl Gallery {
 
 pub(crate) fn of_file(path: &Path) -> Option<Image> {
     provided::<Gallery>().map(|gallery| gallery.file(path))
+}
+
+pub(crate) fn antigravity(size: f32) -> Option<Image> {
+    provided::<Gallery>().map(|gallery| {
+        gallery
+            .antigravity
+            .get_or_init(|| gallery.cache.svg(ANTIGRAVITY, size, PIXELS_PER_POINT))
+            .clone()
+    })
 }
 
 pub(crate) fn of_bytes(bytes: &[u8]) -> Option<Image> {
@@ -104,4 +116,29 @@ pub(crate) fn remove(key: String, name: &str) -> El {
         .fill(Color::BLACK.alpha(REMOVE_VEIL))
         .hover_fill(Color::BLACK)
         .child(icon(CROSS, 10., FG).color(Color::WHITE))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        sync::Arc,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    const DEADLINE: Duration = Duration::from_secs(10);
+    const POLL: Duration = Duration::from_millis(5);
+
+    #[test]
+    fn the_full_colour_antigravity_mark_can_be_drawn() {
+        let gallery = Gallery::new(Arc::new(|| {}));
+        let image = gallery.cache.svg(ANTIGRAVITY, 16., PIXELS_PER_POINT);
+        let started = Instant::now();
+        while !image.is_ready() && image.error().is_none() && started.elapsed() < DEADLINE {
+            thread::sleep(POLL);
+        }
+        assert!(image.error().is_none());
+        assert!(image.is_ready());
+    }
 }

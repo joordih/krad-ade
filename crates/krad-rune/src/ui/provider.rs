@@ -1,8 +1,9 @@
 use crate::{
     ui::theme::color,
+    ui::thumbnail,
     ui::tokens::{label, DIM},
 };
-use rune::{el, icon, El, Icon};
+use rune::{el, icon, El, Icon, Image, SurfaceFit};
 
 const SIZE: f32 = 16.;
 static CLAUDE: Icon = Icon::svg(
@@ -38,15 +39,27 @@ fn brand(name: &str) -> Option<(&'static Icon, u32)> {
         }
         "gemini" | "google" | "gemini cli" | "google gemini" => Some((&GEMINI, 0x75_b9fb)),
         "opencode" | "opencode zen" => Some((&OPENCODE, super::INK)),
-        "antigravity" => Some((&ANTIGRAVITY, 0x93_8ae7)),
+        "antigravity" => Some((&ANTIGRAVITY, 0x31_86ff)),
         "command code" | "command-code" => Some((&COMMAND, super::INK)),
         _ => None,
     }
 }
 
+fn full_color(shape: &'static Icon) -> Option<Image> {
+    std::ptr::eq(shape, &raw const ANTIGRAVITY)
+        .then(|| thumbnail::antigravity(SIZE))
+        .flatten()
+        .filter(Image::is_ready)
+}
+
 pub(crate) fn mark(name: &str) -> El {
     let image = match brand(name) {
-        Some((shape, tint)) => icon(shape, SIZE).color(color(tint)),
+        Some((shape, tint)) => match full_color(shape) {
+            Some(image) => el()
+                .size(SIZE, SIZE)
+                .pixels_fit(image.pixels(), SurfaceFit::Fit),
+            None => icon(shape, SIZE).color(color(tint)),
+        },
         None => label(
             name.chars()
                 .next()
@@ -77,6 +90,7 @@ mod tests {
             ("ChatGPT", &OPENAI),
             ("Google", &GEMINI),
             ("opencode", &OPENCODE),
+            ("Antigravity", &ANTIGRAVITY),
         ] {
             assert!(brand(alias).is_some_and(|(shape, _)| std::ptr::eq(shape, expected)));
         }
