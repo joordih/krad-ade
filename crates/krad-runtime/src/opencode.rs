@@ -29,7 +29,7 @@ pub(crate) enum OpencodeInput {
 
 #[derive(Debug)]
 pub(crate) struct OpencodeStarted {
-    host: Host,
+    pub(crate) host: Host,
     started: Result<(Arc<OpencodeServer>, Vec<ModelOffer>), String>,
 }
 

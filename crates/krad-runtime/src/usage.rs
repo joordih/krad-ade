@@ -118,11 +118,15 @@ impl Usage {
         let now = Instant::now();
         for (harness, state) in place.sources {
             let key = (place.host.clone(), harness);
+            let waited = matches!(
+                self.notes.get(&key),
+                Some(UsageNote::Starting | UsageNote::HostNotReady)
+            );
             let due = self
                 .schedules
                 .get(&key)
                 .is_none_or(|schedule| schedule.due(now, UsageCadence::of(harness), trigger));
-            if due {
+            if waited || due {
                 self.read_one(&key, state, jobs, outbox);
             }
         }

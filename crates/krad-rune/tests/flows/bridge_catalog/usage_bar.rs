@@ -123,6 +123,10 @@ fn a_runtime_usage_snapshot_renders_and_refreshes_in_the_workspace(
     assert!(rt.find("usage-panel").is_some());
     let labels = rt.a11y_json();
     assert!(labels.contains("58%") && labels.contains("83%"));
+    assert!(matches!(
+        input.try_recv(),
+        Ok(Request::Usage(UsageCommand::Place { spot: Some(_) }))
+    ));
     press(&mut rt, "Refresh usage");
     assert!(matches!(
         input.try_recv(),

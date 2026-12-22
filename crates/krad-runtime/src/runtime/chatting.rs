@@ -204,7 +204,10 @@ impl Runtime {
     }
 
     pub(super) fn opencode_started(&mut self, started: OpencodeStarted) {
-        let Some(heard) = self.opencode.started(started, &mut self.outbox) else {
+        let host = started.host.clone();
+        let heard = self.opencode.started(started, &mut self.outbox);
+        self.read_usage_of_started_opencode(&host);
+        let Some(heard) = heard else {
             return;
         };
         self.keep_opencode_models(heard.host.clone(), heard.models);

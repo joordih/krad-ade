@@ -89,6 +89,22 @@ fn usage_thresholds_and_reset_times_match_the_plan() {
     }
 }
 
+fn report_codex_usage(
+    runtime: &krad_runtime::RuntimeHandle,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let heard = krad_protocol::Command::Usage(krad_protocol::UsageCommand::Heard {
+        host: krad_domain::Host::Local,
+        harness: AgentPreset::Codex,
+        news: krad_protocol::UsageNews::Read {
+            usage: krad_domain::PlanUsage::default(),
+        },
+    });
+    runtime
+        .send(runtime.next_request(), heard)
+        .wait_timeout(Duration::from_secs(5))?;
+    Ok(())
+}
+
 #[test]
 fn usage_filters_real_chat_totals_by_environment_and_provider(
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -129,9 +145,9 @@ fn usage_filters_real_chat_totals_by_environment_and_provider(
             .collect(),
         ..Profile::default()
     });
-    state.home.bridge = Bridge::for_client(krad_client::InProcess::new(
-        krad_runtime::Runtime::start(setup)?,
-    ))?;
+    let runtime = krad_runtime::Runtime::start(setup)?;
+    report_codex_usage(&runtime)?;
+    state.home.bridge = Bridge::for_client(krad_client::InProcess::new(runtime))?;
     let mut rt = Runtime::new(state, crate::view, WINDOW, Env::new(true, 1.));
     rt.set_strict_keys(true);
     rt.frame(0.);
@@ -148,6 +164,9 @@ fn usage_filters_real_chat_totals_by_environment_and_provider(
         reply.recv_timeout(Duration::from_secs(5))??.tokens.input,
         300
     );
+    wait(&mut rt, |m| m.usage.spend.is_some())?;
+    wait(&mut rt, |m| m.bridge.usage("First").is_some())?;
+    assert!(rt.find("usage-panel").is_none());
     rt.update(|s, _| s.home.toggle_usage());
     rt.frame(0.);
     assert!(rt.find("usage-panel").is_some());
