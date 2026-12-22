@@ -11,6 +11,7 @@ mod models;
 mod one_off;
 mod options;
 mod permissions;
+mod picking;
 mod planning;
 mod rewinding;
 mod steering;

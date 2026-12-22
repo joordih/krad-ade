@@ -22,6 +22,8 @@ const AGENT_ID_VAR: &str = "KRAD_ACP_LIVE_ID";
 const FOLDER_VAR: &str = "KRAD_ACP_LIVE_FOLDER";
 const DEFAULT_AGENT: &str = "opencode";
 const ANTIGRAVITY: &str = "agy";
+const COMMAND_CODE: &str = "commandcode";
+const COMMAND_CODE_ID: &str = "command-code";
 const ANTIGRAVITY_ID: &str = "antigravity";
 const CHEAP_MODEL: &str = "gemini-4-hydrogen";
 const TURN_WAIT: Duration = Duration::from_mins(3);
@@ -390,5 +392,62 @@ fn antigravity_follows_the_permission_of_the_selector() {
         "{turn:?}"
     );
     assert!(cwd.join("direct.txt").exists());
+    chat.stop();
+}
+
+#[test]
+#[ignore = "runs the real Command Code CLI and one model turn"]
+fn command_code_asks_a_question_in_plan_mode_and_hears_the_answer() {
+    let cwd = std::env::temp_dir().join(format!("krad-cmd-question-{}", std::process::id()));
+    std::fs::create_dir_all(&cwd)
+        .unwrap_or_else(|error| unreachable!("no scratch folder: {error}"));
+    let (sender, events) = channel();
+    let chat = spawn_acp(
+        AcpConfig {
+            runner: Runner::Native(PathBuf::from(COMMAND_CODE)),
+            agent: built_in(COMMAND_CODE_ID),
+            cwd,
+            mcp: Vec::new(),
+            bus_vars: BusVars::default(),
+            buffers: Arc::new(NoBuffers),
+            model: None,
+            wanted: AcpWanted::default(),
+            permission: Some(PermissionMode::Plan),
+            system_prompt: None,
+            trusted_commands: Vec::new(),
+            import_history: false,
+        },
+        &fresh(),
+        move |event| drop(sender.send(event)),
+    );
+    chat.order(Order::Send(Prompt::from(
+        "Call the ask_user_question tool once to ask me: teal or crimson? Then reply only with the colour I picked, without a plan.",
+    )));
+    let ask = match next_until(&events, is_over).pop() {
+        Some(LiveEvent::Ask(ask)) => ask,
+        other => unreachable!("expected a question, got {other:?}"),
+    };
+    let AskKind::Questions(questions) = &ask.kind else {
+        unreachable!("expected a question, got {:?}", ask.kind);
+    };
+    let picked = questions[0]
+        .options
+        .iter()
+        .find(|option| option.label.to_lowercase().contains("crimson"))
+        .unwrap_or_else(|| unreachable!("crimson was not offered: {questions:?}"));
+    let answers = vec![krad_domain::PickedAnswer {
+        question: questions[0].text.clone(),
+        labels: vec![picked.label.clone()],
+    }];
+    chat.order(Order::Answer(ask, AskAnswer::Answers(answers)));
+    let turn = next_until(&events, is_over);
+    let answer: String = turn
+        .iter()
+        .filter_map(|event| match event {
+            LiveEvent::Chat(ChatEvent::TextDelta(text)) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(answer.to_lowercase().contains("crimson"), "{turn:?}");
     chat.stop();
 }

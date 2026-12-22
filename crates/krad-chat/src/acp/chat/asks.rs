@@ -1,4 +1,5 @@
 mod elicitation;
+mod pick;
 
 use agent_client_protocol_schema::v1::{
     CreateElicitationResponse, ElicitationAction, PermissionOption, RequestPermissionOutcome,
@@ -14,6 +15,7 @@ use crate::acp::ids::{domain_permission_option_id, permission_kind, wire_permiss
 use crate::acp::rpc::RequestId;
 use crate::control::{AskAnswer, AskKind, Responder, ToolAsk};
 pub(super) use elicitation::Form;
+use pick::{NotOffered, Pick};
 
 pub(super) fn cancelled_permission() -> RequestPermissionResponse {
     RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled)
@@ -30,6 +32,13 @@ pub(super) fn selected_permission(
 #[derive(Debug)]
 enum Waiting {
     Permission {
+        kind: AskKind,
+        reply: Reply<RequestPermissionResponse>,
+        request_id: Option<RequestId>,
+        owner: Option<agent_client_protocol_schema::v1::SessionId>,
+    },
+    Pick {
+        pick: Pick,
         kind: AskKind,
         reply: Reply<RequestPermissionResponse>,
         request_id: Option<RequestId>,
@@ -55,6 +64,7 @@ impl Waiting {
     fn owner(&self) -> Option<&agent_client_protocol_schema::v1::SessionId> {
         match self {
             Self::Permission { owner, .. }
+            | Self::Pick { owner, .. }
             | Self::Elicitation { owner, .. }
             | Self::Url { owner, .. } => owner.as_ref(),
         }
@@ -63,6 +73,7 @@ impl Waiting {
     fn request_id(&self) -> Option<&RequestId> {
         match self {
             Self::Permission { request_id, .. }
+            | Self::Pick { request_id, .. }
             | Self::Elicitation { request_id, .. }
             | Self::Url { request_id, .. } => request_id.as_ref(),
         }
@@ -70,7 +81,7 @@ impl Waiting {
 
     fn answer_cancelled(self) -> AskKind {
         match self {
-            Self::Permission { kind, reply, .. } => {
+            Self::Permission { kind, reply, .. } | Self::Pick { kind, reply, .. } => {
                 reply.reply(&cancelled_permission());
                 kind
             }
@@ -175,21 +186,30 @@ impl Asks {
     ) -> ToolAsk {
         let ask = self.next;
         self.next += 1;
-        let kind = AskKind::AcpPermission {
-            tool,
-            options: options.into_iter().map(option).collect(),
-        };
+        let options: Vec<AcpPermissionOption> = options.into_iter().map(option).collect();
         let request_id = reply.request_id().cloned();
         let child = owner.is_some();
-        self.waiting.insert(
-            ask,
-            Waiting::Permission {
+        let (kind, waiting) = if let Some(pick) = Pick::from_permission(&tool, &options) {
+            let kind = pick.kind();
+            let waiting = Waiting::Pick {
+                pick,
                 kind: kind.clone(),
                 reply,
                 request_id,
                 owner,
-            },
-        );
+            };
+            (kind, waiting)
+        } else {
+            let kind = AskKind::AcpPermission { tool, options };
+            let waiting = Waiting::Permission {
+                kind: kind.clone(),
+                reply,
+                request_id,
+                owner,
+            };
+            (kind, waiting)
+        };
+        self.waiting.insert(ask, waiting);
         withdrawn(ask, child, kind)
     }
 
@@ -292,6 +312,37 @@ impl Asks {
                 reply.reply(&RequestPermissionResponse::new(reply_outcome));
                 AnswerOutcome::Done(kind.outcome(verdict))
             }
+            Waiting::Pick {
+                pick,
+                kind,
+                reply,
+                request_id,
+                owner,
+            } => match pick.picked(answer) {
+                Ok(Some(id)) => {
+                    reply.reply(&selected_permission(id));
+                    AnswerOutcome::Done(kind.outcome(AskVerdict::Answered))
+                }
+                Ok(None) => {
+                    reply.reply(&cancelled_permission());
+                    AnswerOutcome::Done(kind.outcome(AskVerdict::Cancelled))
+                }
+                Err(NotOffered) => {
+                    let kind = pick.reasked();
+                    let child = owner.is_some();
+                    self.waiting.insert(
+                        id,
+                        Waiting::Pick {
+                            pick,
+                            kind: kind.clone(),
+                            reply,
+                            request_id,
+                            owner,
+                        },
+                    );
+                    AnswerOutcome::Invalid(Box::new(withdrawn(id, child, kind)))
+                }
+            },
             Waiting::Url {
                 elicitation_id,
                 kind,
