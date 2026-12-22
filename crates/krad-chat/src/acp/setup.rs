@@ -78,7 +78,7 @@ pub struct InitializeResponse {
     #[serde(default)]
     pub agent_capabilities: AgentCapabilities,
     #[serde(default, deserialize_with = "readable_items")]
-    pub auth_methods: Vec<AuthMethod>,
+    pub auth_methods: Vec<Redacted<AuthMethod>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_info: Option<Implementation>,
 }
@@ -211,16 +211,18 @@ mod tests {
             "protocolVersion": 1,
             "authMethods": [
                 {"id": "oauth", "name": "Sign in"},
-                {"type": "terminal", "id": "cli", "name": "Log in in a terminal", "args": ["login"]},
+                {"type": "terminal", "id": "cli", "name": "Log in in a terminal", "args": ["login"], "env": {"TOKEN": "hidden-token"}},
                 {"name": "no id"}
             ]
         }));
         let methods = response.map_or_default(|response| response.auth_methods);
+        assert_eq!(methods.len(), 2);
+        assert!(matches!(&*methods[0], AuthMethod::Agent(_)));
         assert!(matches!(
-            methods.as_slice(),
-            [AuthMethod::Agent(_), AuthMethod::Terminal(terminal)]
-                if terminal.args == ["login"]
+            &*methods[1],
+            AuthMethod::Terminal(terminal) if terminal.args == ["login"]
         ));
+        assert!(!format!("{methods:?}").contains("hidden-token"));
     }
 
     #[test]

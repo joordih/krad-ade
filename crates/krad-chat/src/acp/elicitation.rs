@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 const UNREADABLE_ITEMS_TYPE: &str = "_unreadable";
+const UNUSED_TEXT_CONSTRAINTS: [&str; 2] = ["format", "pattern"];
 
 pub(crate) fn cancelled() -> CreateElicitationResponse {
     CreateElicitationResponse::new(ElicitationAction::Cancel)
@@ -83,16 +84,23 @@ fn read_property(mut value: Value) -> Result<ElicitationPropertySchema, serde_js
     if let Ok(property) = serde_json::from_value::<ElicitationPropertySchema>(value.clone()) {
         return Ok(property);
     }
-    if value.get("type").and_then(Value::as_str) != Some("array") {
-        return serde_json::from_value(value);
-    }
     if let Some(map) = value.as_object_mut() {
-        let mut items = serde_json::Map::new();
-        items.insert(
-            "type".to_owned(),
-            Value::String(UNREADABLE_ITEMS_TYPE.to_owned()),
-        );
-        map.insert("items".to_owned(), Value::Object(items));
+        match map.get("type").and_then(Value::as_str) {
+            Some("string") => {
+                for constraint in UNUSED_TEXT_CONSTRAINTS {
+                    map.remove(constraint);
+                }
+            }
+            Some("array") => {
+                let mut items = serde_json::Map::new();
+                items.insert(
+                    "type".to_owned(),
+                    Value::String(UNREADABLE_ITEMS_TYPE.to_owned()),
+                );
+                map.insert("items".to_owned(), Value::Object(items));
+            }
+            _ => {}
+        }
     }
     serde_json::from_value(value)
 }
@@ -179,6 +187,34 @@ mod tests {
                 scope: ElicitationScope::Request(scope),
                 ..
             }) if scope.request_id == RequestId::Str("req-7".to_owned())
+        ));
+    }
+
+    #[test]
+    fn a_text_field_with_constraints_the_app_does_not_use_still_reads_as_text() {
+        let request: Result<CreateElicitationRequest, _> = serde_json::from_value(json!({
+            "message": "Which one?",
+            "mode": "form",
+            "sessionId": "s",
+            "requestedSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "format": "uuid", "title": "Id"},
+                    "code": {"type": "string", "pattern": 7, "minLength": 2}
+                }
+            }
+        }));
+        let Ok(request) = request else {
+            unreachable!("the request reads: {request:?}");
+        };
+        let fields = request.requested_schema.properties.0;
+        assert_eq!(fields.len(), 2);
+        assert!(fields
+            .iter()
+            .all(|(_, field)| matches!(field, ElicitationPropertySchema::String(_))));
+        assert!(matches!(
+            &fields[1].1,
+            ElicitationPropertySchema::String(text) if text.min_length == Some(2)
         ));
     }
 

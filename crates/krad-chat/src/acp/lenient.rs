@@ -70,18 +70,16 @@ pub(super) fn clean_config_options(value: &mut Value) {
                     }
                     Some(Value::Array(options)) => {
                         let mut cleaned = Vec::new();
-                        for mut entry in std::mem::take(options) {
+                        for entry in std::mem::take(options) {
                             if is_config_group(&entry) {
-                                if let Some(Value::Array(group_options)) = entry.get_mut("options")
-                                {
-                                    for option in group_options.iter() {
+                                if let Some(Value::Array(group_options)) = entry.get("options") {
+                                    for option in group_options {
                                         if is_config_choice(option) {
                                             cleaned.push(option.clone());
                                         }
                                     }
                                 }
                             } else if is_config_choice(&entry) {
-                                clean_config_options(&mut entry);
                                 cleaned.push(entry);
                             }
                         }

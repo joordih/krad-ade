@@ -12,6 +12,7 @@ use super::choices::Choices;
 use crate::acp::connection::AcpError;
 use crate::acp::ids::domain_auth_method_id;
 use crate::acp::rpc::ErrorCode;
+use crate::acp::secrets::Redacted;
 use crate::acp::setup::{AgentCapabilities, NewSessionResponse};
 use crate::live::LiveSession;
 use crate::refused::ResumeRefused;
@@ -147,11 +148,11 @@ pub(super) fn failure(error: AcpError, opening: &Opening, agent: &str) -> OpenFa
     }
 }
 
-pub(super) fn auth_methods(methods: &[AuthMethod]) -> Vec<AcpAuthMethod> {
+pub(super) fn auth_methods(methods: &[Redacted<AuthMethod>]) -> Vec<AcpAuthMethod> {
     methods
         .iter()
         .filter_map(|method| {
-            Some(match method {
+            Some(match &**method {
                 AuthMethod::Agent(method) => AcpAuthMethod {
                     id: domain_auth_method_id(&method.id),
                     name: method.name.clone(),

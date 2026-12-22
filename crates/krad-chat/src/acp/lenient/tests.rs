@@ -497,3 +497,15 @@ fn plan_entries_with_unknown_priority_or_status_are_kept() {
     assert_eq!(plan.entries.len(), 1);
     assert_eq!(plan.entries[0].status, PlanEntryStatus::Pending);
 }
+
+#[test]
+fn deeply_nested_choices_are_cleaned_once_per_level() {
+    const LEVELS: usize = 60;
+    let mut value = json!({"type": "select", "name": "leaf", "value": "leaf", "options": []});
+    for _ in 0..LEVELS {
+        value = json!({"type": "select", "name": "n", "value": "v", "options": [value]});
+    }
+    let expected = value.clone();
+    clean_config_options(&mut value);
+    assert_eq!(value, expected);
+}

@@ -38,6 +38,7 @@ use crate::acp::connection::{AcpConnection, AcpError};
 use crate::acp::ids::domain_mode_id;
 use crate::acp::prompt::{PromptResponse, TurnUsage};
 use crate::acp::rpc::wire_request_id;
+use crate::acp::secrets::Redacted;
 use crate::acp::setup::AgentCapabilities;
 use crate::control::{AcpEvent, AskKind, LiveEvent};
 use crate::instructions::with_instructions;
@@ -116,7 +117,7 @@ pub(super) struct Worker<S> {
     watched: Vec<Watched>,
     refreshed: Instant,
     capabilities: AgentCapabilities,
-    methods: Vec<AuthMethod>,
+    methods: Vec<Redacted<AuthMethod>>,
     session: Option<SessionId>,
     signing_in: Option<Opening>,
     opening: Option<Opening>,
