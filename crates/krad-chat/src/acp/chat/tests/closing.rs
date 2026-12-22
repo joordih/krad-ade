@@ -21,11 +21,11 @@ fn opened(capabilities: &Value) -> Started {
 
 fn wait_ended(started: &Started) {
     let deadline = Instant::now() + WAIT;
-    while started.chat.flags.running.load(Ordering::SeqCst) && Instant::now() < deadline {
+    while started.chat.running.load(Ordering::SeqCst) && Instant::now() < deadline {
         thread::sleep(CLOSE_SETTLE);
     }
     assert!(
-        !started.chat.flags.running.load(Ordering::SeqCst),
+        !started.chat.running.load(Ordering::SeqCst),
         "the chat did not end"
     );
 }

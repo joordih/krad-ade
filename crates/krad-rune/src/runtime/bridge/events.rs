@@ -1,4 +1,4 @@
-use super::{composer, notices, Bridge, Request, Update};
+use super::{composer, notices, Bridge, Phase, Request, Update};
 use crate::features::chat as chat_view;
 use krad_protocol::{AgentRef, ChatCommand};
 use rune::El;
@@ -130,7 +130,7 @@ impl Bridge {
         key: Option<AgentRef>,
         ready: bool,
     ) -> bool {
-        if ready && self.link.is_none() && self.offline.is_none() {
+        if ready && self.phase == Phase::Running && self.link.is_none() && self.offline.is_none() {
             if let Some(wake) = self.wake.clone() {
                 self.start(wake);
             }

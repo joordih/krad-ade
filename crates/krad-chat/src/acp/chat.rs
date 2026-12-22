@@ -24,7 +24,9 @@ use tracing::debug;
 
 use crate::acp::client_side::{ClientSide, FileWritten, OpenBuffers};
 use crate::acp::config::SetSessionConfigOptionResponse;
-use crate::acp::connection::{AcpClient, AcpConnection, AcpError, AgentRequest, Pending};
+use crate::acp::connection::{
+    AcpClient, AcpConnection, AcpError, AgentRequest, Pending, SessionState,
+};
 use crate::acp::elicitation::{CreateElicitationResponse, ElicitationScope};
 use crate::acp::paths::AgentPaths;
 use crate::acp::prompt::PromptResponse;
@@ -79,24 +81,8 @@ enum Inbound {
     Stop,
 }
 
-#[derive(Debug)]
-struct Flags {
-    running: AtomicBool,
-    session_opened: AtomicBool,
-}
-
-impl Flags {
-    fn new() -> Self {
-        Self {
-            running: AtomicBool::new(true),
-            session_opened: AtomicBool::new(false),
-        }
-    }
-}
-
 struct Forward {
     inbound: Sender<Inbound>,
-    flags: Arc<Flags>,
 }
 
 impl Forward {
@@ -115,15 +101,13 @@ impl AcpClient for Forward {
         self.send(Inbound::Update(notification));
     }
 
-    fn request(&mut self, request: AgentRequest) {
+    fn request(&mut self, request: AgentRequest, session: SessionState) {
         match request {
             AgentRequest::Elicitation(asked, responder) => match &asked.scope {
                 ElicitationScope::Request(_) => {
                     responder.reply(&CreateElicitationResponse::Cancel);
                 }
-                ElicitationScope::Session(_)
-                    if !self.flags.session_opened.load(Ordering::Acquire) =>
-                {
+                ElicitationScope::Session(_) if session == SessionState::Unopened => {
                     responder.reply(&CreateElicitationResponse::Cancel);
                 }
                 ElicitationScope::Session(_) => {
@@ -192,7 +176,7 @@ fn forward_written(files: &Receiver<FileWritten>, inbound: &Sender<Inbound>) {
 
 pub(crate) struct AcpChat {
     orders: Sender<Inbound>,
-    flags: Arc<Flags>,
+    running: Arc<AtomicBool>,
     stopped: AtomicBool,
     process: Arc<AgentProcess>,
 }
@@ -205,7 +189,7 @@ impl LiveHarness for AcpChat {
     }
 
     fn is_alive(&self) -> bool {
-        self.flags.running.load(Ordering::SeqCst)
+        self.running.load(Ordering::SeqCst)
     }
 
     fn stop(&self) {
@@ -217,13 +201,13 @@ impl LiveHarness for AcpChat {
             return;
         }
         let process = Arc::clone(&self.process);
-        let flags = Arc::clone(&self.flags);
+        let running = Arc::clone(&self.running);
         thread::spawn(move || {
             let deadline = Instant::now() + STOP_FALLBACK_WAIT;
-            while flags.running.load(Ordering::SeqCst) && Instant::now() < deadline {
+            while running.load(Ordering::SeqCst) && Instant::now() < deadline {
                 thread::sleep(STOP_POLL);
             }
-            if flags.running.load(Ordering::SeqCst) {
+            if running.load(Ordering::SeqCst) {
                 process.stop();
             }
         });
@@ -234,7 +218,7 @@ impl LiveHarness for AcpChat {
     }
 
     fn wait_stopped(&self, deadline: Instant) {
-        while self.flags.running.load(Ordering::SeqCst) && Instant::now() < deadline {
+        while self.running.load(Ordering::SeqCst) && Instant::now() < deadline {
             thread::sleep(STOP_POLL);
         }
     }
@@ -318,16 +302,15 @@ where
         ..launch
     };
     let (orders, inbox) = channel();
-    let flags = Arc::new(Flags::new());
-    let alive = Arc::clone(&flags);
-    let chat_flags = Arc::clone(&flags);
+    let running = Arc::new(AtomicBool::new(true));
+    let alive = Arc::clone(&running);
+    let chat_running = Arc::clone(&running);
     let inbound = orders.clone();
     let session = session.clone();
     let working = Arc::clone(&process);
     thread::spawn(move || {
         let forward = Forward {
             inbound: inbound.clone(),
-            flags: Arc::clone(&flags),
         };
         match connect(forward) {
             Ok(connection) => {
@@ -338,18 +321,18 @@ where
                     client_side,
                     inbound,
                     working,
-                    flags,
+                    running,
                     sink,
                 )
                 .run(&session, &inbox);
             }
             Err(error) => sink(LiveEvent::Chat(ChatEvent::Error(error.to_string()))),
         }
-        alive.running.store(false, Ordering::SeqCst);
+        alive.store(false, Ordering::SeqCst);
     });
     AcpChat {
         orders,
-        flags: chat_flags,
+        running: chat_running,
         stopped: AtomicBool::new(false),
         process,
     }

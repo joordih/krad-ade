@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tracing::debug;
 
-pub use pending::Pending;
+pub use pending::{Pending, SessionState};
 pub use responder::{AgentRequest, Responder};
 
 use super::config::{SetSessionConfigOptionRequest, SetSessionConfigOptionResponse};
@@ -52,7 +52,7 @@ pub enum AcpError {
 
 pub trait AcpClient: Send + 'static {
     fn session_update(&mut self, notification: SessionNotification);
-    fn request(&mut self, request: AgentRequest);
+    fn request(&mut self, request: AgentRequest, session: SessionState);
     fn closed(&mut self);
 }
 
@@ -100,19 +100,19 @@ impl AcpConnection {
     }
 
     pub fn new_session(&self, request: &NewSessionRequest) -> Pending<NewSessionResponse> {
-        self.call(methods::SESSION_NEW, request)
+        self.open_session(methods::SESSION_NEW, request)
     }
 
     pub fn load_session(&self, request: &LoadSessionRequest) -> Pending<LoadSessionResponse> {
-        self.call(methods::SESSION_LOAD, request)
+        self.open_session(methods::SESSION_LOAD, request)
     }
 
     pub fn resume_session(&self, request: &LoadSessionRequest) -> Pending<LoadSessionResponse> {
-        self.call(methods::SESSION_RESUME, request)
+        self.open_session(methods::SESSION_RESUME, request)
     }
 
     pub fn fork_session(&self, request: &ForkSessionRequest) -> Pending<NewSessionResponse> {
-        self.call(methods::SESSION_FORK, request)
+        self.open_session(methods::SESSION_FORK, request)
     }
 
     pub fn prompt(&self, request: &PromptRequest) -> Pending<PromptResponse> {
@@ -178,7 +178,23 @@ impl AcpConnection {
     }
 
     fn call<P: Serialize, R>(&self, method: &'static str, params: &P) -> Pending<R> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        self.call_as(self.next_id(), method, params)
+    }
+
+    fn open_session<P: Serialize, R>(&self, method: &'static str, params: &P) -> Pending<R> {
+        let id = self.next_id();
+        self.waiters
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .opens_session(id);
+        self.call_as(id, method, params)
+    }
+
+    fn next_id(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn call_as<P: Serialize, R>(&self, id: u64, method: &'static str, params: &P) -> Pending<R> {
         let (answered, answer) = sync_channel(1);
         let open = self
             .waiters

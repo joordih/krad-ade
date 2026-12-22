@@ -1,5 +1,5 @@
 use super::*;
-use crate::acp::connection::{AcpClient, AcpConnection};
+use crate::acp::connection::{AcpClient, AcpConnection, SessionState};
 use crate::acp::ids::TerminalId;
 use crate::acp::terminals::TerminalExitStatus;
 use crate::acp::update::SessionNotification;
@@ -96,7 +96,7 @@ struct Served(ClientSide);
 impl AcpClient for Served {
     fn session_update(&mut self, _notification: SessionNotification) {}
 
-    fn request(&mut self, request: AgentRequest) {
+    fn request(&mut self, request: AgentRequest, _session: SessionState) {
         drop(self.0.serve(request));
     }
 

@@ -6,7 +6,7 @@ use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, PoisonError};
 use tracing::{debug, trace};
 
-use super::pending::{Answer, Waiters};
+use super::pending::{Answer, SessionState, Waiters};
 use super::responder::{AgentRequest, ReplyTo};
 use super::AcpClient;
 use super::Outgoing;
@@ -99,7 +99,7 @@ impl<C: AcpClient> Router<C> {
             self.waiters
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .settle(number)
+                .settle(number, &answer)
         });
         let Some(waiter) = waiter else {
             debug!(?id, "skipped an ACP answer nobody waits for");
@@ -139,10 +139,20 @@ impl<C: AcpClient> Router<C> {
         }
     }
 
+    fn session(&self) -> SessionState {
+        self.waiters
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .session()
+    }
+
     fn requested(&mut self, id: RequestId, method: &str, params: Value) {
         let reply_to = ReplyTo::new(id, self.outbox.clone());
         match read_request(method, params, &reply_to) {
-            Ok(request) => self.client.request(request),
+            Ok(request) => {
+                let session = self.session();
+                self.client.request(request, session);
+            }
             Err(error) => {
                 debug!(method, code = error.code.0, "refused an ACP request");
                 reply_to.send_error(&error);
@@ -154,8 +164,11 @@ impl<C: AcpClient> Router<C> {
         let reply_to = ReplyTo::new(id, self.outbox.clone());
         match serde_json::from_str::<ElicitationEnvelope>(line) {
             Ok(ElicitationEnvelope { params }) => {
-                self.client
-                    .request(AgentRequest::Elicitation(params, reply_to.responder()));
+                let session = self.session();
+                self.client.request(
+                    AgentRequest::Elicitation(params, reply_to.responder()),
+                    session,
+                );
             }
             Err(error) => {
                 debug!(code = ErrorCode::INVALID_PARAMS.0, "refused an ACP request");

@@ -145,7 +145,7 @@ impl Started {
 
     pub(super) fn ended(&self) -> bool {
         for _ in 0..50 {
-            if !self.chat.flags.running.load(Ordering::SeqCst) {
+            if !self.chat.running.load(Ordering::SeqCst) {
                 return true;
             }
             thread::sleep(QUIET / 10);

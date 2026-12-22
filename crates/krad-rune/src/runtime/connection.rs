@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 mod delegations;
 
 const LOCK_FILE: &str = "runtime.lock";
-const SETTLE_TIMEOUT: Duration = Duration::from_secs(3);
+pub(crate) const SETTLE_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(crate) struct Connection {
     pub(crate) client: InProcess,

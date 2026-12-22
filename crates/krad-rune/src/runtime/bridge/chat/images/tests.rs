@@ -45,7 +45,11 @@ fn setup() -> (Bridge, Receiver<Request>, Sender<Update>) {
     let (send, input) = channel();
     let (output, receive) = channel();
     let bridge = Bridge {
-        link: Some(Link { send, receive }),
+        link: Some(Link {
+            send,
+            receive,
+            worker: None,
+        }),
         connected: true,
         active: Some(key("a")),
         summary: Some(summary("a").into()),

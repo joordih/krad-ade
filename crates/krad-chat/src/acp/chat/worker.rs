@@ -9,7 +9,7 @@ use krad_domain::{
     AcpModelId, ChatEvent, ModelId, Prompt, ReportedUsage, ResumeId, RewindId, UsageReport,
 };
 use std::collections::VecDeque;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,7 +24,7 @@ use super::opening::{
 use super::process::AgentProcess;
 use super::prompt::prompt_blocks;
 use super::translate::Translator;
-use super::{settle_later, AcpWanted, Answered, Flags, Inbound, Launch};
+use super::{settle_later, AcpWanted, Answered, Inbound, Launch};
 use crate::acp::client_side::{ClientSide, FileWritten};
 use crate::acp::connection::{AcpConnection, AcpError};
 use crate::acp::ids::SessionId;
@@ -78,7 +78,7 @@ pub(super) struct Worker<S> {
     client_side: ClientSide,
     inbound: Sender<Inbound>,
     process: Arc<AgentProcess>,
-    flags: Arc<Flags>,
+    running: Arc<AtomicBool>,
     watched: Vec<Watched>,
     refreshed: Instant,
     capabilities: AgentCapabilities,
@@ -121,7 +121,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         client_side: ClientSide,
         inbound: Sender<Inbound>,
         process: Arc<AgentProcess>,
-        flags: Arc<Flags>,
+        running: Arc<AtomicBool>,
         sink: S,
     ) -> Self {
         let translator = Translator::new(launch.paths.clone());
@@ -137,7 +137,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             client_side,
             inbound,
             process,
-            flags,
+            running,
             watched: Vec::new(),
             refreshed: Instant::now(),
             capabilities: AgentCapabilities::default(),
@@ -254,28 +254,13 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn refuse(&mut self, refused: ResumeRefused) -> Flow {
-        self.flags.running.store(false, Ordering::SeqCst);
+        self.running.store(false, Ordering::SeqCst);
         (self.sink)(LiveEvent::Refused(refused));
         Flow::Stop
     }
 
-    fn while_opening<T>(
-        &mut self,
-        act: impl FnOnce(&mut Self) -> Result<T, OpenFailure>,
-    ) -> Result<T, OpenFailure> {
-        self.flags.session_opened.store(false, Ordering::Release);
-        let result = act(self);
-        self.flags
-            .session_opened
-            .store(result.is_ok() || self.session.is_some(), Ordering::Release);
-        result
-    }
-
     fn open(&mut self, opening: Opening) -> Flow {
-        let opened = self.while_opening(|this| {
-            open(&this.connection, &this.launch, this.capabilities, &opening)
-        });
-        match opened {
+        match open(&self.connection, &self.launch, self.capabilities, &opening) {
             Ok(opened) => {
                 self.started(opened);
                 Flow::Go

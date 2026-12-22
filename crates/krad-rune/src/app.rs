@@ -13,6 +13,26 @@ use std::time::Duration;
 
 pub(crate) const WINDOW: (f32, f32) = (1440., 900.);
 pub(crate) const FONT_FAMILIES: (&str, &str) = ("Inter", "IBM Plex Mono");
+const QUIT_CLEANUP_MARGIN: Duration = Duration::from_secs(1);
+pub(crate) const QUIT_CLEANUP_TIMEOUT: Duration = Duration::from_secs(
+    crate::runtime::connection::SETTLE_TIMEOUT.as_secs()
+        + krad_runtime::STOP_WAIT.as_secs()
+        + QUIT_CLEANUP_MARGIN.as_secs(),
+);
+const QUIT_THREAD: &str = "rune-quit";
+
+pub(crate) fn quit_cleanup(s: &mut State, cleanup: rune::QuitCleanup, _tx: &mut Tx) {
+    let Some(worker) = s.home.bridge.give_up() else {
+        cleanup.finish();
+        return;
+    };
+    let _ = std::thread::Builder::new()
+        .name(QUIT_THREAD.to_owned())
+        .spawn(move || {
+            let _ = worker.join();
+            cleanup.finish();
+        });
+}
 const FONTS: &[&[u8]] = &[
     include_bytes!("../../../assets/fonts/Inter-Regular.ttf"),
     include_bytes!("../../../assets/fonts/Inter-Medium.ttf"),
@@ -236,6 +256,7 @@ pub fn run() {
         ..AppSpec::new("Krad · Rune", WINDOW, State::default, view)
     })
     .on_frame_drawn(|rt| rt.state.fps.drawn())
+    .on_quit_cleanup(QUIT_CLEANUP_TIMEOUT, quit_cleanup)
     .font_smoothing(rune::FontSmoothing::Windfoil)
     .chrome(rune::Chrome {
         full_size_content: native_controls,

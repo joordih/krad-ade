@@ -460,7 +460,11 @@ fn linked(
     let (send, input) = std::sync::mpsc::channel();
     let (_, receive) = std::sync::mpsc::channel();
     let mut bridge = crate::runtime::bridge::Bridge {
-        link: Some(super::super::Link { send, receive }),
+        link: Some(super::super::Link {
+            send,
+            receive,
+            worker: None,
+        }),
         connected: true,
         ..crate::runtime::bridge::Bridge::default()
     };

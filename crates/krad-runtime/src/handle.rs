@@ -33,7 +33,7 @@ pub use waits::{EventReceiver, Pending, WaitError};
 
 const SUBSCRIBER_BUFFER: usize = 256;
 const BUILD: &str = env!("CARGO_PKG_VERSION");
-const STOP_WAIT: Duration = Duration::from_secs(5);
+pub const STOP_WAIT: Duration = Duration::from_secs(5);
 pub(crate) const SHUTDOWN_BUDGET: Duration = Duration::from_secs(2);
 const STOP_POLL: Duration = Duration::from_millis(10);
 

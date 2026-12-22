@@ -11,10 +11,25 @@ use crate::acp::rpc::RpcError;
 
 pub(super) type Answer = Result<Value, RpcError>;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SessionState {
+    #[default]
+    Unopened,
+    Open,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Opening {
+    id: u64,
+    before: SessionState,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Waiters {
     closed: bool,
     waiting: HashMap<u64, SyncSender<Answer>>,
+    session: SessionState,
+    opening: Option<Opening>,
 }
 
 impl Waiters {
@@ -26,11 +41,33 @@ impl Waiters {
         true
     }
 
-    pub(super) fn forget(&mut self, id: u64) {
-        self.waiting.remove(&id);
+    pub(super) fn opens_session(&mut self, id: u64) {
+        self.opening = Some(Opening {
+            id,
+            before: self.session,
+        });
+        self.session = SessionState::Unopened;
     }
 
-    pub(super) fn settle(&mut self, id: u64) -> Option<SyncSender<Answer>> {
+    pub(super) const fn session(&self) -> SessionState {
+        self.session
+    }
+
+    pub(super) fn forget(&mut self, id: u64) {
+        self.waiting.remove(&id);
+        if let Some(opening) = self.opening.take_if(|opening| opening.id == id) {
+            self.session = opening.before;
+        }
+    }
+
+    pub(super) fn settle(&mut self, id: u64, answer: &Answer) -> Option<SyncSender<Answer>> {
+        if let Some(opening) = self.opening.take_if(|opening| opening.id == id) {
+            self.session = if answer.is_ok() {
+                SessionState::Open
+            } else {
+                opening.before
+            };
+        }
         self.waiting.remove(&id)
     }
 

@@ -9,6 +9,8 @@ use crate::rewind::RewindRequest;
 
 const LEAVE_EMPTY: &str = "(Leave this field empty)";
 
+const RACE_ROUNDS: usize = 50;
+
 fn opened() -> Started {
     let mut started = start(&fresh());
     started.agent.initialized(&json!({}), &json!([]));
@@ -523,4 +525,23 @@ fn a_session_scoped_elicitation_during_a_rewind_fork_is_cancelled_and_restored()
         ),
     );
     assert!(matches!(branch_ask.kind, AskKind::Questions(_)));
+}
+
+#[test]
+fn an_elicitation_right_behind_the_opening_answer_is_asked() {
+    for _ in 0..RACE_ROUNDS {
+        let mut started = start(&fresh());
+        started.agent.initialized(&json!({}), &json!([]));
+        let new = started.agent.expect("session/new");
+        started.agent.reply(&new, &json!({"sessionId": SESSION}));
+        started.agent.ask(
+            "el-behind",
+            "elicitation/create",
+            &schema(
+                &json!({"name": {"type": "string", "title": "Name"}}),
+                &["name"],
+            ),
+        );
+        started.until(|event| matches!(event, LiveEvent::Ask(_)));
+    }
 }

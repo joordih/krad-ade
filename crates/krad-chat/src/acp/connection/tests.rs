@@ -39,7 +39,7 @@ impl AcpClient for FakeClient {
             .unwrap_or_default();
     }
 
-    fn request(&mut self, request: AgentRequest) {
+    fn request(&mut self, request: AgentRequest, _session: SessionState) {
         match request {
             AgentRequest::ReadTextFile(read, responder) => {
                 responder.reply(&ReadTextFileResponse {

@@ -25,7 +25,11 @@ pub(super) fn setup() -> (Bridge, Receiver<Request>, Sender<Update>) {
     let (send, input) = channel();
     let (output, receive) = channel();
     let bridge = Bridge {
-        link: Some(Link { send, receive }),
+        link: Some(Link {
+            send,
+            receive,
+            worker: None,
+        }),
         connected: true,
         active: Some(key("a")),
         summary: Some(summary("a").into()),
@@ -104,13 +108,17 @@ impl Bridge {
     pub(crate) fn for_connection(connection: connection::Connection) -> std::io::Result<Self> {
         let (send, input) = channel();
         let (output, receive) = channel();
-        std::thread::Builder::new().spawn(move || {
+        let worker = std::thread::Builder::new().spawn(move || {
             let _ = serve_connected(&connection, &input, |event| {
                 let _ = output.send(event);
             });
         })?;
         Ok(Self {
-            link: Some(Link { send, receive }),
+            link: Some(Link {
+                send,
+                receive,
+                worker: Some(worker),
+            }),
             ..Self::default()
         })
     }
@@ -125,13 +133,17 @@ impl Bridge {
     pub(crate) fn for_client(client: krad_client::InProcess) -> std::io::Result<Self> {
         let (send, input) = channel();
         let (output, receive) = channel();
-        std::thread::Builder::new().spawn(move || {
+        let worker = std::thread::Builder::new().spawn(move || {
             let _ = serve(&client, &input, |event| {
                 let _ = output.send(event);
             });
         })?;
         Ok(Self {
-            link: Some(Link { send, receive }),
+            link: Some(Link {
+                send,
+                receive,
+                worker: Some(worker),
+            }),
             ..Self::default()
         })
     }

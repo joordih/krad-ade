@@ -142,7 +142,11 @@ impl Bridge {
     pub(crate) fn listen(&mut self) -> Told {
         let (send, input) = std::sync::mpsc::channel();
         let (_, receive) = std::sync::mpsc::channel();
-        self.link = Some(super::super::Link { send, receive });
+        self.link = Some(super::super::Link {
+            send,
+            receive,
+            worker: None,
+        });
         Told(input)
     }
 }
