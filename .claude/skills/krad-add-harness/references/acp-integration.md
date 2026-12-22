@@ -11,8 +11,8 @@ The precedents are the best map, because the file list moves: read the diffs bef
 
 No repo change. Give the user the agent for `acp.agents` in `settings.json` (`id`, `name`, `program`,
 `args`, optional `env` and `terminal`); the shape is `AcpAgent` in `crates/krad-domain/src/acp.rs`. The
-app reads that file at start and is its only writer, and its Settings screen lists agents but cannot add
-them, so they edit it with the app closed. A key in `env` is a secret reference (`McpValue`), never the
+app reads that file at start and is its only writer: they add the agent from Krad Web (Settings,
+Integrations), or edit the file with the app closed, since the desktop's Settings only lists agents. A key in `env` is a secret reference (`McpValue`), never the
 value itself.
 
 ## Level B: a built-in agent
