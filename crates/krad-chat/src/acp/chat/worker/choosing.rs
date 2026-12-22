@@ -7,7 +7,7 @@ use krad_domain::{
 };
 use tracing::{debug, info};
 
-use super::{AcpWanted, Flow, Worker, SIGN_IN_FAILED_TEXT, SIGN_IN_TIMEOUT};
+use super::{Flow, Worker, SIGN_IN_FAILED_TEXT, SIGN_IN_TIMEOUT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ModelWish {
@@ -37,10 +37,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn choose_wanted(&mut self) -> usize {
         let wanted = std::mem::take(&mut self.wanted);
         let permission = self.wanted_permission.take();
-        let mode = wanted
-            .mode
-            .or_else(|| self.mode_for(permission?))
-            .filter(|mode| self.choose_mode(mode.clone()));
+        let before = self.pending.unanswered;
+        let mode = wanted.mode.or_else(|| self.mode_for(permission?));
+        if let Some(mode) = mode {
+            self.choose_mode(mode);
+        }
         let mut asked = wanted.options;
         let effort = wanted
             .effort
@@ -50,17 +51,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             .filter(|(option, _)| !asked.iter().any(|(taken, _)| taken == option))
             .collect();
         asked.extend(unasked);
-        let options: Vec<(AcpConfigOptionId, AcpConfigValue)> = asked
-            .into_iter()
-            .filter(|(option, value)| self.choose_option(option, value.clone()))
-            .collect();
-        self.in_flight = AcpWanted {
-            mode,
-            options,
-            effort: None,
-        };
-        self.overlay_in_flight();
-        usize::from(self.in_flight.mode.is_some()) + self.in_flight.options.len()
+        for (option, value) in asked {
+            self.choose_option(&option, value);
+        }
+        self.pending.unanswered - before
     }
 
     fn mode_for(&self, permission: PermissionMode) -> Option<AcpModeId> {
@@ -74,11 +68,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             self.wanted_permission = Some(permission);
             return;
         }
-        match self.mode_for(permission) {
-            Some(mode) => {
-                self.choose_mode(mode);
-            }
-            None => debug!("the ACP agent has no mode for that permission"),
+        if let Some(mode) = self.mode_for(permission) {
+            self.choose_mode(mode);
+        } else {
+            debug!("the ACP agent has no mode for that permission");
         }
     }
 
@@ -89,20 +82,6 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         }
         for (option, value) in AcpEffort::choose(&self.choices.others, effort) {
             self.choose_option(&option, value);
-        }
-    }
-
-    pub(super) fn overlay_in_flight(&mut self) {
-        let choices = &mut self.choices;
-        let in_flight = &mut self.in_flight;
-        if let Some(mode) = in_flight.mode.clone() {
-            choices.mode_is(mode);
-        }
-        in_flight
-            .options
-            .retain(|(option, value)| !choices.other_is_already(option, value));
-        for (option, value) in &in_flight.options {
-            choices.option_is(option, value.clone());
         }
     }
 
@@ -125,6 +104,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             return false;
         }
         let setter = modes.setter.clone();
+        self.pending.ask_mode(mode.clone());
+        self.show_choices();
         match setter {
             Setter::Method => {
                 let pending = self
@@ -160,7 +141,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             debug!("the ACP agent already runs the chosen model");
             return false;
         }
-        match models.setter.clone() {
+        let setter = models.setter.clone();
+        self.pending.ask_model(model.clone());
+        self.show_choices();
+        match setter {
             Setter::Method => {
                 let pending = self.connection.set_model(&SetSessionModelRequest {
                     session_id: session,
@@ -206,11 +190,18 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 debug!("the ACP agent asked for an invalid boolean value");
                 return false;
             };
+            self.asked_option(option, value);
             self.configure_boolean(session, option, on);
         } else {
+            self.asked_option(option, value.clone());
             self.configure_select(session, option, value.0);
         }
         true
+    }
+
+    fn asked_option(&mut self, option: &AcpConfigOptionId, value: AcpConfigValue) {
+        self.pending.ask_option(option.clone(), value);
+        self.show_choices();
     }
 
     fn configure_select(

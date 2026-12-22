@@ -5,6 +5,7 @@ mod children;
 mod choosing;
 mod closing;
 mod opening;
+mod pending;
 mod planning;
 mod rewinding;
 mod titling;
@@ -20,6 +21,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tracing::{debug, info};
+
+use pending::Pending;
 
 use super::asks::{AnswerOutcome, Asks};
 use super::choices::Choices;
@@ -143,7 +146,8 @@ pub(super) struct Worker<S> {
     wanted_model: Option<WantedModel>,
     wanted: AcpWanted,
     wanted_permission: Option<PermissionMode>,
-    in_flight: AcpWanted,
+    confirmed: Choices,
+    pending: Pending,
     settling: usize,
     planning: Planning,
     last_message: Option<RewindId>,
@@ -219,7 +223,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             wanted_model,
             wanted,
             wanted_permission,
-            in_flight: AcpWanted::default(),
+            confirmed: Choices::default(),
+            pending: Pending::default(),
             settling: 0,
             planning: Planning::default(),
             last_message: None,
@@ -394,7 +399,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         } else {
             PromptPrefix::Done
         };
-        self.choices = opened.choices;
+        self.choices = opened.choices.clone();
+        self.confirmed = opened.choices;
+        self.pending = Pending::default();
         self.settling = self.choose_wanted();
         self.choices_changed();
         if !opened.skipped_servers.is_empty() {
@@ -421,10 +428,18 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         self.next_prompt();
     }
 
-    fn choices_changed(&mut self) {
+    fn show_choices(&mut self) {
+        self.choices = self.pending.over(&self.confirmed);
+    }
+
+    fn modes_changed(&mut self) {
         if let Some(modes) = &self.choices.modes {
             (self.sink)(LiveEvent::Acp(AcpEvent::Modes(modes.offer.clone())));
         }
+    }
+
+    fn choices_changed(&mut self) {
+        self.modes_changed();
         let others = self.choices.others.clone();
         (self.sink)(LiveEvent::Acp(AcpEvent::Options(others)));
         if let Some(models) = &self.choices.models {
@@ -533,16 +548,14 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.announced_child(&parent, update, self.replay.active());
             }
             SessionUpdate::CurrentModeUpdate(update) => {
-                if let Some(modes) = self
-                    .choices
-                    .mode_is(domain_mode_id(&update.current_mode_id))
-                {
-                    let modes = modes.clone();
-                    (self.sink)(LiveEvent::Acp(AcpEvent::Modes(modes)));
-                }
+                self.confirmed
+                    .mode_is(domain_mode_id(&update.current_mode_id));
+                self.show_choices();
+                self.modes_changed();
             }
             SessionUpdate::ConfigOptionUpdate(update) => {
-                self.choices.configure(&update.config_options);
+                self.confirmed.configure(&update.config_options);
+                self.show_choices();
                 self.choices_changed();
             }
             SessionUpdate::SessionInfoUpdate(update) => {
@@ -705,12 +718,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             answered,
             Answered::ModeSet(..) | Answered::ModelSet(..) | Answered::Configured(_)
         );
+        if settles {
+            self.pending.answered();
+        }
         self.take_answer(answered);
         if settles && self.settling > 0 {
             self.settling -= 1;
-            if self.settling == 0 {
-                self.in_flight = AcpWanted::default();
-            }
             self.next_prompt();
         }
     }
@@ -719,27 +732,26 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         match answered {
             Answered::Prompted(outcome) => self.prompted(outcome),
             Answered::ModeSet(mode, Ok(_)) => {
-                self.choices.mode_is(mode);
-                self.overlay_in_flight();
-                if let Some(modes) = &self.choices.modes {
-                    let modes = modes.offer.clone();
-                    (self.sink)(LiveEvent::Acp(AcpEvent::Modes(modes)));
-                }
+                self.confirmed.mode_is(mode);
+                self.show_choices();
+                self.modes_changed();
             }
             Answered::ModelSet(model, Ok(_)) => {
-                if self.choices.model_is(model).is_some() {
+                if self.confirmed.model_is(model).is_some() {
+                    self.show_choices();
                     self.choices_changed();
                 }
             }
             Answered::Configured(Ok(configured)) => {
-                self.choices.configure(&configured.config_options);
-                self.overlay_in_flight();
+                self.confirmed.configure(&configured.config_options);
+                self.show_choices();
                 self.choices_changed();
             }
             Answered::ModeSet(_, Err(error))
             | Answered::ModelSet(_, Err(error))
             | Answered::Configured(Err(error)) => {
-                self.in_flight = AcpWanted::default();
+                self.show_choices();
+                self.choices_changed();
                 let text = self.failure_text(&error);
                 self.notice(format!("{CHOICE_REFUSED_TEXT}: {text}"));
             }

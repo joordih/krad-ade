@@ -91,6 +91,9 @@ impl Chats {
             return refused(ErrorCode::NotFound, UNKNOWN_CHAT);
         };
         chat.choices.effort = Some(effort);
+        if let Some(acp) = chat.acp.as_mut() {
+            acp.follow_effort(effort);
+        }
         if chat.live.is_some() {
             chat.commands.push(SlashCommand::Effort(effort));
         }

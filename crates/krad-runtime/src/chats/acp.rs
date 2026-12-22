@@ -1,5 +1,7 @@
 use krad_chat::{AcpConfig, AcpEvent, AcpWanted, ChatBackend, LiveChat, ModelOffer};
-use krad_domain::{AcpConfigOptionId, AcpConfigValue, AcpModeId, PermissionMode};
+use krad_domain::{
+    AcpConfigOptionId, AcpConfigValue, AcpEffort, AcpModeId, Effort, PermissionMode,
+};
 use krad_protocol::{AcpShown, AcpSignInAsk, AgentRef};
 use krad_store::AcpSecrets;
 
@@ -76,6 +78,13 @@ impl AcpChat {
             if let Some(mode) = modes.for_permission(permission).cloned() {
                 modes.current = mode;
             }
+        }
+    }
+
+    pub(super) fn follow_effort(&mut self, effort: Effort) {
+        self.wanted.effort = Some(effort);
+        for (option, value) in AcpEffort::choose(&self.shown.options, effort) {
+            self.chose(&AcpChoice::Option(option, value));
         }
     }
 
@@ -221,6 +230,32 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn an_effort_chosen_before_or_after_the_agent_reports_is_wanted_at_the_next_start() {
+        let mut acp = AcpChat::default();
+        acp.follow_effort(Effort::High);
+        assert_eq!(acp.wanted_now().effort, Some(Effort::High));
+        let choice = |value: &str| krad_domain::AcpConfigChoice {
+            value: AcpConfigValue(value.to_owned()),
+            name: value.to_owned(),
+            description: None,
+        };
+        let id = AcpConfigOptionId("effort".to_owned());
+        acp.reported(AcpEvent::Options(vec![krad_domain::AcpConfigOption {
+            id: id.clone(),
+            name: "Effort".to_owned(),
+            description: None,
+            category: Some(krad_domain::AcpConfigCategory::ThoughtLevel),
+            current: AcpConfigValue("low".to_owned()),
+            choices: vec![choice("low"), choice("high")],
+        }]));
+        acp.follow_effort(Effort::High);
+        assert_eq!(
+            acp.wanted_now().options,
+            [(id, AcpConfigValue("high".to_owned()))]
+        );
     }
 
     #[test]

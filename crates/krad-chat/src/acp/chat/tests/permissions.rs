@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use super::fake::{order, start, start_permitted, Started, SESSION};
 use super::{fresh, opened, prompted};
-use crate::control::LiveEvent;
+use crate::control::{AcpEvent, LiveEvent};
 use crate::live::Order;
 
 fn session() -> Value {
@@ -83,4 +83,43 @@ fn an_effort_sets_the_option_of_the_agent() {
         set["params"],
         json!({"sessionId": SESSION, "configId": "effort", "value": "high"})
     );
+}
+
+fn shown_mode(started: &Started) -> String {
+    let events = started.until(|event| matches!(event, LiveEvent::Acp(AcpEvent::Modes(_))));
+    match events.last() {
+        Some(LiveEvent::Acp(AcpEvent::Modes(modes))) => modes.current.0.clone(),
+        other => unreachable!("expected the modes, got {other:?}"),
+    }
+}
+
+#[test]
+fn going_back_before_the_agent_answers_ends_in_the_last_mode_chosen() {
+    let mut started = start(&fresh());
+    opened(&mut started, &session());
+    order(&started, Order::Mode(PermissionMode::Plan));
+    order(&started, Order::Mode(PermissionMode::Manual));
+    sets_mode(&mut started, "plan");
+    assert_eq!(shown_mode(&started), "default");
+    sets_mode(&mut started, "default");
+    assert_eq!(shown_mode(&started), "default");
+}
+
+#[test]
+fn a_refused_mode_shows_the_one_the_agent_still_runs() {
+    let mut started = start(&fresh());
+    opened(&mut started, &session());
+    order(&started, Order::Mode(PermissionMode::Plan));
+    let set = started.agent.expect("session/set_mode");
+    started.agent.fail(&set, -32602, "not now");
+    assert_eq!(shown_mode(&started), "default");
+}
+
+#[test]
+fn a_refused_starting_mode_shows_the_one_the_agent_still_runs() {
+    let mut started = start_permitted(&fresh(), PermissionMode::Plan);
+    opened(&mut started, &session());
+    let set = started.agent.expect("session/set_mode");
+    started.agent.fail(&set, -32602, "not now");
+    assert_eq!(shown_mode(&started), "default");
 }

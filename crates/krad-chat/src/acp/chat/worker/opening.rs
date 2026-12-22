@@ -188,9 +188,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         };
         let config_options = options.config_options.unwrap_or_default();
         let choices = Choices::reported(options.modes, None, &config_options);
-        let modes = choices.modes.as_ref();
+        let offered_modes = choices.modes.as_ref();
         wanted.mode = wanted.mode.or_else(|| {
-            modes?
+            offered_modes?
                 .offer
                 .for_permission(self.wanted_permission?)
                 .cloned()
