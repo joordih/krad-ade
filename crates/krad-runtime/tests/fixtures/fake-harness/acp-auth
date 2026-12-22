@@ -24,6 +24,8 @@ while IFS= read -r line; do
             case "$state" in
                 refuse)
                     printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"Authentication required"}}\n' "$id" ;;
+                stale)
+                    answer "$id" '{}' ;;
                 fail)
                     printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"logout broke"}}\n' "$id" ;;
                 *)

@@ -19,7 +19,7 @@ export function AskCard({ ask, send, wide }: { ask: ChatAsk; send: Send; wide: b
         <span className="title">{link.agent} wants to open a link</span>
         <pre>{link.message}</pre>
         <div className="ask-detail">
-          <strong>Host: {link.host}</strong>
+          <strong>Host: {new URL(link.url).host}</strong>
           <pre>{link.url}</pre>
         </div>
         <div className="choices">

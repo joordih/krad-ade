@@ -1,6 +1,6 @@
 use krad_chat::{acp_auth_status, acp_logout, AcpAuthInfo, Runner};
 use krad_domain::{
-    AcpAgent, AcpAgentId, AcpAgentStart, AcpAuthState, AgentPreset, Host, ManagedAdapter,
+    AcpAgent, AcpAgentId, AcpAgentStart, AgentPreset, Host, ManagedAdapter, NpmPackage,
 };
 use krad_protocol::{
     AcpAuthListing, AcpAuthShown, Answer, ErrorCode, EventKind, HarnessSpot, Reply,
@@ -32,7 +32,25 @@ pub(crate) struct AcpAuthDone {
 struct AuthSite {
     agent: AcpAgent,
     host: Host,
-    runner: Option<(Runner, PathBuf)>,
+    place: AuthPlace,
+}
+
+enum AuthPlace {
+    At(Runner, PathBuf),
+    Kept(NpmPackage, PathBuf),
+    Missing,
+}
+
+impl AuthPlace {
+    fn find(self, agent: &AcpAgent) -> Option<(Runner, PathBuf)> {
+        match self {
+            Self::At(runner, cwd) => Some((runner, cwd)),
+            Self::Kept(package, cwd) => {
+                installed_program(agent, package).map(|program| (Runner::Native(program), cwd))
+            }
+            Self::Missing => None,
+        }
+    }
 }
 
 fn listing_of(info: AcpAuthInfo) -> AcpAuthListing {
@@ -42,39 +60,32 @@ fn listing_of(info: AcpAuthInfo) -> AcpAuthListing {
     }
 }
 
-fn should_drop_offers(listing: &AcpAuthListing) -> bool {
-    match listing {
-        AcpAuthListing::Read {
-            status: Some(status),
-            ..
-        } => status.state == AcpAuthState::Unauthenticated,
-        AcpAuthListing::Read { status: None, .. } | AcpAuthListing::Failed { .. } => true,
-        AcpAuthListing::NotInstalled | AcpAuthListing::Unknown => false,
-    }
-}
-
 impl Runtime {
-    fn auth_runner(&self, spotted: &Spotted, agent: &AcpAgent) -> Option<(Runner, PathBuf)> {
-        let preset = AgentPreset::Acp(agent.id);
+    fn auth_place(&self, spotted: &Spotted, agent: &AcpAgent) -> AuthPlace {
         let Some(package) = kept_package(agent.id, &spotted.link, spotted.root.as_deref()) else {
             let here = HarnessHere {
                 link: &spotted.link,
                 root: spotted.root.as_deref(),
                 host_agents: self.host_agents(spotted),
             };
-            return here.runner(preset, agent.program.clone()).ok();
-        };
-        let program = match self.adapters.state(agent.id) {
-            Some(ManagedAdapter::Ready { program, .. }) => program.clone(),
-            Some(ManagedAdapter::Installing) => return None,
-            _ => installed_program(agent, package)?,
+            return here
+                .runner(AgentPreset::Acp(agent.id), agent.program.clone())
+                .map_or(AuthPlace::Missing, |(runner, cwd)| {
+                    AuthPlace::At(runner, cwd)
+                });
         };
         let cwd = spotted
             .root
             .clone()
             .or_else(|| spotted.home())
             .unwrap_or_default();
-        Some((Runner::Native(program), cwd))
+        match self.adapters.state(agent.id) {
+            Some(ManagedAdapter::Ready { program, .. }) => {
+                AuthPlace::At(Runner::Native(program.clone()), cwd)
+            }
+            Some(ManagedAdapter::Installing) => AuthPlace::Missing,
+            _ => AuthPlace::Kept(package, cwd),
+        }
     }
 
     fn acp_auth_site(&mut self, spot: &HarnessSpot, agent: AcpAgentId) -> Result<AuthSite, Reply> {
@@ -93,11 +104,11 @@ impl Runtime {
             return Err(refused(ErrorCode::NotFound, UNKNOWN_AGENT_TEXT));
         };
         let host = spotted.link.host();
-        let runner = self.auth_runner(&spotted, &found);
+        let place = self.auth_place(&spotted, &found);
         Ok(AuthSite {
             agent: found,
             host,
-            runner,
+            place,
         })
     }
 
@@ -110,7 +121,7 @@ impl Runtime {
         let AuthSite {
             agent: found,
             host,
-            runner,
+            place,
         } = match self.acp_auth_site(spot, agent) {
             Ok(site) => site,
             Err(reply) => return reply,
@@ -118,7 +129,7 @@ impl Runtime {
         let secrets = self.secrets.clone();
         let started = self.jobs.run(move || {
             let id = found.id;
-            let (listing, answer) = match runner {
+            let (listing, answer) = match place.find(&found) {
                 None => (
                     AcpAuthListing::NotInstalled,
                     Answer::AcpAuth(Box::new(AcpAuthListing::NotInstalled)),
@@ -179,7 +190,7 @@ impl Runtime {
         let AuthSite {
             agent: found,
             host,
-            runner,
+            place,
         } = match self.acp_auth_site(spot, agent) {
             Ok(site) => site,
             Err(reply) => return reply,
@@ -187,7 +198,7 @@ impl Runtime {
         let secrets = self.secrets.clone();
         let started = self.jobs.run(move || {
             let id = found.id;
-            let (listing, answer, drop_offers) = match runner {
+            let (listing, answer, drop_offers) = match place.find(&found) {
                 None => (
                     AcpAuthListing::NotInstalled,
                     Answer::Failed {
@@ -250,7 +261,7 @@ impl Runtime {
             sink,
             drop_offers,
         } = done;
-        if drop_offers && should_drop_offers(&listing) {
+        if drop_offers {
             self.models.drop_acp_offers(&host, agent, &mut self.outbox);
         }
         self.outbox.push(EventKind::AcpAuth(AcpAuthShown {

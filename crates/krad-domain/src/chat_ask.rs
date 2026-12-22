@@ -1,9 +1,8 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use std::fmt;
 
-use crate::acp::{AcpPermissionKind, AcpPermissionOption, AcpPermissionOptionId};
+use crate::acp::{AcpLinkUrl, AcpPermissionKind, AcpPermissionOption, AcpPermissionOptionId};
 use crate::attention::AttentionKind;
 use crate::chat::{AskOutcome, AskVerdict, ToolCall};
 use crate::file_edit::FileEdit;
@@ -13,7 +12,6 @@ use crate::tool_kind::ToolKind;
 const SUBJECT_SEPARATOR: &str = " ";
 const QUESTIONS_SEPARATOR: &str = "; ";
 const LINK_SUBJECT: &str = "wants to open a link";
-const REDACTED_URL: &str = "[REDACTED]";
 
 fn each_entry<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
@@ -49,30 +47,6 @@ pub struct Question {
     pub multi_select: bool,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(transparent)]
-#[cfg_attr(feature = "ts", ts(as = "String"))]
-pub struct AcpLinkUrl(String);
-
-impl AcpLinkUrl {
-    #[must_use]
-    pub fn new(url: impl Into<String>) -> Self {
-        Self(url.into())
-    }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for AcpLinkUrl {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(REDACTED_URL)
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
@@ -96,7 +70,6 @@ pub enum AskKind {
         agent: String,
         message: String,
         url: AcpLinkUrl,
-        host: String,
     },
 }
 
@@ -213,8 +186,9 @@ mod tests {
         let ask = AskKind::Url {
             agent: "Claude Code".to_owned(),
             message: "Authorize Krad".to_owned(),
-            url: AcpLinkUrl::new("https://login.example.test/connect?token=secret-token"),
-            host: "login.example.test".to_owned(),
+            url: "https://login.example.test/connect?token=secret-token"
+                .parse()
+                .unwrap_or_else(|error| unreachable!("a safe link: {error}")),
         };
         let shown = format!("{ask:?}");
         assert!(!shown.contains("secret-token"), "{shown}");

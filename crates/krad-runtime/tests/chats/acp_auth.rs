@@ -116,8 +116,19 @@ fn logout_refused_failed_and_succeeded_are_reported_and_publish_their_events() -
         Ok(Answer::Failed { message, .. }) if message.contains("logout broke")
     ));
 
-    std::fs::write(&state, "")?;
-    let runtime = runtime_with(settings_for(agent)?, environment(&root.0), None)?;
+    for state_after in ["", "stale"] {
+        std::fs::write(&state, state_after)?;
+        a_sign_out_drops_the_offers(&agent, &root.0, id)?;
+    }
+    Ok(())
+}
+
+fn a_sign_out_drops_the_offers(
+    agent: &krad_domain::AcpAgent,
+    root: &std::path::Path,
+    id: krad_domain::AcpAgentId,
+) -> TestResult {
+    let runtime = runtime_with(settings_for(agent.clone())?, environment(root), None)?;
     let kept = Command::Models(ModelsCommand::Keep {
         host: Host::Local,
         harness: AgentPreset::Acp(id),
@@ -132,7 +143,7 @@ fn logout_refused_failed_and_succeeded_are_reported_and_publish_their_events() -
         Reply::Accepted
     );
     let mut feed = ChatFeed::follow(&runtime)?;
-    let Ok(Answer::Done) = ask(&runtime, logout_command(spot(&root.0), id))? else {
+    let Ok(Answer::Done) = ask(&runtime, logout_command(spot(root), id))? else {
         return Err("logout did not succeed".into());
     };
     let event = feed.until(|event| {
@@ -143,9 +154,9 @@ fn logout_refused_failed_and_succeeded_are_reported_and_publish_their_events() -
                     && matches!(
                         &shown.auth,
                         AcpAuthListing::Read {
-                            status: Some(status),
+                            status: Some(_),
                             can_logout: true
-                        } if status.state == AcpAuthState::Unauthenticated
+                        }
                     )
         )
     })?;

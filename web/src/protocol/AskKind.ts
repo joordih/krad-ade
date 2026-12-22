@@ -6,4 +6,4 @@ import type { Question } from "./Question";
 import type { ToolCall } from "./ToolCall";
 import type { ToolKind } from "./ToolKind";
 
-export type AskKind = { "permission": { tool: string, kind: ToolKind, summary: string, title: string | null, edit: FileEdit | null, } } | { "questions": Array<Question> } | { "plan": { plan: string, } } | { "acp_permission": { tool: ToolCall, options: Array<AcpPermissionOption>, } } | { "url": { agent: string, message: string, url: AcpLinkUrl, host: string, } };
+export type AskKind = { "permission": { tool: string, kind: ToolKind, summary: string, title: string | null, edit: FileEdit | null, } } | { "questions": Array<Question> } | { "plan": { plan: string, } } | { "acp_permission": { tool: ToolCall, options: Array<AcpPermissionOption>, } } | { "url": { agent: string, message: string, url: AcpLinkUrl, } };

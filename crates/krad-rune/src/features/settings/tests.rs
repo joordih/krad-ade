@@ -393,6 +393,8 @@ fn loading_with_a_filtered_section_requests_only_its_catalog() {
             agent.id,
             krad_protocol::AcpAuthListing::NotInstalled,
         ));
+        assert_eq!(model.take_action(), None);
+        model.apply(Update::AcpAuthAnswered(agent.id, None));
     }
     assert_eq!(model.take_action(), None);
     model.selected = HARNESSES;
@@ -421,6 +423,8 @@ fn acp_agents_load_status_only_when_their_page_is_open_and_sign_out_asks_first(
                     agent,
                     krad_protocol::AcpAuthListing::NotInstalled,
                 ));
+                assert_eq!(model.take_action(), None);
+                model.apply(Update::AcpAuthAnswered(agent, None));
                 advanced = true;
                 break;
             }

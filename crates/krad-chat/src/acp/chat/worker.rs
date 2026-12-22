@@ -747,7 +747,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 }));
             }
             Answered::AuthStatus(Err(error)) => {
-                debug!(%error, "the ACP agent did not report its sign-in status");
+                let code = match &error {
+                    AcpError::Refused(refusal) => Some(refusal.code),
+                    _ => None,
+                };
+                debug!(?code, "the ACP agent did not report its sign-in status");
             }
         }
     }

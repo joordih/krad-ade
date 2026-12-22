@@ -181,6 +181,7 @@ fn models_are_asked_once_per_harness_and_offers_fall_back_to_saved_or_gateway_li
             agent.id,
             krad_protocol::AcpAuthListing::NotInstalled,
         ));
+        model.apply(Update::AcpAuthAnswered(agent.id, None));
     }
     model.request_models();
     assert_eq!(model.take_action(), None);

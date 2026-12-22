@@ -11,6 +11,7 @@ use krad_protocol::{
     LocalAgents, ModelsCommand, Reply, RunnerLogins, RunnerShown, RunnersSnapshot, Scope,
     SettingsCommand, Snapshot,
 };
+use krad_runtime::Pending;
 use std::time::Duration;
 
 const BATCH: usize = 256;
@@ -99,6 +100,7 @@ pub(crate) enum Update {
     RunnerLogins(RunnerLogins),
     RunnerGone(CloudRunnerId),
     AcpAuth(AcpAgentId, AcpAuthListing),
+    AcpAuthAnswered(AcpAgentId, Option<AcpAuthListing>),
     Refused(String),
 }
 
@@ -149,9 +151,38 @@ fn update_of(kind: EventKind) -> Option<Update> {
     }
 }
 
+pub(crate) struct AuthAsk {
+    agent: AcpAgentId,
+    answer: Pending<Answer>,
+}
+
+impl AuthAsk {
+    pub(crate) fn send(client: &InProcess, agent: AcpAgentId) -> Result<Self, Update> {
+        let handle = client.handle();
+        let command = Command::Chat(ChatCommand::AcpAuthStatus {
+            spot: HarnessSpot::default(),
+            agent,
+        });
+        let (reply, answer) = handle.send_asking(handle.next_request(), command);
+        let error = match reply.wait_timeout(REPLY_TIMEOUT) {
+            Ok(Reply::Accepted) => return Ok(Self { agent, answer }),
+            Ok(Reply::Refused { message, .. }) => message,
+            Err(_) => UNCONFIRMED.to_owned(),
+        };
+        let failed = AcpAuthListing::Failed { error };
+        Err(Update::AcpAuthAnswered(agent, Some(failed)))
+    }
+
+    pub(crate) fn poll(&mut self) -> Option<Update> {
+        (&mut self.answer)
+            .now_or_never()
+            .map(|_| Update::AcpAuthAnswered(self.agent, None))
+    }
+}
+
 pub(crate) fn run(client: &InProcess, action: Action) -> Option<Update> {
     let outcome = match action {
-        Action::Subscribe => return None,
+        Action::Subscribe | Action::AcpAuthStatus { .. } => return None,
         Action::Save(settings) => save(client, settings).map(Some),
         Action::CheckHealth => send(
             client,
@@ -174,16 +205,6 @@ pub(crate) fn run(client: &InProcess, action: Action) -> Option<Update> {
         )
         .map(|()| None),
         Action::Runner(command) => send(client, Command::Runner(command)).map(|()| None),
-        Action::AcpAuthStatus { agent } => {
-            let command = Command::Chat(ChatCommand::AcpAuthStatus {
-                spot: HarnessSpot::default(),
-                agent,
-            });
-            Ok(match send(client, command) {
-                Ok(()) => None,
-                Err(error) => Some(Update::AcpAuth(agent, AcpAuthListing::Failed { error })),
-            })
-        }
         Action::AcpLogout { agent } => {
             let command = Command::Chat(ChatCommand::AcpLogout {
                 spot: HarnessSpot::default(),

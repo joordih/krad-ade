@@ -133,7 +133,7 @@ pub(super) fn request_title(request: &ChatAsk) -> String {
     }
 }
 
-fn link_details(agent: &str, message: &str, url: &krad_domain::AcpLinkUrl, host: &str) -> El {
+fn link_details(agent: &str, message: &str, url: &krad_domain::AcpLinkUrl) -> El {
     col()
         .gap(5.)
         .px(12.)
@@ -144,7 +144,7 @@ fn link_details(agent: &str, message: &str, url: &krad_domain::AcpLinkUrl, host:
         .child(label(format!("{agent} is asking you to open a link."), 13., SOFT).wrap())
         .child(label(message, 14., FG).wrap().selectable(true))
         .child(
-            label(format!("Host: {host}"), 13., FG)
+            label(format!("Host: {}", url.host()), 13., FG)
                 .font(TextStyle::new(13., 600.))
                 .wrap_anywhere()
                 .selectable(true),
@@ -161,10 +161,9 @@ pub(crate) fn ask_details(request: &ChatAsk) -> El {
         agent,
         message,
         url,
-        host,
     } = &request.kind
     {
-        return link_details(agent, message, url, host);
+        return link_details(agent, message, url);
     }
     let (title, summary, edits) = match &request.kind {
         AskKind::Permission {
@@ -215,11 +214,11 @@ pub(crate) fn ask_details(request: &ChatAsk) -> El {
 
 pub(crate) fn open_link(
     s: &mut State,
-    url: &krad_domain::AcpLinkUrl,
+    url: &str,
     tx: &mut rune::Tx,
     answer: impl FnOnce(&mut State),
 ) -> bool {
-    if tx.open_url(url.as_str()).is_err() {
+    if tx.open_url_redacted(url).is_err() {
         s.home.bridge.report(OPEN_LINK_FAILED.to_owned());
         return false;
     }
@@ -252,7 +251,7 @@ fn link_button(
     let on_press = move |s: &mut State, tx: &mut rune::Tx| match &open {
         Some(url) => {
             let command = command.clone();
-            open_link(s, url, tx, move |s| {
+            open_link(s, url.as_str(), tx, move |s| {
                 s.home.answer(command);
             });
         }

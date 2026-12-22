@@ -74,6 +74,11 @@ fn permission_commands_respect_allow_always_capability() {
     );
 }
 
+fn link(url: &str) -> AcpLinkUrl {
+    url.parse()
+        .unwrap_or_else(|error| unreachable!("a safe link: {error}"))
+}
+
 #[test]
 fn a_link_request_shows_its_host_and_url_as_text_with_open_and_decline() {
     const URL: &str = "https://login.example.test/connect?token=secret-token";
@@ -81,8 +86,7 @@ fn a_link_request_shows_its_host_and_url_as_text_with_open_and_decline() {
         AskKind::Url {
             agent: "Claude Code".into(),
             message: "Authorize access to your account".into(),
-            url: AcpLinkUrl::new(URL),
-            host: "login.example.test".into(),
+            url: link(URL),
         },
         false,
     );
@@ -116,8 +120,7 @@ fn a_link_request_shows_its_host_and_url_as_text_with_open_and_decline() {
                 AskKind::Url {
                     agent: "Claude Code".into(),
                     message: "Authorize access to your account".into(),
-                    url: AcpLinkUrl::new(URL),
-                    host: "login.example.test".into(),
+                    url: link(URL),
                 },
                 false,
             );
@@ -147,9 +150,9 @@ fn a_link_request_shows_its_host_and_url_as_text_with_open_and_decline() {
 #[test]
 fn a_link_that_cannot_open_leaves_the_ask_waiting_without_showing_the_url() {
     let mut state = State::default();
-    let url = AcpLinkUrl::new("file:///secret/token");
+    let url = "file:///secret/token";
     let answered = std::cell::Cell::new(false);
-    let opened = open_link(&mut state, &url, &mut rune::Tx::default(), |_| {
+    let opened = open_link(&mut state, url, &mut rune::Tx::default(), |_| {
         answered.set(true);
     });
     assert!(!opened);

@@ -332,26 +332,12 @@ impl Model {
             self.reload_library();
         }
         if active == Some(HARNESSES) {
-            if !self.acp_auth_open {
-                self.acp_auth_open = true;
-                self.acp_auth.clear();
-                self.acp_auth_asked.clear();
-                self.acp_auth_in_flight = None;
-                self.acp_auth_queue = self
-                    .settings
-                    .acp
-                    .all_agents()
-                    .into_iter()
-                    .map(|agent| agent.id)
-                    .collect();
-            }
             self.request_integration_status();
             self.request_models();
-            self.next_acp_auth();
+            self.request_acp_auth();
         } else {
             self.acp_auth_open = false;
             self.acp_auth_queue.clear();
-            self.acp_auth_in_flight = None;
         }
     }
 
@@ -360,7 +346,6 @@ impl Model {
             self.acp_auth_open = true;
             self.acp_auth.clear();
             self.acp_auth_asked.clear();
-            self.acp_auth_in_flight = None;
             self.acp_auth_queue = self
                 .settings
                 .acp

@@ -563,14 +563,13 @@ fn url_ask(started: &mut Started, id: &str, params: &Value) -> Box<crate::contro
         agent,
         message,
         url,
-        host,
     } = &ask.kind
     else {
         unreachable!("expected a link ask, got {:?}", ask.kind);
     };
     assert_eq!(agent, "Fake (ACP)");
     assert_eq!(message, "Authorize access to your account");
-    assert_eq!(host, "login.example.test");
+    assert_eq!(url.host(), "login.example.test");
     assert_eq!(url.as_str(), SECRET_URL);
     let shown = format!("{ask:?}");
     assert!(!shown.contains("secret-token"), "{shown}");

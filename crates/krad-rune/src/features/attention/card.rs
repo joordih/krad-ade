@@ -294,9 +294,14 @@ fn card_actions(notice: &AttentionNotice, ask: Option<&ChatAsk>, key: &str) -> E
                             .focusable(true)
                             .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                                 let open = open.clone();
-                                crate::features::chat::open_link(s, &target, tx, move |s| {
-                                    submit_answer(s, open);
-                                });
+                                crate::features::chat::open_link(
+                                    s,
+                                    target.as_str(),
+                                    tx,
+                                    move |s| {
+                                        submit_answer(s, open);
+                                    },
+                                );
                             }),
                     );
                     actions = actions.child(

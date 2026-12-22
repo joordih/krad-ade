@@ -9,9 +9,7 @@ use crate::acp::chat::asks::Form;
 use crate::acp::chat::opening::Opening;
 use crate::acp::chat::trusted::trusted_answer;
 use crate::acp::connection::{AgentRequest, Responder};
-use crate::acp::elicitation::{
-    cancelled, declined, link_target, CreateElicitationRequest, ElicitationMode,
-};
+use crate::acp::elicitation::{cancelled, declined, CreateElicitationRequest, ElicitationMode};
 use crate::acp::ids::domain_permission_option_id;
 use crate::control::{AskKind, LiveEvent};
 
@@ -143,11 +141,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             reply.reply(&declined());
             return;
         };
-        let Some((url, host)) = request
-            .url
-            .as_ref()
-            .and_then(|url| link_target(url.as_str()))
-        else {
+        let Some(url) = request.url.clone() else {
             debug!("declined a link elicitation whose address is not safe to open");
             reply.reply(&declined());
             return;
@@ -168,7 +162,6 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             agent: self.launch.agent.clone(),
             message: request.message.clone(),
             url,
-            host,
         };
         let ask = self.asks.linked(kind, elicitation_id, reply, owner);
         (self.sink)(LiveEvent::Ask(Box::new(ask)));

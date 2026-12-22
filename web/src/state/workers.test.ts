@@ -208,7 +208,6 @@ describe("link requests", () => {
           agent: "Claude Code",
           message: "Authorize access",
           url: "https://login.example.test/connect?token=secret-token",
-          host: "login.example.test",
         },
       },
     });
