@@ -294,6 +294,48 @@ fn models_come_from_the_listing_of_the_chats_host_and_harness() {
 }
 
 #[test]
+fn a_new_model_moves_or_clears_an_effort_it_does_not_offer() -> Result<(), &'static str> {
+    use krad_domain::{Effort, EffortSnap};
+    let with = |value: &str, efforts: &[Effort]| ModelOffer {
+        efforts: efforts.to_vec(),
+        ..offer(value, value, None)
+    };
+    let mut fold = fold();
+    fold.event(listed(
+        AgentPreset::Codex,
+        vec![
+            with("full", &[Effort::Low, Effort::High, Effort::Max]),
+            with("short", &[Effort::Low, Effort::High]),
+            with("plain", &[]),
+        ],
+    ));
+    let mut chat = summary(AgentPreset::Codex);
+    let mut shown = Shown::default();
+    shown.replace(fold.catalog(), Some(&chat));
+    chat.state.effort = Some(Effort::Max);
+    let id = |name| ModelId::parse(name).ok_or("invalid model");
+    assert_eq!(shown.fitted_effort(&chat, &id("full")?), EffortSnap::Kept);
+    assert_eq!(
+        shown.fitted_effort(&chat, &id("short")?),
+        EffortSnap::Moved {
+            from: Effort::Max,
+            to: Effort::High
+        }
+    );
+    assert_eq!(
+        shown.fitted_effort(&chat, &id("plain")?),
+        EffortSnap::Dropped(Effort::Max)
+    );
+    assert_eq!(
+        shown.fitted_effort(&chat, &id("unlisted")?),
+        EffortSnap::Kept
+    );
+    chat.state.effort = None;
+    assert_eq!(shown.fitted_effort(&chat, &id("plain")?), EffortSnap::Kept);
+    Ok(())
+}
+
+#[test]
 fn without_runtime_data_the_composer_stays_empty() {
     let mut shown = Shown::default();
     shown.replace(

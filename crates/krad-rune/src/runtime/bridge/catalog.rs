@@ -4,7 +4,8 @@ use crate::runtime::chat::feed::SharedChat;
 use futures::{FutureExt, StreamExt as _};
 use krad_client::{Feeds, InProcess, RuntimeClient};
 use krad_domain::{
-    AgentPreset, EnvironmentData, EnvironmentName, GroupGit, Host, ModelId, ModelOffer, ModelSource,
+    snap_effort, AgentPreset, Effort, EffortSnap, EnvironmentData, EnvironmentName, GroupGit, Host,
+    ModelId, ModelOffer, ModelSource,
 };
 use krad_protocol::{
     AgentRef, ChatAskId, ChatState, Command, EventKind, Feed, HarnessSpot, ListedModels,
@@ -280,6 +281,12 @@ impl super::Bridge {
 }
 
 impl Shown {
+    pub(super) fn fitted_effort(&self, chat: &SharedChat, model: &ModelId) -> EffortSnap {
+        let state = &chat.state;
+        self.catalog
+            .fitted_effort(&chat.tail.chat, state.harness, model, state.effort)
+    }
+
     pub(super) fn replace(&mut self, catalog: Catalog, chat: Option<&SharedChat>) {
         if self.catalog.listings.families != catalog.listings.families {
             self.pending_fonts.clone_from(&catalog.listings.families);
@@ -354,6 +361,28 @@ impl Catalog {
             [] => self.listings.saved(harness),
             listed => listed,
         }
+    }
+
+    fn fitted_effort(
+        &self,
+        chat: &AgentRef,
+        harness: AgentPreset,
+        model: &ModelId,
+        effort: Option<Effort>,
+    ) -> EffortSnap {
+        if harness.acp_agent().is_some() {
+            return EffortSnap::Kept;
+        }
+        self.hosts
+            .get(&chat.environment)
+            .and_then(|host| {
+                self.listed(host, harness)
+                    .iter()
+                    .find(|offer| offer.answers_to(model.as_str()))
+            })
+            .map_or(EffortSnap::Kept, |offer| {
+                snap_effort(effort, &offer.efforts)
+            })
     }
 
     fn models(&self, chat: &AgentRef, harness: AgentPreset) -> Vec<ModelChoice> {

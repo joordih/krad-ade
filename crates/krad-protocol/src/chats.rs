@@ -103,7 +103,8 @@ pub enum ChatCommand {
     },
     SetEffort {
         chat: AgentRef,
-        effort: Effort,
+        #[serde(default)]
+        effort: Option<Effort>,
     },
     SetPermissionMode {
         chat: AgentRef,

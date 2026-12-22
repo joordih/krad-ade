@@ -1,5 +1,6 @@
 use super::{composer, notices, Bridge, Request, Update};
 use crate::features::chat as chat_view;
+use krad_domain::{EffortSnap, ModelId};
 use krad_protocol::{AgentRef, ChatCommand};
 use rune::El;
 use std::sync::mpsc::TryRecvError;
@@ -223,8 +224,23 @@ impl Bridge {
         use chat_view::ComposerAction;
         let chat = key.clone();
         let command = match action {
-            ComposerAction::SetModel(model) => ChatCommand::SetModel { chat, model },
-            ComposerAction::SetEffort(effort) => ChatCommand::SetEffort { chat, effort },
+            ComposerAction::SetModel(model) => {
+                let fitted = self.fitted_effort(&key, &model);
+                self.send_configure(key.clone(), ChatCommand::SetModel { chat, model });
+                let effort = match fitted {
+                    EffortSnap::Kept => return,
+                    EffortSnap::Moved { to, .. } => Some(to),
+                    EffortSnap::Dropped(_) => None,
+                };
+                ChatCommand::SetEffort {
+                    chat: key.clone(),
+                    effort,
+                }
+            }
+            ComposerAction::SetEffort(effort) => ChatCommand::SetEffort {
+                chat,
+                effort: Some(effort),
+            },
             ComposerAction::SetPermissionMode(mode) => {
                 ChatCommand::SetPermissionMode { chat, mode }
             }
@@ -233,6 +249,19 @@ impl Bridge {
                 return;
             }
         };
+        self.send_configure(key, command);
+    }
+
+    fn fitted_effort(&self, key: &AgentRef, model: &ModelId) -> EffortSnap {
+        self.summary
+            .as_ref()
+            .filter(|chat| chat.tail.chat == *key)
+            .map_or(EffortSnap::Kept, |chat| {
+                self.composer.fitted_effort(chat, model)
+            })
+    }
+
+    fn send_configure(&mut self, key: AgentRef, command: ChatCommand) {
         if !self.link.as_ref().is_some_and(|link| {
             link.send
                 .send(Request::Configure(key.clone(), Box::new(command)))

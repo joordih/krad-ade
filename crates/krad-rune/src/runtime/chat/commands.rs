@@ -158,7 +158,7 @@ pub(crate) fn configure(
     let mut choice = node.choice.clone();
     match &command {
         ChatCommand::SetModel { model, .. } => choice.model = Some(model.clone()),
-        ChatCommand::SetEffort { effort, .. } => choice.effort = Some(*effort),
+        ChatCommand::SetEffort { effort, .. } => choice.effort = *effort,
         ChatCommand::SetPermissionMode { mode, .. } => choice.mode = Some(*mode),
         _ => return submit(client, command),
     }

@@ -226,7 +226,7 @@ fn changing_an_open_chat_keeps_its_model_effort_and_resume() -> Result<(), Box<d
         &mut environments,
         ChatCommand::SetEffort {
             chat,
-            effort: Effort::High,
+            effort: Some(Effort::High),
         },
     )?;
     drop(connection);

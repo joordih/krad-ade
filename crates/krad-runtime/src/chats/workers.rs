@@ -135,14 +135,13 @@ impl Chats {
         prompt: Prompt,
         work: &mut ChatWork<'_>,
     ) -> Reply {
-        if let Some(level) = effort {
-            if self
+        if effort.is_some()
+            && self
                 .open
                 .get(id)
                 .is_some_and(|chat| chat.choices.effort != effort)
-            {
-                self.set_effort(id, level);
-            }
+        {
+            self.set_effort(id, effort);
         }
         self.send_prompt(id, prompt, work)
     }

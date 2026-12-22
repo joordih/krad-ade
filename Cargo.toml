@@ -90,6 +90,4 @@ krad-voice = { path = "crates/krad-voice" }
 whisper-rs-sys = { git = "https://github.com/raloonsoc/whisper-rs", rev = "00e0c77ae9a34e9c7adc030b682b6d7cdc67a4b6" }
 
 [profile.dev.package]
-harfrust = { opt-level = 3 }
-taffy = { opt-level = 3 }
 whisper-rs-sys = { opt-level = 3 }

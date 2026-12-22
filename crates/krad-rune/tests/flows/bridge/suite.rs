@@ -170,7 +170,7 @@ fn composer_changes_follow_only_the_current_chat() {
     bridge.poll(&mut model, Some(key("a")), true);
     assert!(
         matches!(input.try_recv(), Ok(Request::Configure(target, command))
-        if target == key("a") && matches!(command.as_ref(), ChatCommand::SetEffort { chat, effort: Effort::High } if chat == &target))
+        if target == key("a") && matches!(command.as_ref(), ChatCommand::SetEffort { chat, effort: Some(Effort::High) } if chat == &target))
     );
     model.pending_action = Some(ComposerAction::SetEffort(Effort::Low));
     bridge.poll(&mut model, Some(key("b")), true);
