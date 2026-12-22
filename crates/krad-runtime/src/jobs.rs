@@ -42,6 +42,7 @@ pub(crate) enum JobDone {
     },
     AcpSessionDeleted {
         environment: EnvironmentName,
+        agent: krad_domain::AcpAgentId,
         session: ResumeId,
         answer: Box<Answer>,
         sink: AnswerSink,

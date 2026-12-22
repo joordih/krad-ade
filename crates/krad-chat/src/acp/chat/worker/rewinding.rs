@@ -2,7 +2,7 @@ use krad_domain::{new_session_id, AcpWanted, RewindId, RewindPoint};
 
 use super::planning::Planning;
 use super::{ModelWish, WantedModel, Worker};
-use crate::acp::chat::opening::{open, OpenFailure, Opening};
+use crate::acp::chat::opening::{OpenFailure, Opening};
 use crate::acp::ids::SessionId;
 use crate::acp::update::SessionUpdate;
 use crate::control::LiveEvent;
@@ -65,20 +65,14 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             from: session,
             after: Some(kept.clone()),
         };
-        let opened = open(
-            &self.connection,
-            &self.launch,
-            self.capabilities,
-            &opening,
-            &self.wanted,
-        )
-        .map_err(|failure| {
-            RewindError::Refused(match failure {
-                OpenFailure::SignIn => SIGN_IN_FIRST_TEXT.to_owned(),
-                OpenFailure::Refused(refused) => refused.to_string(),
-                OpenFailure::Failed(error) => self.failure_text(&error),
-            })
-        })?;
+        let opened = self
+            .open_for_rewind(&opening)
+            .map_err(|failure| match failure {
+                OpenFailure::SignIn => RewindError::Refused(SIGN_IN_FIRST_TEXT.to_owned()),
+                OpenFailure::Refused(refused) => RewindError::Refused(refused.to_string()),
+                OpenFailure::Failed(error) => RewindError::Refused(self.failure_text(&error)),
+                OpenFailure::Stopped => RewindError::Stopped,
+            })?;
         self.want_current_choices();
         self.last_message = Some(kept.clone());
         self.started(opened);

@@ -314,7 +314,9 @@ pub(super) fn ensure_live(
         if !changed_role(chat, role) {
             return true;
         }
-        chat.retire_live();
+        chat.retire_live(work.outbox);
+    } else {
+        chat.resolve_pending_answers(work.outbox);
     }
     if super::history::waits_for_host(chat, &work.facts) {
         return false;

@@ -1,4 +1,4 @@
-use krad_domain::{AcpAuthMethodId, AcpConfigValue, AcpEffort, AcpModeId, AcpModelId, ChatEvent};
+use krad_domain::{AcpAuthMethodId, AcpConfigValue, AcpEffort, AcpModeId, AcpModelId};
 use tracing::{debug, info};
 
 use super::{AcpWanted, Flow, Worker, SIGN_IN_FAILED_TEXT, SIGN_IN_TIMEOUT};
@@ -193,22 +193,23 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             debug!("a sign-in came while the ACP agent did not ask for one");
             return Flow::Go;
         };
-        let signed = self
+        let pending = self
             .connection
-            .authenticate(&AuthenticateRequest { method_id: method })
-            .wait_timeout(SIGN_IN_TIMEOUT);
+            .authenticate(&AuthenticateRequest { method_id: method });
+        let signed = self.wait_open_timeout(&pending, SIGN_IN_TIMEOUT);
         match signed {
             Ok(_) => self.open(opening),
-            Err(AcpError::Refused(refusal)) => {
+            Err(super::opening::OpenError::Stopped) => Flow::Stop,
+            Err(super::opening::OpenError::Acp(AcpError::Refused(refusal))) => {
                 self.notice(format!("{SIGN_IN_FAILED_TEXT}: {refusal}"));
                 self.signing_in = Some(opening);
                 let methods = auth_methods(&self.methods);
                 (self.sink)(LiveEvent::Acp(AcpEvent::SignInNeeded(methods)));
                 Flow::Go
             }
-            Err(error) => {
+            Err(super::opening::OpenError::Acp(error)) => {
                 let text = self.failure_text(&error);
-                self.emit(ChatEvent::Error(text));
+                self.stop_with_error(text);
                 Flow::Stop
             }
         }

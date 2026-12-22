@@ -1,4 +1,4 @@
-use krad_domain::{EnvironmentName, ResumeId};
+use krad_domain::{AcpAgentId, EnvironmentName, ResumeId};
 use krad_protocol::{EventKind, Problem, Seq};
 use krad_store::{ChatImages, Secrets};
 use std::collections::HashSet;
@@ -145,7 +145,7 @@ pub struct Runtime {
     terminals: Terminals,
     hosts: Hosts,
     chats: Chats,
-    acp_deletions: HashSet<(EnvironmentName, ResumeId)>,
+    acp_deletions: HashSet<(EnvironmentName, AcpAgentId, ResumeId)>,
     adapters: AcpAdapters,
     buffers: EditorBuffers,
     code_hosts: CodeHostWatch,

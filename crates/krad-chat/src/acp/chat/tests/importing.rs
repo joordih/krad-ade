@@ -137,10 +137,14 @@ fn a_resume_only_agent_opens_empty_when_importing() {
         "session/resume",
     );
     started.agent.reply(&resume, &json!({}));
-    let events = started.until(is_ready);
+    let events = started.until(|event| matches!(event, LiveEvent::ReplayEnded));
+    assert!(events
+        .iter()
+        .any(|event| matches!(event, LiveEvent::Ready(_))));
+    assert!(matches!(events.last(), Some(LiveEvent::ReplayEnded)));
     assert!(!events
         .iter()
-        .any(|event| matches!(event, LiveEvent::UserMessage(_) | LiveEvent::ReplayEnded)));
+        .any(|event| matches!(event, LiveEvent::UserMessage(_))));
     order(&started, Order::Send(Prompt::from("go on")));
     let prompt = started.agent.expect("session/prompt");
     started

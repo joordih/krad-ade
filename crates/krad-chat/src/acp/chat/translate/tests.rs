@@ -833,3 +833,85 @@ fn a_new_session_resets_the_row_caches_and_scopes_its_ids() {
     assert_ne!(tools(&message)[0].id.as_ref(), Some(&old_message));
     assert_eq!(outputs(&message)[0].1.text, "Second");
 }
+#[test]
+fn scoped_row_ids_stay_distinct_when_session_and_key_share_a_separator() {
+    let mut translator = translator();
+    translator.session_opened(SessionId("a-b".to_owned()), false);
+    let first = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "markdown", "planId": "c", "content": "One"}
+    })));
+    let first_id = tools(&first)[0]
+        .id
+        .clone()
+        .unwrap_or_else(|| unreachable!("a plan row has an id"));
+    translator.session_opened(SessionId("a".to_owned()), false);
+    let second = translator.translate(update(json!({
+        "sessionUpdate": "plan_update",
+        "plan": {"type": "markdown", "planId": "b-c", "content": "Two"}
+    })));
+    let second_id = tools(&second)[0]
+        .id
+        .clone()
+        .unwrap_or_else(|| unreachable!("a plan row has an id"));
+    assert_ne!(first_id, second_id);
+}
+
+#[test]
+fn a_reopened_row_clears_its_persisted_output_only_on_an_explicit_clear() {
+    let mut translator = translator();
+    translator.session_opened(SessionId("root".to_owned()), true);
+    let absent = translator.translate(update(json!({
+        "sessionUpdate": "session_message", "messageId": "m1",
+        "senderSessionId": "root", "recipientSessionId": "other"
+    })));
+    assert_eq!(updated(&absent).len(), 1);
+    assert_eq!(outputs(&absent), []);
+    let cleared = translator.translate(update(json!({
+        "sessionUpdate": "session_message", "messageId": "m2", "content": null
+    })));
+    assert_eq!(updated(&cleared).len(), 1);
+    assert_eq!(
+        outputs(&cleared)
+            .into_iter()
+            .map(|(_, output)| output.text)
+            .collect::<Vec<_>>(),
+        [String::new()]
+    );
+    let compaction = translator.translate(update(json!({
+        "sessionUpdate": "compaction_update", "compactionId": "c1", "status": "cancelled",
+        "summary": null, "error": null
+    })));
+    assert_eq!(updated(&compaction).len(), 1);
+    assert_eq!(outputs(&compaction).len(), 1);
+    assert_eq!(outputs(&compaction)[0].1.text, "");
+}
+
+#[test]
+fn a_compaction_keeps_its_truncation_and_bounds_a_long_error() {
+    let limit = crate::acp::chat::output::SHOWN_OUTPUT_BYTES;
+    let mut translator = translator();
+    let long_summary = "s".repeat(limit + 32);
+    let truncated = translator.translate(update(json!({
+        "sessionUpdate": "compaction_summary_chunk", "compactionId": "c1",
+        "content": {"type": "text", "text": long_summary}
+    })));
+    let (_, output) = outputs(&truncated)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| unreachable!("the compaction row has output"));
+    assert!(output.truncated);
+    assert!(output.text.len() <= limit);
+    let long_error = "e".repeat(limit * 2);
+    let failed = translator.translate(update(json!({
+        "sessionUpdate": "compaction_update", "compactionId": "c2", "status": "failed",
+        "error": long_error
+    })));
+    let (_, output) = outputs(&failed)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| unreachable!("the failed compaction has output"));
+    assert!(output.truncated);
+    assert!(output.text.len() <= limit);
+    assert!(output.text.ends_with('e'));
+}

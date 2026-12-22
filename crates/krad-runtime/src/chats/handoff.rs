@@ -108,7 +108,7 @@ impl Chats {
             work.outbox.truncate(before);
             return refused(ErrorCode::Unavailable, &reason);
         }
-        old.retire_live();
+        old.retire_live(work.outbox);
         Reply::Accepted
     }
 }

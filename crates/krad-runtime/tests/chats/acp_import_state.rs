@@ -1,6 +1,6 @@
 use super::acp_support::{
-    acp_start, folder, main_name, resume, runtime_with, script, settings_for, wait_for_log,
-    CONFIG_HOME_VAR, EMPTY_SCRIPT, LOG_VAR, REPLAY_SCRIPT, SERIAL, WAIT,
+    acp_start, folder, main_name, resume, runtime_with, script, set_var, settings_for,
+    wait_for_log, CONFIG_HOME_VAR, EMPTY_SCRIPT, LOG_VAR, PROCESS_ENV, REPLAY_SCRIPT, WAIT,
 };
 use super::chat_support::{chat, Ask as _, ChatFeed, TestResult};
 use krad_chat::{new_session_id, LiveSession};
@@ -31,11 +31,11 @@ fn wait_for_file(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error
 
 #[test]
 fn a_new_chat_keeps_its_next_message_queued_until_the_turn_ends() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let config = folder("acp-queue-config")?;
     let log = config.0.join("requests.log");
-    std::env::set_var(CONFIG_HOME_VAR, &config.0);
-    std::env::set_var(LOG_VAR, &log);
+    set_var(&mut process_env, CONFIG_HOME_VAR, &config.0);
+    set_var(&mut process_env, LOG_VAR, &log);
     let (script_path, agent) = script(super::acp_support::QUEUE_SCRIPT)?;
     let runtime = runtime_with(
         settings_for(agent.clone())?,
@@ -84,11 +84,11 @@ fn a_new_chat_keeps_its_next_message_queued_until_the_turn_ends() -> TestResult 
 
 #[test]
 fn an_existing_empty_transcript_is_not_imported_again() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let config = folder("acp-empty-transcript-config")?;
     let log = config.0.join("requests.log");
-    std::env::set_var(CONFIG_HOME_VAR, &config.0);
-    std::env::set_var(LOG_VAR, &log);
+    set_var(&mut process_env, CONFIG_HOME_VAR, &config.0);
+    set_var(&mut process_env, LOG_VAR, &log);
     let (script_path, agent) = script(REPLAY_SCRIPT)?;
     let runtime = runtime_with(
         settings_for(agent.clone())?,
@@ -113,24 +113,55 @@ fn an_existing_empty_transcript_is_not_imported_again() -> TestResult {
         ),
     );
     feed.until(|event| matches!(event, EventKind::ChatOpened { chat, .. } if chat == &id))?;
-    std::thread::sleep(Duration::from_millis(300));
-    let requests = std::fs::read_to_string(&log).unwrap_or_default();
+    assert_eq!(
+        runtime.send_now(Command::Chat(ChatCommand::Send {
+            chat: id.clone(),
+            prompt: krad_domain::Prompt::from("check"),
+        }))?,
+        Reply::Accepted
+    );
+    feed.until_chat(&id, |mirror| {
+        mirror.messages.len() == 2 && !mirror.messages[1].running && !mirror.state.working
+    })?;
+    let requests = std::fs::read_to_string(&log)?;
+    assert!(
+        requests.contains(r#""method":"session/resume""#),
+        "{requests}"
+    );
     assert!(
         !requests.contains(r#""method":"session/load""#),
         "{requests}"
     );
-    assert_eq!(krad_store::read_acp_transcript(&file)?, Vec::new());
-    assert_eq!(runtime.chat_snapshot(&id)?.tail.messages.len(), 0);
+    let deadline = Instant::now() + WAIT;
+    let kept = loop {
+        let kept = krad_store::read_acp_transcript(&file).unwrap_or_default();
+        if kept.iter().any(
+            |entry| matches!(entry, krad_domain::ChatEntry::User { text, .. } if text == "check"),
+        ) {
+            break kept;
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("the new turn never reached the transcript: {kept:?}").into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(
+        kept.iter().any(
+            |entry| matches!(entry, krad_domain::ChatEntry::User { text, .. } if text == "check")
+        ),
+        "{kept:?}"
+    );
+    assert_eq!(runtime.chat_snapshot(&id)?.tail.messages.len(), 2);
     Ok(())
 }
 
 #[test]
 fn an_import_with_no_replayed_entries_commits_an_empty_transcript() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let config = folder("acp-empty-import-config")?;
     let log = config.0.join("requests.log");
-    std::env::set_var(CONFIG_HOME_VAR, &config.0);
-    std::env::set_var(LOG_VAR, &log);
+    set_var(&mut process_env, CONFIG_HOME_VAR, &config.0);
+    set_var(&mut process_env, LOG_VAR, &log);
     let (script_path, agent) = script(EMPTY_SCRIPT)?;
     let runtime = runtime_with(
         settings_for(agent.clone())?,
@@ -180,11 +211,11 @@ fn an_import_with_no_replayed_entries_commits_an_empty_transcript() -> TestResul
 
 #[test]
 fn an_unreadable_transcript_is_reported_and_not_imported() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let config = folder("acp-unreadable-transcript-config")?;
     let log = config.0.join("requests.log");
-    std::env::set_var(CONFIG_HOME_VAR, &config.0);
-    std::env::set_var(LOG_VAR, &log);
+    set_var(&mut process_env, CONFIG_HOME_VAR, &config.0);
+    set_var(&mut process_env, LOG_VAR, &log);
     let (script_path, agent) = script(REPLAY_SCRIPT)?;
     let runtime = runtime_with(
         settings_for(agent.clone())?,

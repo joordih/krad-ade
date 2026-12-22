@@ -18,6 +18,12 @@ enum Owner {
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
     fn is_parent_session(&self, session: &SessionId) -> bool {
+        if let Some(opening) = self.opening.as_ref() {
+            return match opening {
+                Opening::Load(id) | Opening::Resume(id) => id == session,
+                Opening::New | Opening::Fork { .. } => false,
+            };
+        }
         if self.session.as_ref() == Some(session) {
             return true;
         }
@@ -44,7 +50,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         let AgentRequest::CreateTerminal(mut create, reply) = request else {
             return request;
         };
-        if create.cwd.is_none() {
+        if create.cwd.is_none()
+            && !self
+                .opening
+                .as_ref()
+                .is_some_and(|opening| matches!(opening, Opening::New | Opening::Fork { .. }))
+        {
             if let Some(root) = self.session.as_ref() {
                 if let Some(cwd) = self.children.effective_cwd(
                     &create.session_id,

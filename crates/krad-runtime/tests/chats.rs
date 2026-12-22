@@ -8,10 +8,14 @@ mod acp_import;
 mod acp_import_replay;
 #[path = "chats/acp_import_state.rs"]
 mod acp_import_state;
+#[path = "chats/acp_reopen.rs"]
+mod acp_reopen;
 #[path = "chats/acp_sessions.rs"]
 mod acp_sessions;
 #[path = "chats/acp_support.rs"]
 mod acp_support;
+#[path = "chats/ask_attention.rs"]
+mod ask_attention;
 #[path = "chats/briefed.rs"]
 mod briefed;
 #[path = "support/chats.rs"]
@@ -32,7 +36,7 @@ use krad_protocol::{
 };
 use krad_runtime::ChatLaunch;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 const ASK_HARNESS: &str = "tests/fixtures/fake-harness/claude-ask";
 const PROMPT: &str = "Why does it race?";
@@ -450,7 +454,10 @@ fn interrupting_outside_a_turn_drops_the_elicitation_ask() -> TestResult {
 fn an_acp_chat_sends_the_mode_chosen_early_reads_its_secrets_and_keeps_a_transcript() -> TestResult
 {
     let config_home = Home(std::env::temp_dir().join(format!("krad-acp-{}", std::process::id())));
-    std::env::set_var(CONFIG_HOME_VAR, &config_home.0);
+    let mut process_env = acp_support::PROCESS_ENV
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    acp_support::set_var(&mut process_env, CONFIG_HOME_VAR, &config_home.0);
     let runtime = start_runtime()?;
     let mut feed = ChatFeed::follow(&runtime)?;
     let id = chat(31);

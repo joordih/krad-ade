@@ -1,8 +1,8 @@
 use krad_agents::{AgentKey, Caller, Incoming, Request};
 use krad_domain::{AppEvent, Edited, EnvironmentEdit, EnvironmentName, NodeEdit, NodeField};
 use krad_protocol::{
-    runtime_catalog, AgentRef, Answer, BusCommand, Command, ErrorCode, EventKind, EventsCommand,
-    HookOrigin, HostCommand, Reply, RequestId, RuntimeCommand, UsageCommand,
+    runtime_catalog, AgentRef, Answer, AttentionCommand, BusCommand, Command, ErrorCode, EventKind,
+    EventsCommand, HookOrigin, HostCommand, Reply, RequestId, RuntimeCommand, UsageCommand,
 };
 
 use super::hooking::{agent_of, hook_report};
@@ -39,10 +39,14 @@ impl Runtime {
                     .execute(&command, &mut self.outbox)
                     .unwrap_or_else(|| refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND))
             }
-            Command::Attention(command) => self
-                .attention
-                .execute(&command, &mut self.outbox)
-                .unwrap_or_else(|| refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND)),
+            Command::Attention(command) => {
+                if let AttentionCommand::Dismiss { target } = &command {
+                    self.chats.dismiss_attention(target);
+                }
+                self.attention
+                    .execute(&command, &mut self.outbox)
+                    .unwrap_or_else(|| refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND))
+            }
             Command::Usage(UsageCommand::Place { spot }) => self.place_usage(spot.as_ref()),
             Command::Usage(command) => self
                 .usage
@@ -160,14 +164,10 @@ impl Runtime {
         }
         if let EnvironmentEdit::Node(NodeEdit::Open { node, .. }) = &edit {
             if let Some(resume) = &node.resume {
-                if self
-                    .acp_deletions
-                    .contains(&(environment.clone(), resume.clone()))
+                if let Some(reply) =
+                    self.resume_refusal(&environment, Some(node.id), node.harness, resume)
                 {
-                    return refused(ErrorCode::Busy, super::acp_sessions::DELETING_TEXT);
-                }
-                if self.resume_in_use(&environment, resume) {
-                    return refused(ErrorCode::Busy, super::acp_sessions::OPEN_IN_USE_TEXT);
+                    return reply;
                 }
             }
         }

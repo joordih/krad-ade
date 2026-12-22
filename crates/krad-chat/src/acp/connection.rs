@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tracing::debug;
 
+pub(crate) use pending::Waited;
 pub use pending::{Pending, SessionState};
 pub use responder::{AgentRequest, Responder};
 

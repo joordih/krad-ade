@@ -4,6 +4,7 @@ mod child_updates;
 mod children;
 mod choosing;
 mod closing;
+mod opening;
 mod planning;
 mod rewinding;
 mod titling;
@@ -15,16 +16,13 @@ use krad_domain::{
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tracing::{debug, info};
 
 use super::asks::{AnswerOutcome, Asks};
 use super::choices::Choices;
-use super::opening::{
-    auth_methods, initialize_request, open, opening_for, OpenFailure, Opened, Opening,
-    SETUP_TIMEOUT,
-};
+use super::opening::{initialize_request, opening_for, Opened, Opening};
 use super::process::AgentProcess;
 use super::prompt::prompt_blocks;
 use super::translate::Translator;
@@ -44,10 +42,11 @@ use crate::live::{AcpOrder, LiveSession, Order};
 use crate::refused::ResumeRefused;
 use children::Children;
 use choosing::{ModelWish, WantedModel};
+use opening::OpenError;
 use planning::Planning;
 use watching::{Watched, TERMINAL_REFRESH};
 
-const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(10);
+pub(super) const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(10);
 const OUTBOX_FLUSH_TIMEOUT: Duration = Duration::from_millis(250);
 const STOPPED_TEXT: &str = "the agent stopped";
 const UNSUPPORTED_VERSION_TEXT: &str = "the agent speaks an ACP version the app does not know:";
@@ -95,12 +94,20 @@ impl Replay {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum SessionOpen {
+    #[default]
+    Closed,
+    Open,
+}
+
 pub(super) struct Worker<S> {
     sink: S,
     launch: Launch,
     connection: AcpConnection,
     client_side: ClientSide,
     inbound: Sender<Inbound>,
+    inbox: Arc<Mutex<Receiver<Inbound>>>,
     process: Arc<AgentProcess>,
     running: Arc<AtomicBool>,
     watched: Vec<Watched>,
@@ -109,6 +116,9 @@ pub(super) struct Worker<S> {
     methods: Vec<AuthMethod>,
     session: Option<SessionId>,
     signing_in: Option<Opening>,
+    opening: Option<Opening>,
+    prepared_opening: Option<SessionId>,
+    deferred: VecDeque<Inbound>,
     choices: Choices,
     translator: Translator,
     children: Children,
@@ -126,6 +136,7 @@ pub(super) struct Worker<S> {
     prompts: usize,
     gone: bool,
     stop_requested: bool,
+    session_open: SessionOpen,
     reopened: bool,
 }
 
@@ -152,7 +163,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         launch: Launch,
         connection: AcpConnection,
         client_side: ClientSide,
-        inbound: Sender<Inbound>,
+        (inbound, inbox): (Sender<Inbound>, Arc<Mutex<Receiver<Inbound>>>),
         process: Arc<AgentProcess>,
         running: Arc<AtomicBool>,
         sink: S,
@@ -169,6 +180,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             connection,
             client_side,
             inbound,
+            inbox,
             process,
             running,
             watched: Vec::new(),
@@ -177,6 +189,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             methods: Vec::new(),
             session: None,
             signing_in: None,
+            opening: None,
+            prepared_opening: None,
+            deferred: VecDeque::new(),
             choices: Choices::default(),
             translator,
             children: Children::default(),
@@ -194,6 +209,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             prompts: 0,
             gone: false,
             stop_requested: false,
+            session_open: SessionOpen::Closed,
             reopened: false,
         }
     }
@@ -204,6 +220,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
 
     fn notice(&mut self, text: String) {
         (self.sink)(LiveEvent::Notice(text));
+    }
+
+    fn stop_with_error(&mut self, text: String) {
+        self.running.store(false, Ordering::SeqCst);
+        self.emit(ChatEvent::Error(text));
     }
 
     fn failure_text(&self, error: &AcpError) -> String {
@@ -219,7 +240,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     #[tracing::instrument(skip_all, fields(agent = %self.launch.agent))]
-    pub(super) fn run(mut self, session: &LiveSession, inbox: &Receiver<Inbound>) {
+    pub(super) fn run(mut self, session: &LiveSession) {
         self.prompts = usize::from(session.history().is_some());
         self.reopened = matches!(session, LiveSession::Resume(_) | LiveSession::Cut(_))
             && !self.launch.import_history;
@@ -234,7 +255,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 Err(refused) => self.refuse(refused),
             };
             if flow == Flow::Go {
-                self.serve(inbox);
+                self.serve();
             }
         }
         self.connection_ended();
@@ -252,12 +273,25 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         info!("ACP chat ended");
     }
 
-    fn serve(&mut self, inbox: &Receiver<Inbound>) {
+    fn serve(&mut self) {
+        let inbox = Arc::clone(&self.inbox);
         loop {
-            let received = if self.watched.is_empty() {
-                inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
-            } else {
-                inbox.recv_timeout(TERMINAL_REFRESH.saturating_sub(self.refreshed.elapsed()))
+            if let Some(inbound) = self.deferred.pop_front() {
+                if self.handle(inbound) == Flow::Stop {
+                    return;
+                }
+                if self.refreshed.elapsed() >= TERMINAL_REFRESH {
+                    self.refresh_terminals();
+                }
+                continue;
+            }
+            let received = {
+                let inbox = inbox.lock().unwrap_or_else(PoisonError::into_inner);
+                if self.watched.is_empty() {
+                    inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
+                } else {
+                    inbox.recv_timeout(TERMINAL_REFRESH.saturating_sub(self.refreshed.elapsed()))
+                }
             };
             match received {
                 Ok(inbound) => {
@@ -275,11 +309,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn initialize(&mut self) -> Flow {
-        match self
-            .connection
-            .initialize(&initialize_request())
-            .wait_timeout(SETUP_TIMEOUT)
-        {
+        let pending = self.connection.initialize(&initialize_request());
+        match self.wait_open(&pending) {
             Ok(agent) if agent.protocol_version == ProtocolVersion::V1 => {
                 self.capabilities = agent.agent_capabilities;
                 self.methods = agent.auth_methods;
@@ -287,14 +318,13 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             }
             Ok(agent) => {
                 let version = agent.protocol_version.0;
-                self.emit(ChatEvent::Error(format!(
-                    "{UNSUPPORTED_VERSION_TEXT} {version}"
-                )));
+                self.stop_with_error(format!("{UNSUPPORTED_VERSION_TEXT} {version}"));
                 Flow::Stop
             }
-            Err(error) => {
+            Err(OpenError::Stopped) => Flow::Stop,
+            Err(OpenError::Acp(error)) => {
                 let text = self.failure_text(&error);
-                self.emit(ChatEvent::Error(text));
+                self.stop_with_error(text);
                 Flow::Stop
             }
         }
@@ -306,37 +336,6 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         Flow::Stop
     }
 
-    fn open(&mut self, opening: Opening) -> Flow {
-        match open(
-            &self.connection,
-            &self.launch,
-            self.capabilities,
-            &opening,
-            &self.wanted,
-        ) {
-            Ok(opened) => {
-                self.started(opened);
-                Flow::Go
-            }
-            Err(OpenFailure::SignIn) if self.methods.is_empty() => {
-                self.emit(ChatEvent::Error(NO_SIGN_IN_TEXT.to_owned()));
-                Flow::Stop
-            }
-            Err(OpenFailure::SignIn) => {
-                self.signing_in = Some(opening);
-                let methods = auth_methods(&self.methods);
-                (self.sink)(LiveEvent::Acp(AcpEvent::SignInNeeded(methods)));
-                Flow::Go
-            }
-            Err(OpenFailure::Refused(refused)) => self.refuse(refused),
-            Err(OpenFailure::Failed(error)) => {
-                let text = self.failure_text(&error);
-                self.emit(ChatEvent::Error(text));
-                Flow::Stop
-            }
-        }
-    }
-
     fn started(&mut self, opened: Opened) {
         info!(replays = opened.replays, "ACP session opened");
         if let Ok(resume) = ResumeId::try_from(opened.id.0.clone()) {
@@ -344,10 +343,17 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         } else {
             debug!("the ACP session id cannot be kept as a resume id");
         }
-        self.clear_children();
-        let reopened = std::mem::take(&mut self.reopened);
-        self.translator.session_opened(opened.id.clone(), reopened);
+        let prepared = self.prepared_opening.take().as_ref() == Some(&opened.id);
+        if !prepared {
+            self.clear_children();
+            let reopened = std::mem::take(&mut self.reopened);
+            if self.translator.session_opened(opened.id.clone(), reopened) {
+                self.watched.clear();
+            }
+        }
         self.session = Some(opened.id);
+        self.opening = None;
+        self.session_open = SessionOpen::Open;
         if opened.instructed {
             self.launch.instructions = None;
         }
@@ -428,7 +434,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.connection_ended();
                 self.gone = true;
                 let text = self.failure_text(&AcpError::Gone);
-                self.emit(ChatEvent::Error(text));
+                self.stop_with_error(text);
                 return Flow::Stop;
             }
             Inbound::Stop => {
@@ -547,15 +553,20 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             }
             Order::Answer(ask, answer) if matches!(ask.kind, AskKind::Plan { .. }) => {
                 let outcome = ask.kind.outcome(answer.verdict(&ask.kind));
-                (self.sink)(LiveEvent::Answered(outcome));
+                (self.sink)(LiveEvent::Answered { ask, outcome });
                 self.plan_answered(&answer);
             }
             Order::Answer(ask, answer) => match self.asks.answer(&ask, &answer) {
-                AnswerOutcome::Done(outcome) => (self.sink)(LiveEvent::Answered(outcome)),
+                AnswerOutcome::Done(outcome) => {
+                    (self.sink)(LiveEvent::Answered { ask, outcome });
+                }
                 AnswerOutcome::Invalid(again) => (self.sink)(LiveEvent::Ask(again)),
             },
             Order::Rewind(request) => {
                 let outcome = self.rewind(&request);
+                if self.stop_requested {
+                    return Flow::Stop;
+                }
                 (self.sink)(LiveEvent::Rewound(outcome));
             }
             Order::Effort(_) | Order::Mode(_) => {
@@ -587,6 +598,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             && !self.replay.active()
             && self.settling == 0
             && self.signing_in.is_none()
+            && self.opening.is_none()
         {
             let Some(session) = self.session.clone() else {
                 return;

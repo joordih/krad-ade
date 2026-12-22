@@ -1,6 +1,7 @@
 use super::acp_support::{
-    acp_start, folder, main_name, resume, runtime_with, script, settings_for, snapshot_node,
-    wait_for_title, CONFIG_HOME_VAR, LOG_VAR, REPLAY_SCRIPT, SERIAL, TITLE_SCRIPT, WAIT,
+    acp_start, folder, main_name, resume, runtime_with, script, set_var, settings_for,
+    snapshot_node, wait_for_title, CONFIG_HOME_VAR, LOG_VAR, PROCESS_ENV, REPLAY_SCRIPT,
+    TITLE_SCRIPT, WAIT,
 };
 use super::chat_support::{chat, Ask as _, ChatFeed, TestResult};
 use krad_chat::{new_session_id, LiveSession};
@@ -11,11 +12,11 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn an_imported_session_shows_its_history_once_and_uses_the_transcript_after() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let config = folder("acp-replay-config")?;
     let log = config.0.join("requests.log");
-    std::env::set_var(CONFIG_HOME_VAR, &config.0);
-    std::env::set_var(LOG_VAR, &log);
+    set_var(&mut process_env, CONFIG_HOME_VAR, &config.0);
+    set_var(&mut process_env, LOG_VAR, &log);
     let (script_path, agent) = script(REPLAY_SCRIPT)?;
     let agent_id = agent.id;
     let runtime = runtime_with(
@@ -104,10 +105,10 @@ fn an_imported_session_shows_its_history_once_and_uses_the_transcript_after() ->
 
 #[test]
 fn a_user_rename_reaches_the_agent_and_keeps_the_latest_title() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let root = folder("acp-title")?;
     let log = root.0.join("requests.log");
-    std::env::set_var(LOG_VAR, &log);
+    set_var(&mut process_env, LOG_VAR, &log);
     let (script_path, agent) = script(TITLE_SCRIPT)?;
     let harness = AgentPreset::Acp(agent.id);
     let mut env = EnvironmentData::empty(main_name());

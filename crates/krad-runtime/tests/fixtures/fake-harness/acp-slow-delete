@@ -10,7 +10,7 @@ while IFS= read -r line; do
         *'"method":"session/list"'*)
             answer "$id" '{"sessions":[]}' ;;
         *'"method":"session/delete"'*)
-            sleep 0.6
+            sleep 1.5
             case "$line" in
                 *'"sess_fail"'*)
                     printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"cannot delete"}}\n' "$id" ;;

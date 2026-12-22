@@ -278,14 +278,19 @@ fn first_node(
     let expected = resume.clone();
     let node = pane_node(id, group, provider, choice, resume);
     let kind = node.kind;
-    edit(
+    if let Err(error) = edit(
         client,
         &opened,
         NodeEdit::Open {
             node: Box::new(node),
             place: NodePlace::Tab { anchor: None },
         },
-    )?;
+    ) {
+        if let Err(cleanup) = close_empty_session(client, environment, harness, &opened, session) {
+            return Err(format!("{error} ({cleanup})"));
+        }
+        return Err(error);
+    }
     let confirmed = snapshot(client, environment, harness)?;
     if project(&confirmed, root)? != group
         || confirmed.active_session != Some(session)
@@ -303,6 +308,25 @@ fn first_node(
         return Err(CHANGED.to_owned());
     }
     Ok((confirmed, id))
+}
+
+fn close_empty_session(
+    client: &InProcess,
+    environment: Destination<'_>,
+    harness: AgentPreset,
+    fallback: &EnvironmentData,
+    session: SessionId,
+) -> Result<(), String> {
+    let current = snapshot(client, environment, harness).unwrap_or_else(|_| fallback.clone());
+    let is_empty = current
+        .sessions
+        .iter()
+        .find(|existing| existing.id == session)
+        .is_some_and(|existing| existing.tiles().next().is_none());
+    if !is_empty {
+        return Ok(());
+    }
+    edit(client, &current, SessionEdit::Close { session })
 }
 
 fn empty_session(

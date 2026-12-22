@@ -195,3 +195,42 @@ fn an_expired_listing_deadline_stops_before_another_request() {
     );
     assert!(agent.sent_nothing());
 }
+
+#[test]
+fn listing_pages_share_one_deadline() {
+    let (connection, mut agent) = raw_connection();
+    let caps = capabilities(json!({
+        "sessionCapabilities": {"list": {}}
+    }));
+    let budget = Duration::from_millis(250);
+    let shared_deadline = Instant::now() + budget;
+    let began = Instant::now();
+    let worker =
+        thread::spawn(move || list_with(&connection, caps, Path::new(CWD), shared_deadline));
+    let first = agent.expect("session/list");
+    thread::sleep(Duration::from_millis(160));
+    agent.reply(
+        &first,
+        &json!({
+            "sessions": [{"sessionId": "sess_1", "cwd": CWD}],
+            "nextCursor": "page-2"
+        }),
+    );
+    let _second = agent.expect("session/list");
+    let result = worker
+        .join()
+        .unwrap_or_else(|_| unreachable!("the worker finishes"));
+    let elapsed = began.elapsed();
+    assert!(
+        matches!(
+            result,
+            Err(OneOffError::Acp(crate::acp::connection::AcpError::Timeout)
+                | OneOffError::Message(_))
+        ),
+        "expected a timeout error, got {result:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(400),
+        "second page got a fresh deadline instead of sharing the first: {elapsed:?}"
+    );
+}

@@ -85,10 +85,10 @@ fn a_cancel_request_answers_a_permission_once_and_dismisses_its_ask() {
         ),
     );
     assert!(started.agent.sent_nothing());
-    let answered = started.until(|event| matches!(event, LiveEvent::Answered(_)));
+    let answered = started.until(|event| matches!(event, LiveEvent::Answered { .. }));
     assert!(matches!(
         answered.last(),
-        Some(LiveEvent::Answered(outcome)) if outcome.verdict == AskVerdict::Cancelled
+        Some(LiveEvent::Answered { outcome, .. }) if outcome.verdict == AskVerdict::Cancelled
     ));
 }
 

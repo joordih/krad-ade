@@ -17,7 +17,7 @@ const COMPACTION: &str = "Context compaction";
 pub(super) struct CompactionState {
     status: CompactionStatus,
     summary: BoundedText,
-    error: Option<String>,
+    error: BoundedText,
 }
 
 impl CompactionState {
@@ -25,7 +25,7 @@ impl CompactionState {
         Self {
             status: CompactionStatus::InProgress,
             summary: BoundedText::default(),
-            error: None,
+            error: BoundedText::default(),
         }
     }
 
@@ -40,18 +40,22 @@ impl CompactionState {
     }
 
     fn output(&self) -> ToolOutput {
-        let mut text = self.summary.as_str().to_owned();
-        if let Some(error) = self.error.as_deref().filter(|error| !error.is_empty()) {
-            if !text.is_empty() {
+        let summary = self.summary.as_str();
+        let error = self.error.as_str();
+        let mut text = String::with_capacity(summary.len() + error.len() + 1);
+        text.push_str(summary);
+        if !error.is_empty() {
+            if !summary.is_empty() {
                 text.push('\n');
             }
             text.push_str(error);
         }
         if text.is_empty() {
-            ToolOutput::default()
-        } else {
-            shown_text_output(text)
+            return ToolOutput::default();
         }
+        let mut output = shown_text_output(text);
+        output.truncated |= self.summary.is_truncated() || self.error.is_truncated();
+        output
     }
 }
 
@@ -65,6 +69,7 @@ impl Rows {
             .entry(update.compaction_id.clone())
             .or_insert_with(CompactionState::new);
         state.status = update.status;
+        let explicit = !update.summary.is_unchanged() || !update.error.is_unchanged();
         match update.summary {
             Patch::Unchanged => {}
             Patch::Cleared => state.summary.clear(),
@@ -79,10 +84,13 @@ impl Rows {
         }
         match update.error {
             Patch::Unchanged => {}
-            Patch::Cleared => state.error = None,
-            Patch::Set(error) => state.error = Some(error),
+            Patch::Cleared => state.error.clear(),
+            Patch::Set(error) => {
+                state.error.clear();
+                state.error.push(&error);
+            }
         }
-        self.show_compaction(&update.compaction_id)
+        self.show_compaction(&update.compaction_id, explicit)
     }
 
     pub(in crate::acp::chat) fn compaction_chunk(
@@ -93,13 +101,16 @@ impl Rows {
             .compactions
             .entry(chunk.compaction_id.clone())
             .or_insert_with(CompactionState::new);
-        if let Some(piece) = message_text(&chunk.content) {
+        let explicit = if let Some(piece) = message_text(&chunk.content) {
             state.summary.push(&piece);
-        }
-        self.show_compaction(&chunk.compaction_id)
+            true
+        } else {
+            false
+        };
+        self.show_compaction(&chunk.compaction_id, explicit)
     }
 
-    fn show_compaction(&mut self, id: &CompactionId) -> Vec<LiveEvent> {
+    fn show_compaction(&mut self, id: &CompactionId, explicit: bool) -> Vec<LiveEvent> {
         let Some(state) = self.compactions.get(id) else {
             return Vec::new();
         };
@@ -114,7 +125,7 @@ impl Rows {
             edits: Vec::new(),
         };
         let mut events = self.ensure(row.clone(), call);
-        events.extend(self.set_output(&row, output));
+        events.extend(self.set_output(&row, output, explicit));
         events
     }
 }

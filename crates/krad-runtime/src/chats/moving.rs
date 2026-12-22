@@ -11,7 +11,7 @@ impl Chats {
         work: &mut ChatWork<'_>,
     ) {
         if let Some(mut left) = self.open.remove(id) {
-            left.retire_live();
+            left.retire_live(work.outbox);
             start.messages = std::mem::take(&mut left.messages);
             if left.harness == start.harness {
                 start.brief.model = left.choices.model;

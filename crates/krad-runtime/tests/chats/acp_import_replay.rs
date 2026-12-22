@@ -1,7 +1,7 @@
 use super::acp_support::{
-    acp_start, folder, main_name, resume, runtime_with, script, settings_for, wait_for_log,
-    ANTIGRAVITY_SCRIPT, CONFIG_HOME_VAR, DELAYED_REPLAY_SCRIPT, FAIL_REPLAY_SCRIPT, LOG_VAR,
-    REFUSE_LOAD_SCRIPT, SERIAL, SIGN_IN_SCRIPT, STATE_VAR, WAIT,
+    acp_start, folder, main_name, resume, runtime_with, script, set_var, settings_for,
+    wait_for_log, ANTIGRAVITY_SCRIPT, CONFIG_HOME_VAR, DELAYED_REPLAY_SCRIPT, FAIL_REPLAY_SCRIPT,
+    LOG_VAR, PROCESS_ENV, REFUSE_LOAD_SCRIPT, SIGN_IN_SCRIPT, STATE_VAR, WAIT,
 };
 use super::chat_support::{chat, Ask as _, ChatFeed, TestResult};
 use krad_chat::LiveSession;
@@ -47,11 +47,11 @@ fn user_texts(entries: &[ChatEntry]) -> Vec<&str> {
 
 #[test]
 fn a_prompt_sent_during_import_waits_until_the_replay_ends() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let config = folder("acp-delayed-replay-config")?;
     let log = config.0.join("requests.log");
-    std::env::set_var(CONFIG_HOME_VAR, &config.0);
-    std::env::set_var(LOG_VAR, &log);
+    set_var(&mut process_env, CONFIG_HOME_VAR, &config.0);
+    set_var(&mut process_env, LOG_VAR, &log);
     let (script_path, agent) = script(DELAYED_REPLAY_SCRIPT)?;
     let runtime = runtime_with(
         settings_for(agent.clone())?,
@@ -99,13 +99,13 @@ fn a_prompt_sent_during_import_waits_until_the_replay_ends() -> TestResult {
 
 #[test]
 fn an_interrupted_import_leaves_no_transcript_and_can_be_retried() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let config = folder("acp-fail-replay-config")?;
     let log = config.0.join("requests.log");
     let state = config.0.join("state");
-    std::env::set_var(CONFIG_HOME_VAR, &config.0);
-    std::env::set_var(LOG_VAR, &log);
-    std::env::set_var(STATE_VAR, &state);
+    set_var(&mut process_env, CONFIG_HOME_VAR, &config.0);
+    set_var(&mut process_env, LOG_VAR, &log);
+    set_var(&mut process_env, STATE_VAR, &state);
     let (script_path, agent) = script(FAIL_REPLAY_SCRIPT)?;
     let runtime = runtime_with(
         settings_for(agent.clone())?,
@@ -132,7 +132,14 @@ fn an_interrupted_import_leaves_no_transcript_and_can_be_retried() -> TestResult
                 .iter()
                 .any(|message| message.error.is_some())
     })?;
-    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        !feed
+            .mirror(&id)?
+            .messages
+            .iter()
+            .any(|message| message.text == "Half question"),
+        "the partial history was not rolled back for the subscriber"
+    );
     assert!(!file.exists(), "a partial transcript was kept");
     assert_eq!(
         runtime.send_now(Command::Chat(ChatCommand::Close { chat: id.clone() }))?,
@@ -161,13 +168,13 @@ fn an_interrupted_import_leaves_no_transcript_and_can_be_retried() -> TestResult
 
 #[test]
 fn a_refused_import_keeps_its_resume_and_queued_prompt_and_can_retry() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let config = folder("acp-refuse-load-config")?;
     let log = config.0.join("requests.log");
     let state = config.0.join("state");
-    std::env::set_var(CONFIG_HOME_VAR, &config.0);
-    std::env::set_var(LOG_VAR, &log);
-    std::env::set_var(STATE_VAR, &state);
+    set_var(&mut process_env, CONFIG_HOME_VAR, &config.0);
+    set_var(&mut process_env, LOG_VAR, &log);
+    set_var(&mut process_env, STATE_VAR, &state);
     let (script_path, agent) = script(REFUSE_LOAD_SCRIPT)?;
     let runtime = runtime_with(
         settings_for(agent.clone())?,
@@ -240,13 +247,13 @@ fn a_refused_import_keeps_its_resume_and_queued_prompt_and_can_retry() -> TestRe
 
 #[test]
 fn a_sign_in_during_import_keeps_the_prompt_and_finishes_the_import() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let config = folder("acp-signin-import-config")?;
     let log = config.0.join("requests.log");
     let state = config.0.join("state");
-    std::env::set_var(CONFIG_HOME_VAR, &config.0);
-    std::env::set_var(LOG_VAR, &log);
-    std::env::set_var(STATE_VAR, &state);
+    set_var(&mut process_env, CONFIG_HOME_VAR, &config.0);
+    set_var(&mut process_env, LOG_VAR, &log);
+    set_var(&mut process_env, STATE_VAR, &state);
     let (script_path, agent) = script(SIGN_IN_SCRIPT)?;
     let runtime = runtime_with(
         settings_for(agent.clone())?,
@@ -319,13 +326,13 @@ fn a_sign_in_during_import_keeps_the_prompt_and_finishes_the_import() -> TestRes
 
 #[test]
 fn antigravity_replays_again_without_duplicating_on_reopen() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let config = folder("acp-antigravity-config")?;
     let log = config.0.join("requests.log");
     let state = config.0.join("state");
-    std::env::set_var(CONFIG_HOME_VAR, &config.0);
-    std::env::set_var(LOG_VAR, &log);
-    std::env::set_var(STATE_VAR, &state);
+    set_var(&mut process_env, CONFIG_HOME_VAR, &config.0);
+    set_var(&mut process_env, LOG_VAR, &log);
+    set_var(&mut process_env, STATE_VAR, &state);
     let (script_path, agent) = script(ANTIGRAVITY_SCRIPT)?;
     let runtime = runtime_with(
         settings_for(agent.clone())?,

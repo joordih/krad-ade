@@ -55,7 +55,7 @@ impl Rows {
 
     pub(super) fn scoped_row_id(&self, kind: &str, key: &str) -> ToolUseId {
         let scope = self.root.as_ref().map_or("", |root| root.0.as_str());
-        row_id(kind, &format!("{scope}-{key}"))
+        row_id(kind, &format!("{}:{scope}-{key}", scope.len()))
     }
 
     pub(super) fn sessions_cleared(&mut self) {
@@ -105,17 +105,22 @@ impl Rows {
         }
     }
 
-    fn set_output(&mut self, id: &ToolUseId, output: ToolOutput) -> Option<LiveEvent> {
+    fn set_output(
+        &mut self,
+        id: &ToolUseId,
+        output: ToolOutput,
+        explicit: bool,
+    ) -> Option<LiveEvent> {
+        let reopened = self.reopened;
         let state = self.states.get_mut(id)?;
         if state.emitted_output.as_ref() == Some(&output) {
             return None;
         }
-        let first_empty =
-            state.emitted_output.is_none() && output.text.is_empty() && !output.truncated;
-        state.emitted_output = Some(output.clone());
-        if first_empty {
+        let empty = output.text.is_empty() && !output.truncated;
+        if empty && state.emitted_output.is_none() && !(explicit && reopened) {
             return None;
         }
+        state.emitted_output = Some(output.clone());
         Some(LiveEvent::Chat(ChatEvent::ToolOutput {
             tool: id.clone(),
             output,

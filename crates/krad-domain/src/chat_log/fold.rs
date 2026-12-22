@@ -7,6 +7,8 @@ use crate::permission_mode::PermissionMode;
 use super::{AnswerPart, ChatMessage, ShownOutput, Speaker};
 
 const BLOCK_SEPARATOR: &str = "\n\n";
+const ACP_ROW_PREFIX: &str = "krad-acp-";
+const ACP_AGENT_PREFIX: &str = "krad-acp-agent-";
 
 fn append_text(answer: &mut String, piece: &str, whole_blocks: bool) {
     if whole_blocks && !answer.is_empty() {
@@ -73,7 +75,18 @@ pub fn fold_entry(messages: &mut Vec<ChatMessage>, entry: &ChatEntry) -> Option<
         ChatEntry::Event(ChatEvent::ToolOutput { tool, output }) => {
             place_output(messages, tool, output)
         }
-        ChatEntry::Event(ChatEvent::ToolUpdated(call)) => place_tool_update(messages, call),
+        ChatEntry::Event(ChatEvent::ToolUpdated(call)) => {
+            if let Some(id) = &call.id {
+                if let Some((index, shown)) = find_tool(messages, id) {
+                    shown.clone_from(call);
+                    return Some(index);
+                }
+                if is_acp_row(id) {
+                    return place_acp_row(messages, call);
+                }
+            }
+            fold_into_answer(messages, &ChatEvent::ToolUpdated(call.clone()))
+        }
         ChatEntry::Event(ChatEvent::Prompted(point)) => {
             let asked = last_user(messages)?;
             messages[asked].rewind = Some(point.clone());
@@ -202,14 +215,19 @@ fn find_tool<'a>(
     None
 }
 
-fn place_tool_update(messages: &mut [ChatMessage], call: &ToolCall) -> Option<usize> {
-    if let Some(id) = &call.id {
-        if let Some((index, shown)) = find_tool(messages, id) {
-            shown.clone_from(call);
-            return Some(index);
-        }
+fn is_acp_row(id: &ToolUseId) -> bool {
+    let raw = id.as_str();
+    raw.starts_with(ACP_ROW_PREFIX) && !raw.starts_with(ACP_AGENT_PREFIX)
+}
+
+fn place_acp_row(messages: &mut [ChatMessage], call: &ToolCall) -> Option<usize> {
+    let index = messages.len().checked_sub(1)?;
+    let answer = messages.last_mut()?;
+    if answer.speaker != Speaker::Assistant {
+        return None;
     }
-    fold_into_answer(messages, &ChatEvent::ToolUpdated(call.clone()))
+    answer.parts.push(AnswerPart::Tool(call.clone()));
+    Some(index)
 }
 
 fn update_tool(parts: &mut Vec<AnswerPart>, call: &ToolCall) {

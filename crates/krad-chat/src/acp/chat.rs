@@ -17,7 +17,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -320,6 +320,7 @@ where
         ..launch
     };
     let (orders, inbox) = channel();
+    let inbox = Arc::new(Mutex::new(inbox));
     let running = Arc::new(AtomicBool::new(true));
     let alive = Arc::clone(&running);
     let chat_running = Arc::clone(&running);
@@ -337,12 +338,12 @@ where
                     launch,
                     connection,
                     client_side,
-                    inbound,
+                    (inbound, Arc::clone(&inbox)),
                     working,
                     running,
                     sink,
                 )
-                .run(&session, &inbox);
+                .run(&session);
             }
             Err(error) => sink(LiveEvent::Chat(ChatEvent::Error(error.to_string()))),
         }

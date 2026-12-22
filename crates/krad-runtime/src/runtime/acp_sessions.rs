@@ -1,6 +1,9 @@
 use krad_chat::{acp_delete_session, acp_list_sessions, Runner};
-use krad_domain::{AcpAgent, AcpAgentId, AcpAgentStart, EnvironmentName, ResumeId};
-use krad_protocol::{AcpListing, Answer, ErrorCode, HarnessSpot, Reply};
+use krad_domain::{
+    AcpAgent, AcpAgentId, AcpAgentStart, AgentPreset, EnvironmentName, LiveSession, ResumeCut,
+    ResumeId, TerminalId,
+};
+use krad_protocol::{AcpListing, AgentRef, Answer, ChatOpen, ErrorCode, HarnessSpot, Reply};
 use std::path::PathBuf;
 
 use super::{refused, AnswerSink, Runtime};
@@ -52,27 +55,80 @@ impl Runtime {
         })
     }
 
-    pub(super) fn resume_in_use(&self, environment: &EnvironmentName, session: &ResumeId) -> bool {
-        if self.chats.uses_resume(environment, session) {
+    pub(super) fn resume_in_use(
+        &self,
+        environment: &EnvironmentName,
+        agent: AcpAgentId,
+        session: &ResumeId,
+        except: Option<TerminalId>,
+    ) -> bool {
+        let except_ref = except.map(|terminal| AgentRef {
+            environment: environment.clone(),
+            terminal,
+        });
+        if self
+            .chats
+            .uses_resume(environment, agent, session, except_ref.as_ref())
+        {
             return true;
         }
         let Some(data) = self.environments.data(environment) else {
             return false;
         };
-        data.nodes
+        data.nodes.iter().any(|node| {
+            Some(node.id) != except
+                && node.harness.and_then(AgentPreset::acp_agent) == Some(agent)
+                && node.resume.as_ref() == Some(session)
+        }) || data.archive.chats.iter().any(|chat| {
+            chat.chat.harness.acp_agent() == Some(agent) && &chat.chat.resume == session
+        }) || data
+            .archive
+            .sessions
             .iter()
-            .any(|node| node.resume.as_ref() == Some(session))
-            || data
-                .archive
-                .chats
-                .iter()
-                .any(|chat| &chat.chat.resume == session)
-            || data
-                .archive
-                .sessions
-                .iter()
-                .flat_map(krad_domain::ArchivedSession::all_chats)
-                .any(|chat| &chat.resume == session)
+            .flat_map(krad_domain::ArchivedSession::all_chats)
+            .any(|chat| chat.harness.acp_agent() == Some(agent) && &chat.resume == session)
+    }
+
+    fn deletion_refusal(
+        &self,
+        environment: &EnvironmentName,
+        harness: Option<AgentPreset>,
+        session: &ResumeId,
+    ) -> Option<Reply> {
+        let agent = harness?.acp_agent()?;
+        self.acp_deletions
+            .contains(&(environment.clone(), agent, session.clone()))
+            .then(|| refused(ErrorCode::Busy, DELETING_TEXT))
+    }
+
+    pub(super) fn open_refusal(&self, chat: &AgentRef, start: &ChatOpen) -> Option<Reply> {
+        let harness = Some(start.harness);
+        match &start.session {
+            LiveSession::Start(_) => None,
+            LiveSession::Resume(id) => {
+                self.resume_refusal(&chat.environment, Some(chat.terminal), harness, id)
+            }
+            LiveSession::Fork(id) | LiveSession::Cut(ResumeCut { from: id, .. }) => {
+                self.deletion_refusal(&chat.environment, harness, id)
+            }
+        }
+    }
+
+    pub(super) fn resume_refusal(
+        &self,
+        environment: &EnvironmentName,
+        owner: Option<TerminalId>,
+        harness: Option<AgentPreset>,
+        session: &ResumeId,
+    ) -> Option<Reply> {
+        if let Some(reply) = self.deletion_refusal(environment, harness, session) {
+            return Some(reply);
+        }
+        let agent = harness?.acp_agent()?;
+        if self.resume_in_use(environment, agent, session, owner) {
+            return Some(refused(ErrorCode::Busy, OPEN_IN_USE_TEXT));
+        }
+        None
     }
 
     pub(super) fn ask_acp_sessions(
@@ -122,10 +178,10 @@ impl Runtime {
         if self.environments.host_of(environment).is_none() {
             return refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT);
         }
-        if self.resume_in_use(environment, &session) {
+        if self.resume_in_use(environment, agent, &session, None) {
             return refused(ErrorCode::Busy, IN_USE_TEXT);
         }
-        let key = (environment.clone(), session.clone());
+        let key = (environment.clone(), agent, session.clone());
         if self.acp_deletions.contains(&key) {
             return refused(ErrorCode::Busy, DELETING_TEXT);
         }
@@ -140,6 +196,7 @@ impl Runtime {
         let environment = environment.clone();
         self.acp_deletions.insert(key.clone());
         let started = self.jobs.run(move || {
+            let agent_id = agent.id;
             let deleted = secrets
                 .read_acp_secrets(&agent)
                 .map_err(|error| error.to_string())
@@ -156,6 +213,7 @@ impl Runtime {
             };
             JobDone::AcpSessionDeleted {
                 environment,
+                agent: agent_id,
                 session,
                 answer: Box::new(answer),
                 sink,

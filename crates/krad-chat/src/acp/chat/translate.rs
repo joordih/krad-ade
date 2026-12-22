@@ -167,12 +167,14 @@ impl Translator {
         self.reports_cost
     }
 
-    pub(super) fn session_opened(&mut self, id: SessionId, reopened: bool) {
-        if self.rows.session_opened(id, reopened) {
+    pub(super) fn session_opened(&mut self, id: SessionId, reopened: bool) -> bool {
+        let changed = self.rows.session_opened(id, reopened);
+        if changed {
             self.tools.clear();
             self.watching.clear();
             self.thought.clear();
         }
+        changed
     }
 
     pub(super) fn sessions_cleared(&mut self) {

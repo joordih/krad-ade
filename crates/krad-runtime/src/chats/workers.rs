@@ -71,9 +71,9 @@ impl Chats {
     }
 
     pub(crate) fn is_busy(&self, id: &AgentRef) -> bool {
-        self.open
-            .get(id)
-            .is_some_and(|chat| chat.working || !chat.outbox.is_empty() || !chat.asks.is_empty())
+        self.open.get(id).is_some_and(|chat| {
+            chat.working || chat.is_importing() || !chat.outbox.is_empty() || !chat.asks.is_empty()
+        })
     }
 
     pub(crate) fn permission_mode(&self, id: &AgentRef) -> Option<PermissionMode> {
@@ -113,7 +113,8 @@ impl Chats {
     }
 
     pub(crate) fn stop_turn(&mut self, id: &AgentRef, outbox: &mut Vec<EventKind>) {
-        drop(self.interrupt(id, outbox));
+        let (reply, _) = self.interrupt(id, outbox);
+        drop(reply);
     }
 
     pub(crate) fn resumes(&self) -> impl Iterator<Item = (&AgentRef, &ResumeId, bool)> {

@@ -1,5 +1,5 @@
 use super::acp_support::{
-    folder, main_name, resume, runtime_with, script, settings_for, AGENT_ID, SERIAL,
+    folder, main_name, resume, runtime_with, script, settings_for, AGENT_ID, PROCESS_ENV,
     SESSIONS_SCRIPT,
 };
 use super::chat_support::TestResult;
@@ -28,7 +28,7 @@ fn ask(
 
 #[test]
 fn agent_sessions_are_listed_by_folder_and_deleted() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let _process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let root = folder("acp-sessions")?;
     let (_, agent) = script(SESSIONS_SCRIPT)?;
     let mut env = EnvironmentData::empty(main_name());
@@ -71,18 +71,19 @@ fn agent_sessions_are_listed_by_folder_and_deleted() -> TestResult {
 
 #[test]
 fn deleting_a_session_used_by_a_krad_chat_is_refused() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let _process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let root = folder("acp-sessions-used")?;
     let (_, agent) = script(SESSIONS_SCRIPT)?;
     let mut env = EnvironmentData::empty(main_name());
     let group = env.add_group(root.0.clone(), None);
-    let node: TerminalNode = serde_json::from_value(serde_json::json!({
+    let mut node: TerminalNode = serde_json::from_value(serde_json::json!({
         "id": 1,
         "title": "Chat",
         "state": "Idle",
         "kind": "Chat",
         "resume": "sess_used"
     }))?;
+    node.harness = Some(AgentPreset::Acp(agent.id));
     env.nodes.push(node);
     env.archive.chats.push(LooseChat {
         group,
@@ -92,7 +93,7 @@ fn deleting_a_session_used_by_a_krad_chat_is_refused() -> TestResult {
         chat: ArchivedChat {
             terminal: TerminalId(2),
             title: "Old chat".to_owned(),
-            harness: AgentPreset::ClaudeCode,
+            harness: AgentPreset::Acp(agent.id),
             resume: resume("sess_free")?,
             choice: ChatChoice::default(),
             bookmarks: krad_domain::ChatBookmarks::default(),
@@ -124,7 +125,7 @@ fn deleting_a_session_used_by_a_krad_chat_is_refused() -> TestResult {
 
 #[test]
 fn a_cloud_environment_refuses_agent_sessions() -> TestResult {
-    let _guard = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let _process_env = PROCESS_ENV.lock().unwrap_or_else(PoisonError::into_inner);
     let root = folder("acp-sessions-cloud")?;
     let (_, agent) = script(SESSIONS_SCRIPT)?;
     let mut env = EnvironmentData::empty(main_name());

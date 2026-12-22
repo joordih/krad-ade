@@ -203,3 +203,22 @@ fn dropping_a_chat_kills_an_agent_that_ignores_stdin_eof() {
     assert!(!alive(), "the agent survived the chat's teardown");
     std::fs::remove_dir_all(&dir).ok();
 }
+#[test]
+fn stopping_a_chat_while_a_session_load_is_waiting_ends_without_the_load_answer() {
+    use crate::live::LiveSession;
+    use serde_json::json;
+
+    let mut started = start(&LiveSession::Resume(
+        "sess_open"
+            .parse()
+            .unwrap_or_else(|_| unreachable!("a resume id")),
+    ));
+    started
+        .agent
+        .initialized(&json!({"loadSession": true}), &json!([]));
+    let _load = started.agent.expect("session/load");
+    let began = Instant::now();
+    started.chat.stop();
+    wait_ended(&started);
+    assert!(began.elapsed() < QUIET);
+}

@@ -10,6 +10,7 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn close_session(&self) {
         if self.gone
+            || self.session_open != super::SessionOpen::Open
             || self.connection.is_gone()
             || !self.process.is_alive()
             || !self.capabilities.session_capabilities.close.is_offered()

@@ -28,6 +28,6 @@ impl Rows {
         output: ToolOutput,
     ) -> Vec<LiveEvent> {
         let id = self.scoped_row_id("subagent", &child.0);
-        self.set_output(&id, output).into_iter().collect()
+        self.set_output(&id, output, true).into_iter().collect()
     }
 }

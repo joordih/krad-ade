@@ -171,7 +171,7 @@ impl Rows {
             shown_text_output(content)
         };
         let mut events = self.ensure(row.clone(), call);
-        events.extend(self.set_output(&row, output));
+        events.extend(self.set_output(&row, output, true));
         events
     }
 }

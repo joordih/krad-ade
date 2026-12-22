@@ -437,3 +437,69 @@ fn a_tool_output_with_several_rows_of_the_same_id_lands_on_their_message() {
         Some("done")
     );
 }
+#[test]
+fn a_new_acp_row_lands_in_a_completed_answer_without_reopening_it() {
+    let tool = ToolUseId::from("krad-acp-subagent-4:root-child");
+    let call = ToolCall {
+        id: Some(tool.clone()),
+        name: "Fresh child".to_owned(),
+        kind: crate::tool_kind::ToolKind::Subagent,
+        summary: "New work · Running".to_owned(),
+        edits: Vec::new(),
+    };
+    let mut messages = Vec::new();
+    for entry in [
+        user("Ask"),
+        event(ChatEvent::Text("Done.".to_owned())),
+        event(ChatEvent::Done),
+        event(ChatEvent::ToolUpdated(call.clone())),
+        event(ChatEvent::ToolOutput {
+            tool: tool.clone(),
+            output: ToolOutput {
+                text: "child says hi".to_owned(),
+                ..ToolOutput::default()
+            },
+        }),
+    ] {
+        fold_entry(&mut messages, &entry);
+    }
+    assert_eq!(messages.len(), 2);
+    let answer = &messages[1];
+    assert!(!answer.running);
+    assert_eq!(
+        answer.parts,
+        [AnswerPart::Text("Done.".to_owned()), AnswerPart::Tool(call)]
+    );
+    assert_eq!(
+        answer
+            .tool_outputs
+            .get(&tool)
+            .map(|shown| shown.text.as_str()),
+        Some("child says hi")
+    );
+}
+
+#[test]
+fn an_unknown_escaped_agent_tool_update_stays_out_of_a_completed_answer() {
+    let call = ToolCall {
+        id: Some(ToolUseId::from("krad-acp-agent-krad-acp-plan-1")),
+        name: "run".to_owned(),
+        kind: crate::tool_kind::ToolKind::Shell,
+        summary: String::new(),
+        edits: Vec::new(),
+    };
+    let mut messages = Vec::new();
+    for entry in [
+        user("Ask"),
+        event(ChatEvent::Text("Done.".to_owned())),
+        event(ChatEvent::Done),
+        event(ChatEvent::ToolUpdated(call)),
+    ] {
+        fold_entry(&mut messages, &entry);
+    }
+    assert_eq!(messages.len(), 2);
+    assert!(!messages[1]
+        .parts
+        .iter()
+        .any(|part| matches!(part, AnswerPart::Tool(_))));
+}

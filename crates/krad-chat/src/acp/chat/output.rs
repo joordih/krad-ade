@@ -34,6 +34,10 @@ impl BoundedText {
         &self.text
     }
 
+    pub(crate) fn is_truncated(&self) -> bool {
+        self.truncated
+    }
+
     pub(crate) fn output(&self) -> ToolOutput {
         ToolOutput {
             text: self.text.clone(),

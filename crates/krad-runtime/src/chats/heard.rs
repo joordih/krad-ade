@@ -70,11 +70,12 @@ fn retry(
         return;
     }
     chat.closes_turn(true);
-    chat.cancel_asks(work.outbox, true);
+    if chat.cancel_asks(work.outbox, true) {
+        work.effects.push(ChatEffect::ReconcileAsks {
+            chat: chat.id.clone(),
+        });
+    }
     chat.fold(&ChatEntry::Event(failure), work.outbox);
-    work.effects.push(ChatEffect::Asks {
-        chat: chat.id.clone(),
-    });
 }
 
 fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWork<'_>) -> Outcome {
@@ -111,26 +112,36 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
         }
         LiveEvent::Ask(held) => {
             let kind = held.kind.clone();
+            if let Some(old) = chat
+                .pending_answers
+                .iter()
+                .find_map(|(id, pending)| pending.ask.same_request(&held).then_some(*id))
+            {
+                chat.pending_answers.remove(&old);
+            }
             work.outbox.push(EventKind::ChatAsk(ChatAsk {
                 chat: chat.id.clone(),
                 ask,
                 kind: kind.clone(),
                 can_allow_always: held.can_allow_always(),
             }));
-            work.effects.push(ChatEffect::Asks {
+            work.effects.push(ChatEffect::RaiseAsk {
                 chat: chat.id.clone(),
+                ask,
+                kind: kind.attention(),
             });
             chat.asks.insert(ask, *held);
             return Outcome::Asked;
         }
         LiveEvent::Withdrawn(ask) => {
-            let _ = withdrawn(chat, &ask, work.outbox);
-            work.effects.push(ChatEffect::Asks {
-                chat: chat.id.clone(),
-            });
+            if withdrawn(chat, &ask, work.outbox) {
+                work.effects.push(ChatEffect::ReconcileAsks {
+                    chat: chat.id.clone(),
+                });
+            }
         }
-        LiveEvent::Answered(outcome) => {
-            chat.fold(&ChatEntry::Asked(outcome), work.outbox);
+        LiveEvent::Answered { ask, outcome } => {
+            chat.confirm_answer(&ask, outcome, work.outbox);
         }
         LiveEvent::Spent(report) => {
             let report = Chats::spent(chat, report);
@@ -167,6 +178,7 @@ fn withdrawn(chat: &mut Chat, ask: &ToolAsk, outbox: &mut Vec<EventKind>) -> boo
     let Some(held) = chat.asks.remove(&found) else {
         return false;
     };
+    chat.dismissed_asks.remove(&found);
     chat.fold(
         &ChatEntry::Asked(held.kind.outcome(AskVerdict::Cancelled)),
         outbox,
@@ -203,17 +215,21 @@ fn hear_chat(
                     return Outcome::Applied;
                 }
             }
-            if let Some(batch) = refused.and_then(|refused| chat.retries(&refused)) {
+            if let Some(batch) = refused.and_then(|refused| chat.retries(&refused, work.outbox)) {
                 return Outcome::Retry(batch, event);
             }
             let failed = matches!(&event, ChatEvent::Error(_));
             let ended = chat.live().is_none();
             if chat.closes_turn(ended) {
-                chat.cancel_asks(work.outbox, ended);
+                if ended {
+                    chat.resolve_pending_answers(work.outbox);
+                }
+                if chat.cancel_asks(work.outbox, ended) {
+                    work.effects.push(ChatEffect::ReconcileAsks {
+                        chat: chat.id.clone(),
+                    });
+                }
                 chat.fold(&ChatEntry::Event(event), work.outbox);
-                work.effects.push(ChatEffect::Asks {
-                    chat: chat.id.clone(),
-                });
                 super::quota::turn_ended(chat, failed, work);
             } else if let ChatEvent::Error(error) = event {
                 chat.problem = Some(error);
@@ -252,7 +268,7 @@ fn rewound(
         }
         Ok(Rewound::Restart(session)) => {
             chat.session = session;
-            chat.retire_live();
+            chat.retire_live(outbox);
         }
         Ok(Rewound::InPlace) => {}
     }

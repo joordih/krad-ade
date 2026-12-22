@@ -8,6 +8,7 @@ use krad_runtime::{
 };
 use std::collections::HashMap;
 use std::error::Error;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -46,7 +47,13 @@ pub(super) fn wait_for_log(path: &Path, needle: &str) -> Result<(), Box<dyn Erro
     }
 }
 
-pub(super) static SERIAL: Mutex<()> = Mutex::new(());
+pub(super) struct ProcessEnv;
+
+pub(super) fn set_var(_env: &mut ProcessEnv, var: &str, value: impl AsRef<OsStr>) {
+    std::env::set_var(var, value);
+}
+
+pub(super) static PROCESS_ENV: Mutex<ProcessEnv> = Mutex::new(ProcessEnv);
 
 pub(super) struct Folder(pub(super) PathBuf);
 

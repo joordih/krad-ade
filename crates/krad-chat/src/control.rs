@@ -44,7 +44,10 @@ pub enum LiveEvent {
     Chat(ChatEvent),
     Ask(Box<ToolAsk>),
     Withdrawn(Box<ToolAsk>),
-    Answered(AskOutcome),
+    Answered {
+        ask: Box<ToolAsk>,
+        outcome: AskOutcome,
+    },
     Ready(Catalog),
     Usage(PlanUsage),
     Limit(Option<LimitAlert>),

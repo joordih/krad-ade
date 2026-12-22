@@ -24,11 +24,12 @@ mod workers;
 
 use krad_chat::{LiveChat, LiveSession};
 use krad_domain::{
-    AcpAuthMethodId, AgentPreset, ChatMessage, CloudPlacement, CloudRunnerId, GitObjectId, Host,
-    McpProjectTrust, ModelOffer, Prompt, RewindPoint, UsageReport,
+    AcpAuthMethodId, AgentPreset, AttentionKind, AttentionTarget, ChatMessage, CloudPlacement,
+    CloudRunnerId, GitObjectId, Host, McpProjectTrust, ModelOffer, Prompt, RewindPoint,
+    UsageReport,
 };
 use krad_host::HostLink;
-use krad_protocol::{AgentRef, ChatCommand, ErrorCode, EventKind, Reply, UsageNews};
+use krad_protocol::{AgentRef, ChatAskId, ChatCommand, ErrorCode, EventKind, Reply, UsageNews};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender};
@@ -101,7 +102,12 @@ impl std::fmt::Debug for ChatStart {
 
 #[derive(Debug)]
 pub(crate) enum ChatEffect {
-    Asks {
+    RaiseAsk {
+        chat: AgentRef,
+        ask: ChatAskId,
+        kind: AttentionKind,
+    },
+    ReconcileAsks {
         chat: AgentRef,
     },
     Usage {
@@ -317,7 +323,7 @@ impl Chats {
         let Some(mut chat) = self.open.remove(id) else {
             return;
         };
-        chat.retire_live();
+        chat.retire_live(outbox);
         self.ended.push(DigestSource::from(&chat));
         outbox.push(EventKind::ChatClosed { chat: id.clone() });
     }
@@ -326,8 +332,9 @@ impl Chats {
         self.retired.add(live);
     }
 
-    pub(crate) fn shutdown(&mut self, shutdown: &mut Shutdown) {
+    pub(crate) fn shutdown(&mut self, shutdown: &mut Shutdown, outbox: &mut Vec<EventKind>) {
         for chat in self.open.values_mut() {
+            chat.resolve_pending_answers(outbox);
             if let Some(live) = chat.live.take() {
                 shutdown.retire(live);
             }
@@ -366,8 +373,11 @@ impl Chats {
             ChatCommand::SendNow { index, .. } => self.send_now(&id, index, work.outbox),
             ChatCommand::ShowEarlier { .. } => self.show_earlier(&id, work.jobs),
             ChatCommand::Interrupt { .. } => {
-                let reply = self.interrupt(&id, work.outbox);
-                work.effects.push(ChatEffect::Asks { chat: id.clone() });
+                let (reply, changed) = self.interrupt(&id, work.outbox);
+                if changed {
+                    work.effects
+                        .push(ChatEffect::ReconcileAsks { chat: id.clone() });
+                }
                 reply
             }
             ChatCommand::Rewind {
@@ -549,6 +559,24 @@ impl Chats {
         Some(request)
     }
 
+    pub(crate) fn dismiss_attention(&mut self, target: &AttentionTarget) {
+        let id = AgentRef {
+            environment: target.environment.clone(),
+            terminal: target.terminal,
+        };
+        if let Some(chat) = self.open.get_mut(&id) {
+            chat.dismiss_asks();
+        }
+    }
+
+    pub(crate) fn ask_waits(&self, id: &AgentRef, ask: ChatAskId) -> bool {
+        self.open.get(id).is_some_and(|chat| chat.ask_waits(ask))
+    }
+
+    pub(crate) fn remaining_ask_kind(&self, id: &AgentRef) -> Option<AttentionKind> {
+        self.open.get(id).and_then(Chat::remaining_ask_kind)
+    }
+
     pub(crate) fn accepts_title(&self, id: &AgentRef, request: u64) -> bool {
         self.open
             .get(id)
@@ -558,10 +586,15 @@ impl Chats {
     pub(crate) fn uses_resume(
         &self,
         environment: &krad_domain::EnvironmentName,
+        agent: krad_domain::AcpAgentId,
         resume: &krad_domain::ResumeId,
+        except: Option<&AgentRef>,
     ) -> bool {
         self.open.iter().any(|(id, chat)| {
-            &id.environment == environment && chat.resume.as_ref() == Some(resume)
+            Some(id) != except
+                && &id.environment == environment
+                && chat.harness.acp_agent() == Some(agent)
+                && chat.resume.as_ref() == Some(resume)
         })
     }
 }

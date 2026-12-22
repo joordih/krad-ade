@@ -45,6 +45,7 @@ impl Rows {
     ) -> Vec<LiveEvent> {
         let participants_changed = !message.sender_session_id.is_unchanged()
             || !message.recipient_session_id.is_unchanged();
+        let explicit = !message.content.is_unchanged();
         let state = self
             .messages
             .entry(message.message_id.clone())
@@ -75,7 +76,7 @@ impl Rows {
         if let Some(state) = self.messages.get_mut(&message.message_id) {
             state.name = Some(name.clone());
         }
-        self.show_message(&message.message_id, name, output)
+        self.show_message(&message.message_id, name, output, explicit)
     }
 
     pub(in crate::acp::chat) fn session_message_chunk(
@@ -86,9 +87,12 @@ impl Rows {
             .messages
             .entry(chunk.message_id.clone())
             .or_insert_with(MessageState::new);
-        if let Some(piece) = message_text(&chunk.content) {
+        let explicit = if let Some(piece) = message_text(&chunk.content) {
             state.text.push(&piece);
-        }
+            true
+        } else {
+            false
+        };
         let sender = state.sender.clone();
         let recipient = state.recipient.clone();
         let stored_name = state.name.clone();
@@ -98,7 +102,7 @@ impl Rows {
         if let Some(state) = self.messages.get_mut(&chunk.message_id) {
             state.name = Some(name.clone());
         }
-        self.show_message(&chunk.message_id, name, output)
+        self.show_message(&chunk.message_id, name, output, explicit)
     }
 
     fn show_message(
@@ -106,6 +110,7 @@ impl Rows {
         message_id: &MessageId,
         name: String,
         output: ToolOutput,
+        explicit: bool,
     ) -> Vec<LiveEvent> {
         let row = self.scoped_row_id("message", &message_id.0);
         let call = ToolCall {
@@ -116,7 +121,7 @@ impl Rows {
             edits: Vec::new(),
         };
         let mut events = self.ensure(row.clone(), call);
-        events.extend(self.set_output(&row, output));
+        events.extend(self.set_output(&row, output, explicit));
         events
     }
 

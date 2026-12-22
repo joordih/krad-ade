@@ -15,6 +15,12 @@ use crate::control::json_line;
 
 pub(super) type Answer = Result<Value, RpcError>;
 
+#[derive(Debug)]
+pub(crate) enum Waited<R> {
+    Waiting,
+    Answered(Result<R, AcpError>),
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SessionState {
     #[default]
@@ -164,6 +170,14 @@ impl<R> Pending<R> {
 }
 
 impl<R: DeserializeOwned> Pending<R> {
+    pub(crate) fn poll(&self, timeout: Duration) -> Waited<R> {
+        match self.answer.recv_timeout(timeout) {
+            Ok(answer) => Waited::Answered(read_answer(answer)),
+            Err(RecvTimeoutError::Timeout) => Waited::Waiting,
+            Err(RecvTimeoutError::Disconnected) => Waited::Answered(Err(AcpError::Gone)),
+        }
+    }
+
     /// # Errors
     ///
     /// Returns [`AcpError::Refused`] when the agent answers with an error, [`AcpError::Gone`] when

@@ -86,6 +86,9 @@ impl Runtime {
     pub(super) fn execute_chat(&mut self, command: ChatCommand, sink: AnswerSink) -> Option<Reply> {
         match command {
             ChatCommand::Open { chat, start } => {
+                if let Some(reply) = self.open_refusal(&chat, &start) {
+                    return Some(reply);
+                }
                 self.open_chat(&chat, ChatStart::from(*start));
                 Some(Reply::Accepted)
             }
@@ -226,23 +229,27 @@ impl Runtime {
     }
 
     fn reconcile_asks(&mut self, chat: AgentRef) {
-        let waiting = self
+        let target = AttentionTarget::new(chat.environment.clone(), chat.terminal);
+        if !matches!(
+            self.attention.kind_of(&target),
+            Some(AttentionKind::Ask | AttentionKind::Permission)
+        ) {
+            return;
+        }
+        if self
             .bus
             .as_ref()
             .and_then(|bus| bus.front_ask(&chat))
-            .or_else(|| self.chats.turn(&chat).and_then(|turn| turn.waiting));
-        let Some(waiting) = waiting else {
-            let target = AttentionTarget::new(chat.environment.clone(), chat.terminal);
-            if matches!(
-                self.attention.kind_of(&target),
-                Some(AttentionKind::Ask | AttentionKind::Permission)
-            ) {
-                let command = AttentionCommand::Dismiss { target };
-                self.attention.execute(&command, &mut self.outbox);
-            }
+            .is_some()
+        {
             return;
-        };
-        self.raise_attention(chat, waiting);
+        }
+        if let Some(kind) = self.chats.remaining_ask_kind(&chat) {
+            self.raise_attention(chat, kind);
+        } else {
+            let command = AttentionCommand::Dismiss { target };
+            self.attention.execute(&command, &mut self.outbox);
+        }
     }
 
     pub(super) fn raise_attention(&mut self, agent: AgentRef, kind: AttentionKind) {
@@ -334,7 +341,13 @@ impl Runtime {
                 }
                 return;
             }
-            ChatEffect::Asks { chat } => {
+            ChatEffect::RaiseAsk { chat, ask, kind } => {
+                if self.chats.ask_waits(&chat, ask) {
+                    self.raise_attention(chat, kind);
+                }
+                return;
+            }
+            ChatEffect::ReconcileAsks { chat } => {
                 self.reconcile_asks(chat);
                 return;
             }

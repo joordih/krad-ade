@@ -193,11 +193,12 @@ impl Runtime {
             JobDone::Answered { answer, sink } => sink.deliver(*answer),
             JobDone::AcpSessionDeleted {
                 environment,
+                agent,
                 session,
                 answer,
                 sink,
             } => {
-                self.acp_deletions.remove(&(environment, session));
+                self.acp_deletions.remove(&(environment, agent, session));
                 sink.deliver(*answer);
             }
             JobDone::FolderListed { folder, listed } => self.folder_listed((folder, listed)),

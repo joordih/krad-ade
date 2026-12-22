@@ -1,22 +1,17 @@
-use krad_domain::{AcpAuthMethod, AcpSignIn, AcpWanted, RewindId};
+use krad_domain::{AcpAuthMethod, AcpSignIn, RewindId};
 use std::time::Duration;
 
 use super::choices::Choices;
-use super::servers::{handed_servers, Variables};
-use super::Launch;
-use crate::acp::config::InitialSessionConfigOption;
-use crate::acp::connection::{AcpConnection, AcpError};
+use crate::acp::connection::AcpError;
 use crate::acp::ids::SessionId;
-use crate::acp::meta::{ForkMeta, SessionMeta};
+use crate::acp::meta::SessionMeta;
 use crate::acp::rpc::ErrorCode;
-use crate::acp::session::SessionOptionsRequest;
 use crate::acp::setup::{
     AgentCapabilities, AuthCapabilities, AuthMethod, BooleanConfigOptionCapabilities,
     ClientCapabilities, ClientSessionCapabilities, CompactionCapabilities, ElicitationCapabilities,
-    ElicitationFormCapabilities, FileSystemCapabilities, ForkSessionRequest, Implementation,
-    InitializeRequest, LoadSessionRequest, NewSessionRequest, NewSessionResponse,
-    NoticeCapabilities, PlanCapabilities, ProtocolVersion, SessionConfigOptionsCapabilities,
-    SubagentCapabilities,
+    ElicitationFormCapabilities, FileSystemCapabilities, Implementation, InitializeRequest,
+    NewSessionResponse, NoticeCapabilities, PlanCapabilities, ProtocolVersion,
+    SessionConfigOptionsCapabilities, SubagentCapabilities,
 };
 use crate::live::LiveSession;
 use crate::refused::ResumeRefused;
@@ -67,6 +62,7 @@ pub(super) enum OpenFailure {
     SignIn,
     Refused(ResumeRefused),
     Failed(AcpError),
+    Stopped,
 }
 
 pub(super) fn initialize_request() -> InitializeRequest {
@@ -136,7 +132,7 @@ pub(super) fn opening_for(
     }
 }
 
-fn failure(error: AcpError, opening: &Opening, agent: &str) -> OpenFailure {
+pub(super) fn failure(error: AcpError, opening: &Opening, agent: &str) -> OpenFailure {
     match error {
         AcpError::Refused(refusal) if refusal.code == ErrorCode::AUTH_REQUIRED => {
             OpenFailure::SignIn
@@ -155,7 +151,7 @@ fn failure(error: AcpError, opening: &Opening, agent: &str) -> OpenFailure {
     }
 }
 
-fn appended_instructions(
+pub(super) fn appended_instructions(
     capabilities: AgentCapabilities,
     instructions: Option<&str>,
 ) -> Option<SessionMeta> {
@@ -166,128 +162,6 @@ fn appended_instructions(
         .meta
         .appends_system_prompt()
         .then(|| SessionMeta::appending(kept))
-}
-
-fn initial_config_options(
-    connection: &AcpConnection,
-    launch: &Launch,
-    capabilities: AgentCapabilities,
-    opening: &Opening,
-    wanted: &AcpWanted,
-) -> Vec<InitialSessionConfigOption> {
-    let model = launch.model.as_ref();
-    if !capabilities.session_capabilities.options.is_offered()
-        || (wanted.mode.is_none()
-            && wanted.options.is_empty()
-            && wanted.effort.is_none()
-            && model.is_none())
-    {
-        return Vec::new();
-    }
-    let session_id = match opening {
-        Opening::Load(id) | Opening::Resume(id) => Some(id.clone()),
-        Opening::New | Opening::Fork { .. } => None,
-    };
-    let Ok(options) = connection
-        .options(&SessionOptionsRequest {
-            cwd: launch.paths.agent_cwd().to_path_buf(),
-            session_id,
-        })
-        .wait_timeout(SETUP_TIMEOUT)
-    else {
-        return Vec::new();
-    };
-    Choices::reported(options.modes, None, &options.config_options).initial_config_options(
-        &options.config_options,
-        wanted,
-        model,
-    )
-}
-
-pub(super) fn open(
-    connection: &AcpConnection,
-    launch: &Launch,
-    capabilities: AgentCapabilities,
-    opening: &Opening,
-    wanted: &AcpWanted,
-) -> Result<Opened, OpenFailure> {
-    let handed = handed_servers(
-        &launch.mcp,
-        capabilities.mcp_capabilities,
-        Variables::from(&launch.runner),
-    );
-    let config_options = match opening {
-        Opening::Fork { .. } => Vec::new(),
-        _ => initial_config_options(connection, launch, capabilities, opening, wanted),
-    };
-    let opened = match opening {
-        Opening::New => {
-            let meta = appended_instructions(capabilities, launch.instructions.as_deref());
-            let instructed = meta.is_some();
-            connection
-                .new_session(&NewSessionRequest {
-                    cwd: launch.paths.agent_cwd().to_path_buf(),
-                    mcp_servers: handed.servers,
-                    config_options,
-                    meta,
-                })
-                .wait_timeout(SETUP_TIMEOUT)
-                .map(|started| Opened {
-                    instructed,
-                    ..Opened::from(started)
-                })
-        }
-        Opening::Fork { from, after } => connection
-            .fork_session(&ForkSessionRequest {
-                session_id: from.clone(),
-                cwd: launch.paths.agent_cwd().to_path_buf(),
-                mcp_servers: handed.servers,
-                meta: after.as_ref().map(|after| ForkMeta::after(after.as_str())),
-            })
-            .wait_timeout(SETUP_TIMEOUT)
-            .map(Opened::from),
-        Opening::Load(id) | Opening::Resume(id) => {
-            let request = LoadSessionRequest {
-                session_id: id.clone(),
-                cwd: launch.paths.agent_cwd().to_path_buf(),
-                mcp_servers: handed.servers,
-                config_options,
-            };
-            let replays = matches!(opening, Opening::Load(_));
-            let pending = if replays {
-                connection.load_session(&request)
-            } else {
-                connection.resume_session(&request)
-            };
-            pending.wait_timeout(SETUP_TIMEOUT).map(|reopened| Opened {
-                choices: Choices::reported(
-                    reopened.modes,
-                    reopened.models,
-                    &reopened.config_options,
-                ),
-                id: id.clone(),
-                replays,
-                instructed: false,
-                skipped_servers: Vec::new(),
-            })
-        }
-    };
-    let opened = opened
-        .map(|opened| Opened {
-            skipped_servers: handed.skipped,
-            ..opened
-        })
-        .map_err(|error| failure(error, opening, &launch.agent))?;
-    match opening {
-        Opening::Fork { after: None, .. } if capabilities.cuts_sessions() => open(
-            connection,
-            launch,
-            capabilities,
-            &Opening::Load(opened.id),
-            wanted,
-        ),
-        _ => Ok(opened),
-    }
 }
 
 pub(super) fn auth_methods(methods: &[AuthMethod]) -> Vec<AcpAuthMethod> {

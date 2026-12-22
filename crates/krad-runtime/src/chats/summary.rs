@@ -42,7 +42,7 @@ impl Chats {
             .map(|ask| ask.kind.attention())
             .or(signing_in.then_some(AttentionKind::Ask));
         Some(ChatTurn {
-            working: chat.working,
+            working: chat.working || chat.is_importing(),
             waiting,
             failed: chat
                 .messages

@@ -547,9 +547,9 @@ fn a_parent_permission_while_the_session_is_opening_is_still_the_parents() {
             "sessionId": SESSION,
             "toolCall": {
                 "toolCallId": "t1",
-                "title": "krad-ade-agents",
+                "title": "cargo test",
                 "kind": "execute",
-                "rawInput": {"CommandLine": "krad-ade-agents spawn --agent claude \"hi\""}
+                "rawInput": {"command": "cargo test"}
             },
             "options": [
                 {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
@@ -557,13 +557,54 @@ fn a_parent_permission_while_the_session_is_opening_is_still_the_parents() {
             ]
         }),
     );
-    started.agent.reply(&load, &json!({}));
+    let ask = next_ask(&started);
+    let AskKind::AcpPermission { .. } = &ask.kind else {
+        unreachable!("expected an ACP permission, got {:?}", ask.kind);
+    };
+    order(
+        &started,
+        Order::Answer(
+            ask,
+            AskAnswer::Chosen(AcpPermissionOptionId("yes".to_owned())),
+        ),
+    );
     let answer = started.agent.next();
     assert_eq!(answer["id"], "perm-open");
     assert_eq!(
         answer["result"],
         json!({"outcome": {"outcome": "selected", "optionId": "yes"}})
     );
+    started.agent.reply(&load, &json!({}));
+    started.until(is_ready);
+}
+
+#[test]
+fn interrupting_while_opening_cancels_the_parent_ask_before_the_load_answers() {
+    let mut started = start(&LiveSession::Resume(super::resume_id(SESSION)));
+    started
+        .agent
+        .initialized(&json!({"loadSession": true}), &json!([]));
+    let load = started.agent.expect("session/load");
+    started.agent.ask(
+        "perm-interrupt",
+        "session/request_permission",
+        &permission_params(SESSION),
+    );
+    let ask = next_ask(&started);
+    order(&started, Order::Interrupt);
+    let answer = started.agent.next();
+    assert_eq!(answer["id"], "perm-interrupt");
+    assert_eq!(
+        answer["result"],
+        json!({"outcome": {"outcome": "cancelled"}})
+    );
+    let withdrawn = started.until(|event| matches!(event, LiveEvent::Withdrawn(_)));
+    assert!(matches!(
+        withdrawn.last(),
+        Some(LiveEvent::Withdrawn(gone)) if gone.same_request(&ask)
+    ));
+    started.agent.reply(&load, &json!({}));
+    started.until(is_ready);
 }
 
 #[test]
@@ -591,7 +632,6 @@ fn a_live_elicitation_during_a_load_is_served_not_cancelled() {
             }
         }),
     );
-    started.agent.reply(&load, &json!({}));
     let ask = next_ask(&started);
     let AskKind::Questions(questions) = &ask.kind else {
         unreachable!("expected questions, got {:?}", ask.kind);
@@ -610,6 +650,8 @@ fn a_live_elicitation_during_a_load_is_served_not_cancelled() {
     let answer = started.agent.next();
     assert_eq!(answer["id"], "el-load");
     assert_eq!(answer["result"], json!({"action": "decline"}));
+    started.agent.reply(&load, &json!({}));
+    started.until(is_ready);
 }
 
 #[test]

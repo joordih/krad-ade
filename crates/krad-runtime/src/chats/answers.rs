@@ -2,7 +2,7 @@ use krad_chat::{RewindRequest, SlashCommand};
 use krad_domain::{AskAnswer, ChatEntry, Effort, ModelId, PermissionMode, Prompt, RewindScope};
 use krad_protocol::{AgentRef, ChatAskId, ErrorCode, EventKind, Reply};
 
-use super::chat::{Batch, Rewinding};
+use super::chat::{Batch, PendingAnswer, Rewinding};
 use super::{ChatEffect, ChatWork, Chats, UNKNOWN_CHAT};
 use crate::runtime::refused;
 
@@ -58,19 +58,21 @@ impl Chats {
         Reply::Accepted
     }
 
-    pub(super) fn interrupt(&mut self, id: &AgentRef, outbox: &mut Vec<EventKind>) -> Reply {
+    pub(super) fn interrupt(
+        &mut self,
+        id: &AgentRef,
+        outbox: &mut Vec<EventKind>,
+    ) -> (Reply, bool) {
         let Some(chat) = self.open.get_mut(id) else {
-            return refused(ErrorCode::NotFound, UNKNOWN_CHAT);
+            return (refused(ErrorCode::NotFound, UNKNOWN_CHAT), false);
         };
         let acp = chat.harness.acp_agent().is_some();
         let Some(live) = chat.live() else {
-            return refused(ErrorCode::NotFound, NOT_RUNNING);
+            return (refused(ErrorCode::NotFound, NOT_RUNNING), false);
         };
         live.interrupt();
-        if acp {
-            chat.cancel_asks(outbox, false);
-        }
-        Reply::Accepted
+        let changed = acp && chat.cancel_asks(outbox, false);
+        (Reply::Accepted, changed)
     }
 
     pub(super) fn set_model(&mut self, id: &AgentRef, model: ModelId) -> Reply {
@@ -176,17 +178,27 @@ impl Chats {
         if !acp {
             let outcome = held.kind.outcome(answer.verdict(&held.kind));
             chat.fold(&ChatEntry::Asked(outcome), work.outbox);
-        } else if !sent {
+        } else if sent {
+            chat.pending_answers.insert(
+                ask,
+                PendingAnswer {
+                    generation: chat.generation,
+                    ask: held.clone(),
+                },
+            );
+        } else {
             chat.fold(
                 &ChatEntry::Asked(held.kind.outcome(krad_domain::AskVerdict::Cancelled)),
                 work.outbox,
             );
         }
+        chat.dismissed_asks.remove(&ask);
         work.outbox.push(EventKind::ChatAskSettled {
             chat: id.clone(),
             ask,
         });
-        work.effects.push(ChatEffect::Asks { chat: id.clone() });
+        work.effects
+            .push(ChatEffect::ReconcileAsks { chat: id.clone() });
         Reply::Accepted
     }
 }
