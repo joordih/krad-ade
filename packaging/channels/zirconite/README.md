@@ -19,4 +19,14 @@ git show --stat HEAD
 git push origin beta
 ```
 
-GitHub Actions are off in this repository, so the workflows inherited from Beta never run here.
+## CI
+
+[`zirconite.yml`](../../../.github/workflows/zirconite.yml) builds the Apple Silicon app on every push
+to `main` and keeps it for 14 days as an artifact of the run. To build every platform:
+
+```bash
+gh workflow run zirconite.yml -f platforms=All
+```
+
+macOS minutes cost ten times the Linux ones in a private repository. The workflows inherited from
+Beta that also run on `main` (`Code quality` and `CodeQL`) are disabled in this repository's settings.
