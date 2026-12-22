@@ -9,11 +9,11 @@ impl AcpModeId {
         let name = self.0.replace(WORD_SEPARATORS, "").to_ascii_lowercase();
         match name.as_str() {
             "default" | "manual" => Some(PermissionMode::Manual),
-            "acceptedits" | "autoedit" => Some(PermissionMode::AcceptEdits),
+            "acceptedits" | "autoedit" | "autoaccept" => Some(PermissionMode::AcceptEdits),
             "plan" => Some(PermissionMode::Plan),
             "auto" => Some(PermissionMode::Auto),
             "dontask" => Some(PermissionMode::DontAsk),
-            "bypasspermissions" | "yolo" => Some(PermissionMode::BypassPermissions),
+            "bypasspermissions" | "bypass" | "yolo" => Some(PermissionMode::BypassPermissions),
             _ => None,
         }
     }
@@ -65,6 +65,16 @@ mod tests {
                 &["default", "autoEdit", "yolo"],
                 PermissionMode::AcceptEdits,
                 Some("autoEdit"),
+            ),
+            (
+                &["default", "auto-accept", "plan", "dont-ask", "bypass"],
+                PermissionMode::AcceptEdits,
+                Some("auto-accept"),
+            ),
+            (
+                &["default", "auto-accept", "plan", "dont-ask", "bypass"],
+                PermissionMode::BypassPermissions,
+                Some("bypass"),
             ),
             (&["build", "plan"], PermissionMode::Plan, Some("plan")),
         ] {
