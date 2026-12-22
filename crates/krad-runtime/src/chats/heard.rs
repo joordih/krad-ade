@@ -308,10 +308,16 @@ fn acp_heard(chat: &mut Chat, event: AcpEvent, work: &mut ChatWork<'_>) {
         return;
     };
     let models = matches!(event, AcpEvent::Models(_));
-    let modes = matches!(event, AcpEvent::Modes(_));
+    let mode_reported = matches!(event, AcpEvent::Modes(_));
     let early = acp.reported(event);
-    if let Some(permission) = acp.permission().filter(|_| modes && early.is_empty()) {
-        chat.choices.permission_mode = Some(permission);
+    if let Some(mode) = acp.mode().filter(|_| mode_reported && early.is_empty()) {
+        if let Some(permission) = mode.permission() {
+            chat.choices.permission_mode = Some(permission);
+        }
+        work.effects.push(ChatEffect::AcpModeRuns {
+            chat: chat.id.clone(),
+            mode: mode.clone(),
+        });
     }
     let offered = models.then(|| acp.models());
     if let Some(live) = chat.live() {

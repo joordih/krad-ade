@@ -24,9 +24,9 @@ mod workers;
 
 use krad_chat::{LiveChat, LiveSession};
 use krad_domain::{
-    AcpAgentId, AcpAuthMethodId, AcpAuthStatus, AgentPreset, AttentionKind, AttentionTarget,
-    ChatMessage, CloudPlacement, CloudRunnerId, GitObjectId, Host, McpProjectTrust, ModelOffer,
-    Prompt, RewindPoint, UsageReport,
+    AcpAgentId, AcpAuthMethodId, AcpAuthStatus, AcpModeId, AgentPreset, AttentionKind,
+    AttentionTarget, ChatMessage, CloudPlacement, CloudRunnerId, GitObjectId, Host,
+    McpProjectTrust, ModelOffer, Prompt, RewindPoint, UsageReport,
 };
 use krad_host::HostLink;
 use krad_protocol::{AgentRef, ChatAskId, ChatCommand, ErrorCode, EventKind, Reply, UsageNews};
@@ -136,6 +136,10 @@ pub(crate) enum ChatEffect {
     Titled {
         chat: AgentRef,
         title: String,
+    },
+    AcpModeRuns {
+        chat: AgentRef,
+        mode: AcpModeId,
     },
     AcpTitled {
         chat: AgentRef,

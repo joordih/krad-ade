@@ -69,12 +69,21 @@ enum Unstarted {
     Io { agent: String, error: io::Error },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Ticket(u64);
+
+impl Ticket {
+    const fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
+}
+
 #[derive(Debug)]
 enum Answered {
     Prompted(Result<PromptResponse, AcpError>),
-    ModeSet(AcpModeId, Result<SetSessionModeResponse, AcpError>),
-    ModelSet(AcpModelId, Result<EmptyResponse, AcpError>),
-    Configured(Result<SetConfigOptionResponse, AcpError>),
+    ModeSet(Ticket, AcpModeId, Result<SetSessionModeResponse, AcpError>),
+    ModelSet(Ticket, AcpModelId, Result<EmptyResponse, AcpError>),
+    Configured(Ticket, Result<SetConfigOptionResponse, AcpError>),
     AuthStatus(Result<AcpAuthStatus, AcpError>),
 }
 

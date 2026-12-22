@@ -1,17 +1,20 @@
 use super::acp_support::{
-    folder, main_name, runtime_with, script, set_var, settings_for, CONFIG_HOME_VAR, PROCESS_ENV,
+    folder, main_name, runtime_with, script, set_var, settings_for, snapshot_node, CONFIG_HOME_VAR,
+    PROCESS_ENV, WAIT,
 };
 use super::chat_support::{chat, Ask as _, ChatFeed, TestResult};
 use krad_chat::{new_session_id, LiveSession};
 use krad_domain::{
-    AcpModeId, AgentPreset, EnvironmentData, GroupActivation, GroupId, PermissionMode, Prompt,
-    TerminalGroup,
+    AcpModeId, AgentPreset, ChatChoice, EnvironmentData, EnvironmentEdit, GroupActivation, GroupId,
+    NodeEdit, NodeField, PermissionMode, Prompt, TerminalGroup,
 };
 use krad_protocol::{AgentRef, ChatCommand, Command, Reply};
 use krad_runtime::{ChatBrief, ChatStart, RuntimeHandle};
 use std::sync::PoisonError;
+use std::time::{Duration, Instant};
 
 const SCRIPT: &str = "tests/fixtures/fake-harness/acp-modes";
+const POLL: Duration = Duration::from_millis(20);
 const LAST_PROMPT: &str = "Answer and leave";
 
 fn answers(
@@ -55,7 +58,7 @@ fn an_acp_chat_follows_its_permission_and_keeps_its_mode_when_it_starts_again() 
         activation: GroupActivation::default(),
     }];
     env.nodes = vec![serde_json::from_value(serde_json::json!({
-        "id": 1, "title": "chat", "state": "Idle", "group": group.0,
+        "id": 1, "title": "chat", "state": "Idle", "group": group.0, "choice": {"mode": "plan"},
     }))?];
     let runtime = runtime_with(settings_for(agent)?, env, None)?;
     let mut feed = ChatFeed::follow(&runtime)?;
@@ -88,9 +91,36 @@ fn an_acp_chat_follows_its_permission_and_keeps_its_mode_when_it_starts_again() 
         mode: AcpModeId("auto".to_owned()),
     });
     assert_eq!(runtime.send_now(choose)?, Reply::Accepted);
+    let saved = || -> Result<Option<AcpModeId>, Box<dyn std::error::Error>> {
+        Ok(snapshot_node(&runtime, &main_name(), id.terminal)?
+            .and_then(|node| node.choice.agent_mode))
+    };
     answers(&runtime, &mut feed, &id, LAST_PROMPT, "pong in auto mode")?;
     feed.until_chat(&id, |mirror| {
         !mirror.state.alive && mirror.state.permission_mode == Some(PermissionMode::Auto)
     })?;
-    answers(&runtime, &mut feed, &id, "Again", "pong in auto mode")
+    assert_eq!(saved()?, Some(AcpModeId("auto".to_owned())));
+    answers(&runtime, &mut feed, &id, "Again", "pong in auto mode")?;
+    let locked = AcpModeId("locked".to_owned());
+    let edit = NodeEdit::Set {
+        terminal: id.terminal,
+        field: NodeField::Choice(ChatChoice {
+            agent_mode: Some(locked.clone()),
+            ..ChatChoice::default()
+        }),
+    };
+    let edit = Command::from((main_name(), EnvironmentEdit::from(edit)));
+    assert_eq!(runtime.send_now(edit)?, Reply::Accepted);
+    assert_eq!(saved()?, Some(locked.clone()));
+    let refused = Command::Chat(ChatCommand::SetAcpMode {
+        chat: id.clone(),
+        mode: locked,
+    });
+    assert_eq!(runtime.send_now(refused)?, Reply::Accepted);
+    let deadline = Instant::now() + WAIT;
+    while saved()? != Some(AcpModeId("auto".to_owned())) {
+        assert!(Instant::now() < deadline, "the refused mode stayed saved");
+        std::thread::sleep(POLL);
+    }
+    Ok(())
 }

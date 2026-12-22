@@ -1,6 +1,6 @@
 use krad_domain::{
-    AgentPreset, AttentionKind, AttentionTarget, EnvironmentName, Host, ModelOffer, NodeEdit,
-    NodeField, Sight, TerminalNode,
+    AcpModeId, AgentPreset, AttentionKind, AttentionTarget, EnvironmentName, Host, ModelOffer,
+    NodeEdit, NodeField, Sight, TerminalNode,
 };
 use krad_protocol::{
     AgentRef, Answer, AttentionCommand, ChatCommand, ErrorCode, EventKind, ModelsCommand, Reply,
@@ -285,6 +285,41 @@ impl Runtime {
             .edit(chat.environment, &edit.into(), None, &mut self.outbox);
     }
 
+    fn title_acp_chat(&mut self, chat: AgentRef, request: u64, title: String) {
+        if !self.chats.accepts_title(&chat, request) {
+            return;
+        }
+        let edit = NodeEdit::Set {
+            terminal: chat.terminal,
+            field: NodeField::Title(title),
+        };
+        self.environments
+            .edit(chat.environment, &edit.into(), None, &mut self.outbox);
+    }
+
+    fn keep_acp_mode(&mut self, chat: AgentRef, mode: AcpModeId) {
+        let Some(mut choice) = self
+            .environments
+            .data(&chat.environment)
+            .and_then(|data| data.nodes.iter().find(|node| node.id == chat.terminal))
+            .map(|node| node.choice.clone())
+        else {
+            return;
+        };
+        let chosen = choice.mode.is_some() || choice.agent_mode.is_some();
+        if !chosen || choice.agent_mode.as_ref() == Some(&mode) {
+            return;
+        }
+        choice.mode = mode.permission();
+        choice.agent_mode = Some(mode);
+        let edit = NodeEdit::Set {
+            terminal: chat.terminal,
+            field: NodeField::Choice(choice),
+        };
+        self.environments
+            .edit(chat.environment, &edit.into(), None, &mut self.outbox);
+    }
+
     fn checkpoint_effect(
         &mut self,
         chat: AgentRef,
@@ -340,19 +375,16 @@ impl Runtime {
                 self.title_chat(chat, title);
                 return;
             }
+            ChatEffect::AcpModeRuns { chat, mode } => {
+                self.keep_acp_mode(chat, mode);
+                return;
+            }
             ChatEffect::AcpTitled {
                 chat,
                 request,
                 title,
             } => {
-                if self.chats.accepts_title(&chat, request) {
-                    let edit = NodeEdit::Set {
-                        terminal: chat.terminal,
-                        field: NodeField::Title(title),
-                    };
-                    self.environments
-                        .edit(chat.environment, &edit.into(), None, &mut self.outbox);
-                }
+                self.title_acp_chat(chat, request, title);
                 return;
             }
             ChatEffect::RaiseAsk { chat, ask, kind } => {

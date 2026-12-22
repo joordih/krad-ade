@@ -1,49 +1,93 @@
 use krad_domain::{AcpConfigOptionId, AcpConfigValue, AcpModeId, AcpModelId};
 
 use crate::acp::chat::choices::Choices;
+use crate::acp::chat::Ticket;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Asked {
+    Mode(AcpModeId),
+    Model(AcpModelId),
+    Option(AcpConfigOptionId, AcpConfigValue),
+}
+
+impl Asked {
+    fn replaces(&self, earlier: &Self) -> bool {
+        match (self, earlier) {
+            (Self::Mode(_), Self::Mode(_)) | (Self::Model(_), Self::Model(_)) => true,
+            (Self::Option(id, _), Self::Option(earlier, _)) => id == earlier,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Confirmation {
+    Mode,
+    Model,
+    Options,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Pending {
-    mode: Option<AcpModeId>,
-    model: Option<AcpModelId>,
-    options: Vec<(AcpConfigOptionId, AcpConfigValue)>,
-    pub(super) unanswered: usize,
+    pub(super) last: Ticket,
+    asked: Vec<(Ticket, Asked)>,
+    confirmed_mode: Ticket,
+    confirmed_model: Ticket,
+    confirmed_options: Ticket,
 }
 
 impl Pending {
     pub(super) fn ask_mode(&mut self, mode: AcpModeId) {
-        self.mode = Some(mode);
-        self.unanswered += 1;
+        self.ask(Asked::Mode(mode));
     }
 
     pub(super) fn ask_model(&mut self, model: AcpModelId) {
-        self.model = Some(model);
-        self.unanswered += 1;
+        self.ask(Asked::Model(model));
     }
 
     pub(super) fn ask_option(&mut self, option: AcpConfigOptionId, value: AcpConfigValue) {
-        self.options.retain(|(asked, _)| *asked != option);
-        self.options.push((option, value));
-        self.unanswered += 1;
+        self.ask(Asked::Option(option, value));
     }
 
-    pub(super) fn answered(&mut self) {
-        self.unanswered = self.unanswered.saturating_sub(1);
-        if self.unanswered == 0 {
-            *self = Self::default();
+    fn ask(&mut self, asked: Asked) {
+        self.last = self.last.next();
+        self.asked.retain(|(_, earlier)| !asked.replaces(earlier));
+        self.asked.push((self.last, asked));
+    }
+
+    pub(super) fn answered(&mut self, ticket: Ticket) {
+        self.asked.retain(|(asked, _)| *asked != ticket);
+    }
+
+    pub(super) fn is_newest(&mut self, confirmation: Confirmation, ticket: Ticket) -> bool {
+        let latest = match confirmation {
+            Confirmation::Mode => &mut self.confirmed_mode,
+            Confirmation::Model => &mut self.confirmed_model,
+            Confirmation::Options => &mut self.confirmed_options,
+        };
+        let newest = ticket > *latest;
+        if newest {
+            *latest = ticket;
         }
+        newest
+    }
+
+    pub(super) fn forget(&mut self) {
+        self.asked.clear();
     }
 
     pub(super) fn over(&self, confirmed: &Choices) -> Choices {
         let mut choices = confirmed.clone();
-        if let Some(mode) = self.mode.clone() {
-            choices.mode_is(mode);
-        }
-        if let Some(model) = self.model.clone() {
-            choices.model_is(model);
-        }
-        for (option, value) in &self.options {
-            choices.option_is(option, value.clone());
+        for (_, asked) in &self.asked {
+            match asked.clone() {
+                Asked::Mode(mode) => {
+                    choices.mode_is(mode);
+                }
+                Asked::Model(model) => {
+                    choices.model_is(model);
+                }
+                Asked::Option(option, value) => choices.option_is(&option, value),
+            }
         }
         choices
     }

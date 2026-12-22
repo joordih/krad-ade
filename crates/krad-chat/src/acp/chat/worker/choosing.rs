@@ -37,11 +37,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn choose_wanted(&mut self) -> usize {
         let wanted = std::mem::take(&mut self.wanted);
         let permission = self.wanted_permission.take();
-        let before = self.pending.unanswered;
         let mode = wanted.mode.or_else(|| self.mode_for(permission?));
-        if let Some(mode) = mode {
-            self.choose_mode(mode);
-        }
+        let moded = mode.is_some_and(|mode| self.choose_mode(mode));
         let mut asked = wanted.options;
         let effort = wanted
             .effort
@@ -51,10 +48,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             .filter(|(option, _)| !asked.iter().any(|(taken, _)| taken == option))
             .collect();
         asked.extend(unasked);
-        for (option, value) in asked {
-            self.choose_option(&option, value);
-        }
-        self.pending.unanswered - before
+        let configured = asked
+            .into_iter()
+            .filter(|(option, value)| self.choose_option(option, value.clone()))
+            .count();
+        usize::from(moded) + configured
     }
 
     fn mode_for(&self, permission: PermissionMode) -> Option<AcpModeId> {
@@ -105,6 +103,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         }
         let setter = modes.setter.clone();
         self.pending.ask_mode(mode.clone());
+        let ticket = self.pending.last;
         self.show_choices();
         match setter {
             Setter::Method => {
@@ -112,7 +111,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                     .connection
                     .set_mode(&SetSessionModeRequest::new(session, mode_id(&mode)));
                 settle_later(pending, &self.inbound, move |set| {
-                    Answered::ModeSet(mode, set)
+                    Answered::ModeSet(ticket, mode, set)
                 });
             }
             Setter::Config(config_id) => self.configure_select(session, &config_id, mode.0),
@@ -143,6 +142,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         }
         let setter = models.setter.clone();
         self.pending.ask_model(model.clone());
+        let ticket = self.pending.last;
         self.show_choices();
         match setter {
             Setter::Method => {
@@ -151,7 +151,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                     model_id: model.clone(),
                 });
                 settle_later(pending, &self.inbound, move |set| {
-                    Answered::ModelSet(model, set)
+                    Answered::ModelSet(ticket, model, set)
                 });
             }
             Setter::Config(config_id) => self.configure_select(session, &config_id, model.0),
@@ -224,7 +224,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
 
     fn configure(&self, request: &SetSessionConfigOptionRequest) {
         let pending = self.connection.set_config_option(request);
-        settle_later(pending, &self.inbound, Answered::Configured);
+        let ticket = self.pending.last;
+        settle_later(pending, &self.inbound, move |configured| {
+            Answered::Configured(ticket, configured)
+        });
     }
 
     pub(super) fn sign_in(&mut self, method: AcpAuthMethodId) -> Flow {

@@ -123,3 +123,15 @@ fn a_refused_starting_mode_shows_the_one_the_agent_still_runs() {
     started.agent.fail(&set, -32602, "not now");
     assert_eq!(shown_mode(&started), "default");
 }
+
+#[test]
+fn a_refused_mode_is_dropped_while_another_choice_is_unanswered() {
+    let mut started = start(&fresh());
+    opened(&mut started, &session());
+    order(&started, Order::Mode(PermissionMode::Plan));
+    order(&started, Order::Effort(Effort::High));
+    let mode = started.agent.expect("session/set_mode");
+    started.agent.expect("session/set_config_option");
+    started.agent.fail(&mode, -32602, "not now");
+    assert_eq!(shown_mode(&started), "default");
+}

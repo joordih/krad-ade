@@ -1,6 +1,6 @@
 #!/bin/sh
 mode="default"
-modes='{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"plan","name":"Plan"},{"id":"auto","name":"Auto"}]}'
+modes='{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"plan","name":"Plan"},{"id":"auto","name":"Auto"},{"id":"locked","name":"Locked"}]}'
 answer() {
     printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"
 }
@@ -13,6 +13,8 @@ while IFS= read -r line; do
             answer "$id" "{\"sessionId\":\"sess_modes\",\"modes\":$modes}" ;;
         *'"method":"session/load"'*)
             answer "$id" "{\"modes\":$modes}" ;;
+        *'"method":"session/set_mode"'*'"modeId":"locked"'*)
+            printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"locked"}}\n' "$id" ;;
         *'"method":"session/set_mode"'*)
             mode="$(printf '%s' "$line" | sed -n 's/.*"modeId":"\([^"]*\)".*/\1/p')"
             answer "$id" '{}' ;;

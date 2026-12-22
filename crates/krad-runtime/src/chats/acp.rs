@@ -88,8 +88,8 @@ impl AcpChat {
         }
     }
 
-    pub(super) fn permission(&self) -> Option<PermissionMode> {
-        self.shown.modes.as_ref()?.current.permission()
+    pub(super) fn mode(&self) -> Option<&AcpModeId> {
+        self.shown.modes.as_ref().map(|modes| &modes.current)
     }
 
     pub(super) fn prepared(

@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tracing::{debug, info};
 
-use pending::Pending;
+use pending::{Confirmation, Pending};
 
 use super::asks::{AnswerOutcome, Asks};
 use super::choices::Choices;
@@ -401,7 +401,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         };
         self.choices = opened.choices.clone();
         self.confirmed = opened.choices;
-        self.pending = Pending::default();
+        self.pending.forget();
         self.settling = self.choose_wanted();
         self.choices_changed();
         if !opened.skipped_servers.is_empty() {
@@ -714,15 +714,17 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn answered(&mut self, answered: Answered) {
-        let settles = matches!(
-            answered,
-            Answered::ModeSet(..) | Answered::ModelSet(..) | Answered::Configured(_)
-        );
-        if settles {
-            self.pending.answered();
+        let ticket = match &answered {
+            Answered::ModeSet(ticket, ..)
+            | Answered::ModelSet(ticket, ..)
+            | Answered::Configured(ticket, _) => Some(*ticket),
+            Answered::Prompted(_) | Answered::AuthStatus(_) => None,
+        };
+        if let Some(ticket) = ticket {
+            self.pending.answered(ticket);
         }
         self.take_answer(answered);
-        if settles && self.settling > 0 {
+        if ticket.is_some() && self.settling > 0 {
             self.settling -= 1;
             self.next_prompt();
         }
@@ -731,25 +733,31 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     fn take_answer(&mut self, answered: Answered) {
         match answered {
             Answered::Prompted(outcome) => self.prompted(outcome),
-            Answered::ModeSet(mode, Ok(_)) => {
-                self.confirmed.mode_is(mode);
+            Answered::ModeSet(ticket, mode, Ok(_)) => {
+                if self.pending.is_newest(Confirmation::Mode, ticket) {
+                    self.confirmed.mode_is(mode);
+                }
                 self.show_choices();
                 self.modes_changed();
             }
-            Answered::ModelSet(model, Ok(_)) => {
-                if self.confirmed.model_is(model).is_some() {
+            Answered::ModelSet(ticket, model, Ok(_)) => {
+                if self.pending.is_newest(Confirmation::Model, ticket)
+                    && self.confirmed.model_is(model).is_some()
+                {
                     self.show_choices();
                     self.choices_changed();
                 }
             }
-            Answered::Configured(Ok(configured)) => {
-                self.confirmed.configure(&configured.config_options);
+            Answered::Configured(ticket, Ok(configured)) => {
+                if self.pending.is_newest(Confirmation::Options, ticket) {
+                    self.confirmed.configure(&configured.config_options);
+                }
                 self.show_choices();
                 self.choices_changed();
             }
-            Answered::ModeSet(_, Err(error))
-            | Answered::ModelSet(_, Err(error))
-            | Answered::Configured(Err(error)) => {
+            Answered::ModeSet(_, _, Err(error))
+            | Answered::ModelSet(_, _, Err(error))
+            | Answered::Configured(_, Err(error)) => {
                 self.show_choices();
                 self.choices_changed();
                 let text = self.failure_text(&error);
