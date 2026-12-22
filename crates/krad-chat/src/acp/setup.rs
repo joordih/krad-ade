@@ -1,5 +1,6 @@
 use agent_client_protocol_schema::v1::{
-    self, AuthMethod, Implementation, McpCapabilities, Meta, PromptCapabilities,
+    self, AuthMethod, ContentBlock, Implementation, McpCapabilities, Meta, PromptCapabilities,
+    SystemPrompt, SystemPromptMode, TextContent,
 };
 use krad_domain::AcpModelId;
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,7 @@ impl<'de> Deserialize<'de> for Capability {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct SessionCapabilities {
     pub resume: Capability,
     pub fork: Capability,
@@ -39,6 +40,39 @@ pub struct SessionCapabilities {
     pub delete: Capability,
     pub title: Capability,
     pub options: Capability,
+    pub system_prompt: Capability,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthCapabilities {
+    pub status: Capability,
+    pub logout: Capability,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct RawAuthCapabilities {
+    status: Capability,
+    logout: Capability,
+}
+
+impl<'de> Deserialize<'de> for AuthCapabilities {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let serde_json::Value::Object(map) = value else {
+            return Ok(Self::default());
+        };
+        let raw: RawAuthCapabilities = serde_json::from_value(serde_json::Value::Object(map))
+            .map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            status: raw.status,
+            logout: raw.logout,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -48,6 +82,7 @@ pub struct AgentCapabilities {
     pub prompt_capabilities: PromptCapabilities,
     pub mcp_capabilities: McpCapabilities,
     pub session_capabilities: SessionCapabilities,
+    pub auth: AuthCapabilities,
     #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<Meta>,
 }
@@ -155,6 +190,23 @@ pub struct ForkSessionRequest {
     pub meta: Option<Meta>,
 }
 
+pub fn standard_system_prompt(
+    capabilities: &AgentCapabilities,
+    instructions: Option<&str>,
+) -> Option<SystemPrompt> {
+    let kept = instructions
+        .map(str::trim)
+        .filter(|kept| !kept.is_empty())?;
+    capabilities
+        .session_capabilities
+        .system_prompt
+        .is_offered()
+        .then(|| {
+            SystemPrompt::new(vec![ContentBlock::Text(TextContent::new(kept))])
+                .mode(SystemPromptMode::Append)
+        })
+}
+
 pub fn appended_instructions(
     capabilities: &AgentCapabilities,
     instructions: Option<&str>,
@@ -203,6 +255,39 @@ mod tests {
         assert_eq!(read(json!({"resume": null}), &resumes), Some(false));
         assert_eq!(read(json!({"close": null}), &closes), Some(false));
         assert_eq!(read(json!({"list": {}}), &closes), Some(false));
+    }
+
+    #[test]
+    fn system_prompt_and_auth_capabilities_are_read_leniently() {
+        let read =
+            |value: serde_json::Value| serde_json::from_value::<AgentCapabilities>(value).ok();
+        let full = read(json!({
+            "sessionCapabilities": {"systemPrompt": {}},
+            "auth": {"status": {}, "logout": {}}
+        }))
+        .unwrap_or_else(|| unreachable!("the capabilities read"));
+        assert!(full.session_capabilities.system_prompt.is_offered());
+        assert!(full.auth.status.is_offered());
+        assert!(full.auth.logout.is_offered());
+        let none = read(json!({"sessionCapabilities": {"systemPrompt": null}, "auth": null}))
+            .unwrap_or_else(|| unreachable!("the capabilities read"));
+        assert!(!none.session_capabilities.system_prompt.is_offered());
+        assert!(!none.auth.status.is_offered());
+        assert!(!none.auth.logout.is_offered());
+        let partial = read(json!({"auth": {"status": {}}}))
+            .unwrap_or_else(|| unreachable!("the capabilities read"));
+        assert!(partial.auth.status.is_offered());
+        assert!(!partial.auth.logout.is_offered());
+        let standard = standard_system_prompt(&full, Some("  Lead this session.  "));
+        assert!(matches!(
+            &standard,
+            Some(prompt)
+                if prompt.mode == SystemPromptMode::Append
+                    && matches!(prompt.content.as_slice(), [ContentBlock::Text(text)] if text.text == "Lead this session.")
+        ));
+        assert!(standard_system_prompt(&full, Some("   ")).is_none());
+        assert!(standard_system_prompt(&none, Some("Lead")).is_none());
+        assert!(appended_instructions(&full, Some("Lead")).is_none());
     }
 
     #[test]

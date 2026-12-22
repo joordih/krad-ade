@@ -24,7 +24,9 @@ use crate::models::AcpOffersRead;
 use crate::opencode::{CloudOpencodeStarted, OpencodeListed, OpencodeStarted};
 use crate::reviews::ReviewDone;
 use crate::runners::RunnerDone;
-use crate::runtime::{AnswerSink, AttachedLine, ChatImageDone, LinesCounted, SignInEnvRead};
+use crate::runtime::{
+    AcpAuthDone, AnswerSink, AttachedLine, ChatImageDone, LinesCounted, SignInEnvRead,
+};
 use crate::usage::UsageKey;
 use crate::variants::VariantJob;
 
@@ -87,6 +89,7 @@ pub(crate) enum JobDone {
     OpencodeListed(OpencodeListed),
     AcpSecretsRead(AcpSecretsRead),
     AcpOffersRead(AcpOffersRead),
+    AcpAuthDone(AcpAuthDone),
     AttachedLine(AttachedLine),
     OpencodeTerminal {
         terminal: AgentRef,

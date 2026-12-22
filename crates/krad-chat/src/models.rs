@@ -4,7 +4,7 @@ use std::sync::mpsc::channel;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::acp::{delete_with, list_with, offers_with, with_agent};
+use crate::acp::{delete_with, list_with, logout_with, offers_with, status_with, with_agent};
 use crate::control::{LiveEvent, ModelOffer};
 use crate::error::ChatError;
 use crate::live::{new_session_id, start_chat, ChatBackend, LiveConfig};
@@ -15,6 +15,8 @@ const CATALOG_WAIT: Duration = Duration::from_secs(30);
 const ACP_SIGN_IN_TEXT: &str = "sign in to the agent in a chat first, then its models show here";
 const ACP_SESSIONS_SIGN_IN_TEXT: &str =
     "sign in to the agent in a chat first, then its earlier sessions show here";
+const ACP_STATUS_SIGN_IN_TEXT: &str = "sign in to the agent in a chat first";
+const ACP_LOGOUT_SIGN_IN_TEXT: &str = "sign in to the agent in a chat first";
 
 /// # Errors
 ///
@@ -86,6 +88,52 @@ pub fn acp_list_sessions(
         },
     )
     .map_err(|error| ChatError::Agent(error.into_text(ACP_SESSIONS_SIGN_IN_TEXT)))
+}
+
+/// # Errors
+///
+/// Fails when the agent cannot be started, asks to sign in or reports an error.
+#[tracing::instrument(skip_all, fields(agent = %agent.agent.id))]
+pub fn acp_auth_status(
+    runner: &Runner,
+    cwd: &Path,
+    agent: AcpAgentStart,
+) -> Result<crate::acp::AcpAuthInfo, ChatError> {
+    with_agent(
+        runner,
+        cwd,
+        agent,
+        |connection, capabilities, _, deadline| status_with(connection, &capabilities, deadline),
+    )
+    .map_err(|error| ChatError::Agent(error.into_text(ACP_STATUS_SIGN_IN_TEXT)))
+}
+
+/// # Errors
+///
+/// Fails when the agent cannot be started, asks to sign in, cannot sign out or
+/// reports an error.
+#[tracing::instrument(skip_all, fields(agent = %agent.agent.id))]
+pub fn acp_logout(
+    runner: &Runner,
+    cwd: &Path,
+    agent: AcpAgentStart,
+) -> Result<crate::acp::AcpAuthInfo, ChatError> {
+    with_agent(
+        runner,
+        cwd,
+        agent,
+        |connection, capabilities, _, deadline| {
+            logout_with(connection, &capabilities, deadline)?;
+            let status = status_with(connection, &capabilities, deadline)
+                .ok()
+                .and_then(|info| info.status);
+            Ok(crate::acp::AcpAuthInfo {
+                status,
+                can_logout: capabilities.auth.logout.is_offered(),
+            })
+        },
+    )
+    .map_err(|error| ChatError::Agent(error.into_text(ACP_LOGOUT_SIGN_IN_TEXT)))
 }
 
 /// # Errors

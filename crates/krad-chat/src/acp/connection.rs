@@ -3,12 +3,13 @@ mod responder;
 mod router;
 
 use agent_client_protocol_schema::v1::{
-    AuthenticateRequest, AuthenticateResponse, CancelNotification, CancelRequestNotification,
-    CloseSessionRequest, CloseSessionResponse, DeleteSessionRequest, DeleteSessionResponse,
-    InitializeRequest, ListSessionsRequest, LoadSessionRequest, NewSessionRequest, PromptRequest,
-    SessionNotification, SessionOptionsRequest, SessionOptionsResponse,
-    SetSessionConfigOptionRequest, SetSessionModeRequest, SetSessionModeResponse,
-    SetSessionTitleRequest, SetSessionTitleResponse,
+    AuthStatusRequest, AuthStatusResponse, AuthStatusUpdateNotification, AuthenticateRequest,
+    AuthenticateResponse, CancelNotification, CancelRequestNotification, CloseSessionRequest,
+    CloseSessionResponse, CompleteElicitationNotification, DeleteSessionRequest,
+    DeleteSessionResponse, InitializeRequest, ListSessionsRequest, LoadSessionRequest,
+    LogoutRequest, LogoutResponse, NewSessionRequest, PromptRequest, SessionNotification,
+    SessionOptionsRequest, SessionOptionsResponse, SetSessionConfigOptionRequest,
+    SetSessionModeRequest, SetSessionModeResponse, SetSessionTitleRequest, SetSessionTitleResponse,
 };
 use serde::Serialize;
 use std::io::{Read, Write};
@@ -62,6 +63,8 @@ pub trait AcpClient: Send + 'static {
     fn session_update(&mut self, notification: SessionNotification);
     fn request(&mut self, request: AgentRequest, session: SessionState);
     fn cancel_request(&mut self, notification: CancelRequestNotification);
+    fn auth_status_update(&mut self, status: AuthStatusUpdateNotification);
+    fn elicitation_completed(&mut self, notification: CompleteElicitationNotification);
     fn replay_ended(&mut self);
     fn closed(&mut self);
 }
@@ -108,6 +111,14 @@ impl AcpConnection {
 
     pub fn authenticate(&self, request: &AuthenticateRequest) -> Pending<AuthenticateResponse> {
         self.call(methods::AUTHENTICATE, request)
+    }
+
+    pub fn auth_status(&self) -> Pending<AuthStatusResponse> {
+        self.call(methods::AUTH_STATUS, &AuthStatusRequest::new())
+    }
+
+    pub fn logout(&self) -> Pending<LogoutResponse> {
+        self.call(methods::LOGOUT, &LogoutRequest::new())
     }
 
     pub fn new_session(&self, request: &NewSessionRequest) -> Pending<NewSessionResponse> {

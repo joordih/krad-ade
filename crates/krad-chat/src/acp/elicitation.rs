@@ -2,6 +2,7 @@ use agent_client_protocol_schema::v1::{
     CreateElicitationResponse, ElicitationAcceptAction, ElicitationAction, ElicitationContentValue,
     ElicitationPropertySchema, ElicitationSchemaType, ElicitationScope,
 };
+use krad_domain::AcpLinkUrl;
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -27,10 +28,109 @@ pub(crate) fn accepted(
     ))
 }
 
+pub(crate) fn accepted_without_content() -> CreateElicitationResponse {
+    CreateElicitationResponse::new(ElicitationAction::Accept(ElicitationAcceptAction::new()))
+}
+
+const HTTPS_PREFIX: &str = "https://";
+const HTTP_PREFIX: &str = "http://";
+const LOOPBACK_HOST: &str = "localhost";
+
+struct Authority {
+    host: String,
+    bracketed: bool,
+}
+
+fn split_authority(authority: &str) -> Option<Authority> {
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    if let Some(rest) = authority.strip_prefix('[') {
+        let (inside, after) = rest.split_once(']')?;
+        if inside.is_empty() {
+            return None;
+        }
+        match after {
+            "" => {}
+            port => {
+                port.strip_prefix(':')?.parse::<u16>().ok()?;
+            }
+        }
+        return Some(Authority {
+            host: inside.to_owned(),
+            bracketed: true,
+        });
+    }
+    if authority.contains(['[', ']']) {
+        return None;
+    }
+    let host = match authority.rsplit_once(':') {
+        Some((host, port)) => {
+            if host.contains(':') || port.parse::<u16>().is_err() {
+                return None;
+            }
+            host
+        }
+        None => authority,
+    };
+    if host.is_empty()
+        || host.starts_with('.')
+        || host.ends_with('.')
+        || host.split('.').any(str::is_empty)
+        || !host
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '.'))
+    {
+        return None;
+    }
+    Some(Authority {
+        host: host.to_owned(),
+        bracketed: false,
+    })
+}
+
+fn loopback(authority: &Authority) -> Option<bool> {
+    if authority.bracketed {
+        let address = authority.host.parse::<std::net::Ipv6Addr>().ok()?;
+        return Some(address.is_loopback());
+    }
+    if let Ok(address) = authority.host.parse::<std::net::Ipv4Addr>() {
+        return Some(address.is_loopback());
+    }
+    Some(authority.host.eq_ignore_ascii_case(LOOPBACK_HOST))
+}
+
+pub(crate) fn link_target(text: &str) -> Option<(AcpLinkUrl, String)> {
+    if text.is_empty() || !text.chars().all(|ch| ch.is_ascii_graphic()) {
+        return None;
+    }
+    let lowered = text.to_ascii_lowercase();
+    let (secure, rest) = if lowered.starts_with(HTTPS_PREFIX) {
+        (true, &text[HTTPS_PREFIX.len()..])
+    } else if lowered.starts_with(HTTP_PREFIX) {
+        (false, &text[HTTP_PREFIX.len()..])
+    } else {
+        return None;
+    };
+    let authority = rest.find(['/', '?', '#']).map_or(rest, |end| &rest[..end]);
+    let authority = split_authority(authority)?;
+    let loopback = loopback(&authority)?;
+    if !secure && !loopback {
+        return None;
+    }
+    let shown_host = if authority.bracketed {
+        format!("[{}]", authority.host)
+    } else {
+        authority.host
+    };
+    Some((AcpLinkUrl::new(text), shown_host))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ElicitationMode {
     Form,
+    Url,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -105,14 +205,77 @@ fn read_property(mut value: Value) -> Result<ElicitationPropertySchema, serde_js
     serde_json::from_value(value)
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CreateElicitationRequest {
     pub message: String,
     pub mode: ElicitationMode,
     pub requested_schema: ElicitationSchema,
-    #[serde(flatten)]
+    pub elicitation_id: Option<String>,
+    pub url: Option<AcpLinkUrl>,
     pub scope: ElicitationScope,
+}
+
+impl<'de> Deserialize<'de> for CreateElicitationRequest {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = Value::deserialize(deserializer)?;
+        let map = value
+            .as_object()
+            .ok_or_else(|| serde::de::Error::custom("the elicitation request is not an object"))?;
+        let message = map
+            .get("message")
+            .and_then(Value::as_str)
+            .ok_or_else(|| serde::de::Error::missing_field("message"))?
+            .to_owned();
+        let scope = serde_json::from_value::<ElicitationScope>(value.clone())
+            .map_err(serde::de::Error::custom)?;
+        let mode = map
+            .get("mode")
+            .and_then(Value::as_str)
+            .ok_or_else(|| serde::de::Error::missing_field("mode"))?;
+        match mode {
+            "form" => {
+                let requested_schema = map
+                    .get("requestedSchema")
+                    .cloned()
+                    .ok_or_else(|| serde::de::Error::missing_field("requestedSchema"))?;
+                let requested_schema =
+                    serde_json::from_value(requested_schema).map_err(serde::de::Error::custom)?;
+                Ok(Self {
+                    message,
+                    mode: ElicitationMode::Form,
+                    requested_schema,
+                    elicitation_id: None,
+                    url: None,
+                    scope,
+                })
+            }
+            "url" => {
+                let elicitation_id = map
+                    .get("elicitationId")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| serde::de::Error::missing_field("elicitationId"))?
+                    .to_owned();
+                let url = map
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| serde::de::Error::missing_field("url"))?;
+                Ok(Self {
+                    message,
+                    mode: ElicitationMode::Url,
+                    requested_schema: ElicitationSchema::default(),
+                    elicitation_id: Some(elicitation_id),
+                    url: Some(AcpLinkUrl::new(url)),
+                    scope,
+                })
+            }
+            other => Err(serde::de::Error::custom(format!(
+                "unknown elicitation mode: {other}"
+            ))),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -246,12 +409,31 @@ mod tests {
     }
 
     #[test]
-    fn a_url_or_unknown_mode_does_not_read_as_a_form() {
-        for mode in ["url", "teleport"] {
-            let request: Result<CreateElicitationRequest, _> =
-                serde_json::from_value(json!({"message": "Go", "mode": mode, "sessionId": "s"}));
-            assert!(request.is_err());
-        }
+    fn a_url_request_reads_its_id_and_url_without_printing_the_url() {
+        let request: Result<CreateElicitationRequest, _> = serde_json::from_value(json!({
+            "message": "Authorize access",
+            "mode": "url",
+            "requestId": "req-1",
+            "elicitationId": "el-1",
+            "url": "https://login.example.test/connect?token=secret-token"
+        }));
+        let Ok(request) = request else {
+            unreachable!("the url request reads");
+        };
+        assert_eq!(request.mode, ElicitationMode::Url);
+        assert_eq!(request.elicitation_id.as_deref(), Some("el-1"));
+        assert_eq!(
+            request.url.as_ref().map(AcpLinkUrl::as_str),
+            Some("https://login.example.test/connect?token=secret-token")
+        );
+        assert!(matches!(request.scope, ElicitationScope::Request(_)));
+        assert!(!format!("{request:?}").contains("secret-token"));
+        let unknown: Result<CreateElicitationRequest, _> =
+            serde_json::from_value(json!({"message": "Go", "mode": "teleport", "sessionId": "s"}));
+        assert!(unknown.is_err());
+        let missing: Result<CreateElicitationRequest, _> =
+            serde_json::from_value(json!({"message": "Go", "mode": "url", "sessionId": "s"}));
+        assert!(missing.is_err());
     }
 
     #[test]
@@ -292,5 +474,48 @@ mod tests {
             serde_json::to_value(CreateElicitationResponse::new(ElicitationAction::Cancel)).ok(),
             Some(json!({"action": "cancel"}))
         );
+    }
+
+    #[test]
+    fn only_secure_or_loopback_http_links_without_credentials_are_kept() {
+        assert!(link_target("https://login.example.test/connect?token=abc").is_some());
+        for local in [
+            "http://localhost:3000/callback",
+            "http://127.0.0.1:3000/x",
+            "http://[::1]:3000/x",
+        ] {
+            let target = link_target(local);
+            assert!(target.is_some(), "{local}");
+        }
+        let target = link_target("https://xn--bcher-kva.example/x")
+            .unwrap_or_else(|| unreachable!("a punycode host is kept"));
+        assert_eq!(target.1, "xn--bcher-kva.example");
+        for bad in [
+            "http://example.test/x",
+            "http://127.evil.com/x",
+            "http://127.example.com:80/x",
+            "http://localhost.evil.com/x",
+            "https://user:secret@example.test/x",
+            "https://user@example.test/x",
+            "ftp://example.test/x",
+            "javascript:alert(1)",
+            "https://example.test/a b",
+            "https://",
+            "https:///x",
+            "https://example..test/x",
+            "https://example.test:notaport/x",
+            "https://example.test:70000/x",
+            "https://example.test:/x",
+            "https://[::1/x",
+            "https://[gg::1]/x",
+            "https://example.test\\x",
+            "https://example.test/\u{0007}",
+            "https://example.test/\u{202e}x",
+            "https://ex\u{00e4}mple.test/x",
+        ] {
+            assert!(link_target(bad).is_none(), "{bad}");
+        }
+        assert!(link_target("http://127.0.0.1:65535/x").is_some());
+        assert!(link_target("http://127.0.0.1:65536/x").is_none());
     }
 }

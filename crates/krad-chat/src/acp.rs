@@ -1,3 +1,4 @@
+mod auth;
 mod chat;
 mod client_side;
 mod config;
@@ -15,7 +16,10 @@ mod rpc;
 mod secrets;
 mod setup;
 
-pub(crate) use chat::one_off::{delete_with, list_with, offers_with, with_agent};
+pub use auth::AcpAuthInfo;
+pub(crate) use chat::one_off::{
+    delete_with, list_with, logout_with, offers_with, status_with, with_agent,
+};
 pub(crate) use chat::spawn_acp;
 pub use chat::{acp_agent_env, AcpConfig, AcpWanted, MissingSecret, Variables};
 pub use client_side::OpenBuffers;

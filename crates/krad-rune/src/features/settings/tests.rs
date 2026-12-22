@@ -383,11 +383,126 @@ fn loading_with_a_filtered_section_requests_only_its_catalog() {
         model.take_action(),
         Some(Action::ListModels(AgentPreset::ClaudeCode))
     );
+    for agent in settings.acp.all_agents() {
+        assert_eq!(
+            model.take_action(),
+            Some(Action::AcpAuthStatus { agent: agent.id })
+        );
+        assert_eq!(model.take_action(), None);
+        model.apply(Update::AcpAuth(
+            agent.id,
+            krad_protocol::AcpAuthListing::NotInstalled,
+        ));
+    }
     assert_eq!(model.take_action(), None);
     model.selected = HARNESSES;
     model.query = TextEdit::new("Appearance");
     model.apply(loaded());
     assert_eq!(model.take_action(), None);
+}
+
+#[test]
+fn acp_agents_load_status_only_when_their_page_is_open_and_sign_out_asks_first(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use krad_domain::{AcpAuthState, AcpAuthStatus};
+    use krad_protocol::AcpAuthListing;
+
+    let mut model = live(Settings::default());
+    assert_eq!(model.take_action(), None);
+    model.select(HARNESSES);
+    let mut asked = Vec::new();
+    loop {
+        let mut advanced = false;
+        while let Some(action) = model.take_action() {
+            if let Action::AcpAuthStatus { agent } = action {
+                asked.push(agent);
+                assert_eq!(model.take_action(), None);
+                model.apply(Update::AcpAuth(
+                    agent,
+                    krad_protocol::AcpAuthListing::NotInstalled,
+                ));
+                advanced = true;
+                break;
+            }
+        }
+        if !advanced {
+            break;
+        }
+    }
+    let all: Vec<_> = model
+        .settings
+        .acp
+        .all_agents()
+        .into_iter()
+        .map(|agent| agent.id)
+        .collect();
+    assert_eq!(asked, all);
+    model.section_changed();
+    assert_eq!(model.take_action(), None);
+
+    let id: krad_domain::AcpAgentId = "claude-code-acp".parse()?;
+    model.apply(Update::AcpAuth(
+        id,
+        AcpAuthListing::Read {
+            status: Some(AcpAuthStatus {
+                state: AcpAuthState::Authenticated,
+                accounts: vec![krad_domain::AcpAccount {
+                    label: "Claude Max".to_owned(),
+                    description: None,
+                    active: Some(true),
+                    name: None,
+                    email: None,
+                    organization: None,
+                }],
+            }),
+            can_logout: true,
+        },
+    ));
+    model.selected = HARNESSES;
+    let mut state = crate::app::State::default();
+    state.home.settings = crate::ui::Load::Ready(model);
+    let mut rt = Runtime::new(
+        state,
+        |s, _| s.home.settings_ref().map_or_else(rune::el, view),
+        crate::WINDOW,
+        Env::new(true, 1.),
+    );
+    rt.set_strict_keys(true);
+    rt.frame(0.);
+    let press = |rt: &mut Runtime<crate::app::State>, key: &str| {
+        let (x, y) = rt
+            .find(key)
+            .unwrap_or_else(|| unreachable!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1. / 60.);
+    };
+    assert!(rt.find("acp-claude-code-acp").is_some());
+    assert!(rt.find("acp-logout-claude-code-acp").is_some());
+    let shown = rt.a11y_json();
+    assert!(shown.contains("Signed in"), "{shown}");
+    assert!(shown.contains("Claude Max"), "{shown}");
+    press(&mut rt, "acp-logout-claude-code-acp");
+    assert!(rt.find("acp-logout-confirm-claude-code-acp").is_some());
+    let shown = rt.a11y_json();
+    assert!(
+        shown.contains("Running chats of this agent may stop working."),
+        "{shown}"
+    );
+    assert!(rt.find("acp-logout-cancel-claude-code-acp").is_some());
+    press(&mut rt, "acp-logout-confirm-claude-code-acp");
+    let mut logout = None;
+    rt.update(|s, _| {
+        edit_settings(s, |m| {
+            while let Some(action) = m.take_action() {
+                if let Action::AcpLogout { agent } = action {
+                    logout = Some(agent);
+                }
+            }
+        });
+    });
+    assert_eq!(logout, Some(id));
+    Ok(())
 }
 
 #[test]

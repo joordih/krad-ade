@@ -335,6 +335,7 @@ export function askPhrase(ask: PendingAsk): string {
   if ("questions" in kind) {
     return kind.questions.map((question) => question.question.trim()).filter((text) => text.length > 0).join(QUESTION_SEPARATOR);
   }
+  if ("url" in kind) return `${kind.url.agent} wants to open a link`;
   const line = kind.plan.plan
     .split("\n")
     .map((text) => text.trim().replace(/^#+/, "").trim())
@@ -356,6 +357,9 @@ export function askChoices(ask: PendingAsk): WorkerAskChoice[] {
       answer: { chosen: option.id },
       rejecting: option.kind.startsWith("reject"),
     }));
+  }
+  if ("url" in kind) {
+    return [{ label: DENY_LABEL, answer: { deny: { message: DEFAULT_DENY } }, rejecting: true }];
   }
   if ("plan" in kind) {
     return [

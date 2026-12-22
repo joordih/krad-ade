@@ -1,5 +1,7 @@
 pub(super) const INITIALIZE: &str = "initialize";
 pub(super) const AUTHENTICATE: &str = "authenticate";
+pub(super) const AUTH_STATUS: &str = "auth/status";
+pub(super) const LOGOUT: &str = "logout";
 pub(super) const SESSION_NEW: &str = "session/new";
 pub(super) const SESSION_LOAD: &str = "session/load";
 pub(super) const SESSION_RESUME: &str = "session/resume";
@@ -24,4 +26,6 @@ pub(super) const TERMINAL_WAIT_FOR_EXIT: &str = "terminal/wait_for_exit";
 pub(super) const TERMINAL_KILL: &str = "terminal/kill";
 pub(super) const TERMINAL_RELEASE: &str = "terminal/release";
 pub(super) const ELICITATION_CREATE: &str = "elicitation/create";
+pub(super) const ELICITATION_COMPLETE: &str = "elicitation/complete";
+pub(super) const AUTH_STATUS_UPDATE: &str = "auth/status_update";
 pub(super) const CANCEL_REQUEST: &str = "$/cancel_request";

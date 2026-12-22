@@ -5,11 +5,11 @@ use agent_client_protocol_schema::v1::{
     RequestPermissionResponse, SelectedPermissionOutcome,
 };
 use krad_domain::{AcpPermissionKind, AcpPermissionOption, AskOutcome, AskVerdict, ToolCall};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use tracing::debug;
 
 use crate::acp::connection::Responder as Reply;
-use crate::acp::elicitation::cancelled;
+use crate::acp::elicitation::{accepted_without_content, cancelled};
 use crate::acp::ids::{domain_permission_option_id, permission_kind, wire_permission_option_id};
 use crate::acp::rpc::RequestId;
 use crate::control::{AskAnswer, AskKind, Responder, ToolAsk};
@@ -42,20 +42,29 @@ enum Waiting {
         request_id: Option<RequestId>,
         owner: Option<agent_client_protocol_schema::v1::SessionId>,
     },
+    Url {
+        elicitation_id: String,
+        kind: AskKind,
+        reply: Reply<CreateElicitationResponse>,
+        request_id: Option<RequestId>,
+        owner: Option<agent_client_protocol_schema::v1::SessionId>,
+    },
 }
 
 impl Waiting {
     fn owner(&self) -> Option<&agent_client_protocol_schema::v1::SessionId> {
         match self {
-            Self::Permission { owner, .. } | Self::Elicitation { owner, .. } => owner.as_ref(),
+            Self::Permission { owner, .. }
+            | Self::Elicitation { owner, .. }
+            | Self::Url { owner, .. } => owner.as_ref(),
         }
     }
 
     fn request_id(&self) -> Option<&RequestId> {
         match self {
-            Self::Permission { request_id, .. } | Self::Elicitation { request_id, .. } => {
-                request_id.as_ref()
-            }
+            Self::Permission { request_id, .. }
+            | Self::Elicitation { request_id, .. }
+            | Self::Url { request_id, .. } => request_id.as_ref(),
         }
     }
 
@@ -65,7 +74,7 @@ impl Waiting {
                 reply.reply(&cancelled_permission());
                 kind
             }
-            Self::Elicitation { kind, reply, .. } => {
+            Self::Elicitation { kind, reply, .. } | Self::Url { kind, reply, .. } => {
                 reply.reply(&cancelled());
                 kind
             }
@@ -83,6 +92,12 @@ pub(super) enum AnswerOutcome {
 pub(super) struct Asks {
     next: u64,
     waiting: HashMap<u64, Waiting>,
+    accepted_urls: HashSet<String>,
+}
+
+pub(super) enum LinkComplete {
+    Withdrawn(Box<ToolAsk>),
+    Completed,
 }
 
 fn option(offered: PermissionOption) -> AcpPermissionOption {
@@ -202,6 +217,57 @@ impl Asks {
         withdrawn(ask, child, kind)
     }
 
+    pub(super) fn linked(
+        &mut self,
+        kind: AskKind,
+        elicitation_id: String,
+        reply: Reply<CreateElicitationResponse>,
+        owner: Option<agent_client_protocol_schema::v1::SessionId>,
+    ) -> ToolAsk {
+        let ask = self.next;
+        self.next += 1;
+        let request_id = reply.request_id().cloned();
+        let child = owner.is_some();
+        self.waiting.insert(
+            ask,
+            Waiting::Url {
+                elicitation_id,
+                kind: kind.clone(),
+                reply,
+                request_id,
+                owner,
+            },
+        );
+        withdrawn(ask, child, kind)
+    }
+
+    pub(super) fn has_active_link(&self) -> bool {
+        !self.accepted_urls.is_empty()
+            || self
+                .waiting
+                .values()
+                .any(|waiting| matches!(waiting, Waiting::Url { .. }))
+    }
+
+    pub(super) fn complete(&mut self, elicitation_id: &str) -> Option<LinkComplete> {
+        let waiting = self.waiting.iter().find_map(|(id, waiting)| {
+            matches!(waiting, Waiting::Url { elicitation_id: known, .. } if known == elicitation_id)
+                .then_some(*id)
+        });
+        if let Some(id) = waiting {
+            let waiting = self.waiting.remove(&id)?;
+            let child = waiting.owner().is_some();
+            let kind = waiting.answer_cancelled();
+            return Some(LinkComplete::Withdrawn(Box::new(withdrawn(
+                id, child, kind,
+            ))));
+        }
+        if self.accepted_urls.remove(elicitation_id) {
+            return Some(LinkComplete::Completed);
+        }
+        None
+    }
+
     pub(super) fn plan(&mut self, plan: String) -> ToolAsk {
         let ask = self.next;
         self.next += 1;
@@ -224,6 +290,24 @@ impl Asks {
                 let reply_outcome = outcome(&kind, answer);
                 let verdict = permission_verdict(&kind, &reply_outcome);
                 reply.reply(&RequestPermissionResponse::new(reply_outcome));
+                AnswerOutcome::Done(kind.outcome(verdict))
+            }
+            Waiting::Url {
+                elicitation_id,
+                kind,
+                reply,
+                ..
+            } => {
+                let response = match answer {
+                    AskAnswer::Allow => {
+                        self.accepted_urls.insert(elicitation_id);
+                        accepted_without_content()
+                    }
+                    AskAnswer::Deny { .. } => crate::acp::elicitation::declined(),
+                    _ => cancelled(),
+                };
+                let verdict = elicitation_verdict(&response);
+                reply.reply(&response);
                 AnswerOutcome::Done(kind.outcome(verdict))
             }
             Waiting::Elicitation {

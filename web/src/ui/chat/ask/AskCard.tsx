@@ -1,6 +1,6 @@
 import type { ChatAsk } from "../../../protocol/ChatAsk";
 import { answerAskCommand } from "../../../state/commands/chat";
-import { toolQuestion, sortAcpOptions } from "./askWording";
+import { DENIED_TEXT, toolQuestion, sortAcpOptions } from "./askWording";
 import { PermissionAsk } from "./PermissionAsk";
 import { PlanAsk } from "./PlanAsk";
 import { QuestionsAsk } from "./QuestionsAsk";
@@ -12,6 +12,27 @@ export function AskCard({ ask, send, wide }: { ask: ChatAsk; send: Send; wide: b
   if ("permission" in kind) return <PermissionAsk {...props} permission={kind.permission} canAllowAlways={ask.can_allow_always} />;
   if ("questions" in kind) return <QuestionsAsk {...props} questions={kind.questions} />;
   if ("plan" in kind) return <PlanAsk {...props} plan={kind.plan.plan} />;
+  if ("url" in kind) {
+    const link = kind.url;
+    return (
+      <div className="ask-card">
+        <span className="title">{link.agent} wants to open a link</span>
+        <pre>{link.message}</pre>
+        <div className="ask-detail">
+          <strong>Host: {link.host}</strong>
+          <pre>{link.url}</pre>
+        </div>
+        <div className="choices">
+          <button
+            className="button"
+            onClick={() => send(answerAskCommand(chat, ask.ask, { deny: { message: DENIED_TEXT } }))}
+          >
+            Decline
+          </button>
+        </div>
+      </div>
+    );
+  }
   const tool = kind.acp_permission.tool;
   const options = sortAcpOptions(kind.acp_permission.options);
   return (

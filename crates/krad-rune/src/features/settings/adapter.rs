@@ -2,13 +2,14 @@ use super::Action;
 use futures::{FutureExt, StreamExt};
 use krad_client::{Feeds, InProcess, RuntimeClient};
 use krad_domain::{
-    AgentPreset, CloudRunnerId, Host, IntegrationReport, IntegrationState, IntegrationTask,
-    ModelOffer, Settings,
+    AcpAgentId, AgentPreset, CloudRunnerId, Host, IntegrationReport, IntegrationState,
+    IntegrationTask, ModelOffer, Settings,
 };
 use krad_protocol::{
-    AgentPlace, Answer, Command, EventKind, Feed, GatewayCommand, GatewayState, HarnessChecked,
-    HarnessSpot, HealthCommand, IntegrationCommand, ListedModels, LocalAgents, ModelsCommand,
-    Reply, RunnerLogins, RunnerShown, RunnersSnapshot, Scope, SettingsCommand, Snapshot,
+    AcpAuthListing, AgentPlace, Answer, ChatCommand, Command, EventKind, Feed, GatewayCommand,
+    GatewayState, HarnessChecked, HarnessSpot, HealthCommand, IntegrationCommand, ListedModels,
+    LocalAgents, ModelsCommand, Reply, RunnerLogins, RunnerShown, RunnersSnapshot, Scope,
+    SettingsCommand, Snapshot,
 };
 use std::time::Duration;
 
@@ -97,6 +98,7 @@ pub(crate) enum Update {
     Runner(RunnerShown),
     RunnerLogins(RunnerLogins),
     RunnerGone(CloudRunnerId),
+    AcpAuth(AcpAgentId, AcpAuthListing),
     Refused(String),
 }
 
@@ -140,6 +142,9 @@ fn update_of(kind: EventKind) -> Option<Update> {
         EventKind::RunnerChanged(shown) => Some(Update::Runner(shown)),
         EventKind::RunnerLoginsChanged(logins) => Some(Update::RunnerLogins(logins)),
         EventKind::RunnerRemoved(removed) => Some(Update::RunnerGone(removed.runner)),
+        EventKind::AcpAuth(shown) if shown.host == Host::Local => {
+            Some(Update::AcpAuth(shown.agent, shown.auth))
+        }
         _ => None,
     }
 }
@@ -169,6 +174,26 @@ pub(crate) fn run(client: &InProcess, action: Action) -> Option<Update> {
         )
         .map(|()| None),
         Action::Runner(command) => send(client, Command::Runner(command)).map(|()| None),
+        Action::AcpAuthStatus { agent } => {
+            let command = Command::Chat(ChatCommand::AcpAuthStatus {
+                spot: HarnessSpot::default(),
+                agent,
+            });
+            Ok(match send(client, command) {
+                Ok(()) => None,
+                Err(error) => Some(Update::AcpAuth(agent, AcpAuthListing::Failed { error })),
+            })
+        }
+        Action::AcpLogout { agent } => {
+            let command = Command::Chat(ChatCommand::AcpLogout {
+                spot: HarnessSpot::default(),
+                agent,
+            });
+            Ok(match send(client, command) {
+                Ok(()) => None,
+                Err(error) => Some(Update::AcpAuth(agent, AcpAuthListing::Failed { error })),
+            })
+        }
         Action::IntegrationStatus => integration(client, IntegrationTask::Status).map(Some),
         Action::InstallIntegration => integration(client, IntegrationTask::Setup).map(Some),
     };

@@ -1,3 +1,4 @@
+mod auth;
 mod cancelling;
 mod child_output;
 mod client_side;
@@ -66,7 +67,7 @@ fn a_new_chat_advertises_the_client_side_and_reports_what_the_agent_offers() {
                 "notices": {},
                 "compaction": {}
             },
-            "elicitation": {"form": {}},
+            "elicitation": {"form": {}, "url": {}},
             "subagents": {},
             "plan": {}
         })

@@ -5,7 +5,7 @@ use serde::de::DeserializeOwned;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
-use super::{Flow, Replay, Worker};
+use super::{Flow, Replay, Worker, LINK_WAIT_TIMEOUT};
 use crate::acp::chat::choices::Choices;
 use crate::acp::chat::opening::{
     auth_methods, failure, OpenFailure, Opened, Opening, SETUP_TIMEOUT,
@@ -14,7 +14,9 @@ use crate::acp::chat::servers::{handed_servers, HandedServers, Variables};
 use crate::acp::chat::Inbound;
 use crate::acp::connection::{AcpError, Pending, Waited};
 use crate::acp::meta::ForkMeta;
-use crate::acp::setup::{appended_instructions, ForkSessionRequest, LoadSessionResponse};
+use crate::acp::setup::{
+    appended_instructions, standard_system_prompt, ForkSessionRequest, LoadSessionResponse,
+};
 use crate::control::LiveEvent;
 use crate::live::Order;
 
@@ -74,13 +76,19 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         };
         let opened = match opening {
             Opening::New => {
-                let meta =
-                    appended_instructions(&self.capabilities, self.launch.instructions.as_deref());
-                let instructed = meta.is_some();
+                let instructions = self.launch.instructions.as_deref();
+                let prompt = standard_system_prompt(&self.capabilities, instructions);
+                let meta = if prompt.is_none() {
+                    appended_instructions(&self.capabilities, instructions)
+                } else {
+                    None
+                };
+                let instructed = prompt.is_some() || meta.is_some();
                 let mut request =
                     NewSessionRequest::new(self.launch.paths.agent_cwd().to_path_buf());
                 request.mcp_servers = servers.into_inner();
                 request.config_options = config_options;
+                request.system_prompt = prompt;
                 request.meta = meta;
                 let pending = self.connection.new_session(&request);
                 self.wait_open(&pending).map(|started| Opened {
@@ -98,7 +106,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                         .map(|after| ForkMeta::after(after.as_str()).into_meta()),
                 };
                 let pending = self.connection.fork_session(&request);
-                self.wait_open(&pending).map(Opened::from)
+                self.wait_open(&pending).map(|started| Opened {
+                    instructed: true,
+                    ..Opened::from(started)
+                })
             }
             Opening::Load(id) | Opening::Resume(id) => {
                 let mut request = LoadSessionRequest::new(
@@ -107,6 +118,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 );
                 request.mcp_servers = servers.into_inner();
                 request.config_options = config_options;
+                request.system_prompt =
+                    standard_system_prompt(&self.capabilities, self.launch.instructions.as_deref());
                 let replays = matches!(opening, Opening::Load(_));
                 let pending = if replays {
                     self.connection.load_session(&request)
@@ -122,7 +135,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                         ),
                         id: id.clone(),
                         replays,
-                        instructed: false,
+                        instructed: true,
                         skipped_servers: Vec::new(),
                     })
             }
@@ -194,8 +207,14 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         pending: &Pending<R>,
         timeout: Duration,
     ) -> Result<R, OpenError> {
-        let deadline = Instant::now() + timeout;
+        let mut deadline = Instant::now() + timeout;
+        let mut link_active = false;
         loop {
+            let active = self.asks.has_active_link();
+            if active != link_active {
+                link_active = active;
+                deadline = Instant::now() + if active { LINK_WAIT_TIMEOUT } else { timeout };
+            }
             match pending.poll(OPEN_WAIT_POLL) {
                 Waited::Answered(result) => return result.map_err(OpenError::Acp),
                 Waited::Waiting => {}

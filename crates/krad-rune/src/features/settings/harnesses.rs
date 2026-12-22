@@ -7,9 +7,13 @@ use crate::{
     ui::widgets::{font, label, strip, WHITE},
     State,
 };
-use krad_domain::{AgentPreset, HarnessHealth, OfferedTwin, SignIn};
-use krad_protocol::{GatewayState, HarnessCheck};
+use krad_domain::{AcpAgent, AcpAuthState, AgentPreset, HarnessHealth, OfferedTwin, SignIn};
+use krad_protocol::{AcpAuthListing, GatewayState, HarnessCheck};
 use rune::{col, El};
+
+const LOGOUT_WARNING: &str = "Running chats of this agent may stop working.";
+const ACP_EMPTY: &str = "No ACP agents configured.";
+const SEPARATOR: &str = " · ";
 
 pub(super) struct HarnessStatus {
     pub(super) detail: String,
@@ -192,6 +196,132 @@ pub(super) fn integration_labels(view: &IntegrationView) -> (&'static str, &'sta
     }
 }
 
+fn auth_detail(listing: Option<&AcpAuthListing>) -> String {
+    match listing {
+        None => "Checking sign-in status…".to_owned(),
+        Some(AcpAuthListing::Read { status: None, .. } | AcpAuthListing::Unknown) => String::new(),
+        Some(AcpAuthListing::Read {
+            status: Some(status),
+            ..
+        }) => {
+            let state = match status.state {
+                AcpAuthState::Authenticated => "Signed in",
+                AcpAuthState::Unauthenticated => "Needs sign-in",
+                AcpAuthState::NotRequired => "No sign-in needed",
+                AcpAuthState::Unknown => "Sign-in state unknown",
+            };
+            let labels: Vec<&str> = status
+                .accounts
+                .iter()
+                .map(|account| account.label.as_str())
+                .collect();
+            let detail = if labels.is_empty() {
+                state.to_owned()
+            } else {
+                format!("{state}{SEPARATOR}{}", labels.join(", "))
+            };
+            detail
+        }
+        Some(AcpAuthListing::Failed { error }) => {
+            format!("Could not read sign-in status: {error}")
+        }
+        Some(AcpAuthListing::NotInstalled) => "Not installed".to_owned(),
+    }
+}
+
+fn auth_dot(listing: Option<&AcpAuthListing>) -> u32 {
+    match listing {
+        Some(AcpAuthListing::Read {
+            status: Some(status),
+            ..
+        }) => match status.state {
+            AcpAuthState::Authenticated | AcpAuthState::NotRequired => GOOD,
+            AcpAuthState::Unauthenticated => BAD,
+            AcpAuthState::Unknown => MUTED,
+        },
+        Some(AcpAuthListing::Failed { .. }) => BAD,
+        _ => MUTED,
+    }
+}
+
+fn acp_agent_row(m: &Model, agent: &AcpAgent) -> El {
+    let id = agent.id;
+    let listing = m.acp_auth.get(&id);
+    let detail = auth_detail(listing);
+    let name = agent.display_name();
+    let group = format!("acp-{}", id.as_str());
+    let mut title = col()
+        .grow(1.)
+        .min_w(0.)
+        .gap(2.)
+        .child(label(&name, 14., WHITE).wrap());
+    if !detail.is_empty() {
+        title = title.child(label(&detail, 13., MUTED).wrap());
+    }
+    if m.logout_confirm == Some(id) {
+        title = title.child(label(LOGOUT_WARNING, 13., WARNING).wrap());
+    }
+    let mut row_el = strip(14.)
+        .min_h(68.)
+        .py(14.)
+        .key(&group)
+        .child(strip(6.).child(dot(auth_dot(listing))))
+        .child(title);
+    if m.logout_confirm == Some(id) {
+        row_el = row_el
+            .child(
+                button("Sign out", true)
+                    .h(30.)
+                    .key(format!("acp-logout-confirm-{}", id.as_str()))
+                    .label("Sign out")
+                    .role("button")
+                    .focusable(true)
+                    .on_press(move |s: &mut State| {
+                        edit_settings(s, |model| model.confirm_logout(id));
+                    }),
+            )
+            .child(
+                button("Cancel", false)
+                    .h(30.)
+                    .key(format!("acp-logout-cancel-{}", id.as_str()))
+                    .label("Cancel")
+                    .role("button")
+                    .focusable(true)
+                    .on_press(|s: &mut State| {
+                        edit_settings(s, |model| model.logout_confirm = None);
+                    }),
+            );
+    } else if m.logout_for(id) {
+        row_el = row_el.child(
+            button("Sign out", false)
+                .h(30.)
+                .key(format!("acp-logout-{}", id.as_str()))
+                .label("Sign out")
+                .role("button")
+                .focusable(true)
+                .on_press(move |s: &mut State| {
+                    edit_settings(s, |model| model.logout_confirm = Some(id));
+                }),
+        );
+    }
+    row_el
+}
+
+fn acp_agents_card(m: &Model) -> El {
+    let agents = m.settings.acp.all_agents();
+    let mut card = card();
+    if agents.is_empty() {
+        return card.child(label(ACP_EMPTY, 14., SUB).py(16.));
+    }
+    for (index, agent) in agents.iter().enumerate() {
+        if index > 0 {
+            card = card.child(divider());
+        }
+        card = card.child(acp_agent_row(m, agent));
+    }
+    card
+}
+
 pub(super) fn harnesses_view(m: &Model) -> El {
     let entries = [
         (
@@ -235,5 +365,12 @@ pub(super) fn harnesses_view(m: &Model) -> El {
             "Harnesses",
             "Agent CLIs Krad finds on PATH and starts in chats and terminals",
         ))
-        .child(col().gap(16.).child(agents).child(extras))
+        .child(
+            col().gap(16.).child(agents).child(extras).child(
+                col()
+                    .gap(10.)
+                    .child(label("ACP agents", 15., WHITE))
+                    .child(acp_agents_card(m)),
+            ),
+        )
 }

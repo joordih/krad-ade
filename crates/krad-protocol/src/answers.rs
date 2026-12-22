@@ -38,6 +38,7 @@ pub enum Answer {
     Subagents(Box<SubagentsRead>),
     History(Box<HistoryPart>),
     AcpSessions(Box<krad_domain::AcpSessionList>),
+    AcpAuth(Box<crate::models::AcpAuthListing>),
     Mentions(FoundMentions),
     Done,
     DocsSources {

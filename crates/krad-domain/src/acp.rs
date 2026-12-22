@@ -1,4 +1,5 @@
 mod adapter;
+mod auth;
 mod buffers;
 mod command_line;
 mod controls;
@@ -10,6 +11,7 @@ mod sessions;
 mod settings;
 
 pub use adapter::{AdapterFound, AdapterStart, AdapterWork, ManagedAdapter};
+pub use auth::{AcpAccount, AcpAuthState, AcpAuthStatus};
 pub use buffers::OpenBuffers;
 pub use command_line::CommandLine;
 pub use controls::{AcpEffort, AcpOptionRole, SWITCH_OFF, SWITCH_ON};

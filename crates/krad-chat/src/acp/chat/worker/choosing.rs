@@ -203,7 +203,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     pub(super) fn sign_in(&mut self, method: AcpAuthMethodId) -> Flow {
-        let Some(opening) = self.signing_in.take() else {
+        let Some(opening) = self.signing_in.clone() else {
             debug!("a sign-in came while the ACP agent did not ask for one");
             return Flow::Go;
         };
@@ -212,16 +212,22 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             .authenticate(&AuthenticateRequest::new(auth_method_id(method)));
         let signed = self.wait_open_timeout(&pending, SIGN_IN_TIMEOUT);
         match signed {
-            Ok(_) => self.open(opening),
-            Err(super::opening::OpenError::Stopped) => Flow::Stop,
+            Ok(_) => {
+                self.signing_in = None;
+                self.open(opening)
+            }
+            Err(super::opening::OpenError::Stopped) => {
+                self.signing_in = None;
+                Flow::Stop
+            }
             Err(super::opening::OpenError::Acp(AcpError::Refused(refusal))) => {
                 self.notice(format!("{SIGN_IN_FAILED_TEXT}: {refusal}"));
-                self.signing_in = Some(opening);
                 let methods = auth_methods(&self.methods);
                 (self.sink)(LiveEvent::Acp(AcpEvent::SignInNeeded(methods)));
                 Flow::Go
             }
             Err(super::opening::OpenError::Acp(error)) => {
+                self.signing_in = None;
                 let text = self.failure_text(&error);
                 self.stop_with_error(text);
                 Flow::Stop

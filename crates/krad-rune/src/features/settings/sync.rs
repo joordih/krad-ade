@@ -58,6 +58,7 @@ impl Model {
                 if self.current_section() == Some(HARNESSES) {
                     self.request_integration_status();
                     self.request_models();
+                    self.request_acp_auth();
                 }
             }
             Update::Changed(settings) => {
@@ -106,6 +107,13 @@ impl Model {
             Update::Integration(state) => self.integration = IntegrationView::Known(state),
             Update::Models(harness, models) => self.listed(harness, models),
             Update::Agents(agents) => self.defaults.agents = agents,
+            Update::AcpAuth(agent, listing) => {
+                self.acp_auth.insert(agent, listing);
+                if self.acp_auth_in_flight == Some(agent) {
+                    self.acp_auth_in_flight = None;
+                    self.next_acp_auth();
+                }
+            }
         }
     }
 
@@ -116,6 +124,12 @@ impl Model {
         self.submitted = None;
         self.checking_health = false;
         self.integration = IntegrationView::Unknown;
+        self.acp_auth.clear();
+        self.acp_auth_asked.clear();
+        self.acp_auth_queue.clear();
+        self.acp_auth_in_flight = None;
+        self.acp_auth_open = false;
+        self.logout_confirm = None;
         self.defaults.chooser = None;
         self.defaults.asked.clear();
         self.clear_confirmation();
@@ -127,6 +141,12 @@ impl Model {
         self.problem = None;
         self.clear_confirmation();
         self.defaults.asked.clear();
+        self.acp_auth.clear();
+        self.acp_auth_asked.clear();
+        self.acp_auth_queue.clear();
+        self.acp_auth_in_flight = None;
+        self.acp_auth_open = false;
+        self.logout_confirm = None;
         self.pending.clear();
         self.pending.push_back(Action::Subscribe);
     }

@@ -60,6 +60,26 @@ impl Models {
             .map_or(&[], Vec::as_slice)
     }
 
+    pub(crate) fn drop_acp_offers(
+        &mut self,
+        host: &Host,
+        agent: krad_domain::AcpAgentId,
+        outbox: &mut Vec<EventKind>,
+    ) {
+        let key = (host.clone(), AgentPreset::Acp(agent));
+        self.asked.remove(&key);
+        if self.listed.remove(&key).is_some() {
+            outbox.push(EventKind::ModelsListed {
+                listed: ListedModels {
+                    host: host.clone(),
+                    harness: key.1,
+                    models: Vec::new(),
+                },
+                origin: ModelsOrigin::Listing,
+            });
+        }
+    }
+
     pub(crate) fn execute(
         &mut self,
         command: &ModelsCommand,

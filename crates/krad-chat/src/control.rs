@@ -1,6 +1,7 @@
 use krad_domain::{
-    AcpAuthMethod, AcpConfigOption, AcpModels, AcpModes, AcpPermissionKind, AskOutcome, ChatEvent,
-    LimitAlert, ModelId, PermissionMode, PlanUsage, RewindId, ToolKind, UsageReport,
+    AcpAuthMethod, AcpAuthStatus, AcpConfigOption, AcpModels, AcpModes, AcpPermissionKind,
+    AskOutcome, ChatEvent, LimitAlert, ModelId, PermissionMode, PlanUsage, RewindId, ToolKind,
+    UsageReport,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -67,6 +68,10 @@ pub enum AcpEvent {
     Models(AcpModels),
     Options(Vec<AcpConfigOption>),
     SignInNeeded(Vec<AcpAuthMethod>),
+    AuthStatus {
+        status: AcpAuthStatus,
+        can_logout: bool,
+    },
     Titled {
         request: u64,
         outcome: Result<String, String>,

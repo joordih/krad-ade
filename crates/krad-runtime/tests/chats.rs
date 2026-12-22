@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+#[path = "chats/acp_auth.rs"]
+mod acp_auth;
 #[path = "chats/acp_delete_races.rs"]
 mod acp_delete_races;
 #[path = "chats/acp_import.rs"]

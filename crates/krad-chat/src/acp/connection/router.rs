@@ -1,4 +1,7 @@
-use agent_client_protocol_schema::v1::{CancelRequestNotification, CreateTerminalRequest};
+use agent_client_protocol_schema::v1::{
+    AuthStatusUpdateNotification, CancelRequestNotification, CompleteElicitationNotification,
+    CreateTerminalRequest,
+};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
@@ -129,6 +132,26 @@ impl<C: AcpClient> Router<C> {
                 Err(error) => debug!(
                     category = ?error.classify(),
                     "skipped an ACP cancel request the app cannot read"
+                ),
+            }
+            return;
+        }
+        if method == methods::AUTH_STATUS_UPDATE {
+            match serde_json::from_value::<AuthStatusUpdateNotification>(params) {
+                Ok(notification) => self.client.auth_status_update(notification),
+                Err(error) => debug!(
+                    category = ?error.classify(),
+                    "skipped an ACP auth status update the app cannot read"
+                ),
+            }
+            return;
+        }
+        if method == methods::ELICITATION_COMPLETE {
+            match serde_json::from_value::<CompleteElicitationNotification>(params) {
+                Ok(notification) => self.client.elicitation_completed(notification),
+                Err(error) => debug!(
+                    category = ?error.classify(),
+                    "skipped an ACP elicitation completion the app cannot read"
                 ),
             }
             return;

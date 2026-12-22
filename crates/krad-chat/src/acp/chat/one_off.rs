@@ -1,6 +1,7 @@
 use agent_client_protocol_schema::v1::{
-    CancelRequestNotification, DeleteSessionRequest, ListSessionsRequest, NewSessionRequest,
-    SessionId, SessionNotification, SessionOptionsRequest,
+    AuthStatusUpdateNotification, CancelRequestNotification, CompleteElicitationNotification,
+    DeleteSessionRequest, ListSessionsRequest, NewSessionRequest, SessionId, SessionNotification,
+    SessionOptionsRequest,
 };
 use agent_client_protocol_schema::ProtocolVersion;
 use krad_domain::{AcpAgentStart, AcpOffered, AcpSession, AcpSessionList, ResumeId};
@@ -15,6 +16,7 @@ use super::process::AgentProcess;
 use super::servers::Variables;
 use super::AcpConnection;
 use crate::acp::connection::{AcpClient, AcpError, AgentRequest, SessionState};
+use crate::acp::elicitation::{declined, ElicitationMode};
 use crate::acp::paths::AgentPaths;
 use crate::acp::rpc::ErrorCode;
 use crate::acp::setup::{AgentCapabilities, NewSessionResponse};
@@ -24,6 +26,7 @@ const ACP_LISTING_DEADLINE: Duration = Duration::from_mins(2);
 const MAX_LIST_PAGES: usize = 100;
 const CANNOT_LIST_TEXT: &str = "this agent cannot list its earlier sessions";
 const CANNOT_DELETE_TEXT: &str = "this agent cannot delete its earlier sessions";
+const CANNOT_LOGOUT_TEXT: &str = "this agent cannot sign out";
 const STOPPED_TEXT: &str = "the agent stopped";
 const TIMED_OUT_TEXT: &str = "the agent did not answer in time";
 const UNSUPPORTED_VERSION_TEXT: &str = "the agent speaks an ACP version the app does not know:";
@@ -54,14 +57,24 @@ fn refused(error: AcpError) -> OneOffError {
     }
 }
 
-struct OneOff;
+pub(crate) struct OneOff;
 
 impl AcpClient for OneOff {
     fn session_update(&mut self, _: SessionNotification) {}
 
-    fn request(&mut self, _: AgentRequest, _: SessionState) {}
+    fn request(&mut self, request: AgentRequest, _: SessionState) {
+        if let AgentRequest::Elicitation(asked, responder) = request {
+            if asked.mode == ElicitationMode::Url {
+                responder.reply(&declined());
+            }
+        }
+    }
 
     fn cancel_request(&mut self, _: CancelRequestNotification) {}
+
+    fn auth_status_update(&mut self, _: AuthStatusUpdateNotification) {}
+
+    fn elicitation_completed(&mut self, _: CompleteElicitationNotification) {}
 
     fn replay_ended(&mut self) {}
 
@@ -214,6 +227,42 @@ pub(crate) fn list_with(
         can_open: capabilities.load_session
             || capabilities.session_capabilities.resume.is_offered(),
     })
+}
+
+pub(crate) fn status_with(
+    connection: &AcpConnection,
+    capabilities: &AgentCapabilities,
+    deadline: Instant,
+) -> Result<crate::acp::AcpAuthInfo, OneOffError> {
+    let can_logout = capabilities.auth.logout.is_offered();
+    if !capabilities.auth.status.is_offered() {
+        return Ok(crate::acp::AcpAuthInfo {
+            status: None,
+            can_logout,
+        });
+    }
+    let wait = left(deadline)?;
+    let response = connection
+        .auth_status()
+        .wait_timeout(wait)
+        .map_err(refused)?;
+    Ok(crate::acp::AcpAuthInfo {
+        status: Some(crate::acp::auth::response(&response)),
+        can_logout,
+    })
+}
+
+pub(crate) fn logout_with(
+    connection: &AcpConnection,
+    capabilities: &AgentCapabilities,
+    deadline: Instant,
+) -> Result<(), OneOffError> {
+    if !capabilities.auth.logout.is_offered() {
+        return Err(OneOffError::Message(CANNOT_LOGOUT_TEXT.to_owned()));
+    }
+    let wait = left(deadline)?;
+    connection.logout().wait_timeout(wait).map_err(refused)?;
+    Ok(())
 }
 
 pub(crate) fn delete_with(

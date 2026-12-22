@@ -75,6 +75,18 @@ impl AcpClient for FakeClient {
             .unwrap_or_default();
     }
 
+    fn auth_status_update(
+        &mut self,
+        _: agent_client_protocol_schema::v1::AuthStatusUpdateNotification,
+    ) {
+    }
+
+    fn elicitation_completed(
+        &mut self,
+        _: agent_client_protocol_schema::v1::CompleteElicitationNotification,
+    ) {
+    }
+
     fn replay_ended(&mut self) {
         self.seen.send(Seen::ReplayEnded).unwrap_or_default();
     }

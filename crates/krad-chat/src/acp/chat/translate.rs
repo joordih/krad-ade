@@ -26,6 +26,8 @@ use crate::parse::tool_summary;
 pub(super) const RESERVED_ROW_PREFIX: &str = "krad-acp-";
 const ESCAPED_AGENT_PREFIX: &str = "krad-acp-agent-";
 const DOLLARS: &str = "USD";
+const LINK_ROW_NAME: &str = "Link";
+const LINK_ROW_SUMMARY: &str = "Finished";
 
 pub(super) fn agent_tool_use_id(id: &ToolCallId) -> ToolUseId {
     let raw = id.0.as_ref();
@@ -287,6 +289,17 @@ impl Translator {
         events.extend(unshown.iter().flat_map(|id| self.shown(id)));
         self.tools.clear();
         events
+    }
+
+    pub(super) fn link_completed() -> LiveEvent {
+        let id = rows::row_id("link", &krad_domain::new_uuid());
+        LiveEvent::Chat(ChatEvent::Tool(ToolCall {
+            id: Some(id),
+            name: LINK_ROW_NAME.to_owned(),
+            kind: ShownKind::Other,
+            summary: LINK_ROW_SUMMARY.to_owned(),
+            edits: Vec::new(),
+        }))
     }
 
     pub(super) fn asked_tool(&mut self, update: &ToolCallUpdate) -> ToolCall {

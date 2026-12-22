@@ -574,7 +574,7 @@ fn workers_strip(workers: &[WorkerInfo]) -> El {
 
 const fn ask_height(kind: &AskKind) -> Option<f32> {
     match kind {
-        AskKind::Permission { .. } | AskKind::AcpPermission { .. } => None,
+        AskKind::Permission { .. } | AskKind::AcpPermission { .. } | AskKind::Url { .. } => None,
         AskKind::Questions(_) => Some(QUESTIONS_HEIGHT),
         AskKind::Plan { .. } => Some(PLAN_HEIGHT),
     }

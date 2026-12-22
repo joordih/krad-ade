@@ -3,6 +3,9 @@ use agent_client_protocol_schema::v1::{
 };
 
 const TEXT_BLOCK_SEPARATOR: &str = "\n";
+const IMAGE_LABEL: &str = "Image";
+const AUDIO_LABEL: &str = "Audio";
+const BINARY_LABEL: &str = "Binary resource";
 const MIN_FENCE: usize = 3;
 const FENCE_CHAR: char = '`';
 const ESCAPE_CHAR: char = '\\';
@@ -20,8 +23,8 @@ pub(super) fn content_text(
     for entry in content {
         match entry {
             ToolCallContent::Content(block) => {
-                if let ContentBlock::Text(text) = &block.content {
-                    texts.push(text.text.clone());
+                if let Some(text) = message_text(&block.content) {
+                    texts.push(text);
                 }
             }
             ToolCallContent::Session(reference) => {
@@ -73,6 +76,33 @@ fn resource_link(link: &ResourceLink) -> String {
     format!("[{}]({})", escape_label(label), escape_uri(&link.uri))
 }
 
+fn media_label(kind: &str, mime: &str, uri: Option<&str>) -> String {
+    let label = escape_label(&format!("{kind} ({mime})"));
+    match uri.map(str::trim).filter(|uri| !uri.is_empty()) {
+        Some(uri) => format!("[{label}]({})", escape_uri(uri)),
+        None => format!("[{label}]"),
+    }
+}
+
+fn binary_label(blob: &agent_client_protocol_schema::v1::BlobResourceContents) -> String {
+    let label = blob
+        .mime_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|mime| !mime.is_empty())
+        .map_or_else(
+            || BINARY_LABEL.to_owned(),
+            |mime| format!("{BINARY_LABEL} ({mime})"),
+        );
+    let label = escape_label(&label);
+    let uri = blob.uri.trim();
+    if uri.is_empty() {
+        format!("[{label}]")
+    } else {
+        format!("[{label}]({})", escape_uri(uri))
+    }
+}
+
 fn fence_for(text: &str) -> String {
     let mut longest = 0;
     let mut run = 0;
@@ -95,11 +125,18 @@ fn fenced_resource(text: &str) -> String {
 pub(crate) fn message_text(content: &ContentBlock) -> Option<String> {
     match content {
         ContentBlock::Text(text) => Some(text.text.clone()),
+        ContentBlock::Image(image) => Some(media_label(
+            IMAGE_LABEL,
+            &image.mime_type,
+            image.uri.as_deref(),
+        )),
+        ContentBlock::Audio(audio) => Some(media_label(AUDIO_LABEL, &audio.mime_type, None)),
         ContentBlock::ResourceLink(link) => Some(resource_link(link)),
         ContentBlock::Resource(resource) => match &resource.resource {
             EmbeddedResourceResource::TextResourceContents(text) => {
                 Some(fenced_resource(&text.text))
             }
+            EmbeddedResourceResource::BlobResourceContents(blob) => Some(binary_label(blob)),
             _ => None,
         },
         _ => None,

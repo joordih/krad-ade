@@ -1,6 +1,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use std::fmt;
 
 use crate::acp::{AcpPermissionKind, AcpPermissionOption, AcpPermissionOptionId};
 use crate::attention::AttentionKind;
@@ -11,6 +12,8 @@ use crate::tool_kind::ToolKind;
 
 const SUBJECT_SEPARATOR: &str = " ";
 const QUESTIONS_SEPARATOR: &str = "; ";
+const LINK_SUBJECT: &str = "wants to open a link";
+const REDACTED_URL: &str = "[REDACTED]";
 
 fn each_entry<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
@@ -46,6 +49,30 @@ pub struct Question {
     pub multi_select: bool,
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(transparent)]
+#[cfg_attr(feature = "ts", ts(as = "String"))]
+pub struct AcpLinkUrl(String);
+
+impl AcpLinkUrl {
+    #[must_use]
+    pub fn new(url: impl Into<String>) -> Self {
+        Self(url.into())
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for AcpLinkUrl {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(REDACTED_URL)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
@@ -64,6 +91,12 @@ pub enum AskKind {
     AcpPermission {
         tool: ToolCall,
         options: Vec<AcpPermissionOption>,
+    },
+    Url {
+        agent: String,
+        message: String,
+        url: AcpLinkUrl,
+        host: String,
     },
 }
 
@@ -90,6 +123,7 @@ impl AskKind {
                 .find(|line| !line.is_empty())
                 .unwrap_or_default()
                 .to_owned(),
+            Self::Url { agent, .. } => format!("{agent}{SUBJECT_SEPARATOR}{LINK_SUBJECT}"),
         }
     }
 
@@ -105,7 +139,7 @@ impl AskKind {
     pub const fn attention(&self) -> AttentionKind {
         match self {
             Self::Permission { .. } | Self::AcpPermission { .. } => AttentionKind::Permission,
-            Self::Questions(_) | Self::Plan { .. } => AttentionKind::Ask,
+            Self::Questions(_) | Self::Plan { .. } | Self::Url { .. } => AttentionKind::Ask,
         }
     }
 }
@@ -171,6 +205,25 @@ mod tests {
         assert!(question.multi_select);
         let json = serde_json::to_string(&question)?;
         assert_eq!(serde_json::from_str::<Question>(&json)?, question);
+        Ok(())
+    }
+
+    #[test]
+    fn a_link_ask_keeps_its_url_out_of_debug_and_its_subject() -> serde_json::Result<()> {
+        let ask = AskKind::Url {
+            agent: "Claude Code".to_owned(),
+            message: "Authorize Krad".to_owned(),
+            url: AcpLinkUrl::new("https://login.example.test/connect?token=secret-token"),
+            host: "login.example.test".to_owned(),
+        };
+        let shown = format!("{ask:?}");
+        assert!(!shown.contains("secret-token"), "{shown}");
+        assert!(!shown.contains("login.example.test/connect"), "{shown}");
+        assert!(!ask.subject().contains("secret-token"));
+        assert_eq!(ask.attention(), AttentionKind::Ask);
+        let json = serde_json::to_string(&ask)?;
+        assert_eq!(serde_json::from_str::<AskKind>(&json)?, ask);
+        assert!(json.contains("secret-token"));
         Ok(())
     }
 

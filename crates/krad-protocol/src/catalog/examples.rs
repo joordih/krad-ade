@@ -281,6 +281,14 @@ fn state_commands() -> Vec<(&'static str, Value)> {
 fn conversation_commands() -> Vec<(&'static str, Value)> {
     vec![
         (
+            "chat_acp_auth_status",
+            json!({ "area": "chat", "verb": "acp_auth_status", "spot": {}, "agent": "codex-acp" }),
+        ),
+        (
+            "chat_acp_logout",
+            json!({ "area": "chat", "verb": "acp_logout", "spot": {}, "agent": "codex-acp" }),
+        ),
+        (
             "chat_open",
             json!({ "area": "chat", "verb": "open", "chat": chat(), "start": { "harness": "ClaudeCode", "model": null, "effort": null, "permission_mode": null, "mcp_servers": null, "acp": { "mode": null, "options": [], "effort": null }, "session": { "kind": "resume", "from": "4f2c0b7c-a91e-4c1d-9e0f-2b7a1d3c5e8f" }, "messages": [], "notices": [] } }),
         ),
@@ -471,6 +479,10 @@ pub(crate) fn events() -> Vec<(&'static str, Value)> {
         (
             "runner_prompted",
             json!({ "feed": "event", "seq": 55, "kind": { "type": "host_prompted", "prompt": 2, "asker": { "asker": "runner", "runner": 1 }, "kind": "secret", "text": "me@gpu's password: " } }),
+        ),
+        (
+            "acp_auth",
+            json!({ "feed": "event", "seq": 58, "kind": { "type": "acp_auth", "host": { "kind": "local" }, "agent": "codex-acp", "auth": { "listing": "read", "status": { "state": "authenticated", "accounts": [{ "label": "Claude Max", "active": true }] }, "can_logout": true } } }),
         ),
     ];
     events.extend(files::file_events());

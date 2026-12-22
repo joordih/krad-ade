@@ -24,9 +24,9 @@ mod workers;
 
 use krad_chat::{LiveChat, LiveSession};
 use krad_domain::{
-    AcpAuthMethodId, AgentPreset, AttentionKind, AttentionTarget, ChatMessage, CloudPlacement,
-    CloudRunnerId, GitObjectId, Host, McpProjectTrust, ModelOffer, Prompt, RewindPoint,
-    UsageReport,
+    AcpAgentId, AcpAuthMethodId, AcpAuthStatus, AgentPreset, AttentionKind, AttentionTarget,
+    ChatMessage, CloudPlacement, CloudRunnerId, GitObjectId, Host, McpProjectTrust, ModelOffer,
+    Prompt, RewindPoint, UsageReport,
 };
 use krad_host::HostLink;
 use krad_protocol::{AgentRef, ChatAskId, ChatCommand, ErrorCode, EventKind, Reply, UsageNews};
@@ -141,6 +141,12 @@ pub(crate) enum ChatEffect {
         chat: AgentRef,
         request: u64,
         title: String,
+    },
+    AcpAuth {
+        host: Host,
+        agent: AcpAgentId,
+        status: AcpAuthStatus,
+        can_logout: bool,
     },
 }
 
@@ -417,6 +423,8 @@ impl Chats {
             | ChatCommand::History { .. }
             | ChatCommand::AcpSessions { .. }
             | ChatCommand::DeleteAcpSession { .. }
+            | ChatCommand::AcpAuthStatus { .. }
+            | ChatCommand::AcpLogout { .. }
             | ChatCommand::AttachImage { .. }
             | ChatCommand::ForgetImages { .. }
             | ChatCommand::ForgetTranscript { .. }

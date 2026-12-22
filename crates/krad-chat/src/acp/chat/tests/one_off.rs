@@ -4,8 +4,10 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::super::one_off::{delete_with, list_with, offers_with, request_cwd, OneOffError};
-use super::fake::{raw_connection, CWD};
+use super::super::one_off::{
+    delete_with, list_with, logout_with, offers_with, request_cwd, status_with, OneOffError,
+};
+use super::fake::{connection_with, raw_connection, CWD};
 use crate::acp::setup::AgentCapabilities;
 use crate::process::Runner;
 
@@ -20,6 +22,122 @@ fn resume(text: &str) -> ResumeId {
 
 fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(5)
+}
+
+#[test]
+fn status_and_logout_are_never_sent_when_the_agent_does_not_offer_them() {
+    let (connection, agent) = raw_connection();
+    let caps = capabilities(json!({}));
+    let status = status_with(&connection, &caps, deadline());
+    assert!(
+        matches!(status, Ok(ref info) if info.status.is_none() && !info.can_logout),
+        "{status:?}"
+    );
+    assert!(agent.sent_nothing());
+    let logout = logout_with(&connection, &caps, deadline());
+    assert!(matches!(logout, Err(OneOffError::Message(text)) if text.contains("cannot sign out")));
+    assert!(agent.sent_nothing());
+}
+
+#[test]
+fn status_reads_the_state_and_accounts_without_printing_personal_data() {
+    let (connection, mut agent) = raw_connection();
+    let caps = capabilities(json!({"auth": {"status": {}, "logout": {}}}));
+    let worker = thread::spawn(move || status_with(&connection, &caps, deadline()));
+    let request = agent.expect("auth/status");
+    assert_eq!(request["params"], json!({}));
+    agent.reply(
+        &request,
+        &json!({
+            "state": "authenticated",
+            "accounts": [{
+                "label": "Claude Max",
+                "description": "Subscription",
+                "active": true,
+                "name": "Ada Lovelace",
+                "email": "ada@example.test",
+                "organization": "Analytical Engines"
+            }]
+        }),
+    );
+    let info = worker
+        .join()
+        .unwrap_or_else(|_| unreachable!("the worker finishes"))
+        .unwrap_or_else(|error| unreachable!("the status reads: {error:?}"));
+    assert!(info.can_logout);
+    let shown = format!("{info:?}");
+    for hidden in ["Ada Lovelace", "ada@example.test", "Analytical Engines"] {
+        assert!(!shown.contains(hidden), "{shown}");
+    }
+    let status = info
+        .status
+        .unwrap_or_else(|| unreachable!("the status is reported"));
+    assert_eq!(status.state, krad_domain::AcpAuthState::Authenticated);
+    assert_eq!(status.accounts.len(), 1);
+    assert_eq!(status.accounts[0].label, "Claude Max");
+    assert!(agent.sent_nothing());
+}
+
+#[test]
+fn status_reads_an_unknown_state_as_unknown() {
+    let (connection, mut agent) = raw_connection();
+    let caps = capabilities(json!({"auth": {"status": {}}}));
+    let worker = thread::spawn(move || status_with(&connection, &caps, deadline()));
+    let request = agent.expect("auth/status");
+    agent.reply(&request, &json!({"state": "_vendor_state"}));
+    let info = worker
+        .join()
+        .unwrap_or_else(|_| unreachable!("the worker finishes"))
+        .unwrap_or_else(|error| unreachable!("the status reads: {error:?}"));
+    assert_eq!(
+        info.status.map(|status| status.state),
+        Some(krad_domain::AcpAuthState::Unknown)
+    );
+    assert!(!info.can_logout);
+}
+
+#[test]
+fn logout_runs_only_when_offered_and_reports_refusals_and_success() {
+    let (connection, mut agent) = raw_connection();
+    let caps = capabilities(json!({"auth": {"logout": {}}}));
+    let worker = thread::spawn(move || logout_with(&connection, &caps, deadline()));
+    let request = agent.expect("logout");
+    assert_eq!(request["params"], json!({}));
+    agent.fail(&request, -32000, "Authentication required");
+    let refused = worker
+        .join()
+        .unwrap_or_else(|_| unreachable!("the worker finishes"));
+    assert!(matches!(refused, Err(OneOffError::SignIn)));
+
+    let (connection, mut agent) = raw_connection();
+    let caps = capabilities(json!({"auth": {"logout": {}}}));
+    let worker = thread::spawn(move || logout_with(&connection, &caps, deadline()));
+    let request = agent.expect("logout");
+    agent.reply(&request, &json!({}));
+    let done = worker
+        .join()
+        .unwrap_or_else(|_| unreachable!("the worker finishes"));
+    assert!(done.is_ok());
+    assert!(agent.sent_nothing());
+}
+
+#[test]
+fn a_one_off_connection_declines_url_requests() {
+    let (_connection, mut agent) = connection_with(super::super::one_off::OneOff);
+    agent.ask(
+        "el-url",
+        "elicitation/create",
+        &json!({
+            "message": "Authorize",
+            "mode": "url",
+            "requestId": "req-1",
+            "elicitationId": "el-1",
+            "url": "https://login.example.test/connect"
+        }),
+    );
+    let reply = agent.next();
+    assert_eq!(reply["id"], "el-url");
+    assert_eq!(reply["result"], json!({"action": "decline"}));
 }
 
 #[test]

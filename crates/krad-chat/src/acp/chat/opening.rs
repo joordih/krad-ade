@@ -1,8 +1,9 @@
 use agent_client_protocol_schema::v1::{
     AuthCapabilities, AuthMethod, BooleanConfigOptionCapabilities, ClientCapabilities,
     ClientSessionCapabilities, CompactionCapabilities, ElicitationCapabilities,
-    ElicitationFormCapabilities, FileSystemCapabilities, Implementation, InitializeRequest,
-    NoticeCapabilities, SessionConfigOptionsCapabilities, SessionId, SubagentCapabilities,
+    ElicitationFormCapabilities, ElicitationUrlCapabilities, FileSystemCapabilities,
+    Implementation, InitializeRequest, NoticeCapabilities, SessionConfigOptionsCapabilities,
+    SessionId, SubagentCapabilities,
 };
 use agent_client_protocol_schema::ProtocolVersion;
 use krad_domain::{AcpAuthMethod, AcpSignIn, RewindId};
@@ -83,7 +84,9 @@ pub(super) fn initialize_request() -> InitializeRequest {
                 .compaction(CompactionCapabilities::default()),
         )
         .elicitation(
-            ElicitationCapabilities::default().form(ElicitationFormCapabilities::default()),
+            ElicitationCapabilities::default()
+                .form(ElicitationFormCapabilities::default())
+                .url(ElicitationUrlCapabilities::default()),
         )
         .subagents(SubagentCapabilities::default())
         .plan(agent_client_protocol_schema::v1::PlanCapabilities::default());
@@ -180,7 +183,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn the_client_advertises_form_elicitation_and_boolean_config_options_without_url() {
+    fn the_client_advertises_form_and_url_elicitation_and_boolean_config_options() {
         let value = serde_json::to_value(initialize_request()).ok();
         assert_eq!(
             value,
@@ -195,7 +198,7 @@ mod tests {
                         "notices": {},
                         "compaction": {}
                     },
-                    "elicitation": {"form": {}},
+                    "elicitation": {"form": {}, "url": {}},
                     "subagents": {},
                     "plan": {}
                 },

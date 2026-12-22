@@ -17,6 +17,7 @@ use crate::chats::{MentionQuery, UNKNOWN_CHAT};
 use crate::environments::{UsageRecord, UNKNOWN_ENVIRONMENT};
 use crate::input::Input;
 use crate::opencode::{OpencodeListed, OpencodeStarted};
+use krad_protocol::{AcpAuthListing, AcpAuthShown};
 
 impl Runtime {
     pub(super) fn with_chat_work<T>(
@@ -128,6 +129,10 @@ impl Runtime {
                 agent,
                 session,
             } => Some(self.delete_acp_session(&environment, root, agent, session, sink)),
+            ChatCommand::AcpAuthStatus { spot, agent } => {
+                Some(self.ask_acp_auth_status(&spot, agent, sink))
+            }
+            ChatCommand::AcpLogout { spot, agent } => Some(self.logout_acp(&spot, agent, sink)),
             ChatCommand::ForgetMentions => {
                 self.chats.mentions.forget();
                 Some(Reply::Accepted)
@@ -280,6 +285,29 @@ impl Runtime {
             .edit(chat.environment, &edit.into(), None, &mut self.outbox);
     }
 
+    fn checkpoint_effect(
+        &mut self,
+        chat: AgentRef,
+        point: krad_domain::RewindPoint,
+        checkpoint: krad_domain::GitObjectId,
+    ) {
+        let Some(mut checkpoints) = self
+            .environments
+            .data(&chat.environment)
+            .and_then(|data| data.nodes.iter().find(|node| node.id == chat.terminal))
+            .map(|node| node.checkpoints.clone())
+        else {
+            return;
+        };
+        checkpoints.record(point, checkpoint);
+        let edit = NodeEdit::Set {
+            terminal: chat.terminal,
+            field: NodeField::Checkpoints(checkpoints),
+        };
+        self.environments
+            .edit(chat.environment, &edit.into(), None, &mut self.outbox);
+    }
+
     fn chat_effect(&mut self, effect: ChatEffect) {
         let reply = match effect {
             ChatEffect::McpTrust { folder, trust } => {
@@ -305,21 +333,7 @@ impl Runtime {
                 point,
                 checkpoint,
             } => {
-                let Some(mut checkpoints) = self
-                    .environments
-                    .data(&chat.environment)
-                    .and_then(|data| data.nodes.iter().find(|node| node.id == chat.terminal))
-                    .map(|node| node.checkpoints.clone())
-                else {
-                    return;
-                };
-                checkpoints.record(point, checkpoint);
-                let edit = NodeEdit::Set {
-                    terminal: chat.terminal,
-                    field: NodeField::Checkpoints(checkpoints),
-                };
-                self.environments
-                    .edit(chat.environment, &edit.into(), None, &mut self.outbox);
+                self.checkpoint_effect(chat, point, checkpoint);
                 return;
             }
             ChatEffect::Titled { chat, title } => {
@@ -349,6 +363,22 @@ impl Runtime {
             }
             ChatEffect::ReconcileAsks { chat } => {
                 self.reconcile_asks(chat);
+                return;
+            }
+            ChatEffect::AcpAuth {
+                host,
+                agent,
+                status,
+                can_logout,
+            } => {
+                self.outbox.push(EventKind::AcpAuth(AcpAuthShown {
+                    host,
+                    agent,
+                    auth: AcpAuthListing::Read {
+                        status: Some(status),
+                        can_logout,
+                    },
+                }));
                 return;
             }
             ChatEffect::Usage {

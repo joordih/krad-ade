@@ -26,7 +26,7 @@ use crate::ids::{RequestId, Seq};
 use crate::kraddies::{KraddieState, KraddiesSnapshot, OwnedDigests};
 use crate::language::FileDiagnostics;
 use crate::launches::TerminalLaunched;
-use crate::models::{AcpOffers, ListedModels, ModelsOrigin, ModelsSnapshot};
+use crate::models::{AcpAuthShown, AcpOffers, ListedModels, ModelsOrigin, ModelsSnapshot};
 use crate::opencode::{OpencodeShown, OpencodeSnapshot};
 use crate::problems::Problem;
 use crate::prompts::{PendingPrompt, PromptEnded};
@@ -74,6 +74,7 @@ pub enum EventKind {
         origin: ModelsOrigin,
     },
     AcpOffers(AcpOffers),
+    AcpAuth(AcpAuthShown),
     OpencodeTerminalState {
         terminal: AgentRef,
         state: AgentState,

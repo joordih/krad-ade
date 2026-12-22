@@ -253,6 +253,7 @@ impl Runtime {
             JobDone::HarnessChecked { .. }
             | JobDone::ModelsListed { .. }
             | JobDone::AcpOffersRead(_)
+            | JobDone::AcpAuthDone(_)
             | JobDone::UsageRead { .. }
             | JobDone::Git(_)
             | JobDone::KraddieLines(_)

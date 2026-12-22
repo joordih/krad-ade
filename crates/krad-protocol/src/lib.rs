@@ -94,7 +94,8 @@ pub use kraddies::{AutomationState, KraddieCommand, KraddieState, KraddiesSnapsh
 pub use language::{CodeDiagnostic, DiagnosticSeverity, FileDiagnostics, TextPosition, TextRange};
 pub use launches::{LaunchedAs, TerminalLaunched};
 pub use models::{
-    AcpListing, AcpOffers, ListedModels, ModelsCommand, ModelsOrigin, ModelsSnapshot,
+    AcpAuthListing, AcpAuthShown, AcpListing, AcpOffers, ListedModels, ModelsCommand, ModelsOrigin,
+    ModelsSnapshot,
 };
 pub use opencode::{OpencodeCommand, OpencodeShown, OpencodeSnapshot, OpencodeStatus};
 pub use pairings::{PairingAnswer, PairingCommand};

@@ -99,6 +99,18 @@ impl AcpClient for Served {
 
     fn cancel_request(&mut self, _notification: CancelRequestNotification) {}
 
+    fn auth_status_update(
+        &mut self,
+        _: agent_client_protocol_schema::v1::AuthStatusUpdateNotification,
+    ) {
+    }
+
+    fn elicitation_completed(
+        &mut self,
+        _: agent_client_protocol_schema::v1::CompleteElicitationNotification,
+    ) {
+    }
+
     fn replay_ended(&mut self) {}
 
     fn closed(&mut self) {}

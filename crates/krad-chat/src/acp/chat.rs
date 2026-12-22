@@ -11,7 +11,7 @@ mod trusted;
 mod worker;
 
 pub use krad_domain::AcpWanted;
-use krad_domain::{AcpAgentStart, AcpModeId, AcpModelId, ChatEvent, McpServerStart};
+use krad_domain::{AcpAgentStart, AcpAuthStatus, AcpModeId, AcpModelId, ChatEvent, McpServerStart};
 use krad_host::HostLink;
 use std::io;
 use std::path::PathBuf;
@@ -27,6 +27,7 @@ use crate::acp::client_side::{ClientSide, FileWritten, OpenBuffers};
 use crate::acp::connection::{
     AcpClient, AcpConnection, AcpError, AgentRequest, Pending, SessionState,
 };
+use crate::acp::elicitation::ElicitationMode;
 use crate::acp::paths::AgentPaths;
 use crate::acp::prompt::PromptResponse;
 use crate::acp::rpc::EmptyResponse;
@@ -34,10 +35,10 @@ use crate::acp::setup::SetConfigOptionResponse;
 use crate::control::LiveEvent;
 use crate::live::{BusVars, LiveHarness, LiveSession, Order};
 use crate::process::Runner;
-use agent_client_protocol_schema::v1::CancelRequestNotification;
-use agent_client_protocol_schema::v1::ElicitationScope;
-use agent_client_protocol_schema::v1::SessionNotification;
-use agent_client_protocol_schema::v1::SetSessionModeResponse;
+use agent_client_protocol_schema::v1::{
+    AuthStatusUpdateNotification, CancelRequestNotification, CompleteElicitationNotification,
+    ElicitationScope, SessionNotification, SetSessionModeResponse,
+};
 use process::AgentProcess;
 pub use servers::{acp_agent_env, MissingSecret, Variables};
 use worker::Worker;
@@ -71,6 +72,7 @@ enum Answered {
     ModeSet(AcpModeId, Result<SetSessionModeResponse, AcpError>),
     ModelSet(AcpModelId, Result<EmptyResponse, AcpError>),
     Configured(Result<SetConfigOptionResponse, AcpError>),
+    AuthStatus(Result<AcpAuthStatus, AcpError>),
 }
 
 #[derive(Debug)]
@@ -79,6 +81,8 @@ enum Inbound {
     Update(Box<SessionNotification>),
     Asked(AgentRequest),
     CancelRequest(CancelRequestNotification),
+    AuthStatus(AcpAuthStatus),
+    ElicitationComplete(String),
     Written(FileWritten),
     Answered(Answered),
     TitleSet {
@@ -112,6 +116,9 @@ impl AcpClient for Forward {
 
     fn request(&mut self, request: AgentRequest, session: SessionState) {
         match request {
+            AgentRequest::Elicitation(asked, responder) if asked.mode == ElicitationMode::Url => {
+                self.send(Inbound::Asked(AgentRequest::Elicitation(asked, responder)));
+            }
             AgentRequest::Elicitation(asked, responder) => match &asked.scope {
                 ElicitationScope::Request(_) => {
                     responder.reply(&crate::acp::elicitation::cancelled());
@@ -130,6 +137,16 @@ impl AcpClient for Forward {
 
     fn cancel_request(&mut self, notification: CancelRequestNotification) {
         self.send(Inbound::CancelRequest(notification));
+    }
+
+    fn auth_status_update(&mut self, status: AuthStatusUpdateNotification) {
+        self.send(Inbound::AuthStatus(crate::acp::auth::update(&status)));
+    }
+
+    fn elicitation_completed(&mut self, notification: CompleteElicitationNotification) {
+        self.send(Inbound::ElicitationComplete(
+            notification.elicitation_id.0.to_string(),
+        ));
     }
 
     fn replay_ended(&mut self) {
@@ -315,12 +332,6 @@ where
     S: FnMut(LiveEvent) + Send + 'static,
     C: FnOnce(Forward) -> Result<AcpConnection, Unstarted> + Send + 'static,
 {
-    let launch = Launch {
-        instructions: launch
-            .instructions
-            .filter(|_| !session.continues_conversation()),
-        ..launch
-    };
     let (orders, inbox) = channel();
     let inbox = Arc::new(Mutex::new(inbox));
     let running = Arc::new(AtomicBool::new(true));

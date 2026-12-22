@@ -368,17 +368,68 @@ fn non_text_message_content_becomes_markdown_and_fenced_text() {
             "\n`````\n{text}\n`````\n"
         )))]
     );
-    for block in [
-        json!({"type": "resource", "resource": {"uri": "file:///w/a.png", "blob": "iVBOR", "mimeType": "image/png"}}),
-        json!({"type": "image", "data": "AA==", "mimeType": "image/png"}),
-        json!({"type": "audio", "data": "AA==", "mimeType": "audio/wav"}),
+    for (block, expected) in [
+        (
+            json!({"type": "resource", "resource": {"uri": "file:///w/a.png", "blob": "iVBOR", "mimeType": "image/png"}}),
+            "[Binary resource (image/png)](file:///w/a.png)".to_owned(),
+        ),
+        (
+            json!({"type": "image", "data": "AA==", "mimeType": "image/png"}),
+            "[Image (image/png)]".to_owned(),
+        ),
+        (
+            json!({"type": "image", "data": "AA==", "mimeType": "image/jpeg", "uri": "file:///w/a b.jpg"}),
+            "[Image (image/jpeg)](file:///w/a%20b.jpg)".to_owned(),
+        ),
+        (
+            json!({"type": "audio", "data": "AA==", "mimeType": "audio/wav"}),
+            "[Audio (audio/wav)]".to_owned(),
+        ),
     ] {
-        let ignored = translator.translate(update(json!({
+        let labeled = translator.translate(update(json!({
             "sessionUpdate": "agent_message_chunk",
             "content": block
         })));
-        assert_eq!(ignored, Vec::new());
+        assert_eq!(labeled, [LiveEvent::Chat(ChatEvent::TextDelta(expected))]);
+        assert!(!format!("{labeled:?}").contains("iVBOR"));
+        assert!(!format!("{labeled:?}").contains("AA=="));
     }
+}
+
+#[test]
+fn tool_output_shows_media_labels_and_keeps_resource_links_and_text_resources() {
+    let mut translator = translator();
+    let called = translator.translate(update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "c-1", "title": "read", "kind": "read",
+        "status": "completed",
+        "content": [
+            {"type": "content", "content": {"type": "text", "text": "plain"}},
+            {"type": "content", "content": {
+                "type": "resource_link", "name": "a.rs", "uri": "file:///w/a.rs"
+            }},
+            {"type": "content", "content": {
+                "type": "resource", "resource": {"uri": "file:///w/a.md", "text": "embedded"}
+            }},
+            {"type": "content", "content": {
+                "type": "image", "data": "AA==", "mimeType": "image/png"
+            }},
+            {"type": "content", "content": {
+                "type": "audio", "data": "AA==", "mimeType": "audio/wav"
+            }},
+            {"type": "content", "content": {
+                "type": "resource", "resource": {"uri": "file:///w/a.bin", "blob": "AA=="}
+            }}
+        ]
+    })));
+    let (_, output) = called
+        .iter()
+        .find_map(tool_output)
+        .unwrap_or_else(|| unreachable!("the tool emitted its output"));
+    assert_eq!(
+        output.text,
+        "plain\n[a.rs](file:///w/a.rs)\n\n```\nembedded\n```\n\n[Image (image/png)]\n[Audio (audio/wav)]\n[Binary resource](file:///w/a.bin)"
+    );
+    assert!(!output.text.contains("AA=="));
 }
 
 #[test]

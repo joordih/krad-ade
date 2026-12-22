@@ -186,6 +186,12 @@ fn card_title_and_detail(notice: &AttentionNotice, ask: Option<&ChatAsk>) -> (St
         let detail = (!rest_line.is_empty()).then(|| label(rest_line, 13., SUB).wrap());
         return (default_title, detail);
     };
+    if let AskKind::Url { agent, .. } = &request.kind {
+        return (
+            format!("{agent} wants to open a link"),
+            Some(crate::features::chat::ask_details(request)),
+        );
+    }
     if notice.kind == AttentionKind::Permission {
         let title = match &request.kind {
             AskKind::Permission {
@@ -267,14 +273,49 @@ fn card_actions(notice: &AttentionNotice, ask: Option<&ChatAsk>, key: &str) -> E
             let mut actions = row().gap(6.);
             let mut actionable = false;
             if let Some(request) = ask {
-                for (index, (name, command)) in question_commands(request).into_iter().enumerate() {
+                if let AskKind::Url { url, .. } = &request.kind {
                     actionable = true;
+                    let open = ChatCommand::AnswerAsk {
+                        chat: request.chat.clone(),
+                        ask: request.ask,
+                        answer: AskAnswer::Allow,
+                    };
+                    let decline = ChatCommand::AnswerAsk {
+                        chat: request.chat.clone(),
+                        ask: request.ask,
+                        answer: AskAnswer::Deny {
+                            message: "The user declined this".into(),
+                        },
+                    };
+                    let target = url.clone();
                     actions = actions.child(
-                        button(&name, ACTION_HEIGHT, ACTION_PADDING, index == 0)
-                            .key(format!("{key}-{}-option-{index}", request.ask.0))
+                        button("Open link", ACTION_HEIGHT, ACTION_PADDING, true)
+                            .key(format!("{key}-{}-Open link", request.ask.0))
                             .focusable(true)
-                            .on_press(move |s: &mut State| submit_answer(s, command.clone())),
+                            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                                let open = open.clone();
+                                crate::features::chat::open_link(s, &target, tx, move |s| {
+                                    submit_answer(s, open);
+                                });
+                            }),
                     );
+                    actions = actions.child(
+                        ghost_button("Decline")
+                            .key(format!("{key}-{}-Decline", request.ask.0))
+                            .on_press(move |s: &mut State| submit_answer(s, decline.clone())),
+                    );
+                } else {
+                    for (index, (name, command)) in
+                        question_commands(request).into_iter().enumerate()
+                    {
+                        actionable = true;
+                        actions = actions.child(
+                            button(&name, ACTION_HEIGHT, ACTION_PADDING, index == 0)
+                                .key(format!("{key}-{}-option-{index}", request.ask.0))
+                                .focusable(true)
+                                .on_press(move |s: &mut State| submit_answer(s, command.clone())),
+                        );
+                    }
                 }
             }
             let style = if actionable {

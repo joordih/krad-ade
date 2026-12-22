@@ -9,9 +9,11 @@ use crate::acp::chat::asks::Form;
 use crate::acp::chat::opening::Opening;
 use crate::acp::chat::trusted::trusted_answer;
 use crate::acp::connection::{AgentRequest, Responder};
-use crate::acp::elicitation::{cancelled, CreateElicitationRequest};
+use crate::acp::elicitation::{
+    cancelled, declined, link_target, CreateElicitationRequest, ElicitationMode,
+};
 use crate::acp::ids::domain_permission_option_id;
-use crate::control::LiveEvent;
+use crate::control::{AskKind, LiveEvent};
 
 enum Owner {
     Parent,
@@ -95,6 +97,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         request: &CreateElicitationRequest,
         reply: Responder<CreateElicitationResponse>,
     ) {
+        if request.mode == ElicitationMode::Url {
+            self.asked_link(request, reply);
+            return;
+        }
         let ElicitationScope::Session(scope) = &request.scope else {
             debug!("declined an elicitation for another session");
             reply.reply(&cancelled());
@@ -109,6 +115,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 return;
             }
         };
+        if owner.is_none() && (self.opening.is_some() || self.signing_in.is_some()) {
+            debug!("cancelled an elicitation while the session was opening");
+            reply.reply(&cancelled());
+            return;
+        }
         let Some(form) = Form::from_request(request) else {
             debug!("declined an elicitation whose form cannot be shown");
             reply.reply(&cancelled());
@@ -119,6 +130,47 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             None => form,
         };
         let ask = self.asks.questioned(form, reply, owner);
+        (self.sink)(LiveEvent::Ask(Box::new(ask)));
+    }
+
+    fn asked_link(
+        &mut self,
+        request: &CreateElicitationRequest,
+        reply: Responder<CreateElicitationResponse>,
+    ) {
+        let Some(elicitation_id) = request.elicitation_id.clone() else {
+            debug!("declined a link elicitation without an id");
+            reply.reply(&declined());
+            return;
+        };
+        let Some((url, host)) = request
+            .url
+            .as_ref()
+            .and_then(|url| link_target(url.as_str()))
+        else {
+            debug!("declined a link elicitation whose address is not safe to open");
+            reply.reply(&declined());
+            return;
+        };
+        let owner = match &request.scope {
+            ElicitationScope::Session(scope) => match self.session_owner(&scope.session_id) {
+                Owner::Parent => None,
+                Owner::Child { id, .. } => Some(id),
+                Owner::Unknown => {
+                    debug!("declined a link elicitation for another session");
+                    reply.reply(&cancelled());
+                    return;
+                }
+            },
+            _ => None,
+        };
+        let kind = AskKind::Url {
+            agent: self.launch.agent.clone(),
+            message: request.message.clone(),
+            url,
+            host,
+        };
+        let ask = self.asks.linked(kind, elicitation_id, reply, owner);
         (self.sink)(LiveEvent::Ask(Box::new(ask)));
     }
 

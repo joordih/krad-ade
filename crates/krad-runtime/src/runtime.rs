@@ -35,6 +35,7 @@ use crate::typing::Typist;
 use crate::usage::Usage;
 use crate::workers::Workers;
 
+mod acp_auth;
 mod acp_listing;
 mod acp_sessions;
 mod agent_commands;
@@ -114,6 +115,7 @@ mod worker_worktrees;
 mod working;
 pub use team::{TeamEvent, TeamRequest, TeamRole};
 
+pub(crate) use self::acp_auth::AcpAuthDone;
 pub(crate) use self::chat_images::ChatImageDone;
 pub(crate) use self::ci_fixing::PendingFix;
 pub(crate) use self::kraddie_following::LinesCounted;

@@ -51,6 +51,7 @@ use planning::Planning;
 use watching::{Watched, TERMINAL_REFRESH};
 
 pub(super) const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(10);
+pub(super) const LINK_WAIT_TIMEOUT: Duration = Duration::from_mins(30);
 const OUTBOX_FLUSH_TIMEOUT: Duration = Duration::from_millis(250);
 const STOPPED_TEXT: &str = "the agent stopped";
 const UNSUPPORTED_VERSION_TEXT: &str = "the agent speaks an ACP version the app does not know:";
@@ -105,6 +106,13 @@ pub(super) enum SessionOpen {
     Open,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum PromptPrefix {
+    #[default]
+    Done,
+    Pending,
+}
+
 pub(super) struct Worker<S> {
     sink: S,
     launch: Launch,
@@ -138,6 +146,7 @@ pub(super) struct Worker<S> {
     planning: Planning,
     last_message: Option<RewindId>,
     prompts: usize,
+    prefix: PromptPrefix,
     gone: bool,
     stop_requested: bool,
     session_open: SessionOpen,
@@ -211,6 +220,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             planning: Planning::default(),
             last_message: None,
             prompts: 0,
+            prefix: PromptPrefix::Done,
             gone: false,
             stop_requested: false,
             session_open: SessionOpen::Closed,
@@ -318,6 +328,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Ok(agent) if agent.protocol_version == ProtocolVersion::V1 => {
                 self.capabilities = agent.agent_capabilities;
                 self.methods = agent.auth_methods;
+                self.request_auth_status();
                 Flow::Go
             }
             Ok(agent) => {
@@ -332,6 +343,16 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 Flow::Stop
             }
         }
+    }
+
+    fn request_auth_status(&mut self) {
+        if !self.capabilities.auth.status.is_offered() {
+            return;
+        }
+        let pending = self.connection.auth_status();
+        settle_later(pending, &self.inbound, |result| {
+            Answered::AuthStatus(result.map(|status| crate::acp::auth::response(&status)))
+        });
     }
 
     fn refuse(&mut self, refused: ResumeRefused) -> Flow {
@@ -358,9 +379,17 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         self.session = Some(opened.id);
         self.opening = None;
         self.session_open = SessionOpen::Open;
-        if opened.instructed {
-            self.launch.instructions = None;
-        }
+        self.prefix = if !opened.instructed
+            && self
+                .launch
+                .instructions
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty())
+        {
+            PromptPrefix::Pending
+        } else {
+            PromptPrefix::Done
+        };
         self.choices = opened.choices;
         self.settling = self.choose_wanted();
         self.choices_changed();
@@ -410,6 +439,8 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Inbound::Update(notification) => self.updated(*notification),
             Inbound::Asked(request) => return self.asked(request),
             Inbound::CancelRequest(notification) => self.cancel_request(&notification),
+            Inbound::AuthStatus(status) => self.auth_status(status),
+            Inbound::ElicitationComplete(id) => self.elicitation_complete(&id),
             Inbound::Written(written) => self.file_written(written),
             Inbound::Answered(answered) => self.answered(answered),
             Inbound::TitleSet { request, outcome } => {
@@ -525,6 +556,28 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         }
     }
 
+    fn auth_status(&mut self, status: krad_domain::AcpAuthStatus) {
+        if !self.capabilities.auth.status.is_offered() {
+            return;
+        }
+        (self.sink)(LiveEvent::Acp(AcpEvent::AuthStatus {
+            status,
+            can_logout: self.capabilities.auth.logout.is_offered(),
+        }));
+    }
+
+    fn elicitation_complete(&mut self, elicitation_id: &str) {
+        match self.asks.complete(elicitation_id) {
+            Some(crate::acp::chat::asks::LinkComplete::Withdrawn(ask)) => {
+                (self.sink)(LiveEvent::Withdrawn(ask));
+            }
+            Some(crate::acp::chat::asks::LinkComplete::Completed) => {
+                (self.sink)(Translator::link_completed());
+            }
+            None => {}
+        }
+    }
+
     fn cancel_request(&mut self, notification: &CancelRequestNotification) {
         let Some(request_id) = wire_request_id(notification.request_id.clone()) else {
             debug!("ignored a cancel request without a known id");
@@ -616,13 +669,20 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             let Some(Queued { prompt, author }) = self.queue.pop_front() else {
                 return;
             };
+            let prefix = self.prefix == PromptPrefix::Pending;
             let prompt = Prompt {
-                text: with_instructions(self.launch.instructions.as_deref(), &prompt.text),
+                text: if prefix {
+                    with_instructions(self.launch.instructions.as_deref(), &prompt.text)
+                } else {
+                    prompt.text
+                },
                 mentions: prompt.mentions,
             };
             match prompt_blocks(&prompt, &self.launch.runner, &self.capabilities) {
                 Ok(blocks) => {
-                    self.launch.instructions = None;
+                    if prefix {
+                        self.prefix = PromptPrefix::Done;
+                    }
                     self.prompting += 1;
                     if author == Author::User {
                         if let Some(point) = self.point_before_prompt() {
@@ -679,6 +739,15 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.in_flight = AcpWanted::default();
                 let text = self.failure_text(&error);
                 self.notice(format!("{CHOICE_REFUSED_TEXT}: {text}"));
+            }
+            Answered::AuthStatus(Ok(status)) => {
+                (self.sink)(LiveEvent::Acp(AcpEvent::AuthStatus {
+                    status,
+                    can_logout: self.capabilities.auth.logout.is_offered(),
+                }));
+            }
+            Answered::AuthStatus(Err(error)) => {
+                debug!(%error, "the ACP agent did not report its sign-in status");
             }
         }
     }

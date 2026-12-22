@@ -300,6 +300,10 @@ fn acp_heard(chat: &mut Chat, event: AcpEvent, work: &mut ChatWork<'_>) {
         }
         return;
     }
+    let auth = match &event {
+        AcpEvent::AuthStatus { status, can_logout } => Some((status.clone(), *can_logout)),
+        _ => None,
+    };
     let Some(acp) = chat.acp.as_mut() else {
         return;
     };
@@ -313,6 +317,16 @@ fn acp_heard(chat: &mut Chat, event: AcpEvent, work: &mut ChatWork<'_>) {
     }
     if let Some(offered) = offered {
         keep_models(chat, offered, work);
+    }
+    if let Some((status, can_logout)) = auth {
+        if let Some(agent) = chat.harness.acp_agent() {
+            work.effects.push(super::ChatEffect::AcpAuth {
+                host: chat.place.host.clone(),
+                agent,
+                status,
+                can_logout,
+            });
+        }
     }
 }
 

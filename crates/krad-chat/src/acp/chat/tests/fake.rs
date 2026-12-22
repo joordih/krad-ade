@@ -117,6 +117,10 @@ impl FakeAgent {
         self.write(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
     }
 
+    pub(super) fn notify(&mut self, method: &str, params: &Value) {
+        self.write(&json!({"jsonrpc": "2.0", "method": method, "params": params}));
+    }
+
     pub(super) fn cancel_request(&mut self, request_id: &Value) {
         self.write(&json!({
             "jsonrpc": "2.0",
@@ -326,12 +330,28 @@ impl AcpClient for SilentClient {
 
     fn cancel_request(&mut self, _: CancelRequestNotification) {}
 
+    fn auth_status_update(
+        &mut self,
+        _: agent_client_protocol_schema::v1::AuthStatusUpdateNotification,
+    ) {
+    }
+
+    fn elicitation_completed(
+        &mut self,
+        _: agent_client_protocol_schema::v1::CompleteElicitationNotification,
+    ) {
+    }
+
     fn replay_ended(&mut self) {}
 
     fn closed(&mut self) {}
 }
 
 pub(super) fn raw_connection() -> (AcpConnection, FakeAgent) {
+    connection_with(SilentClient)
+}
+
+pub(super) fn connection_with<C: AcpClient>(client: C) -> (AcpConnection, FakeAgent) {
     let pipe = || std::io::pipe().unwrap_or_else(|error| unreachable!("no pipe: {error}"));
     let (agent_in, client_out) = pipe();
     let (client_in, agent_out) = pipe();
@@ -346,7 +366,7 @@ pub(super) fn raw_connection() -> (AcpConnection, FakeAgent) {
         }
     });
     (
-        AcpConnection::start(client_in, client_out, SilentClient),
+        AcpConnection::start(client_in, client_out, client),
         FakeAgent {
             lines,
             out: Some(agent_out),

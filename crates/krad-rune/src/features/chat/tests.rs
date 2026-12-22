@@ -1,7 +1,7 @@
 use super::*;
 use krad_domain::{
-    AcpPermissionOption, AcpPermissionOptionId, AnswerPart, FileEdit, ShownOutput, Speaker,
-    ToolCall, ToolKind, ToolUseId,
+    AcpLinkUrl, AcpPermissionOption, AcpPermissionOptionId, AnswerPart, FileEdit, ShownOutput,
+    Speaker, ToolCall, ToolKind, ToolUseId,
 };
 use rune::{Key, KeyEvent, Mods};
 
@@ -72,6 +72,88 @@ fn permission_commands_respect_allow_always_capability() {
         )),
         vec![]
     );
+}
+
+#[test]
+fn a_link_request_shows_its_host_and_url_as_text_with_open_and_decline() {
+    const URL: &str = "https://login.example.test/connect?token=secret-token";
+    let ask = request(
+        AskKind::Url {
+            agent: "Claude Code".into(),
+            message: "Authorize access to your account".into(),
+            url: AcpLinkUrl::new(URL),
+            host: "login.example.test".into(),
+        },
+        false,
+    );
+    let commands = permission_commands(&ask);
+    assert_eq!(
+        commands.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        ["Open link", "Decline"]
+    );
+    for (name, command) in &commands {
+        assert!(valid_answer(&ask, command), "{name}");
+    }
+    assert_eq!(
+        commands[0].1,
+        ChatCommand::AnswerAsk {
+            chat: ask.chat.clone(),
+            ask: ask.ask,
+            answer: AskAnswer::Allow,
+        }
+    );
+    assert!(matches!(
+        &commands[1].1,
+        ChatCommand::AnswerAsk {
+            answer: AskAnswer::Deny { .. },
+            ..
+        }
+    ));
+    let mut rt = rune::Runtime::new(
+        State::default(),
+        |s, _| {
+            let ask = request(
+                AskKind::Url {
+                    agent: "Claude Code".into(),
+                    message: "Authorize access to your account".into(),
+                    url: AcpLinkUrl::new(URL),
+                    host: "login.example.test".into(),
+                },
+                false,
+            );
+            view(&s.home.chat, &[], true, None, std::slice::from_ref(&ask))
+        },
+        (760., 640.),
+        rune::Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.set_strict_keys(true);
+    rt.frame(0.);
+    assert!(rt.find("chat-ask-5-Open link").is_some());
+    assert!(rt.find("chat-ask-5-Decline").is_some());
+    let shown = rt.a11y_json();
+    assert!(shown.contains("Claude Code"), "{shown}");
+    assert!(
+        shown.contains("Authorize access to your account"),
+        "{shown}"
+    );
+    assert!(shown.contains("Host: login.example.test"), "{shown}");
+    assert!(shown.contains(URL), "{shown}");
+    assert!(!shown.contains("\"role\":\"link\""), "{shown}");
+}
+
+#[test]
+fn a_link_that_cannot_open_leaves_the_ask_waiting_without_showing_the_url() {
+    let mut state = State::default();
+    let url = AcpLinkUrl::new("file:///secret/token");
+    let answered = std::cell::Cell::new(false);
+    let opened = open_link(&mut state, &url, &mut rune::Tx::default(), |_| {
+        answered.set(true);
+    });
+    assert!(!opened);
+    assert!(!answered.get());
 }
 
 #[test]

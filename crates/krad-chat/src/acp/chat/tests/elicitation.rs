@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use super::fake::{order, start, Started, QUIET, SESSION};
 use super::{fresh, is_ready, prompted};
 use crate::control::{AskAnswer, AskKind, LiveEvent};
-use crate::live::{AcpOrder, Order};
+use crate::live::{AcpOrder, LiveSession, Order};
 use crate::rewind::RewindRequest;
 
 const LEAVE_EMPTY: &str = "(Leave this field empty)";
@@ -544,4 +544,211 @@ fn an_elicitation_right_behind_the_opening_answer_is_asked() {
         );
         started.until(|event| matches!(event, LiveEvent::Ask(_)));
     }
+}
+
+const SECRET_URL: &str = "https://login.example.test/connect?token=secret-token";
+
+fn link_params(scope: Value, id: &str, url: &str) -> Value {
+    let mut params = scope;
+    params["message"] = json!("Authorize access to your account");
+    params["mode"] = json!("url");
+    params["elicitationId"] = json!(id);
+    params["url"] = json!(url);
+    params
+}
+
+fn url_ask(started: &mut Started, id: &str, params: &Value) -> Box<crate::control::ToolAsk> {
+    let ask = ask(started, id, params);
+    let AskKind::Url {
+        agent,
+        message,
+        url,
+        host,
+    } = &ask.kind
+    else {
+        unreachable!("expected a link ask, got {:?}", ask.kind);
+    };
+    assert_eq!(agent, "Fake (ACP)");
+    assert_eq!(message, "Authorize access to your account");
+    assert_eq!(host, "login.example.test");
+    assert_eq!(url.as_str(), SECRET_URL);
+    let shown = format!("{ask:?}");
+    assert!(!shown.contains("secret-token"), "{shown}");
+    assert!(!shown.contains("login.example.test/connect"), "{shown}");
+    ask
+}
+
+#[test]
+fn a_link_request_during_sign_in_is_asked_answered_and_the_session_opens() {
+    let mut started = start(&fresh());
+    started
+        .agent
+        .initialized(&json!({}), &json!([{"id": "login", "name": "Log in"}]));
+    let new = started.agent.expect("session/new");
+    started.agent.fail(&new, -32000, "Authentication required");
+    match started.event() {
+        LiveEvent::Acp(crate::control::AcpEvent::SignInNeeded(_)) => {}
+        other => unreachable!("expected a sign-in, got {other:?}"),
+    }
+    order(
+        &started,
+        Order::Acp(AcpOrder::SignIn(krad_domain::AcpAuthMethodId(
+            "login".to_owned(),
+        ))),
+    );
+    let auth = started.agent.expect("authenticate");
+    let ask = url_ask(
+        &mut started,
+        "el-link",
+        &link_params(json!({"requestId": "req-1"}), "link-1", SECRET_URL),
+    );
+    order(&started, Order::Answer(ask, AskAnswer::Allow));
+    let reply = started.agent.next();
+    assert_eq!(reply["id"], "el-link");
+    assert_eq!(reply["result"], json!({"action": "accept"}));
+    started.agent.reply(&auth, &json!({}));
+    let retried = started.agent.expect("session/new");
+    started
+        .agent
+        .reply(&retried, &json!({"sessionId": SESSION}));
+    started.until(is_ready);
+}
+
+fn opened_for_links() -> Started {
+    opened()
+}
+
+#[test]
+fn a_session_scoped_link_request_during_load_is_asked_and_declined() {
+    let mut started = start(&LiveSession::Resume(super::resume_id(SESSION)));
+    started
+        .agent
+        .initialized(&json!({"loadSession": true}), &json!([]));
+    let load = started.agent.expect("session/load");
+    let ask = url_ask(
+        &mut started,
+        "el-load-link",
+        &link_params(json!({"sessionId": SESSION}), "link-load", SECRET_URL),
+    );
+    order(
+        &started,
+        Order::Answer(
+            ask,
+            AskAnswer::Deny {
+                message: String::new(),
+            },
+        ),
+    );
+    let reply = started.agent.next();
+    assert_eq!(reply["id"], "el-load-link");
+    assert_eq!(reply["result"], json!({"action": "decline"}));
+    started.agent.reply(&load, &json!({}));
+    started.until(is_ready);
+}
+
+#[test]
+fn a_link_with_an_unsafe_address_is_declined_without_asking() {
+    let mut started = opened_for_links();
+    for (index, url) in [
+        "http://example.test/connect",
+        "https://user:secret@example.test/connect",
+        "ftp://example.test/connect",
+        "not a url",
+        "https://",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = format!("el-bad-{index}");
+        started.agent.ask(
+            &id,
+            "elicitation/create",
+            &link_params(
+                json!({"requestId": "req-bad"}),
+                &format!("link-bad-{index}"),
+                url,
+            ),
+        );
+        let reply = started.agent.next();
+        assert_eq!(reply["id"], id);
+        assert_eq!(reply["result"], json!({"action": "decline"}));
+        assert!(started.events.recv_timeout(QUIET).is_err());
+    }
+}
+
+#[test]
+fn a_completion_after_acceptance_shows_one_row_and_duplicates_are_ignored() {
+    let mut started = opened_for_links();
+    let params = link_params(json!({"requestId": "req-1"}), "link-done", SECRET_URL);
+    let ask = url_ask(&mut started, "el-done", &params);
+    order(&started, Order::Answer(ask, AskAnswer::Allow));
+    let reply = started.agent.next();
+    assert_eq!(reply["id"], "el-done");
+    assert_eq!(reply["result"], json!({"action": "accept"}));
+    started.agent.notify(
+        "elicitation/complete",
+        &json!({"elicitationId": "link-done"}),
+    );
+    let done = started.until(|event| {
+        matches!(
+            event,
+            LiveEvent::Chat(krad_domain::ChatEvent::Tool(call))
+                if call.name == "Link" && call.summary == "Finished"
+        )
+    });
+    assert!(matches!(
+        done.last(),
+        Some(LiveEvent::Chat(krad_domain::ChatEvent::Tool(call)))
+            if call.name == "Link" && call.summary == "Finished"
+    ));
+    started.agent.notify(
+        "elicitation/complete",
+        &json!({"elicitationId": "link-done"}),
+    );
+    started.agent.notify(
+        "elicitation/complete",
+        &json!({"elicitationId": "link-unknown"}),
+    );
+    assert!(started.events.recv_timeout(QUIET).is_err());
+}
+
+#[test]
+fn a_completion_while_a_link_is_waiting_withdraws_it_as_cancelled() {
+    let mut started = opened_for_links();
+    let params = link_params(json!({"requestId": "req-2"}), "link-wait", SECRET_URL);
+    let _ask = url_ask(&mut started, "el-wait", &params);
+    started.agent.notify(
+        "elicitation/complete",
+        &json!({"elicitationId": "link-wait"}),
+    );
+    let reply = started.agent.next();
+    assert_eq!(reply["id"], "el-wait");
+    assert_eq!(reply["result"], json!({"action": "cancel"}));
+    let withdrawn = started.until(|event| matches!(event, LiveEvent::Withdrawn(_)));
+    assert!(matches!(
+        withdrawn.last(),
+        Some(LiveEvent::Withdrawn(ask)) if matches!(ask.kind, AskKind::Url { .. })
+    ));
+    started.agent.notify(
+        "elicitation/complete",
+        &json!({"elicitationId": "link-wait"}),
+    );
+    assert!(started.events.recv_timeout(QUIET).is_err());
+}
+
+#[test]
+fn interrupting_with_a_link_ask_open_cancels_it() {
+    let mut started = opened_for_links();
+    let params = link_params(json!({"requestId": "req-3"}), "link-interrupt", SECRET_URL);
+    let _ask = url_ask(&mut started, "el-interrupt-link", &params);
+    order(&started, Order::Interrupt);
+    let reply = started.agent.next();
+    assert_eq!(reply["id"], "el-interrupt-link");
+    assert_eq!(reply["result"], json!({"action": "cancel"}));
+    let withdrawn = started.until(|event| matches!(event, LiveEvent::Withdrawn(_)));
+    assert!(matches!(
+        withdrawn.last(),
+        Some(LiveEvent::Withdrawn(ask)) if matches!(ask.kind, AskKind::Url { .. })
+    ));
+    assert!(started.agent.sent_nothing());
 }

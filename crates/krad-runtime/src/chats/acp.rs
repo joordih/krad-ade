@@ -96,8 +96,10 @@ impl AcpChat {
 
     pub(super) fn reported(&mut self, event: AcpEvent) -> Vec<AcpChoice> {
         let mut early = Vec::new();
-        if !matches!(event, AcpEvent::SignInNeeded(_) | AcpEvent::Titled { .. })
-            && !self.shown.reported
+        if !matches!(
+            event,
+            AcpEvent::SignInNeeded(_) | AcpEvent::Titled { .. } | AcpEvent::AuthStatus { .. }
+        ) && !self.shown.reported
         {
             self.shown.reported = true;
             let wanted = std::mem::take(&mut self.wanted);
@@ -120,6 +122,7 @@ impl AcpChat {
                     asked: asked + 1,
                 });
             }
+            AcpEvent::AuthStatus { status, .. } => self.shown.status = Some(status),
             AcpEvent::Titled { .. } => {}
         }
         early

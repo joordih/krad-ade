@@ -31,10 +31,15 @@ use defaults::{defaults_rows, Defaults};
 use krad_domain::HarnessHealth;
 #[cfg(test)]
 use krad_domain::SignIn;
-use krad_domain::{AgentPreset, FontSize, GatewayUrl, Settings, TimeOfDay};
-use krad_protocol::{GatewayState, HarnessCheck, HarnessChecked, HealthPlace, RunnerCommand};
+use krad_domain::{AcpAgentId, AgentPreset, FontSize, GatewayUrl, Settings, TimeOfDay};
+use krad_protocol::{
+    AcpAuthListing, GatewayState, HarnessCheck, HarnessChecked, HealthPlace, RunnerCommand,
+};
 use rune::{col, el, icon, El, Icon, TextEdit};
-use std::{collections::VecDeque, io::ErrorKind};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    io::ErrorKind,
+};
 use summaries::{
     appearance_label, cycle_finished, cycle_permissions, finished_label, material_label,
     next_appearance, next_material, next_sound, permissions_label, sections, sound_label, Control,
@@ -82,6 +87,8 @@ pub(crate) enum Action {
     IntegrationStatus,
     InstallIntegration,
     Runner(RunnerCommand),
+    AcpAuthStatus { agent: AcpAgentId },
+    AcpLogout { agent: AcpAgentId },
 }
 
 #[derive(PartialEq, Eq)]
@@ -115,6 +122,12 @@ pub(crate) struct Model {
     mcp: Box<mcp::Servers>,
     runners: Box<runners::Runners>,
     defaults: Defaults,
+    acp_auth: HashMap<AcpAgentId, AcpAuthListing>,
+    acp_auth_asked: HashSet<AcpAgentId>,
+    acp_auth_queue: VecDeque<AcpAgentId>,
+    acp_auth_in_flight: Option<AcpAgentId>,
+    acp_auth_open: bool,
+    logout_confirm: Option<AcpAgentId>,
     save_status: SaveStatus,
     pending: VecDeque<Action>,
 }
@@ -144,6 +157,12 @@ impl Model {
             mcp: Box::default(),
             runners: Box::default(),
             defaults: Defaults::default(),
+            acp_auth: HashMap::new(),
+            acp_auth_asked: HashSet::new(),
+            acp_auth_queue: VecDeque::new(),
+            acp_auth_in_flight: None,
+            acp_auth_open: false,
+            logout_confirm: None,
             save_status: SaveStatus::Idle,
             pending: VecDeque::from([Action::Subscribe]),
         };
@@ -313,9 +332,78 @@ impl Model {
             self.reload_library();
         }
         if active == Some(HARNESSES) {
+            if !self.acp_auth_open {
+                self.acp_auth_open = true;
+                self.acp_auth.clear();
+                self.acp_auth_asked.clear();
+                self.acp_auth_in_flight = None;
+                self.acp_auth_queue = self
+                    .settings
+                    .acp
+                    .all_agents()
+                    .into_iter()
+                    .map(|agent| agent.id)
+                    .collect();
+            }
             self.request_integration_status();
             self.request_models();
+            self.next_acp_auth();
+        } else {
+            self.acp_auth_open = false;
+            self.acp_auth_queue.clear();
+            self.acp_auth_in_flight = None;
         }
+    }
+
+    pub(super) fn request_acp_auth(&mut self) {
+        if !self.acp_auth_open {
+            self.acp_auth_open = true;
+            self.acp_auth.clear();
+            self.acp_auth_asked.clear();
+            self.acp_auth_in_flight = None;
+            self.acp_auth_queue = self
+                .settings
+                .acp
+                .all_agents()
+                .into_iter()
+                .map(|agent| agent.id)
+                .collect();
+        }
+        self.next_acp_auth();
+    }
+
+    pub(super) fn next_acp_auth(&mut self) {
+        if !self.acp_auth_open || self.acp_auth_in_flight.is_some() {
+            return;
+        }
+        while let Some(agent) = self.acp_auth_queue.pop_front() {
+            if self.acp_auth_asked.contains(&agent) {
+                continue;
+            }
+            if self.queue(Action::AcpAuthStatus { agent }) {
+                self.acp_auth_asked.insert(agent);
+                self.acp_auth_in_flight = Some(agent);
+                return;
+            }
+            self.acp_auth_queue.push_front(agent);
+            return;
+        }
+    }
+
+    pub(super) fn confirm_logout(&mut self, agent: AcpAgentId) {
+        if self.queue(Action::AcpLogout { agent }) {
+            self.logout_confirm = None;
+        }
+    }
+
+    pub(super) fn logout_for(&self, agent: AcpAgentId) -> bool {
+        matches!(
+            self.acp_auth.get(&agent),
+            Some(AcpAuthListing::Read {
+                can_logout: true,
+                ..
+            })
+        )
     }
 
     fn health_for(&self, preset: AgentPreset) -> Option<&HarnessCheck> {
