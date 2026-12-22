@@ -1,7 +1,7 @@
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::process::{Child, Command, ExitStatus};
 
-use crate::acp::terminals::TerminalExitStatus;
+use agent_client_protocol_schema::v1::TerminalExitStatus;
 
 const KILL_PROGRAM: &str = "kill";
 const KILL_SIGNAL: &str = "-KILL";
@@ -34,10 +34,10 @@ pub(super) fn kill(child: &mut Child) {
 }
 
 pub(super) fn exit_status(status: ExitStatus) -> TerminalExitStatus {
-    TerminalExitStatus {
-        exit_code: status.code().and_then(|code| u32::try_from(code).ok()),
-        signal: status.signal().map(signal_name),
-    }
+    let mut exit = TerminalExitStatus::new();
+    exit.exit_code = status.code().and_then(|code| u32::try_from(code).ok());
+    exit.signal = status.signal().map(signal_name);
+    exit
 }
 
 fn signal_name(number: i32) -> String {

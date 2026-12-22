@@ -1,10 +1,10 @@
+use agent_client_protocol_schema::v1::{MessageId, SessionId, SessionMessage, SessionMessageChunk};
+use agent_client_protocol_schema::MaybeUndefined;
 use krad_domain::{ToolCall, ToolKind as ShownKind, ToolOutput};
 
 use super::Rows;
 use crate::acp::chat::output::BoundedText;
 use crate::acp::chat::translate::text::message_text;
-use crate::acp::ids::{MessageId, SessionId};
-use crate::acp::update::{Patch, SessionMessage, SessionMessageChunk};
 use crate::control::LiveEvent;
 
 const MESSAGE_TO: &str = "Message to";
@@ -30,11 +30,11 @@ impl MessageState {
     }
 }
 
-fn apply<T: Clone>(slot: &mut Option<T>, patch: &Patch<T>) {
+fn apply<T: Clone>(slot: &mut Option<T>, patch: &MaybeUndefined<T>) {
     match patch {
-        Patch::Unchanged => {}
-        Patch::Cleared => *slot = None,
-        Patch::Set(value) => *slot = Some(value.clone()),
+        MaybeUndefined::Undefined => {}
+        MaybeUndefined::Null => *slot = None,
+        MaybeUndefined::Value(value) => *slot = Some(value.clone()),
     }
 }
 
@@ -43,9 +43,9 @@ impl Rows {
         &mut self,
         message: SessionMessage,
     ) -> Vec<LiveEvent> {
-        let participants_changed = !message.sender_session_id.is_unchanged()
-            || !message.recipient_session_id.is_unchanged();
-        let explicit = !message.content.is_unchanged();
+        let participants_changed = !message.sender_session_id.is_undefined()
+            || !message.recipient_session_id.is_undefined();
+        let explicit = !message.content.is_undefined();
         let state = self
             .messages
             .entry(message.message_id.clone())
@@ -53,9 +53,9 @@ impl Rows {
         apply(&mut state.sender, &message.sender_session_id);
         apply(&mut state.recipient, &message.recipient_session_id);
         match message.content {
-            Patch::Unchanged => {}
-            Patch::Cleared => state.text.clear(),
-            Patch::Set(blocks) => {
+            MaybeUndefined::Undefined => {}
+            MaybeUndefined::Null => state.text.clear(),
+            MaybeUndefined::Value(blocks) => {
                 state.text.clear();
                 for block in &blocks {
                     if let Some(piece) = message_text(block) {
@@ -112,7 +112,7 @@ impl Rows {
         output: ToolOutput,
         explicit: bool,
     ) -> Vec<LiveEvent> {
-        let row = self.scoped_row_id("message", &message_id.0);
+        let row = self.scoped_row_id("message", message_id.0.as_ref());
         let call = ToolCall {
             id: Some(row.clone()),
             name,

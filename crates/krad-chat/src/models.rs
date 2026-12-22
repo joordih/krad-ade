@@ -61,7 +61,7 @@ pub fn acp_offers(
         cwd,
         agent,
         |connection, capabilities, agent_cwd, deadline| {
-            offers_with(connection, capabilities, agent_cwd, deadline)
+            offers_with(connection, &capabilities, agent_cwd, deadline)
         },
     )
     .map_err(|error| ChatError::Agent(error.into_text(ACP_SIGN_IN_TEXT)))
@@ -82,7 +82,7 @@ pub fn acp_list_sessions(
         cwd,
         agent,
         |connection, capabilities, agent_cwd, deadline| {
-            list_with(connection, capabilities, agent_cwd, deadline)
+            list_with(connection, &capabilities, agent_cwd, deadline)
         },
     )
     .map_err(|error| ChatError::Agent(error.into_text(ACP_SESSIONS_SIGN_IN_TEXT)))
@@ -104,7 +104,7 @@ pub fn acp_delete_session(
         cwd,
         agent,
         |connection, capabilities, _, deadline| {
-            delete_with(connection, capabilities, session, deadline)
+            delete_with(connection, &capabilities, session, deadline)
         },
     )
     .map_err(|error| ChatError::Agent(error.into_text(ACP_SESSIONS_SIGN_IN_TEXT)))

@@ -1,3 +1,6 @@
+use agent_client_protocol_schema::v1::{
+    LoadSessionRequest, NewSessionRequest, SessionOptionsRequest, SessionUpdate,
+};
 use serde::de::DeserializeOwned;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
@@ -5,16 +8,13 @@ use std::time::{Duration, Instant};
 use super::{Flow, Replay, Worker};
 use crate::acp::chat::choices::Choices;
 use crate::acp::chat::opening::{
-    appended_instructions, auth_methods, failure, OpenFailure, Opened, Opening, SETUP_TIMEOUT,
+    auth_methods, failure, OpenFailure, Opened, Opening, SETUP_TIMEOUT,
 };
-use crate::acp::chat::servers::{handed_servers, Variables};
+use crate::acp::chat::servers::{handed_servers, HandedServers, Variables};
 use crate::acp::chat::Inbound;
-use crate::acp::config::InitialSessionConfigOption;
 use crate::acp::connection::{AcpError, Pending, Waited};
 use crate::acp::meta::ForkMeta;
-use crate::acp::session::SessionOptionsRequest;
-use crate::acp::setup::{ForkSessionRequest, LoadSessionRequest, NewSessionRequest};
-use crate::acp::update::SessionUpdate;
+use crate::acp::setup::{appended_instructions, ForkSessionRequest, LoadSessionResponse};
 use crate::control::LiveEvent;
 use crate::live::Order;
 
@@ -58,9 +58,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
 
     pub(super) fn perform_open(&mut self, opening: &Opening) -> Result<Opened, OpenFailure> {
         self.prepare_opening(opening);
-        let handed = handed_servers(
+        let HandedServers { servers, skipped } = handed_servers(
             &self.launch.mcp,
-            self.capabilities.mcp_capabilities,
+            &self.capabilities.mcp_capabilities,
             Variables::from(&self.launch.runner),
         );
         let config_options = match opening {
@@ -75,57 +75,61 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         let opened = match opening {
             Opening::New => {
                 let meta =
-                    appended_instructions(self.capabilities, self.launch.instructions.as_deref());
+                    appended_instructions(&self.capabilities, self.launch.instructions.as_deref());
                 let instructed = meta.is_some();
-                let pending = self.connection.new_session(&NewSessionRequest {
-                    cwd: self.launch.paths.agent_cwd().to_path_buf(),
-                    mcp_servers: handed.servers,
-                    config_options,
-                    meta,
-                });
+                let mut request =
+                    NewSessionRequest::new(self.launch.paths.agent_cwd().to_path_buf());
+                request.mcp_servers = servers.into_inner();
+                request.config_options = config_options;
+                request.meta = meta;
+                let pending = self.connection.new_session(&request);
                 self.wait_open(&pending).map(|started| Opened {
                     instructed,
                     ..Opened::from(started)
                 })
             }
             Opening::Fork { from, after } => {
-                let pending = self.connection.fork_session(&ForkSessionRequest {
+                let request = ForkSessionRequest {
                     session_id: from.clone(),
                     cwd: self.launch.paths.agent_cwd().to_path_buf(),
-                    mcp_servers: handed.servers,
-                    meta: after.as_ref().map(|after| ForkMeta::after(after.as_str())),
-                });
+                    mcp_servers: servers,
+                    meta: after
+                        .as_ref()
+                        .map(|after| ForkMeta::after(after.as_str()).into_meta()),
+                };
+                let pending = self.connection.fork_session(&request);
                 self.wait_open(&pending).map(Opened::from)
             }
             Opening::Load(id) | Opening::Resume(id) => {
-                let request = LoadSessionRequest {
-                    session_id: id.clone(),
-                    cwd: self.launch.paths.agent_cwd().to_path_buf(),
-                    mcp_servers: handed.servers,
-                    config_options,
-                };
+                let mut request = LoadSessionRequest::new(
+                    id.clone(),
+                    self.launch.paths.agent_cwd().to_path_buf(),
+                );
+                request.mcp_servers = servers.into_inner();
+                request.config_options = config_options;
                 let replays = matches!(opening, Opening::Load(_));
                 let pending = if replays {
                     self.connection.load_session(&request)
                 } else {
                     self.connection.resume_session(&request)
                 };
-                self.wait_open(&pending).map(|reopened| Opened {
-                    choices: Choices::reported(
-                        reopened.modes,
-                        reopened.models,
-                        &reopened.config_options,
-                    ),
-                    id: id.clone(),
-                    replays,
-                    instructed: false,
-                    skipped_servers: Vec::new(),
-                })
+                self.wait_open(&pending)
+                    .map(|reopened: LoadSessionResponse| Opened {
+                        choices: Choices::reported(
+                            reopened.modes,
+                            reopened.models,
+                            &reopened.config_options,
+                        ),
+                        id: id.clone(),
+                        replays,
+                        instructed: false,
+                        skipped_servers: Vec::new(),
+                    })
             }
         };
         let opened = opened
             .map(|opened| Opened {
-                skipped_servers: handed.skipped,
+                skipped_servers: skipped,
                 ..opened
             })
             .map_err(|error| match error {
@@ -144,7 +148,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     fn initial_config_options(
         &mut self,
         opening: &Opening,
-    ) -> Result<Vec<InitialSessionConfigOption>, OpenError> {
+    ) -> Result<Vec<agent_client_protocol_schema::v1::InitialSessionConfigOption>, OpenError> {
         let model = self.launch.model.clone();
         let wanted = self.wanted.clone();
         if !self.capabilities.session_capabilities.options.is_offered()
@@ -159,18 +163,19 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Opening::Load(id) | Opening::Resume(id) => Some(id.clone()),
             Opening::New | Opening::Fork { .. } => None,
         };
-        let pending = self.connection.options(&SessionOptionsRequest {
-            cwd: self.launch.paths.agent_cwd().to_path_buf(),
-            session_id,
-        });
+        let pending = self.connection.options(
+            &SessionOptionsRequest::new(self.launch.paths.agent_cwd().to_path_buf())
+                .session_id(session_id),
+        );
         let options = match self.wait_open(&pending) {
             Ok(options) => options,
             Err(OpenError::Stopped) => return Err(OpenError::Stopped),
             Err(OpenError::Acp(_)) => return Ok(Vec::new()),
         };
+        let config_options = options.config_options.unwrap_or_default();
         Ok(
-            Choices::reported(options.modes, None, &options.config_options).initial_config_options(
-                &options.config_options,
+            Choices::reported(options.modes, None, &config_options).initial_config_options(
+                &config_options,
                 &wanted,
                 model.as_ref(),
             ),
@@ -232,8 +237,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         match inbound {
             Inbound::Update(notification) => {
                 let prepared = matches!(self.opening, Some(Opening::Load(_) | Opening::Resume(_)));
-                if prepared && matches!(notification.update, SessionUpdate::SubagentUpdate(_)) {
-                    self.updated(notification);
+                let subagent = matches!(notification.update, SessionUpdate::SubagentUpdate(_));
+                if prepared && subagent {
+                    self.updated(*notification);
                 } else {
                     self.deferred.push_back(Inbound::Update(notification));
                 }

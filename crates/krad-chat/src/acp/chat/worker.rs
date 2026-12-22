@@ -27,15 +27,18 @@ use super::process::AgentProcess;
 use super::prompt::prompt_blocks;
 use super::translate::Translator;
 use super::{settle_later, AcpWanted, Answered, Inbound, Launch};
-use crate::acp::cancel::CancelRequestNotification;
+use agent_client_protocol_schema::v1::{
+    AuthMethod, CancelNotification, CancelRequestNotification, ContentChunk, PromptRequest,
+    SessionId, SessionNotification, SessionUpdate, StopReason,
+};
+use agent_client_protocol_schema::ProtocolVersion;
+
 use crate::acp::client_side::{ClientSide, FileWritten};
 use crate::acp::connection::{AcpConnection, AcpError};
-use crate::acp::ids::SessionId;
-use crate::acp::prompt::{
-    CancelNotification, PromptRequest, PromptResponse, StopReason, TurnUsage,
-};
-use crate::acp::setup::{AgentCapabilities, AuthMethod, ProtocolVersion};
-use crate::acp::update::{ContentChunk, SessionNotification, SessionUpdate};
+use crate::acp::ids::domain_mode_id;
+use crate::acp::prompt::{PromptResponse, TurnUsage};
+use crate::acp::rpc::wire_request_id;
+use crate::acp::setup::AgentCapabilities;
 use crate::control::{AcpEvent, AskKind, LiveEvent};
 use crate::instructions::with_instructions;
 use crate::live::{AcpOrder, LiveSession, Order};
@@ -126,7 +129,7 @@ pub(super) struct Worker<S> {
     queue: VecDeque<Queued>,
     prompting: usize,
     replay: Replay,
-    pending_user: Option<(Option<String>, String)>,
+    pending_user: Option<(Option<agent_client_protocol_schema::v1::MessageId>, String)>,
     wanted_model: Option<WantedModel>,
     wanted: AcpWanted,
     in_flight: AcpWanted,
@@ -140,7 +143,7 @@ pub(super) struct Worker<S> {
     reopened: bool,
 }
 
-const fn is_replayed(update: &SessionUpdate) -> bool {
+fn is_replayed(update: &SessionUpdate) -> bool {
     matches!(
         update,
         SessionUpdate::UserMessageChunk(_)
@@ -248,7 +251,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             let flow = match opening_for(
                 session,
                 &self.launch.agent,
-                self.capabilities,
+                &self.capabilities,
                 self.launch.import_history,
             ) {
                 Ok(opening) => self.open(opening),
@@ -317,7 +320,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 Flow::Go
             }
             Ok(agent) => {
-                let version = agent.protocol_version.0;
+                let version = agent.protocol_version.as_u16();
                 self.stop_with_error(format!("{UNSUPPORTED_VERSION_TEXT} {version}"));
                 Flow::Stop
             }
@@ -338,7 +341,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
 
     fn started(&mut self, opened: Opened) {
         info!(replays = opened.replays, "ACP session opened");
-        if let Ok(resume) = ResumeId::try_from(opened.id.0.clone()) {
+        if let Ok(resume) = ResumeId::try_from(opened.id.0.to_string()) {
             self.emit(ChatEvent::Session(resume));
         } else {
             debug!("the ACP session id cannot be kept as a resume id");
@@ -403,7 +406,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     fn handle(&mut self, inbound: Inbound) -> Flow {
         match inbound {
             Inbound::Order(order) => return self.order(order),
-            Inbound::Update(notification) => self.updated(notification),
+            Inbound::Update(notification) => self.updated(*notification),
             Inbound::Asked(request) => return self.asked(request),
             Inbound::CancelRequest(notification) => self.cancel_request(&notification),
             Inbound::Written(written) => self.file_written(written),
@@ -475,6 +478,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         let SessionNotification {
             session_id: parent,
             update,
+            ..
         } = notification;
         self.note_message(&update);
         if self.replay == Replay::Quiet && is_replayed(&update) {
@@ -493,7 +497,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.announced_child(&parent, update, self.replay.active());
             }
             SessionUpdate::CurrentModeUpdate(update) => {
-                if let Some(modes) = self.choices.mode_is(update.current_mode_id) {
+                if let Some(modes) = self
+                    .choices
+                    .mode_is(domain_mode_id(&update.current_mode_id))
+                {
                     let modes = modes.clone();
                     (self.sink)(LiveEvent::Acp(AcpEvent::Modes(modes)));
                 }
@@ -503,7 +510,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.choices_changed();
             }
             SessionUpdate::SessionInfoUpdate(update) => {
-                let title = update.title.unwrap_or_default();
+                let title = update.title.take().unwrap_or_default();
                 if !title.trim().is_empty() {
                     (self.sink)(LiveEvent::Titled(title.trim().to_owned()));
                 }
@@ -518,7 +525,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn cancel_request(&mut self, notification: &CancelRequestNotification) {
-        let Some(ask) = self.asks.cancel_request(&notification.request_id) else {
+        let Some(request_id) = wire_request_id(notification.request_id.clone()) else {
+            debug!("ignored a cancel request without a known id");
+            return;
+        };
+        let Some(ask) = self.asks.cancel_request(&request_id) else {
             debug!("ignored a cancel request for no open ask");
             return;
         };
@@ -545,7 +556,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.choose_mode(mode);
             }
             Order::Acp(AcpOrder::Option(option, value)) => {
-                self.choose_option(option, value);
+                self.choose_option(&option, value);
             }
             Order::Acp(AcpOrder::SignIn(method)) => return self.sign_in(method),
             Order::Acp(AcpOrder::Title { title, request }) => {
@@ -579,9 +590,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     fn interrupt(&mut self) {
         self.drop_plan();
         if let Some(session) = self.session.clone().filter(|_| self.prompting > 0) {
-            self.connection.cancel(&CancelNotification {
-                session_id: session,
-            });
+            self.connection.cancel(&CancelNotification::new(session));
         }
         let withdrawn = self.asks.cancel_parent();
         for ask in withdrawn {
@@ -589,7 +598,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         }
     }
 
-    const fn takes_prompts(&self) -> bool {
+    fn takes_prompts(&self) -> bool {
         self.prompting == 0 || self.capabilities.hears_mid_turn()
     }
 
@@ -606,12 +615,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             let Some(Queued { prompt, author }) = self.queue.pop_front() else {
                 return;
             };
-            let capabilities = self.capabilities;
             let prompt = Prompt {
                 text: with_instructions(self.launch.instructions.as_deref(), &prompt.text),
                 mentions: prompt.mentions,
             };
-            match prompt_blocks(&prompt, &self.launch.runner, capabilities) {
+            match prompt_blocks(&prompt, &self.launch.runner, &self.capabilities) {
                 Ok(blocks) => {
                     self.launch.instructions = None;
                     self.prompting += 1;
@@ -620,10 +628,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                             self.emit(ChatEvent::Prompted(point));
                         }
                     }
-                    let pending = self.connection.prompt(&PromptRequest {
-                        session_id: session,
-                        prompt: blocks,
-                    });
+                    let pending = self.connection.prompt(&PromptRequest::new(session, blocks));
                     settle_later(pending, &self.inbound, Answered::Prompted);
                 }
                 Err(error) => self.emit(ChatEvent::Error(error.to_string())),
@@ -704,10 +709,10 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         self.planning = Planning::Idle;
         match outcome {
             Ok(response) => match response.stop_reason {
-                StopReason::EndTurn | StopReason::Cancelled => self.emit(ChatEvent::Done),
                 StopReason::MaxTokens => self.ended_early(MAX_TOKENS_TEXT),
                 StopReason::MaxTurnRequests => self.ended_early(MAX_TURNS_TEXT),
                 StopReason::Refusal => self.emit(ChatEvent::Error(REFUSAL_TEXT.to_owned())),
+                _ => self.emit(ChatEvent::Done),
             },
             Err(AcpError::Gone) => {
                 self.gone = true;

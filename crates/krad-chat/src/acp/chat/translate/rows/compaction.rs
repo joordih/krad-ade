@@ -1,10 +1,12 @@
+use agent_client_protocol_schema::v1::{
+    CompactionId, CompactionStatus, CompactionSummaryChunk, CompactionUpdate,
+};
+use agent_client_protocol_schema::MaybeUndefined;
 use krad_domain::{ToolCall, ToolKind as ShownKind, ToolOutput};
 
 use super::Rows;
 use crate::acp::chat::output::{shown_text_output, BoundedText};
 use crate::acp::chat::translate::text::message_text;
-use crate::acp::ids::CompactionId;
-use crate::acp::update::{CompactionStatus, CompactionSummaryChunk, CompactionUpdate, Patch};
 use crate::control::LiveEvent;
 
 const COMPACTING: &str = "Compacting context";
@@ -35,7 +37,7 @@ impl CompactionState {
             CompactionStatus::Completed => COMPACTED,
             CompactionStatus::Failed => COMPACTION_FAILED,
             CompactionStatus::Cancelled => COMPACTION_CANCELLED,
-            CompactionStatus::Other(_) => COMPACTION,
+            _ => COMPACTION,
         }
     }
 
@@ -69,11 +71,11 @@ impl Rows {
             .entry(update.compaction_id.clone())
             .or_insert_with(CompactionState::new);
         state.status = update.status;
-        let explicit = !update.summary.is_unchanged() || !update.error.is_unchanged();
+        let explicit = !update.summary.is_undefined() || !update.error.is_undefined();
         match update.summary {
-            Patch::Unchanged => {}
-            Patch::Cleared => state.summary.clear(),
-            Patch::Set(blocks) => {
+            MaybeUndefined::Undefined => {}
+            MaybeUndefined::Null => state.summary.clear(),
+            MaybeUndefined::Value(blocks) => {
                 state.summary.clear();
                 for block in &blocks {
                     if let Some(piece) = message_text(block) {
@@ -83,9 +85,9 @@ impl Rows {
             }
         }
         match update.error {
-            Patch::Unchanged => {}
-            Patch::Cleared => state.error.clear(),
-            Patch::Set(error) => {
+            MaybeUndefined::Undefined => {}
+            MaybeUndefined::Null => state.error.clear(),
+            MaybeUndefined::Value(error) => {
                 state.error.clear();
                 state.error.push(&error);
             }

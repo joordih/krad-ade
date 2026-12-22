@@ -1,6 +1,6 @@
-use crate::acp::content::{ContentBlock, EmbeddedResourceResource, ResourceLink};
-use crate::acp::ids::SessionId;
-use crate::acp::update::ToolCallContent;
+use agent_client_protocol_schema::v1::{
+    ContentBlock, EmbeddedResourceResource, ResourceLink, SessionId, ToolCallContent,
+};
 
 const TEXT_BLOCK_SEPARATOR: &str = "\n";
 const MIN_FENCE: usize = 3;
@@ -19,15 +19,15 @@ pub(super) fn content_text(
     let mut texts: Vec<String> = Vec::new();
     for entry in content {
         match entry {
-            ToolCallContent::Content {
-                content: ContentBlock::Text(text),
-            } => texts.push(text.text.clone()),
+            ToolCallContent::Content(block) => {
+                if let ContentBlock::Text(text) = &block.content {
+                    texts.push(text.text.clone());
+                }
+            }
             ToolCallContent::Session(reference) => {
                 texts.push(session_label(&reference.session_id));
             }
-            ToolCallContent::Content { .. }
-            | ToolCallContent::Diff(_)
-            | ToolCallContent::Terminal { .. } => {}
+            _ => {}
         }
     }
     if texts.is_empty() {
@@ -97,9 +97,11 @@ pub(crate) fn message_text(content: &ContentBlock) -> Option<String> {
         ContentBlock::Text(text) => Some(text.text.clone()),
         ContentBlock::ResourceLink(link) => Some(resource_link(link)),
         ContentBlock::Resource(resource) => match &resource.resource {
-            EmbeddedResourceResource::Text(text) => Some(fenced_resource(&text.text)),
-            EmbeddedResourceResource::Blob(_) => None,
+            EmbeddedResourceResource::TextResourceContents(text) => {
+                Some(fenced_resource(&text.text))
+            }
+            _ => None,
         },
-        ContentBlock::Image(_) | ContentBlock::Audio(_) => None,
+        _ => None,
     }
 }

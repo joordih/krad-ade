@@ -10,9 +10,11 @@ use thiserror::Error;
 use crate::cloud::CloudRun;
 use crate::process::Runner;
 
-use crate::acp::setup::{
-    EnvVariable, HttpHeader, McpCapabilities, McpServer, RemoteMcpServer, StdioMcpServer,
+use agent_client_protocol_schema::v1::{
+    self, HttpHeader, McpCapabilities, McpServer, McpServerHttp, McpServerStdio,
 };
+
+use crate::acp::secrets::Redacted;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 #[error("the secret {variable} of {owner} is not saved; add it again in Settings")]
@@ -23,7 +25,7 @@ pub struct MissingSecret {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct HandedServers {
-    pub(super) servers: Vec<McpServer>,
+    pub(super) servers: Redacted<Vec<McpServer>>,
     pub(super) skipped: Vec<String>,
 }
 
@@ -104,49 +106,54 @@ pub fn acp_agent_env(
 
 fn handed(
     start: &McpServerStart,
-    mcp: McpCapabilities,
+    mcp: &McpCapabilities,
     from: Variables<'_>,
 ) -> Result<Option<McpServer>, MissingSecret> {
     let owner = start.server.name.to_string();
     Ok(Some(match &start.server.transport {
-        McpTransport::Stdio { command, args, env } => McpServer::Stdio(StdioMcpServer {
-            name: owner.clone(),
-            command: PathBuf::from(from.expanded(command)),
-            args: args.iter().map(|arg| from.expanded(arg)).collect(),
-            env: resolved(&owner, env, &start.secrets, from)?
+        McpTransport::Stdio { command, args, env } => {
+            let mut server =
+                McpServerStdio::new(owner.clone(), PathBuf::from(from.expanded(command)));
+            server.args = args.iter().map(|arg| from.expanded(arg)).collect();
+            server.env = resolved(&owner, env, &start.secrets, from)?
                 .into_iter()
-                .map(|(name, value)| EnvVariable { name, value })
-                .collect(),
-        }),
+                .map(|(name, value)| v1::EnvVariable::new(name, value))
+                .collect();
+            McpServer::Stdio(server)
+        }
         McpTransport::Http { .. } if !mcp.http => return Ok(None),
-        McpTransport::Http { url, headers } => McpServer::Http(RemoteMcpServer {
-            name: owner.clone(),
-            url: from.expanded(url.as_str()),
-            headers: resolved(&owner, headers, &start.secrets, from)?
+        McpTransport::Http { url, headers } => {
+            let mut server = McpServerHttp::new(owner.clone(), from.expanded(url.as_str()));
+            server.headers = resolved(&owner, headers, &start.secrets, from)?
                 .into_iter()
-                .map(|(name, value)| HttpHeader { name, value })
-                .collect(),
-        }),
+                .map(|(name, value)| HttpHeader::new(name, value))
+                .collect();
+            McpServer::Http(server)
+        }
     }))
 }
 
 pub(super) fn handed_servers(
     starts: &[McpServerStart],
-    mcp: McpCapabilities,
+    mcp: &McpCapabilities,
     from: Variables<'_>,
 ) -> HandedServers {
-    let mut handed_over = HandedServers::default();
+    let mut servers = Vec::new();
+    let mut skipped = Vec::new();
     for start in starts
         .iter()
         .filter(|start| start.server.state == McpServerState::Enabled)
     {
         match handed(start, mcp, from) {
-            Ok(Some(server)) => handed_over.servers.push(server),
-            Ok(None) => handed_over.skipped.push(start.server.name.to_string()),
-            Err(missing) => handed_over.skipped.push(missing.to_string()),
+            Ok(Some(server)) => servers.push(server),
+            Ok(None) => skipped.push(start.server.name.to_string()),
+            Err(missing) => skipped.push(missing.to_string()),
         }
     }
-    handed_over
+    HandedServers {
+        servers: Redacted::new(servers),
+        skipped,
+    }
 }
 
 #[cfg(test)]
@@ -209,18 +216,16 @@ mod tests {
             None,
         );
         let starts = [stdio, remote];
-        let local_only = handed_servers(&starts, McpCapabilities::default(), Variables::Here);
+        let local_only = handed_servers(&starts, &McpCapabilities::default(), Variables::Here);
         assert!(matches!(
             local_only.servers.as_slice(),
-            [McpServer::Stdio(StdioMcpServer { env, .. })] if env[0].value == "s3cret"
+            [McpServer::Stdio(server)] if server.env[0].value == "s3cret"
         ));
+        assert!(!format!("{local_only:?}").contains("s3cret"));
         assert_eq!(local_only.skipped, ["docs"]);
         let both = handed_servers(
             &starts,
-            McpCapabilities {
-                http: true,
-                sse: false,
-            },
+            &McpCapabilities::default().http(true),
             Variables::Here,
         );
         assert_eq!(both.servers.len(), 2);
@@ -251,8 +256,8 @@ mod tests {
             },
             None,
         );
-        let handed_over = handed_servers(&[locked], McpCapabilities::default(), Variables::Here);
-        assert_eq!(handed_over.servers, Vec::<McpServer>::new());
+        let handed_over = handed_servers(&[locked], &McpCapabilities::default(), Variables::Here);
+        assert_eq!(&*handed_over.servers, &Vec::<McpServer>::new());
         assert!(handed_over.skipped[0].contains("TOKEN"));
     }
 }

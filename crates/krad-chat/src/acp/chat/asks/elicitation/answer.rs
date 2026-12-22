@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
-use crate::acp::elicitation::ElicitationContentValue;
 use crate::control::PickedAnswer;
+use agent_client_protocol_schema::v1::ElicitationContentValue;
 
 pub(super) const YES_LABEL: &str = "Yes";
 pub(super) const NO_LABEL: &str = "No";

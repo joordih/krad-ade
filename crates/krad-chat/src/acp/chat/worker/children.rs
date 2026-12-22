@@ -1,11 +1,13 @@
+use agent_client_protocol_schema::v1::{
+    IdleStopReason, MessageId, SessionId, StateUpdate, SubagentUpdate, ToolCallId,
+    UnknownStateUpdate,
+};
+use agent_client_protocol_schema::MaybeUndefined;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tracing::debug;
 
-use crate::acp::ids::{MessageId, SessionId, ToolCallId};
-
 use super::child_log::ChildLog;
-use crate::acp::update::{Patch, StateUpdate, SubagentState, SubagentStopReason, SubagentUpdate};
 
 const SUBAGENT_NAME: &str = "Subagent";
 const SUMMARY_SEPARATOR: &str = " · ";
@@ -24,11 +26,11 @@ pub(super) struct Child {
     pub(super) cancel: bool,
     pub(super) state: Option<StateUpdate>,
     pub(super) cwd: Option<PathBuf>,
-    pub(super) additional_directories: Option<Vec<String>>,
+    pub(super) additional_directories: Option<Vec<PathBuf>>,
     pub(super) log: ChildLog,
     pub(super) pending_output: bool,
     pub(super) pending_bytes: usize,
-    pub(super) current_message: Option<String>,
+    pub(super) current_message: Option<MessageId>,
     pub(super) current_session: Option<MessageId>,
     pub(super) tools: HashMap<ToolCallId, String>,
 }
@@ -62,7 +64,7 @@ impl Child {
             .as_deref()
             .map(str::trim)
             .filter(|title| !title.is_empty())
-            .map_or_else(|| id.0.clone(), str::to_owned)
+            .map_or_else(|| id.0.to_string(), str::to_owned)
     }
 
     fn name(&self) -> String {
@@ -90,31 +92,29 @@ impl Child {
 
     pub(super) fn active(&self) -> bool {
         matches!(
-            self.state.as_ref().map(|state| &state.state),
-            Some(SubagentState::Running | SubagentState::RequiresAction)
+            self.state.as_ref(),
+            Some(StateUpdate::Running(_) | StateUpdate::RequiresAction(_))
         )
     }
 }
 
 fn state_word(state: Option<&StateUpdate>) -> Option<String> {
     let state = state?;
-    Some(match &state.state {
-        SubagentState::Running => RUNNING.to_owned(),
-        SubagentState::RequiresAction => WAITING.to_owned(),
-        SubagentState::Unknown | SubagentState::Other(_) => UNKNOWN.to_owned(),
-        SubagentState::Idle => match &state.stop_reason {
+    Some(match state {
+        StateUpdate::Running(_) => RUNNING.to_owned(),
+        StateUpdate::Idle(idle) => match &idle.stop_reason {
             None
             | Some(
-                SubagentStopReason::EndTurn
-                | SubagentStopReason::MaxTokens
-                | SubagentStopReason::MaxTurnRequests
-                | SubagentStopReason::Refusal,
+                IdleStopReason::EndTurn
+                | IdleStopReason::MaxTokens
+                | IdleStopReason::MaxTurnRequests
+                | IdleStopReason::Refusal,
             ) => FINISHED.to_owned(),
-            Some(SubagentStopReason::Cancelled) => STOPPED.to_owned(),
-            Some(SubagentStopReason::Error) => {
-                let message = state
+            Some(IdleStopReason::Cancelled) => STOPPED.to_owned(),
+            Some(IdleStopReason::Error(reason)) => {
+                let message = reason
                     .error
-                    .as_ref()
+                    .as_deref()
                     .map(|error| error.message.trim())
                     .filter(|message| !message.is_empty());
                 message.map_or_else(
@@ -122,8 +122,10 @@ fn state_word(state: Option<&StateUpdate>) -> Option<String> {
                     |message| format!("{FAILED}: {message}"),
                 )
             }
-            Some(SubagentStopReason::Other(_)) => UNKNOWN.to_owned(),
+            Some(_) => UNKNOWN.to_owned(),
         },
+        StateUpdate::RequiresAction(_) => WAITING.to_owned(),
+        _ => UNKNOWN.to_owned(),
     })
 }
 
@@ -142,11 +144,11 @@ pub(super) struct Children {
     entries: HashMap<SessionId, Child>,
 }
 
-fn apply_patch<T>(slot: &mut Option<T>, patch: Patch<T>) {
+fn apply_patch<T>(slot: &mut Option<T>, patch: MaybeUndefined<T>) {
     match patch {
-        Patch::Unchanged => {}
-        Patch::Cleared => *slot = None,
-        Patch::Set(value) => *slot = Some(value),
+        MaybeUndefined::Undefined => {}
+        MaybeUndefined::Null => *slot = None,
+        MaybeUndefined::Value(value) => *slot = Some(value),
     }
 }
 
@@ -225,11 +227,8 @@ impl Children {
         let reports_cancelled = !historical
             && matches!(
                 &update.state,
-                Patch::Set(StateUpdate {
-                    state: SubagentState::Idle,
-                    stop_reason: Some(SubagentStopReason::Cancelled),
-                    ..
-                })
+                MaybeUndefined::Value(StateUpdate::Idle(idle))
+                    if matches!(&idle.stop_reason, Some(IdleStopReason::Cancelled))
             );
         let child = self.entries.get_mut(&child_id)?;
         let old_state = child.state.clone();
@@ -242,14 +241,16 @@ impl Children {
         );
         if !historical {
             match update.capabilities {
-                Patch::Unchanged => {}
-                Patch::Cleared => child.cancel = false,
-                Patch::Set(capabilities) => child.cancel = capabilities.cancel,
+                MaybeUndefined::Undefined => {}
+                MaybeUndefined::Null => child.cancel = false,
+                MaybeUndefined::Value(capabilities) => {
+                    child.cancel = capabilities.cancel.is_some();
+                }
             }
             apply_patch(&mut child.state, update.state);
         }
         debug!(
-            child = %child_id.0,
+            child = %child_id,
             new = is_new,
             cancel = child.cancel,
             additional = child.additional_directories.as_ref().map_or(0, Vec::len),
@@ -316,11 +317,7 @@ impl Children {
         if !child.active() {
             return false;
         }
-        child.state = Some(StateUpdate {
-            state: SubagentState::Unknown,
-            stop_reason: None,
-            error: None,
-        });
+        child.state = Some(StateUpdate::Unknown(UnknownStateUpdate::new()));
         true
     }
 

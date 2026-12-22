@@ -1,3 +1,6 @@
+use agent_client_protocol_schema::v1::{
+    InitialSessionConfigOption, SessionConfigOption, SessionConfigSelect, SessionModeState,
+};
 use krad_domain::{
     AcpConfigCategory, AcpConfigChoice, AcpConfigOption, AcpConfigValue, AcpEffort, AcpMode,
     AcpModeId, AcpModel, AcpModelId, AcpModels, AcpModes, AcpOffered, AcpWanted, ModelOffer,
@@ -5,11 +8,9 @@ use krad_domain::{
 };
 use std::collections::BTreeSet;
 
-use crate::acp::config::{
-    InitialSessionConfigOption, SessionConfigBoolean, SessionConfigOption, SessionConfigSelect,
-};
-use crate::acp::ids::ConfigOptionId;
-use crate::acp::setup::{SessionModeState, SessionModelState};
+use crate::acp::config;
+use crate::acp::ids::domain_mode_id;
+use crate::acp::setup::SessionModelState;
 
 const SWITCH_ON_NAME: &str = "On";
 const SWITCH_OFF_NAME: &str = "Off";
@@ -39,7 +40,7 @@ pub(crate) fn offered(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Setter {
     Method,
-    Config(ConfigOptionId),
+    Config(krad_domain::AcpConfigOptionId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,64 +54,46 @@ pub(super) struct Choices {
     pub(super) modes: Option<Offered<AcpModes>>,
     pub(super) models: Option<Offered<AcpModels>>,
     pub(super) others: Vec<AcpConfigOption>,
-    boolean_options: BTreeSet<ConfigOptionId>,
+    boolean_options: BTreeSet<krad_domain::AcpConfigOptionId>,
 }
 
-impl From<SessionModeState> for AcpModes {
-    fn from(state: SessionModeState) -> Self {
-        Self {
-            current: state.current_mode_id,
-            available: state
-                .available_modes
-                .into_iter()
-                .map(|mode| AcpMode {
-                    id: mode.id,
-                    name: mode.name,
-                    description: mode.description,
-                })
-                .collect(),
-        }
-    }
-}
-
-impl From<SessionModelState> for AcpModels {
-    fn from(state: SessionModelState) -> Self {
-        Self {
-            current: state.current_model_id,
-            available: state
-                .available_models
-                .into_iter()
-                .map(|model| AcpModel {
-                    id: model.model_id,
-                    name: model.name,
-                    description: model.description,
-                })
-                .collect(),
-        }
-    }
-}
-
-fn configured_modes(option: &SessionConfigSelect) -> AcpModes {
+fn modes_from_state(state: SessionModeState) -> AcpModes {
     AcpModes {
-        current: AcpModeId(option.current_value.clone()),
-        available: option
-            .choices()
-            .map(|choice| AcpMode {
-                id: AcpModeId(choice.value.clone()),
-                name: choice.name.clone(),
-                description: choice.description.clone(),
+        current: domain_mode_id(&state.current_mode_id),
+        available: state
+            .available_modes
+            .into_iter()
+            .map(|mode| AcpMode {
+                id: domain_mode_id(&mode.id),
+                name: mode.name,
+                description: mode.description,
             })
             .collect(),
     }
 }
 
-fn configured_models(option: &SessionConfigSelect) -> AcpModels {
+fn models_from_state(state: SessionModelState) -> AcpModels {
     AcpModels {
-        current: AcpModelId(option.current_value.clone()),
-        available: option
-            .choices()
-            .map(|choice| AcpModel {
-                id: AcpModelId(choice.value.clone()),
+        current: state.current_model_id,
+        available: state
+            .available_models
+            .into_iter()
+            .map(|model| AcpModel {
+                id: model.model_id,
+                name: model.name,
+                description: model.description,
+            })
+            .collect(),
+    }
+}
+
+fn configured_modes(select: &SessionConfigSelect) -> AcpModes {
+    AcpModes {
+        current: AcpModeId(config::value(&select.current_value).0),
+        available: config::choices(select)
+            .into_iter()
+            .map(|choice| AcpMode {
+                id: AcpModeId(config::value(&choice.value).0),
                 name: choice.name.clone(),
                 description: choice.description.clone(),
             })
@@ -118,17 +101,31 @@ fn configured_models(option: &SessionConfigSelect) -> AcpModels {
     }
 }
 
-fn select_option(option: &SessionConfigSelect) -> AcpConfigOption {
+fn configured_models(select: &SessionConfigSelect) -> AcpModels {
+    AcpModels {
+        current: AcpModelId(config::value(&select.current_value).0),
+        available: config::choices(select)
+            .into_iter()
+            .map(|choice| AcpModel {
+                id: AcpModelId(config::value(&choice.value).0),
+                name: choice.name.clone(),
+                description: choice.description.clone(),
+            })
+            .collect(),
+    }
+}
+
+fn select_option(option: &SessionConfigOption, select: &SessionConfigSelect) -> AcpConfigOption {
     AcpConfigOption {
-        id: option.id.clone(),
-        name: option.name.clone(),
-        description: option.description.clone(),
-        category: option.category,
-        current: AcpConfigValue(option.current_value.clone()),
-        choices: option
-            .choices()
+        id: config::option_id(option),
+        name: config::option_name(option).to_owned(),
+        description: config::option_description(option).map(str::to_owned),
+        category: config::category(option),
+        current: config::value(&select.current_value),
+        choices: config::choices(select)
+            .into_iter()
             .map(|choice| AcpConfigChoice {
-                value: AcpConfigValue(choice.value.clone()),
+                value: config::value(&choice.value),
                 name: choice.name.clone(),
                 description: choice.description.clone(),
             })
@@ -140,13 +137,16 @@ fn switch_value(on: bool) -> AcpConfigValue {
     AcpConfigValue(if on { SWITCH_ON } else { SWITCH_OFF }.to_owned())
 }
 
-fn boolean_option(option: &SessionConfigBoolean) -> AcpConfigOption {
+fn boolean_option(
+    option: &SessionConfigOption,
+    boolean: &agent_client_protocol_schema::v1::SessionConfigBoolean,
+) -> AcpConfigOption {
     AcpConfigOption {
-        id: option.id.clone(),
-        name: option.name.clone(),
-        description: option.description.clone(),
-        category: option.category,
-        current: switch_value(option.current_value),
+        id: config::option_id(option),
+        name: config::option_name(option).to_owned(),
+        description: config::option_description(option).map(str::to_owned),
+        category: config::category(option),
+        current: switch_value(boolean.current_value),
         choices: vec![
             AcpConfigChoice {
                 value: AcpConfigValue(SWITCH_ON.to_owned()),
@@ -162,21 +162,23 @@ fn boolean_option(option: &SessionConfigBoolean) -> AcpConfigOption {
     }
 }
 
-fn other_option(option: &SessionConfigOption) -> AcpConfigOption {
-    match option {
-        SessionConfigOption::Select(select) => select_option(select),
-        SessionConfigOption::Boolean(boolean) => boolean_option(boolean),
+fn other_option(option: &SessionConfigOption) -> Option<AcpConfigOption> {
+    if let Some(select) = config::select_kind(option) {
+        return Some(select_option(option, select));
     }
+    config::boolean_kind(option).map(|boolean| boolean_option(option, boolean))
 }
 
 fn selected(
     options: &[SessionConfigOption],
     category: AcpConfigCategory,
-) -> Option<&SessionConfigSelect> {
-    options
-        .iter()
-        .filter_map(SessionConfigOption::select)
-        .find(|option| option.category == Some(category))
+) -> Option<(&SessionConfigOption, &SessionConfigSelect)> {
+    options.iter().find_map(|option| {
+        if config::category(option) != Some(category) {
+            return None;
+        }
+        config::select_kind(option).map(|select| (option, select))
+    })
 }
 
 impl Choices {
@@ -187,11 +189,11 @@ impl Choices {
     ) -> Self {
         let mut choices = Self {
             modes: reported_modes.map(|state| Offered {
-                offer: state.into(),
+                offer: modes_from_state(state),
                 setter: Setter::Method,
             }),
             models: offered_models.map(|state| Offered {
-                offer: state.into(),
+                offer: models_from_state(state),
                 setter: Setter::Method,
             }),
             others: Vec::new(),
@@ -202,39 +204,42 @@ impl Choices {
     }
 
     pub(super) fn configure(&mut self, config: &[SessionConfigOption]) {
-        let mode = selected(config, AcpConfigCategory::Mode).cloned();
-        let model = selected(config, AcpConfigCategory::Model).cloned();
-        let taken = |id: &ConfigOptionId| {
-            [mode.as_ref(), model.as_ref()]
-                .into_iter()
-                .flatten()
-                .any(|taken| &taken.id == id)
+        let mode = selected(config, AcpConfigCategory::Mode)
+            .map(|(option, select)| (option.clone(), select.clone()));
+        let model = selected(config, AcpConfigCategory::Model)
+            .map(|(option, select)| (option.clone(), select.clone()));
+        let taken = |id: &krad_domain::AcpConfigOptionId| {
+            [
+                mode.as_ref().map(|(option, _)| option),
+                model.as_ref().map(|(option, _)| option),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|taken| config::option_id(taken) == *id)
         };
         self.others = config
             .iter()
-            .filter(|option| match option {
-                SessionConfigOption::Select(select) => !taken(&select.id),
-                SessionConfigOption::Boolean(_) => true,
+            .filter(|option| match config::select_kind(option) {
+                Some(_) => !taken(&config::option_id(option)),
+                None => true,
             })
-            .map(other_option)
+            .filter_map(other_option)
             .collect();
         self.boolean_options = config
             .iter()
-            .filter_map(|option| match option {
-                SessionConfigOption::Boolean(boolean) => Some(boolean.id.clone()),
-                SessionConfigOption::Select(_) => None,
-            })
+            .filter(|option| config::boolean_kind(option).is_some())
+            .map(config::option_id)
             .collect();
-        if let Some(option) = mode {
+        if let Some((option, select)) = mode {
             self.modes = Some(Offered {
-                offer: configured_modes(&option),
-                setter: Setter::Config(option.id),
+                offer: configured_modes(&select),
+                setter: Setter::Config(config::option_id(&option)),
             });
         }
-        if let Some(option) = model {
+        if let Some((option, select)) = model {
             self.models = Some(Offered {
-                offer: configured_models(&option),
-                setter: Setter::Config(option.id),
+                offer: configured_models(&select),
+                setter: Setter::Config(config::option_id(&option)),
             });
         }
     }
@@ -245,25 +250,37 @@ impl Choices {
         Some(modes)
     }
 
-    pub(super) fn offers_other(&self, id: &ConfigOptionId, value: &AcpConfigValue) -> bool {
+    pub(super) fn offers_other(
+        &self,
+        id: &krad_domain::AcpConfigOptionId,
+        value: &AcpConfigValue,
+    ) -> bool {
         self.others
             .iter()
             .any(|option| &option.id == id && option.offers(value))
     }
 
-    pub(super) fn other_is_already(&self, id: &ConfigOptionId, value: &AcpConfigValue) -> bool {
+    pub(super) fn other_is_already(
+        &self,
+        id: &krad_domain::AcpConfigOptionId,
+        value: &AcpConfigValue,
+    ) -> bool {
         self.others
             .iter()
             .any(|option| &option.id == id && &option.current == value)
     }
 
-    pub(super) fn option_is(&mut self, id: &ConfigOptionId, current: AcpConfigValue) {
+    pub(super) fn option_is(
+        &mut self,
+        id: &krad_domain::AcpConfigOptionId,
+        current: AcpConfigValue,
+    ) {
         if let Some(option) = self.others.iter_mut().find(|option| &option.id == id) {
             option.current = current;
         }
     }
 
-    pub(super) fn is_boolean(&self, id: &ConfigOptionId) -> bool {
+    pub(super) fn is_boolean(&self, id: &krad_domain::AcpConfigOptionId) -> bool {
         self.boolean_options.contains(id)
     }
 
@@ -294,9 +311,9 @@ impl Choices {
         wanted: &AcpWanted,
         model: Option<&AcpModelId>,
     ) -> Vec<InitialSessionConfigOption> {
-        let mut desired: Vec<(ConfigOptionId, InitialValue)> = Vec::new();
-        let put = |desired: &mut Vec<(ConfigOptionId, InitialValue)>,
-                   id: ConfigOptionId,
+        let mut desired: Vec<(krad_domain::AcpConfigOptionId, InitialValue)> = Vec::new();
+        let put = |desired: &mut Vec<(krad_domain::AcpConfigOptionId, InitialValue)>,
+                   id: krad_domain::AcpConfigOptionId,
                    value: InitialValue| {
             if let Some(existing) = desired.iter_mut().find(|(kept, _)| *kept == id) {
                 existing.1 = value;
@@ -352,20 +369,21 @@ impl Choices {
         config
             .iter()
             .filter_map(|option| {
-                let (_, value) = desired.iter().find(|(id, _)| id == option.id())?;
+                let id = config::option_id(option);
+                let (_, value) = desired.iter().find(|(kept, _)| kept == &id)?;
                 Some(match value {
-                    InitialValue::Select(value) => {
-                        InitialSessionConfigOption::select(option.id().clone(), value.clone())
-                    }
-                    InitialValue::Boolean(value) => {
-                        InitialSessionConfigOption::boolean(option.id().clone(), *value)
-                    }
+                    InitialValue::Select(value) => config::initial_select(&id, value.clone()),
+                    InitialValue::Boolean(value) => config::initial_boolean(&id, *value),
                 })
             })
             .collect()
     }
 
-    fn initial_value(&self, id: &ConfigOptionId, value: &AcpConfigValue) -> Option<InitialValue> {
+    fn initial_value(
+        &self,
+        id: &krad_domain::AcpConfigOptionId,
+        value: &AcpConfigValue,
+    ) -> Option<InitialValue> {
         if self.other_is_already(id, value) {
             return None;
         }
@@ -411,11 +429,11 @@ mod tests {
             .collect();
         assert_eq!(others, [("effort", "high")]);
         assert!(choices.offers_other(
-            &ConfigOptionId("effort".to_owned()),
+            &krad_domain::AcpConfigOptionId("effort".to_owned()),
             &AcpConfigValue("low".to_owned())
         ));
         assert!(!choices.offers_other(
-            &ConfigOptionId("mode".to_owned()),
+            &krad_domain::AcpConfigOptionId("mode".to_owned()),
             &AcpConfigValue("build".to_owned())
         ));
         let modes = choices
@@ -426,7 +444,7 @@ mod tests {
             modes,
             Some((
                 &AcpModeId("build".to_owned()),
-                &Setter::Config(ConfigOptionId("mode".to_owned()))
+                &Setter::Config(krad_domain::AcpConfigOptionId("mode".to_owned()))
             ))
         );
         assert_eq!(
@@ -501,8 +519,8 @@ mod tests {
             .map(|choice| choice.name.as_str())
             .collect();
         assert_eq!(names, [SWITCH_ON_NAME, SWITCH_OFF_NAME]);
-        assert!(choices.is_boolean(&ConfigOptionId("fast".to_owned())));
-        assert!(!choices.is_boolean(&ConfigOptionId("color".to_owned())));
+        assert!(choices.is_boolean(&krad_domain::AcpConfigOptionId("fast".to_owned())));
+        assert!(!choices.is_boolean(&krad_domain::AcpConfigOptionId("color".to_owned())));
     }
 
     #[test]

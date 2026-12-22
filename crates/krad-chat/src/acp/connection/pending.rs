@@ -1,3 +1,4 @@
+use agent_client_protocol_schema::v1::CancelRequestNotification;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -8,9 +9,8 @@ use std::time::Duration;
 use tracing::debug;
 
 use super::{AcpError, Outgoing};
-use crate::acp::cancel::CancelRequestNotification;
 use crate::acp::methods;
-use crate::acp::rpc::{ErrorCode, OutgoingNotification, RequestId, RpcError};
+use crate::acp::rpc::{ErrorCode, OutgoingNotification, RpcError};
 use crate::control::json_line;
 
 pub(super) type Answer = Result<Value, RpcError>;
@@ -157,11 +157,10 @@ impl<R> Pending<R> {
         let Ok(number) = i64::try_from(self.id) else {
             return;
         };
+        let notification = CancelRequestNotification::new(number);
         let line = json_line(&OutgoingNotification::new(
             methods::CANCEL_REQUEST,
-            &CancelRequestNotification {
-                request_id: RequestId::Number(number),
-            },
+            &notification,
         ));
         if self.outbox.try_send(Outgoing::Line(line)).is_err() {
             debug!("the ACP agent is gone or full before a cancel request");

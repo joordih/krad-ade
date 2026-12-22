@@ -1,17 +1,19 @@
 use super::*;
 use crate::acp::rpc::ErrorCode;
-use crate::acp::{
-    ClientCapabilities, CloseSessionRequest, ContentBlock, CreateElicitationResponse,
-    ElicitationContentValue, ElicitationProperty, ElicitationScope, FileSystemCapabilities,
-    Implementation, McpServer, PermissionOptionKind, ProtocolVersion, ReadTextFileResponse,
-    RequestId, RequestPermissionOutcome, RequestPermissionResponse, SessionId, SessionUpdate,
-    StopReason, TextContent, ToolCallContent, ToolCallStatus, ToolKind,
+use agent_client_protocol_schema::v1::{
+    self, CancelNotification, CancelRequestNotification, ClientCapabilities, CloseSessionRequest,
+    ContentBlock, CreateElicitationResponse, ElicitationAcceptAction, ElicitationAction,
+    ElicitationContentValue, ElicitationPropertySchema, ElicitationScope, FileSystemCapabilities,
+    Implementation, InitializeRequest, LoadSessionRequest, NewSessionRequest, PermissionOptionKind,
+    PromptRequest, ReadTextFileResponse, RequestId, RequestPermissionOutcome,
+    RequestPermissionResponse, SelectedPermissionOutcome, SessionId, SessionUpdate, StopReason,
+    TextContent, ToolCallContent, ToolCallStatus, ToolKind,
 };
+use agent_client_protocol_schema::ProtocolVersion;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::io::{pipe, BufRead, BufReader, PipeReader, PipeWriter, Write};
-use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -23,7 +25,7 @@ const QUIET: Duration = Duration::from_millis(200);
 
 #[derive(Debug)]
 enum Seen {
-    Update(SessionNotification),
+    Update(Box<SessionNotification>),
     Request(AgentRequest),
     CancelRequest(CancelRequestNotification),
     ReplayEnded,
@@ -37,16 +39,17 @@ struct FakeClient {
 impl AcpClient for FakeClient {
     fn session_update(&mut self, notification: SessionNotification) {
         self.seen
-            .send(Seen::Update(notification))
+            .send(Seen::Update(Box::new(notification)))
             .unwrap_or_default();
     }
 
     fn request(&mut self, request: AgentRequest, _session: SessionState) {
         match request {
             AgentRequest::ReadTextFile(read, responder) => {
-                responder.reply(&ReadTextFileResponse {
-                    content: format!("contents of {}", read.path.display()),
-                });
+                responder.reply(&ReadTextFileResponse::new(format!(
+                    "contents of {}",
+                    read.path.display()
+                )));
             }
             AgentRequest::RequestPermission(ask, responder) => {
                 let Some(allow) = ask
@@ -56,11 +59,11 @@ impl AcpClient for FakeClient {
                 else {
                     return;
                 };
-                responder.reply(&RequestPermissionResponse {
-                    outcome: RequestPermissionOutcome::Selected {
-                        option_id: allow.option_id,
-                    },
-                });
+                responder.reply(&RequestPermissionResponse::new(
+                    RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
+                        allow.option_id,
+                    )),
+                ));
             }
             other => self.seen.send(Seen::Request(other)).unwrap_or_default(),
         }
@@ -119,28 +122,23 @@ fn next_update(events: &Receiver<Seen>) -> Result<SessionUpdate, Box<dyn Error>>
 }
 
 fn session() -> SessionId {
-    SessionId("sess_abc123def456".to_owned())
+    SessionId::new("sess_abc123def456")
 }
 
 #[test]
 fn the_initialize_handshake_offers_the_clients_capabilities_and_reads_the_agents() -> TestResult {
     let (connection, mut agent, _events) = connect()?;
-    let pending = connection.initialize(&InitializeRequest {
-        protocol_version: ProtocolVersion::V1,
-        client_capabilities: ClientCapabilities {
-            fs: FileSystemCapabilities {
-                read_text_file: true,
-                write_text_file: true,
-            },
-            terminal: true,
-            ..ClientCapabilities::default()
-        },
-        client_info: Some(Implementation {
-            name: "krad_ade".to_owned(),
-            title: Some("Krad ADE".to_owned()),
-            version: "1.0.0".to_owned(),
-        }),
-    });
+    let pending = connection.initialize(
+        &InitializeRequest::new(ProtocolVersion::V1)
+            .client_capabilities(
+                ClientCapabilities::default()
+                    .fs(FileSystemCapabilities::default()
+                        .read_text_file(true)
+                        .write_text_file(true))
+                    .terminal(true),
+            )
+            .client_info(Implementation::new("krad_ade", "1.0.0").title("Krad ADE")),
+    );
     assert_eq!(
         agent.receive()?,
         json!({
@@ -181,12 +179,12 @@ fn the_initialize_handshake_offers_the_clients_capabilities_and_reads_the_agents
 #[test]
 fn a_prompt_streams_thoughts_text_tool_calls_and_a_plan_before_its_stop_reason() -> TestResult {
     let (connection, mut agent, events) = connect()?;
-    let pending = connection.prompt(&PromptRequest {
-        session_id: session(),
-        prompt: vec![ContentBlock::Text(TextContent {
-            text: "Can you analyze this code for potential issues?".to_owned(),
-        })],
-    });
+    let pending = connection.prompt(&PromptRequest::new(
+        session(),
+        vec![ContentBlock::Text(TextContent::new(
+            "Can you analyze this code for potential issues?",
+        ))],
+    ));
     let sent = agent.receive()?;
     assert_eq!(sent["method"], "session/prompt");
     assert_eq!(sent["params"]["sessionId"], "sess_abc123def456");
@@ -204,7 +202,7 @@ fn a_prompt_streams_thoughts_text_tool_calls_and_a_plan_before_its_stop_reason()
     assert!(matches!(
         next_update(&events)?,
         SessionUpdate::AgentThoughtChunk(chunk)
-            if chunk.content == ContentBlock::Text(TextContent { text: "Looking at the code first.".to_owned() })
+            if chunk.content == ContentBlock::Text(TextContent::new("Looking at the code first."))
     ));
     assert!(matches!(
         next_update(&events)?,
@@ -218,8 +216,12 @@ fn a_prompt_streams_thoughts_text_tool_calls_and_a_plan_before_its_stop_reason()
     assert!(matches!(
         next_update(&events)?,
         SessionUpdate::ToolCallUpdate(update)
-            if update.status == Some(ToolCallStatus::Completed)
-                && matches!(update.content.as_deref(), Some([ToolCallContent::Content { .. }]))
+            if update.fields.status == Some(ToolCallStatus::Completed)
+                && matches!(
+                    update.fields.content.as_deref(),
+                    Some([ToolCallContent::Content(content)])
+                        if matches!(content.content, ContentBlock::Text(_))
+                )
     ));
     assert!(matches!(
         next_update(&events)?,
@@ -266,12 +268,7 @@ fn a_file_read_from_the_agent_is_answered_by_the_client() -> TestResult {
 #[test]
 fn an_error_answer_reaches_the_caller_with_its_code() -> TestResult {
     let (connection, mut agent, _events) = connect()?;
-    let pending = connection.new_session(&NewSessionRequest {
-        cwd: PathBuf::from("/home/user/project"),
-        mcp_servers: Vec::<McpServer>::new(),
-        config_options: Vec::new(),
-        meta: None,
-    });
+    let pending = connection.new_session(&NewSessionRequest::new("/home/user/project"));
     let sent = agent.receive()?;
     assert_eq!(
         sent["params"],
@@ -303,7 +300,7 @@ fn unknown_updates_and_stray_lines_are_skipped_without_breaking_the_stream() -> 
     assert!(matches!(
         next_update(&events)?,
         SessionUpdate::AgentMessageChunk(chunk)
-            if chunk.content == ContentBlock::Text(TextContent { text: "Still here".to_owned() })
+            if matches!(&chunk.content, ContentBlock::Text(text) if text.text == "Still here")
     ));
     assert!(events.recv_timeout(QUIET).is_err());
     Ok(())
@@ -345,8 +342,9 @@ fn an_elicitation_request_is_read_and_answered_and_a_url_mode_is_invalid_params(
     assert_eq!(request.message, "Pick a size");
     assert!(matches!(
         request.scope,
-        ElicitationScope::Session(scope)
-            if scope.session_id == session() && scope.tool_call_id.as_ref().map(|id| id.0.as_str()) == Some("call_1")
+        ElicitationScope::Session(ref scope)
+            if scope.session_id == session()
+                && scope.tool_call_id.as_ref().map(|id| id.0.as_ref()) == Some("call_1")
     ));
     assert!(request
         .requested_schema
@@ -354,7 +352,7 @@ fn an_elicitation_request_is_read_and_answered_and_a_url_mode_is_invalid_params(
         .0
         .iter()
         .any(|(name, property)| {
-            name == "size" && matches!(property, ElicitationProperty::String(_))
+            name == "size" && matches!(property, ElicitationPropertySchema::String(_))
         }));
     assert!(request
         .requested_schema
@@ -362,14 +360,16 @@ fn an_elicitation_request_is_read_and_answered_and_a_url_mode_is_invalid_params(
         .0
         .iter()
         .any(|(name, property)| {
-            name == "future" && matches!(property, ElicitationProperty::Unknown)
+            name == "future" && matches!(property, ElicitationPropertySchema::Other(_))
         }));
     let mut content = BTreeMap::new();
     content.insert(
         "size".to_owned(),
         ElicitationContentValue::String("m".to_owned()),
     );
-    responder.reply(&CreateElicitationResponse::Accept { content });
+    responder.reply(&CreateElicitationResponse::new(ElicitationAction::Accept(
+        ElicitationAcceptAction::new().content(content),
+    )));
     assert_eq!(
         agent.receive()?,
         json!({
@@ -404,9 +404,7 @@ fn an_elicitation_request_is_read_and_answered_and_a_url_mode_is_invalid_params(
 #[test]
 fn closing_a_session_sends_session_close_and_waits_for_its_answer() -> TestResult {
     let (connection, mut agent, _events) = connect()?;
-    let pending = connection.close_session(&CloseSessionRequest {
-        session_id: session(),
-    });
+    let pending = connection.close_session(&CloseSessionRequest::new(session()));
     let sent = agent.receive()?;
     assert_eq!(sent["method"], "session/close");
     assert_eq!(sent["params"], json!({"sessionId": "sess_abc123def456"}));
@@ -418,9 +416,7 @@ fn closing_a_session_sends_session_close_and_waits_for_its_answer() -> TestResul
 #[test]
 fn a_cancel_is_a_notification_without_an_id() -> TestResult {
     let (connection, mut agent, _events) = connect()?;
-    connection.cancel(&CancelNotification {
-        session_id: session(),
-    });
+    connection.cancel(&CancelNotification::new(session()));
     assert_eq!(
         agent.receive()?,
         json!({
@@ -435,18 +431,15 @@ fn a_cancel_is_a_notification_without_an_id() -> TestResult {
 #[test]
 fn when_the_agent_exits_waiting_calls_end_and_the_client_hears_it() -> TestResult {
     let (connection, mut agent, events) = connect()?;
-    let pending = connection.prompt(&PromptRequest {
-        session_id: session(),
-        prompt: Vec::new(),
-    });
+    let pending = connection.prompt(&PromptRequest::new(session(), Vec::new()));
     agent.receive()?;
     drop(agent);
     assert!(matches!(pending.wait_timeout(WAIT), Err(AcpError::Gone)));
     assert!(matches!(events.recv_timeout(WAIT), Ok(Seen::Closed)));
-    let late = connection.set_mode(&SetSessionModeRequest {
-        session_id: session(),
-        mode_id: crate::acp::ModeId("code".to_owned()),
-    });
+    let late = connection.set_mode(&SetSessionModeRequest::new(
+        session(),
+        v1::SessionModeId::new("code"),
+    ));
     assert!(matches!(late.wait_timeout(WAIT), Err(AcpError::Gone)));
     Ok(())
 }
@@ -486,7 +479,7 @@ fn a_replayed_journal_answers_pending_requests_but_shows_no_old_updates() -> Tes
     assert!(matches!(
         next_update(&events)?,
         SessionUpdate::AgentMessageChunk(chunk)
-            if chunk.content == ContentBlock::Text(TextContent { text: "new".to_owned() })
+            if chunk.content == ContentBlock::Text(TextContent::new("new"))
     ));
     assert!(matches!(events.recv_timeout(WAIT)?, Seen::Closed));
     Ok(())
@@ -510,7 +503,7 @@ fn an_elicitation_request_keeps_the_agents_property_order() -> TestResult {
         .map(|(name, _)| name.as_str())
         .collect();
     assert_eq!(names, ["zebra", "alpha", "middle", "first"]);
-    responder.reply(&CreateElicitationResponse::Cancel);
+    responder.reply(&CreateElicitationResponse::new(ElicitationAction::Cancel));
     assert_eq!(agent.receive()?["result"], json!({"action": "cancel"}));
     Ok(())
 }
@@ -552,9 +545,7 @@ fn a_flush_waits_for_queued_lines_and_is_bounded() -> TestResult {
         },
         FakeClient { seen },
     );
-    connection.cancel(&CancelNotification {
-        session_id: session(),
-    });
+    connection.cancel(&CancelNotification::new(session()));
     assert!(!connection.flush(Duration::from_millis(20)));
     assert!(connection.flush(WAIT));
     let bytes = written
@@ -603,14 +594,10 @@ fn a_flush_bounds_its_wait_for_the_outbox_as_well_as_the_answer() -> TestResult 
         },
         FakeClient { seen },
     );
-    connection.cancel(&CancelNotification {
-        session_id: session(),
-    });
+    connection.cancel(&CancelNotification::new(session()));
     entered_rx.recv_timeout(WAIT)?;
     for _ in 0..super::OUTBOX_CAPACITY {
-        connection.cancel(&CancelNotification {
-            session_id: session(),
-        });
+        connection.cancel(&CancelNotification::new(session()));
     }
     let flushing = thread::spawn(move || {
         let began = Instant::now();
@@ -634,10 +621,7 @@ fn a_cancel_request_notification_reaches_the_client_with_its_request_id() -> Tes
         .send(r#"{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":"perm-1"}}"#)?;
     match events.recv_timeout(WAIT)? {
         Seen::CancelRequest(notification) => {
-            assert_eq!(
-                notification.request_id,
-                RequestId::Text("perm-1".to_owned())
-            );
+            assert_eq!(notification.request_id, RequestId::Str("perm-1".to_owned()));
         }
         other => unreachable!("expected a cancel request, got {other:?}"),
     }
@@ -654,12 +638,7 @@ fn a_cancel_request_notification_reaches_the_client_with_its_request_id() -> Tes
 #[test]
 fn a_timed_out_request_sends_a_cancel_request_notification() -> TestResult {
     let (connection, mut agent, _events) = connect()?;
-    let pending = connection.new_session(&NewSessionRequest {
-        cwd: PathBuf::from("/home/user/project"),
-        mcp_servers: Vec::<McpServer>::new(),
-        config_options: Vec::new(),
-        meta: None,
-    });
+    let pending = connection.new_session(&NewSessionRequest::new("/home/user/project"));
     let sent = agent.receive()?;
     assert_eq!(sent["id"], 0);
     assert!(matches!(
@@ -680,10 +659,7 @@ fn a_timed_out_request_sends_a_cancel_request_notification() -> TestResult {
 #[test]
 fn a_cancelled_answer_is_reported_as_cancelled_not_refused() -> TestResult {
     let (connection, mut agent, _events) = connect()?;
-    let pending = connection.prompt(&PromptRequest {
-        session_id: session(),
-        prompt: Vec::new(),
-    });
+    let pending = connection.prompt(&PromptRequest::new(session(), Vec::new()));
     let sent = agent.receive()?;
     agent.send(&format!(
         r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32800,"message":"Request cancelled"}}}}"#,
@@ -699,12 +675,8 @@ fn a_cancelled_answer_is_reported_as_cancelled_not_refused() -> TestResult {
 #[test]
 fn a_successful_load_ends_the_replay_between_the_updates_it_reads() -> TestResult {
     let (connection, mut agent, events) = connect()?;
-    let pending = connection.load_session(&LoadSessionRequest {
-        session_id: session(),
-        cwd: PathBuf::from("/home/user/project"),
-        mcp_servers: Vec::<McpServer>::new(),
-        config_options: Vec::new(),
-    });
+    let pending =
+        connection.load_session(&LoadSessionRequest::new(session(), "/home/user/project"));
     let load = agent.receive()?;
     assert_eq!(load["method"], "session/load");
     agent.send(
@@ -727,12 +699,8 @@ fn a_successful_load_ends_the_replay_between_the_updates_it_reads() -> TestResul
 #[test]
 fn a_failed_load_does_not_end_a_replay() -> TestResult {
     let (connection, mut agent, events) = connect()?;
-    let pending = connection.load_session(&LoadSessionRequest {
-        session_id: session(),
-        cwd: PathBuf::from("/home/user/project"),
-        mcp_servers: Vec::<McpServer>::new(),
-        config_options: Vec::new(),
-    });
+    let pending =
+        connection.load_session(&LoadSessionRequest::new(session(), "/home/user/project"));
     let load = agent.receive()?;
     agent.send(&format!(
         r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32002,"message":"missing"}}}}"#,

@@ -1,225 +1,112 @@
-use krad_domain::AcpConfigCategory;
-use serde::{Deserialize, Serialize};
+use agent_client_protocol_schema::v1::{
+    InitialSessionConfigOption, SessionConfigBoolean, SessionConfigKind, SessionConfigOption,
+    SessionConfigOptionValue, SessionConfigSelect, SessionConfigSelectOption,
+    SessionConfigSelectOptions, SessionConfigValueId, SetSessionConfigOptionRequest,
+};
+use krad_domain::{AcpConfigCategory, AcpConfigOptionId, AcpConfigValue};
 
-use super::ids::{ConfigOptionId, SessionId};
-use super::lenient::readable_items;
+use super::ids::{config_category, config_option_id, config_value};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionConfigSelect {
-    pub id: ConfigOptionId,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub category: Option<AcpConfigCategory>,
-    pub current_value: String,
-    #[serde(default, deserialize_with = "readable_items")]
-    pub options: Vec<ConfigSelectEntry>,
+pub(super) fn category(option: &SessionConfigOption) -> Option<AcpConfigCategory> {
+    option.category.as_ref().map(config_category)
 }
 
-impl SessionConfigSelect {
-    pub fn choices(&self) -> impl Iterator<Item = &ConfigSelectOption> {
-        self.options.iter().flat_map(|entry| match entry {
-            ConfigSelectEntry::Option(option) => std::slice::from_ref(option),
-            ConfigSelectEntry::Group(group) => group.options.as_slice(),
-        })
+pub(super) fn select_kind(option: &SessionConfigOption) -> Option<&SessionConfigSelect> {
+    match &option.kind {
+        SessionConfigKind::Select(select) => Some(select),
+        _ => None,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionConfigBoolean {
-    pub id: ConfigOptionId,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub category: Option<AcpConfigCategory>,
-    pub current_value: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum SessionConfigOption {
-    Select(SessionConfigSelect),
-    Boolean(SessionConfigBoolean),
-}
-
-impl SessionConfigOption {
-    #[must_use]
-    pub fn id(&self) -> &ConfigOptionId {
-        match self {
-            Self::Select(option) => &option.id,
-            Self::Boolean(option) => &option.id,
-        }
-    }
-
-    #[must_use]
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Select(option) => &option.name,
-            Self::Boolean(option) => &option.name,
-        }
-    }
-
-    #[must_use]
-    pub fn description(&self) -> Option<&str> {
-        match self {
-            Self::Select(option) => option.description.as_deref(),
-            Self::Boolean(option) => option.description.as_deref(),
-        }
-    }
-
-    #[must_use]
-    pub const fn category(&self) -> Option<AcpConfigCategory> {
-        match self {
-            Self::Select(option) => option.category,
-            Self::Boolean(option) => option.category,
-        }
-    }
-
-    #[must_use]
-    pub const fn select(&self) -> Option<&SessionConfigSelect> {
-        match self {
-            Self::Select(option) => Some(option),
-            Self::Boolean(_) => None,
-        }
-    }
-
-    #[must_use]
-    pub const fn boolean(&self) -> Option<&SessionConfigBoolean> {
-        match self {
-            Self::Select(_) => None,
-            Self::Boolean(option) => Some(option),
-        }
-    }
-
-    pub fn choices(&self) -> impl Iterator<Item = &ConfigSelectOption> {
-        self.select()
-            .into_iter()
-            .flat_map(SessionConfigSelect::choices)
+pub(super) fn boolean_kind(option: &SessionConfigOption) -> Option<&SessionConfigBoolean> {
+    match &option.kind {
+        SessionConfigKind::Boolean(boolean) => Some(boolean),
+        _ => None,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ConfigSelectEntry {
-    Group(ConfigSelectGroup),
-    Option(ConfigSelectOption),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConfigSelectOption {
-    pub value: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConfigSelectGroup {
-    pub group: String,
-    pub name: String,
-    #[serde(deserialize_with = "readable_items")]
-    pub options: Vec<ConfigSelectOption>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BooleanConfigType {
-    Boolean,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum SetSessionConfigValue {
-    Select {
-        value: String,
-    },
-    Boolean {
-        #[serde(rename = "type")]
-        kind: BooleanConfigType,
-        value: bool,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SetSessionConfigOptionRequest {
-    pub session_id: SessionId,
-    pub config_id: ConfigOptionId,
-    #[serde(flatten)]
-    pub value: SetSessionConfigValue,
-}
-
-impl SetSessionConfigOptionRequest {
-    #[must_use]
-    pub fn select(session_id: SessionId, config_id: ConfigOptionId, value: String) -> Self {
-        Self {
-            session_id,
-            config_id,
-            value: SetSessionConfigValue::Select { value },
-        }
-    }
-
-    #[must_use]
-    pub fn boolean(session_id: SessionId, config_id: ConfigOptionId, value: bool) -> Self {
-        Self {
-            session_id,
-            config_id,
-            value: SetSessionConfigValue::Boolean {
-                kind: BooleanConfigType::Boolean,
-                value,
-            },
-        }
+pub(super) fn choices(select: &SessionConfigSelect) -> Vec<&SessionConfigSelectOption> {
+    match &select.options {
+        SessionConfigSelectOptions::Ungrouped(options) => options.iter().collect(),
+        SessionConfigSelectOptions::Grouped(groups) => groups
+            .iter()
+            .flat_map(|group| group.options.iter())
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SetSessionConfigOptionResponse {
-    #[serde(default, deserialize_with = "readable_items")]
-    pub config_options: Vec<SessionConfigOption>,
+pub(super) fn value(id: &SessionConfigValueId) -> AcpConfigValue {
+    config_value(id)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InitialSessionConfigOption {
-    pub config_id: ConfigOptionId,
-    #[serde(flatten)]
-    pub value: SetSessionConfigValue,
+pub(super) fn set_select(
+    session_id: agent_client_protocol_schema::v1::SessionId,
+    config_id: &AcpConfigOptionId,
+    value: String,
+) -> SetSessionConfigOptionRequest {
+    SetSessionConfigOptionRequest::new(
+        session_id,
+        config_option_id(config_id),
+        SessionConfigValueId::new(value),
+    )
 }
 
-impl InitialSessionConfigOption {
-    #[must_use]
-    pub fn select(config_id: ConfigOptionId, value: String) -> Self {
-        Self {
-            config_id,
-            value: SetSessionConfigValue::Select { value },
-        }
-    }
+pub(super) fn set_boolean(
+    session_id: agent_client_protocol_schema::v1::SessionId,
+    config_id: &AcpConfigOptionId,
+    value: bool,
+) -> SetSessionConfigOptionRequest {
+    let value: SessionConfigOptionValue = value.into();
+    SetSessionConfigOptionRequest::new(session_id, config_option_id(config_id), value)
+}
 
-    #[must_use]
-    pub fn boolean(config_id: ConfigOptionId, value: bool) -> Self {
-        Self {
-            config_id,
-            value: SetSessionConfigValue::Boolean {
-                kind: BooleanConfigType::Boolean,
-                value,
-            },
-        }
-    }
+pub(super) fn initial_select(
+    config_id: &AcpConfigOptionId,
+    value: String,
+) -> InitialSessionConfigOption {
+    InitialSessionConfigOption::new(
+        config_option_id(config_id),
+        SessionConfigValueId::new(value),
+    )
+}
+
+pub(super) fn initial_boolean(
+    config_id: &AcpConfigOptionId,
+    value: bool,
+) -> InitialSessionConfigOption {
+    let value: SessionConfigOptionValue = value.into();
+    InitialSessionConfigOption::new(config_option_id(config_id), value)
+}
+
+pub(super) fn option_id(option: &SessionConfigOption) -> AcpConfigOptionId {
+    super::ids::domain_config_option_id(&option.id)
+}
+
+pub(super) fn option_name(option: &SessionConfigOption) -> &str {
+    &option.name
+}
+
+pub(super) fn option_description(option: &SessionConfigOption) -> Option<&str> {
+    option.description.as_deref()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use krad_domain::{AcpConfigCategory, AcpConfigOptionId};
     use serde_json::json;
+
+    fn response(value: serde_json::Value) -> Vec<SessionConfigOption> {
+        serde_json::from_value::<agent_client_protocol_schema::v1::SetSessionConfigOptionResponse>(
+            value,
+        )
+        .map_or_default(|response| response.config_options)
+    }
 
     #[test]
     fn opencode_selects_read_with_their_category_and_grouped_options_flatten() {
-        let options: Result<SetSessionConfigOptionResponse, _> = serde_json::from_value(json!({
+        let options = response(json!({
             "configOptions": [
                 {"id": "model", "name": "Model", "category": "model", "type": "select",
                  "currentValue": "opencode/big-pickle",
@@ -232,34 +119,31 @@ mod tests {
                 {"id": "future", "name": "Future", "type": "colour", "currentValue": "red"}
             ]
         }));
-        let options = options.map_or_default(|response| response.config_options);
         assert_eq!(options.len(), 3);
-        assert_eq!(options[0].category(), Some(AcpConfigCategory::Model));
-        let modes: Vec<&str> = options[1]
-            .choices()
-            .map(|choice| choice.value.as_str())
+        assert_eq!(category(&options[0]), Some(AcpConfigCategory::Model));
+        let select =
+            select_kind(&options[1]).unwrap_or_else(|| unreachable!("the mode is a select"));
+        let modes: Vec<String> = choices(select)
+            .into_iter()
+            .map(|choice| value(&choice.value).0)
             .collect();
         assert_eq!(modes, ["build", "plan"]);
         assert_eq!(
-            options[2].boolean().map(|option| option.current_value),
+            boolean_kind(&options[2]).map(|option| option.current_value),
             Some(true)
         );
     }
 
     #[test]
     fn setting_a_select_or_a_boolean_sends_the_wire_shape_the_agent_expects() {
-        let session = SessionId("sess_1".to_owned());
-        let config = ConfigOptionId("effort".to_owned());
-        let select = SetSessionConfigOptionRequest::select(
-            session.clone(),
-            config.clone(),
-            "high".to_owned(),
-        );
+        let session = agent_client_protocol_schema::v1::SessionId::new("sess_1");
+        let config = AcpConfigOptionId("effort".to_owned());
+        let select = set_select(session.clone(), &config, "high".to_owned());
         assert_eq!(
             serde_json::to_value(&select).ok(),
             Some(json!({"sessionId": "sess_1", "configId": "effort", "value": "high"}))
         );
-        let boolean = SetSessionConfigOptionRequest::boolean(session, config, true);
+        let boolean = set_boolean(session, &config, true);
         assert_eq!(
             serde_json::to_value(&boolean).ok(),
             Some(
@@ -270,15 +154,12 @@ mod tests {
 
     #[test]
     fn initial_config_values_have_the_set_config_option_shape_without_a_session() {
-        let select = InitialSessionConfigOption::select(
-            ConfigOptionId("model".to_owned()),
-            "opus".to_owned(),
-        );
+        let select = initial_select(&AcpConfigOptionId("model".to_owned()), "opus".to_owned());
         assert_eq!(
             serde_json::to_value(&select).ok(),
             Some(json!({"configId": "model", "value": "opus"}))
         );
-        let boolean = InitialSessionConfigOption::boolean(ConfigOptionId("fast".to_owned()), true);
+        let boolean = initial_boolean(&AcpConfigOptionId("fast".to_owned()), true);
         assert_eq!(
             serde_json::to_value(&boolean).ok(),
             Some(json!({"configId": "fast", "type": "boolean", "value": true}))

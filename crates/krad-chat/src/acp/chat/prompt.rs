@@ -1,14 +1,14 @@
+use agent_client_protocol_schema::v1::{
+    BlobResourceContents, ContentBlock, EmbeddedResource, EmbeddedResourceResource, ImageContent,
+    PromptCapabilities, ResourceLink, TextContent, TextResourceContents,
+};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use krad_domain::{ChatImage, Mention, Prompt};
 use std::io;
 use std::path::Path;
 
-use crate::acp::content::{
-    BlobResourceContents, ContentBlock, EmbeddedResource, EmbeddedResourceResource, ImageContent,
-    ResourceLink, TextContent, TextResourceContents,
-};
-use crate::acp::setup::{AgentCapabilities, PromptCapabilities};
+use crate::acp::setup::AgentCapabilities;
 use crate::mention::{read_image, served_image, served_path};
 use crate::process::Runner;
 
@@ -58,23 +58,22 @@ pub(super) fn file_uri(served: &str) -> String {
 }
 
 fn text(text: String) -> ContentBlock {
-    ContentBlock::Text(TextContent { text })
+    ContentBlock::Text(TextContent::new(text))
 }
 
 fn image(
     runner: &Runner,
     image: &ChatImage,
-    capabilities: PromptCapabilities,
+    capabilities: &PromptCapabilities,
 ) -> io::Result<ContentBlock> {
     if !capabilities.image {
         return served_image(runner, image).map(text);
     }
     let encoded = read_image(image)?;
-    Ok(ContentBlock::Image(ImageContent {
-        data: encoded.data,
-        mime_type: encoded.media_type.to_owned(),
-        uri: None,
-    }))
+    Ok(ContentBlock::Image(ImageContent::new(
+        encoded.data,
+        encoded.media_type,
+    )))
 }
 
 fn embedded(runner: &Runner, path: &Path, uri: &str) -> Option<ContentBlock> {
@@ -83,13 +82,9 @@ fn embedded(runner: &Runner, path: &Path, uri: &str) -> Option<ContentBlock> {
         return None;
     }
     let text = String::from_utf8(bytes).ok()?;
-    Some(ContentBlock::Resource(EmbeddedResource {
-        resource: EmbeddedResourceResource::Text(TextResourceContents {
-            uri: uri.to_owned(),
-            text,
-            mime_type: None,
-        }),
-    }))
+    Some(ContentBlock::Resource(EmbeddedResource::new(
+        EmbeddedResourceResource::TextResourceContents(TextResourceContents::new(text, uri)),
+    )))
 }
 
 fn media_type(path: &Path) -> Option<&'static str> {
@@ -100,8 +95,8 @@ fn media_type(path: &Path) -> Option<&'static str> {
         .map(|&(_, media_type)| media_type)
 }
 
-const fn takes_media(capabilities: AgentCapabilities) -> bool {
-    capabilities.meta.is_antigravity()
+fn takes_media(capabilities: &AgentCapabilities) -> bool {
+    capabilities.agent_meta().is_antigravity()
         && capabilities.prompt_capabilities.audio
         && capabilities.prompt_capabilities.embedded_context
 }
@@ -121,20 +116,19 @@ impl Media<'_> {
         }
         let bytes = link.read(path, self.left + 1).ok()?;
         self.left = self.left.checked_sub(u64::try_from(bytes.len()).ok()?)?;
-        Some(ContentBlock::Resource(EmbeddedResource {
-            resource: EmbeddedResourceResource::Blob(BlobResourceContents {
-                uri: uri.to_owned(),
-                blob: STANDARD.encode(bytes),
-                mime_type: Some(media_type.to_owned()),
-            }),
-        }))
+        Some(ContentBlock::Resource(EmbeddedResource::new(
+            EmbeddedResourceResource::BlobResourceContents(
+                BlobResourceContents::new(STANDARD.encode(bytes), uri)
+                    .mime_type(Some(media_type.to_owned())),
+            ),
+        )))
     }
 }
 
 fn file(
     runner: &Runner,
     path: &Path,
-    capabilities: AgentCapabilities,
+    capabilities: &AgentCapabilities,
     media: &mut Media<'_>,
 ) -> ContentBlock {
     let uri = file_uri(&served_path(runner, path));
@@ -152,23 +146,19 @@ fn file(
             return block;
         }
     }
-    ContentBlock::ResourceLink(ResourceLink {
-        name: path.file_name().map_or_else(
+    ContentBlock::ResourceLink(ResourceLink::new(
+        path.file_name().map_or_else(
             || path.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         ),
         uri,
-        title: None,
-        description: None,
-        mime_type: None,
-        size: None,
-    })
+    ))
 }
 
 pub(super) fn prompt_blocks(
     prompt: &Prompt,
     runner: &Runner,
-    capabilities: AgentCapabilities,
+    capabilities: &AgentCapabilities,
 ) -> io::Result<Vec<ContentBlock>> {
     let mut media = Media {
         runner,
@@ -181,7 +171,7 @@ pub(super) fn prompt_blocks(
     for mention in &prompt.mentions {
         blocks.push(match mention {
             Mention::Image(chat_image) => {
-                image(runner, chat_image, capabilities.prompt_capabilities)?
+                image(runner, chat_image, &capabilities.prompt_capabilities)?
             }
             Mention::Path(path) => file(runner, path, capabilities, &mut media),
         });
@@ -192,7 +182,6 @@ pub(super) fn prompt_blocks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acp::meta::{AgentMeta, AntigravityOffers};
     use krad_domain::ImageFormat;
     use std::path::PathBuf;
 
@@ -229,20 +218,18 @@ mod tests {
         let path = scratch("file")?.join("notes.md");
         std::fs::write(&path, "hello")?;
         let prompt = Prompt::new("look", vec![Mention::Path(path.clone())]);
-        let linked = prompt_blocks(&prompt, &runner(), AgentCapabilities::default())?;
+        let linked = prompt_blocks(&prompt, &runner(), &AgentCapabilities::default())?;
         assert!(matches!(
             linked.as_slice(),
             [ContentBlock::Text(_), ContentBlock::ResourceLink(link)] if link.name == "notes.md"
         ));
-        let capabilities = taking(PromptCapabilities {
-            embedded_context: true,
-            ..PromptCapabilities::default()
-        });
-        let embedded = prompt_blocks(&prompt, &runner(), capabilities)?;
+        let capabilities = taking(PromptCapabilities::default().embedded_context(true));
+        let embedded = prompt_blocks(&prompt, &runner(), &capabilities)?;
         assert!(matches!(
             embedded.as_slice(),
             [_, ContentBlock::Resource(EmbeddedResource {
-                resource: EmbeddedResourceResource::Text(contents)
+                resource: EmbeddedResourceResource::TextResourceContents(contents),
+                ..
             })] if contents.text == "hello"
         ));
         Ok(())
@@ -260,19 +247,17 @@ mod tests {
                 format: ImageFormat::Png,
             })],
         );
-        let as_path = prompt_blocks(&prompt, &runner(), AgentCapabilities::default())?;
+        let as_path = prompt_blocks(&prompt, &runner(), &AgentCapabilities::default())?;
         assert!(matches!(
             as_path.as_slice(),
-            [ContentBlock::Text(TextContent { text })] if Path::new(text) == path
+            [ContentBlock::Text(TextContent { text, .. })] if Path::new(text) == path
         ));
-        let capabilities = taking(PromptCapabilities {
-            image: true,
-            ..PromptCapabilities::default()
-        });
-        let as_image = prompt_blocks(&prompt, &runner(), capabilities)?;
+        let capabilities = taking(PromptCapabilities::default().image(true));
+        let as_image = prompt_blocks(&prompt, &runner(), &capabilities)?;
         assert!(matches!(
             as_image.as_slice(),
-            [ContentBlock::Image(ImageContent { mime_type, data, .. })] if mime_type == "image/png" && data == "AQID"
+            [ContentBlock::Image(ImageContent { mime_type, data, .. })]
+                if mime_type == "image/png" && data == "AQID"
         ));
         Ok(())
     }
@@ -283,25 +268,28 @@ mod tests {
         let path = scratch("media")?.join("spec.PDF");
         std::fs::write(&path, [0xFF_u8, 0xD8])?;
         let prompt = Prompt::new("", vec![Mention::Path(path)]);
-        let other = taking(PromptCapabilities {
-            audio: true,
-            embedded_context: true,
-            ..PromptCapabilities::default()
-        });
+        let other = taking(
+            PromptCapabilities::default()
+                .audio(true)
+                .embedded_context(true),
+        );
         assert!(matches!(
-            prompt_blocks(&prompt, &runner(), other)?.as_slice(),
+            prompt_blocks(&prompt, &runner(), &other)?.as_slice(),
             [ContentBlock::ResourceLink(_)]
         ));
+        let meta = serde_json::json!({"antigravity": {}})
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
         let antigravity = AgentCapabilities {
-            meta: AgentMeta {
-                antigravity: Some(AntigravityOffers::default()),
-            },
+            meta: Some(meta),
             ..other
         };
         assert!(matches!(
-            prompt_blocks(&prompt, &runner(), antigravity)?.as_slice(),
+            prompt_blocks(&prompt, &runner(), &antigravity)?.as_slice(),
             [ContentBlock::Resource(EmbeddedResource {
-                resource: EmbeddedResourceResource::Blob(contents)
+                resource: EmbeddedResourceResource::BlobResourceContents(contents),
+                ..
             })] if contents.blob == "/9g=" && contents.mime_type.as_deref() == Some("application/pdf")
         ));
         Ok(())

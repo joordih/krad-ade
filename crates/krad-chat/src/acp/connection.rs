@@ -2,6 +2,14 @@ mod pending;
 mod responder;
 mod router;
 
+use agent_client_protocol_schema::v1::{
+    AuthenticateRequest, AuthenticateResponse, CancelNotification, CancelRequestNotification,
+    CloseSessionRequest, CloseSessionResponse, DeleteSessionRequest, DeleteSessionResponse,
+    InitializeRequest, ListSessionsRequest, LoadSessionRequest, NewSessionRequest, PromptRequest,
+    SessionNotification, SessionOptionsRequest, SessionOptionsResponse,
+    SetSessionConfigOptionRequest, SetSessionModeRequest, SetSessionModeResponse,
+    SetSessionTitleRequest, SetSessionTitleResponse,
+};
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,21 +24,13 @@ pub(crate) use pending::Waited;
 pub use pending::{Pending, SessionState};
 pub use responder::{AgentRequest, Responder};
 
-use super::cancel::CancelRequestNotification;
-use super::config::{SetSessionConfigOptionRequest, SetSessionConfigOptionResponse};
 use super::methods;
-use super::prompt::{CancelNotification, PromptRequest, PromptResponse};
+use super::prompt::PromptResponse;
 use super::rpc::{EmptyResponse, OutgoingNotification, OutgoingRequest, RpcError};
-use super::session::{
-    DeleteSessionRequest, ListSessionsRequest, ListSessionsResponse, SessionOptionsRequest,
-    SessionOptionsResponse, SetSessionTitleRequest, SetSessionTitleResponse,
-};
 use super::setup::{
-    AuthenticateRequest, CloseSessionRequest, ForkSessionRequest, InitializeRequest,
-    InitializeResponse, LoadSessionRequest, LoadSessionResponse, NewSessionRequest,
-    NewSessionResponse, SetSessionModeRequest, SetSessionModelRequest,
+    ForkSessionRequest, InitializeResponse, ListSessionsResponse, LoadSessionResponse,
+    NewSessionResponse, SetConfigOptionResponse, SetSessionModelRequest,
 };
-use super::update::SessionNotification;
 use crate::cloud::HarnessLines;
 use crate::control::json_line;
 use pending::{OpeningKind, Waiters};
@@ -73,6 +73,7 @@ pub struct AcpConnection {
 }
 
 impl AcpConnection {
+    #[cfg(test)]
     pub fn start<R, W, C>(input: R, output: W, client: C) -> Self
     where
         R: Read + Send + 'static,
@@ -105,7 +106,7 @@ impl AcpConnection {
         self.call(methods::INITIALIZE, request)
     }
 
-    pub fn authenticate(&self, request: &AuthenticateRequest) -> Pending<EmptyResponse> {
+    pub fn authenticate(&self, request: &AuthenticateRequest) -> Pending<AuthenticateResponse> {
         self.call(methods::AUTHENTICATE, request)
     }
 
@@ -129,7 +130,7 @@ impl AcpConnection {
         self.call(methods::SESSION_PROMPT, request)
     }
 
-    pub fn set_mode(&self, request: &SetSessionModeRequest) -> Pending<EmptyResponse> {
+    pub fn set_mode(&self, request: &SetSessionModeRequest) -> Pending<SetSessionModeResponse> {
         self.call(methods::SESSION_SET_MODE, request)
     }
 
@@ -140,11 +141,11 @@ impl AcpConnection {
     pub fn set_config_option(
         &self,
         request: &SetSessionConfigOptionRequest,
-    ) -> Pending<SetSessionConfigOptionResponse> {
+    ) -> Pending<SetConfigOptionResponse> {
         self.call(methods::SESSION_SET_CONFIG_OPTION, request)
     }
 
-    pub fn close_session(&self, request: &CloseSessionRequest) -> Pending<EmptyResponse> {
+    pub fn close_session(&self, request: &CloseSessionRequest) -> Pending<CloseSessionResponse> {
         self.call(methods::SESSION_CLOSE, request)
     }
 
@@ -152,7 +153,7 @@ impl AcpConnection {
         self.call(methods::SESSION_LIST, request)
     }
 
-    pub fn delete_session(&self, request: &DeleteSessionRequest) -> Pending<EmptyResponse> {
+    pub fn delete_session(&self, request: &DeleteSessionRequest) -> Pending<DeleteSessionResponse> {
         self.call(methods::SESSION_DELETE, request)
     }
 

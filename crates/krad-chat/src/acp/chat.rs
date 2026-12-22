@@ -23,20 +23,21 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tracing::debug;
 
-use crate::acp::cancel::CancelRequestNotification;
 use crate::acp::client_side::{ClientSide, FileWritten, OpenBuffers};
-use crate::acp::config::SetSessionConfigOptionResponse;
 use crate::acp::connection::{
     AcpClient, AcpConnection, AcpError, AgentRequest, Pending, SessionState,
 };
-use crate::acp::elicitation::{CreateElicitationResponse, ElicitationScope};
 use crate::acp::paths::AgentPaths;
 use crate::acp::prompt::PromptResponse;
 use crate::acp::rpc::EmptyResponse;
-use crate::acp::update::SessionNotification;
+use crate::acp::setup::SetConfigOptionResponse;
 use crate::control::LiveEvent;
 use crate::live::{BusVars, LiveHarness, LiveSession, Order};
 use crate::process::Runner;
+use agent_client_protocol_schema::v1::CancelRequestNotification;
+use agent_client_protocol_schema::v1::ElicitationScope;
+use agent_client_protocol_schema::v1::SessionNotification;
+use agent_client_protocol_schema::v1::SetSessionModeResponse;
 use process::AgentProcess;
 pub use servers::{acp_agent_env, MissingSecret, Variables};
 use worker::Worker;
@@ -67,15 +68,15 @@ enum Unstarted {
 #[derive(Debug)]
 enum Answered {
     Prompted(Result<PromptResponse, AcpError>),
-    ModeSet(AcpModeId, Result<EmptyResponse, AcpError>),
+    ModeSet(AcpModeId, Result<SetSessionModeResponse, AcpError>),
     ModelSet(AcpModelId, Result<EmptyResponse, AcpError>),
-    Configured(Result<SetSessionConfigOptionResponse, AcpError>),
+    Configured(Result<SetConfigOptionResponse, AcpError>),
 }
 
 #[derive(Debug)]
 enum Inbound {
     Order(Order),
-    Update(SessionNotification),
+    Update(Box<SessionNotification>),
     Asked(AgentRequest),
     CancelRequest(CancelRequestNotification),
     Written(FileWritten),
@@ -106,21 +107,22 @@ const STOP_POLL: Duration = Duration::from_millis(20);
 
 impl AcpClient for Forward {
     fn session_update(&mut self, notification: SessionNotification) {
-        self.send(Inbound::Update(notification));
+        self.send(Inbound::Update(Box::new(notification)));
     }
 
     fn request(&mut self, request: AgentRequest, session: SessionState) {
         match request {
             AgentRequest::Elicitation(asked, responder) => match &asked.scope {
                 ElicitationScope::Request(_) => {
-                    responder.reply(&CreateElicitationResponse::Cancel);
+                    responder.reply(&crate::acp::elicitation::cancelled());
                 }
                 ElicitationScope::Session(_) if session == SessionState::Unopened => {
-                    responder.reply(&CreateElicitationResponse::Cancel);
+                    responder.reply(&crate::acp::elicitation::cancelled());
                 }
                 ElicitationScope::Session(_) => {
                     self.send(Inbound::Asked(AgentRequest::Elicitation(asked, responder)));
                 }
+                _ => responder.reply(&crate::acp::elicitation::cancelled()),
             },
             request => self.send(Inbound::Asked(request)),
         }

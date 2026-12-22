@@ -1,6 +1,6 @@
 use krad_domain::ToolOutput;
 
-use crate::acp::terminals::TerminalOutputResponse;
+use agent_client_protocol_schema::v1::TerminalOutputResponse;
 
 pub(crate) const SHOWN_OUTPUT_BYTES: usize = 64 * 1024;
 
@@ -77,18 +77,15 @@ pub(crate) fn terminal_output(snapshot: TerminalOutputResponse) -> ToolOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acp::terminals::TerminalExitStatus;
+    use agent_client_protocol_schema::v1::TerminalExitStatus;
 
     #[test]
     fn long_output_keeps_its_tail_on_a_char_boundary() {
-        let snapshot = TerminalOutputResponse {
-            output: format!("é{}", "a".repeat(SHOWN_OUTPUT_BYTES - 1)),
-            truncated: false,
-            exit_status: Some(TerminalExitStatus {
-                exit_code: Some(1),
-                signal: None,
-            }),
-        };
+        let mut exit = TerminalExitStatus::new();
+        exit.exit_code = Some(1);
+        let mut snapshot =
+            TerminalOutputResponse::new(format!("é{}", "a".repeat(SHOWN_OUTPUT_BYTES - 1)), false);
+        snapshot.exit_status = Some(exit);
         let output = terminal_output(snapshot);
         assert!(output.truncated);
         assert_eq!(output.text.len(), SHOWN_OUTPUT_BYTES - 1);

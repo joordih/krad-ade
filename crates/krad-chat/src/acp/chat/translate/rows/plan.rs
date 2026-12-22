@@ -1,12 +1,13 @@
+use agent_client_protocol_schema::v1::{
+    PlanEntry, PlanEntryStatus, PlanId, PlanRemoved, PlanUpdate, PlanUpdateContent,
+};
 use krad_domain::{
     Checklist, ChecklistItem, ChecklistStatus, ToolCall, ToolKind as ShownKind, ToolOutput,
 };
 
 use super::Rows;
 use crate::acp::chat::output::shown_text_output;
-use crate::acp::ids::PlanId;
 use crate::acp::paths::AgentPaths;
-use crate::acp::update::{PlanEntry, PlanEntryStatus, PlanRemoved, PlanUpdate, PlanUpdateContent};
 use crate::control::LiveEvent;
 
 const PLAN_NAME: &str = "Plan";
@@ -27,11 +28,11 @@ pub(super) struct PlanSlot {
     pub(super) state: PlanState,
 }
 
-const fn checklist_status(status: PlanEntryStatus) -> ChecklistStatus {
+const fn checklist_status(status: &PlanEntryStatus) -> ChecklistStatus {
     match status {
-        PlanEntryStatus::Pending => ChecklistStatus::Pending,
         PlanEntryStatus::InProgress => ChecklistStatus::InProgress,
         PlanEntryStatus::Completed => ChecklistStatus::Done,
+        _ => ChecklistStatus::Pending,
     }
 }
 
@@ -43,7 +44,7 @@ fn combined_checklist(plans: &[PlanSlot]) -> Checklist {
                 .iter()
                 .map(|entry| ChecklistItem {
                     text: entry.content.clone(),
-                    status: checklist_status(entry.status),
+                    status: checklist_status(&entry.status),
                 })
                 .collect::<Vec<_>>(),
             PlanState::Markdown { .. } => Vec::new(),
@@ -63,7 +64,9 @@ impl Rows {
         paths: &AgentPaths,
     ) -> Vec<LiveEvent> {
         match update.plan {
-            PlanUpdateContent::Items { plan_id, entries } => {
+            PlanUpdateContent::Items(items) => {
+                let plan_id = items.plan_id;
+                let entries = items.entries;
                 let mut events = Vec::new();
                 if let Some(index) = self.plans.iter().position(|slot| slot.id == plan_id) {
                     if matches!(self.plans[index].state, PlanState::Markdown { .. }) {
@@ -79,12 +82,12 @@ impl Rows {
                 events.push(checklist_event(combined_checklist(&self.plans)));
                 events
             }
-            PlanUpdateContent::Markdown {
-                plan_id,
-                content,
-                path,
-            } => {
-                let state = PlanState::Markdown { content, path };
+            PlanUpdateContent::Markdown(markdown) => {
+                let plan_id = markdown.plan_id;
+                let state = PlanState::Markdown {
+                    content: markdown.content,
+                    path: markdown.path,
+                };
                 let mut was_items = false;
                 if let Some(slot) = self.plans.iter_mut().find(|slot| slot.id == plan_id) {
                     was_items = matches!(slot.state, PlanState::Items(_));
@@ -102,7 +105,7 @@ impl Rows {
                 events.extend(self.show_markdown(&plan_id, paths));
                 events
             }
-            PlanUpdateContent::Unknown => Vec::new(),
+            _ => Vec::new(),
         }
     }
 
@@ -157,7 +160,7 @@ impl Rows {
         summary: &str,
         content: String,
     ) -> Vec<LiveEvent> {
-        let row = self.scoped_row_id("plan", &id.0);
+        let row = self.scoped_row_id("plan", id.0.as_ref());
         let call = ToolCall {
             id: Some(row.clone()),
             name: name.to_owned(),

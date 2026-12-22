@@ -1,5 +1,6 @@
+use agent_client_protocol_schema::v1::SessionId;
+
 use super::*;
-use crate::acp::ids::SessionId;
 use krad_domain::{ChecklistItem, ChecklistStatus, FileEdit};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,8 @@ fn translator() -> Translator {
 }
 
 fn update(value: serde_json::Value) -> SessionUpdate {
-    serde_json::from_value(value).unwrap_or_else(|error| unreachable!("a valid update: {error}"))
+    crate::acp::lenient::read_update(value)
+        .unwrap_or_else(|error| unreachable!("a valid update: {error}"))
 }
 
 fn tools(events: &[LiveEvent]) -> Vec<&ToolCall> {
@@ -626,9 +628,9 @@ fn item_plans_concatenate_and_markdown_plans_become_plan_rows() {
 #[test]
 fn session_messages_become_rows_named_by_their_other_session() {
     let mut translator = translator();
-    translator.session_opened(SessionId("root".to_owned()), false);
+    translator.session_opened(SessionId::new("root"), false);
     translator.session_titled(
-        &SessionId("child".to_owned()),
+        &SessionId::new("child"),
         Some("Test investigator".to_owned()),
     );
     let outgoing = translator.translate(update(json!({
@@ -670,7 +672,7 @@ fn session_messages_become_rows_named_by_their_other_session() {
 fn a_session_reference_in_a_tool_call_adds_the_child_title_to_its_output() {
     let mut translator = translator();
     translator.session_titled(
-        &SessionId("child".to_owned()),
+        &SessionId::new("child"),
         Some("Test investigator".to_owned()),
     );
     let called = translator.translate(update(json!({
@@ -693,7 +695,7 @@ fn a_session_reference_in_a_tool_call_adds_the_child_title_to_its_output() {
 #[test]
 fn a_subagent_row_and_its_output_survive_the_end_of_a_turn() {
     let mut translator = translator();
-    let child = SessionId("child".to_owned());
+    let child = SessionId::new("child");
     let row = translator.subagent_row(&child, "Worker", "Runs tests · Running");
     assert_eq!(tools(&row)[0].name, "Worker");
     assert_eq!(tools(&row)[0].kind, krad_domain::ToolKind::Subagent);
@@ -779,8 +781,8 @@ fn agent_tools_named_like_synthetic_rows_are_escaped_consistently() {
 #[test]
 fn a_new_session_resets_the_row_caches_and_scopes_its_ids() {
     let mut translator = translator();
-    let first = SessionId("s1".to_owned());
-    let second = SessionId("s2".to_owned());
+    let first = SessionId::new("s1");
+    let second = SessionId::new("s2");
     translator.session_opened(first.clone(), false);
     let plan = translator.translate(update(json!({
         "sessionUpdate": "plan_update",
@@ -836,7 +838,7 @@ fn a_new_session_resets_the_row_caches_and_scopes_its_ids() {
 #[test]
 fn scoped_row_ids_stay_distinct_when_session_and_key_share_a_separator() {
     let mut translator = translator();
-    translator.session_opened(SessionId("a-b".to_owned()), false);
+    translator.session_opened(SessionId::new("a-b"), false);
     let first = translator.translate(update(json!({
         "sessionUpdate": "plan_update",
         "plan": {"type": "markdown", "planId": "c", "content": "One"}
@@ -845,7 +847,7 @@ fn scoped_row_ids_stay_distinct_when_session_and_key_share_a_separator() {
         .id
         .clone()
         .unwrap_or_else(|| unreachable!("a plan row has an id"));
-    translator.session_opened(SessionId("a".to_owned()), false);
+    translator.session_opened(SessionId::new("a"), false);
     let second = translator.translate(update(json!({
         "sessionUpdate": "plan_update",
         "plan": {"type": "markdown", "planId": "b-c", "content": "Two"}
@@ -860,7 +862,7 @@ fn scoped_row_ids_stay_distinct_when_session_and_key_share_a_separator() {
 #[test]
 fn a_reopened_row_clears_its_persisted_output_only_on_an_explicit_clear() {
     let mut translator = translator();
-    translator.session_opened(SessionId("root".to_owned()), true);
+    translator.session_opened(SessionId::new("root"), true);
     let absent = translator.translate(update(json!({
         "sessionUpdate": "session_message", "messageId": "m1",
         "senderSessionId": "root", "recipientSessionId": "other"

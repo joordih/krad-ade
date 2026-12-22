@@ -1,9 +1,8 @@
+use agent_client_protocol_schema::v1::{TerminalId, ToolCallContent, ToolCallId, ToolCallStatus};
 use krad_domain::{ChatEvent, FileEdit, ToolCall, ToolKind as ShownKind, ToolUseId};
 
 use super::rows::row_id;
 use super::{agent_tool_use_id, Translator};
-use crate::acp::ids::{TerminalId, ToolCallId};
-use crate::acp::update::{ToolCallContent, ToolCallStatus};
 use crate::control::LiveEvent;
 
 const WRITE_TITLE: &str = "Write";
@@ -51,9 +50,10 @@ impl Translator {
             return;
         };
         for content in content {
-            let ToolCallContent::Terminal { terminal_id } = content else {
+            let ToolCallContent::Terminal(terminal) = content else {
                 continue;
             };
+            let terminal_id = &terminal.terminal_id;
             if state.terminals.contains(terminal_id) {
                 continue;
             }

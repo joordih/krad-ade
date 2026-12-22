@@ -9,8 +9,12 @@ use unix as platform;
 #[cfg(windows)]
 use windows as platform;
 
+use agent_client_protocol_schema::v1::{
+    CreateTerminalResponse, KillTerminalResponse, ReleaseTerminalResponse, TerminalExitStatus,
+    TerminalId, TerminalOutputResponse,
+};
 use krad_host::{HostCommand, HostLink};
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,13 +24,10 @@ use std::time::Duration;
 use tracing::debug;
 
 use super::absolute;
-use crate::acp::ids::TerminalId;
 use crate::acp::paths::AgentPaths;
-use crate::acp::rpc::{EmptyResponse, ErrorCode, RpcError};
-use crate::acp::terminals::{
-    CreateTerminalRequest, CreateTerminalResponse, TerminalExitStatus, TerminalOutputResponse,
-};
+use crate::acp::rpc::{ErrorCode, RpcError};
 use crate::process::wsl_command;
+use agent_client_protocol_schema::v1::CreateTerminalRequest;
 use output::Output;
 
 const ID_PREFIX: &str = "terminal-";
@@ -60,11 +61,10 @@ impl Terminal {
 
     fn snapshot(&self) -> TerminalOutputResponse {
         let state = self.state();
-        TerminalOutputResponse {
-            output: state.output.text(),
-            truncated: state.output.truncated(),
-            exit_status: state.exit.clone(),
-        }
+        let mut response =
+            TerminalOutputResponse::new(state.output.text(), state.output.truncated());
+        response.exit_status.clone_from(&state.exit);
+        response
     }
 
     fn kill(&self) {
@@ -130,11 +130,11 @@ struct Registry {
     host: HostLink,
     paths: AgentPaths,
     next: AtomicU64,
-    terminals: Mutex<BTreeMap<TerminalId, Arc<Terminal>>>,
+    terminals: Mutex<HashMap<TerminalId, Arc<Terminal>>>,
 }
 
 impl Registry {
-    fn terminals(&self) -> MutexGuard<'_, BTreeMap<TerminalId, Arc<Terminal>>> {
+    fn terminals(&self) -> MutexGuard<'_, HashMap<TerminalId, Arc<Terminal>>> {
         self.terminals
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -162,7 +162,7 @@ impl HostTerminals {
                 host,
                 paths,
                 next: AtomicU64::new(0),
-                terminals: Mutex::new(BTreeMap::new()),
+                terminals: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -207,12 +207,12 @@ impl HostTerminals {
         let watched = Arc::clone(&terminal);
         thread::spawn(move || watched.watch());
         let number = self.registry.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let terminal_id = TerminalId(format!("{ID_PREFIX}{number}"));
+        let terminal_id = TerminalId::new(format!("{ID_PREFIX}{number}"));
         self.registry
             .terminals()
             .insert(terminal_id.clone(), terminal);
-        debug!(terminal = %terminal_id.0, "started an ACP terminal");
-        Ok(CreateTerminalResponse { terminal_id })
+        debug!(terminal = %terminal_id, "started an ACP terminal");
+        Ok(CreateTerminalResponse::new(terminal_id))
     }
 
     pub(super) fn command(
@@ -262,17 +262,17 @@ impl HostTerminals {
         Ok(self.live(id)?.wait_for_exit())
     }
 
-    pub(super) fn kill(&self, id: &TerminalId) -> Result<EmptyResponse, RpcError> {
+    pub(super) fn kill(&self, id: &TerminalId) -> Result<KillTerminalResponse, RpcError> {
         self.live(id)?.kill();
-        Ok(EmptyResponse {})
+        Ok(KillTerminalResponse::new())
     }
 
-    pub(super) fn release(&self, id: &TerminalId) -> Result<EmptyResponse, RpcError> {
+    pub(super) fn release(&self, id: &TerminalId) -> Result<ReleaseTerminalResponse, RpcError> {
         let terminal = self.live(id)?;
         terminal.state().released = true;
         terminal.kill();
-        debug!(terminal = %id.0, "released an ACP terminal");
-        Ok(EmptyResponse {})
+        debug!(terminal = %id, "released an ACP terminal");
+        Ok(ReleaseTerminalResponse::new())
     }
 
     fn live(&self, id: &TerminalId) -> Result<Arc<Terminal>, RpcError> {

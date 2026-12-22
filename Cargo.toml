@@ -14,6 +14,9 @@ rune-notify = { git = "https://github.com/anomalyco/rune", rev = "1755fada47bec7
 rune = { features = [
   "native-file-dialog",
 ], git = "https://github.com/anomalyco/rune", rev = "1755fada47bec71a7f64ff97f2ad99df8b3f8780" }
+agent-client-protocol-schema = { version = "=1.26.1", default-features = false, features = [
+  "unstable_session_fork",
+] }
 base64 = "0.22"
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 cpal = "0.18"

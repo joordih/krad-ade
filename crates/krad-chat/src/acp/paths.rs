@@ -31,6 +31,7 @@ fn without_uri_slash(path: &Path) -> Option<PathBuf> {
 }
 
 impl AgentPaths {
+    #[cfg(test)]
     #[must_use]
     pub fn on_host(cwd: PathBuf) -> Self {
         Self {

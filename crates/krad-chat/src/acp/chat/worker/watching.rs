@@ -1,9 +1,9 @@
+use agent_client_protocol_schema::v1::TerminalId;
 use krad_domain::{ChatEvent, ToolOutput, ToolUseId};
 use std::time::{Duration, Instant};
 
 use super::Worker;
 use crate::acp::chat::output::terminal_output;
-use crate::acp::ids::TerminalId;
 use crate::control::LiveEvent;
 
 pub(super) const TERMINAL_REFRESH: Duration = Duration::from_millis(250);

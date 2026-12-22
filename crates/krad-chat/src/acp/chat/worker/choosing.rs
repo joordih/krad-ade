@@ -1,4 +1,9 @@
-use krad_domain::{AcpAuthMethodId, AcpConfigValue, AcpEffort, AcpModeId, AcpModelId};
+use agent_client_protocol_schema::v1::{
+    AuthenticateRequest, SetSessionConfigOptionRequest, SetSessionModeRequest,
+};
+use krad_domain::{
+    AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpEffort, AcpModeId, AcpModelId,
+};
 use tracing::{debug, info};
 
 use super::{AcpWanted, Flow, Worker, SIGN_IN_FAILED_TEXT, SIGN_IN_TIMEOUT};
@@ -21,10 +26,10 @@ const MODEL_NOT_OFFERED_TEXT: &str = "the agent does not offer the model";
 use crate::acp::chat::choices::{switch_on, Setter};
 use crate::acp::chat::opening::auth_methods;
 use crate::acp::chat::{settle_later, Answered};
-use crate::acp::config::SetSessionConfigOptionRequest;
+use crate::acp::config;
 use crate::acp::connection::AcpError;
-use crate::acp::ids::{ConfigOptionId, SessionId};
-use crate::acp::setup::{AuthenticateRequest, SetSessionModeRequest, SetSessionModelRequest};
+use crate::acp::ids::{auth_method_id, mode_id};
+use crate::acp::setup::SetSessionModelRequest;
 use crate::control::{AcpEvent, LiveEvent};
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
@@ -35,14 +40,14 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         let effort = wanted
             .effort
             .map_or_default(|effort| AcpEffort::choose(&self.choices.others, effort));
-        let unasked: Vec<(ConfigOptionId, AcpConfigValue)> = effort
+        let unasked: Vec<(AcpConfigOptionId, AcpConfigValue)> = effort
             .into_iter()
             .filter(|(option, _)| !asked.iter().any(|(taken, _)| taken == option))
             .collect();
         asked.extend(unasked);
-        let options: Vec<(ConfigOptionId, AcpConfigValue)> = asked
+        let options: Vec<(AcpConfigOptionId, AcpConfigValue)> = asked
             .into_iter()
-            .filter(|(option, value)| self.choose_option(option.clone(), value.clone()))
+            .filter(|(option, value)| self.choose_option(option, value.clone()))
             .collect();
         self.in_flight = AcpWanted {
             mode,
@@ -88,15 +93,14 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         let setter = modes.setter.clone();
         match setter {
             Setter::Method => {
-                let pending = self.connection.set_mode(&SetSessionModeRequest {
-                    session_id: session,
-                    mode_id: mode.clone(),
-                });
+                let pending = self
+                    .connection
+                    .set_mode(&SetSessionModeRequest::new(session, mode_id(&mode)));
                 settle_later(pending, &self.inbound, move |set| {
                     Answered::ModeSet(mode, set)
                 });
             }
-            Setter::Config(config_id) => self.configure_select(session, config_id, mode.0),
+            Setter::Config(config_id) => self.configure_select(session, &config_id, mode.0),
         }
         true
     }
@@ -132,7 +136,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                     Answered::ModelSet(model, set)
                 });
             }
-            Setter::Config(config_id) => self.configure_select(session, config_id, model.0),
+            Setter::Config(config_id) => self.configure_select(session, &config_id, model.0),
         }
         info!("asked the ACP agent for the chosen model");
         true
@@ -147,19 +151,23 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         }
     }
 
-    pub(super) fn choose_option(&mut self, option: ConfigOptionId, value: AcpConfigValue) -> bool {
+    pub(super) fn choose_option(
+        &mut self,
+        option: &AcpConfigOptionId,
+        value: AcpConfigValue,
+    ) -> bool {
         let Some(session) = self.session.clone() else {
             return false;
         };
-        if !self.choices.offers_other(&option, &value) {
+        if !self.choices.offers_other(option, &value) {
             debug!("the ACP agent does not offer that choice");
             return false;
         }
-        if self.choices.other_is_already(&option, &value) {
+        if self.choices.other_is_already(option, &value) {
             debug!("the ACP agent already runs that choice");
             return false;
         }
-        if self.choices.is_boolean(&option) {
+        if self.choices.is_boolean(option) {
             let Some(on) = switch_on(&value) else {
                 debug!("the ACP agent asked for an invalid boolean value");
                 return false;
@@ -171,16 +179,22 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         true
     }
 
-    fn configure_select(&self, session: SessionId, config_id: ConfigOptionId, value: String) {
-        self.configure(&SetSessionConfigOptionRequest::select(
-            session, config_id, value,
-        ));
+    fn configure_select(
+        &self,
+        session: agent_client_protocol_schema::v1::SessionId,
+        config_id: &AcpConfigOptionId,
+        value: String,
+    ) {
+        self.configure(&config::set_select(session, config_id, value));
     }
 
-    fn configure_boolean(&self, session: SessionId, config_id: ConfigOptionId, value: bool) {
-        self.configure(&SetSessionConfigOptionRequest::boolean(
-            session, config_id, value,
-        ));
+    fn configure_boolean(
+        &self,
+        session: agent_client_protocol_schema::v1::SessionId,
+        config_id: &AcpConfigOptionId,
+        value: bool,
+    ) {
+        self.configure(&config::set_boolean(session, config_id, value));
     }
 
     fn configure(&self, request: &SetSessionConfigOptionRequest) {
@@ -195,7 +209,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         };
         let pending = self
             .connection
-            .authenticate(&AuthenticateRequest { method_id: method });
+            .authenticate(&AuthenticateRequest::new(auth_method_id(method)));
         let signed = self.wait_open_timeout(&pending, SIGN_IN_TIMEOUT);
         match signed {
             Ok(_) => self.open(opening),

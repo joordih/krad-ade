@@ -1,23 +1,29 @@
+use agent_client_protocol_schema::v1::{
+    CreateElicitationResponse, ElicitationScope, RequestPermissionRequest,
+    RequestPermissionResponse,
+};
 use tracing::debug;
 
 use super::{Flow, Worker};
 use crate::acp::chat::asks::Form;
 use crate::acp::chat::opening::Opening;
 use crate::acp::chat::trusted::trusted_answer;
-use crate::acp::connection::AgentRequest;
-use crate::acp::elicitation::{CreateElicitationResponse, ElicitationScope};
-use crate::acp::ids::SessionId;
-use crate::acp::permission::{RequestPermissionOutcome, RequestPermissionResponse};
+use crate::acp::connection::{AgentRequest, Responder};
+use crate::acp::elicitation::{cancelled, CreateElicitationRequest};
+use crate::acp::ids::domain_permission_option_id;
 use crate::control::LiveEvent;
 
 enum Owner {
     Parent,
-    Child { id: SessionId, label: String },
+    Child {
+        id: agent_client_protocol_schema::v1::SessionId,
+        label: String,
+    },
     Unknown,
 }
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
-    fn is_parent_session(&self, session: &SessionId) -> bool {
+    fn is_parent_session(&self, session: &agent_client_protocol_schema::v1::SessionId) -> bool {
         if let Some(opening) = self.opening.as_ref() {
             return match opening {
                 Opening::Load(id) | Opening::Resume(id) => id == session,
@@ -34,7 +40,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         }
     }
 
-    fn session_owner(&self, session: &SessionId) -> Owner {
+    fn session_owner(&self, session: &agent_client_protocol_schema::v1::SessionId) -> Owner {
         if self.is_parent_session(session) {
             return Owner::Parent;
         }
@@ -86,12 +92,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
 
     fn asked_elicitation(
         &mut self,
-        request: &crate::acp::elicitation::CreateElicitationRequest,
-        reply: crate::acp::connection::Responder<CreateElicitationResponse>,
+        request: &CreateElicitationRequest,
+        reply: Responder<CreateElicitationResponse>,
     ) {
         let ElicitationScope::Session(scope) = &request.scope else {
             debug!("declined an elicitation for another session");
-            reply.reply(&CreateElicitationResponse::Cancel);
+            reply.reply(&cancelled());
             return;
         };
         let (owner, label) = match self.session_owner(&scope.session_id) {
@@ -99,13 +105,13 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Owner::Child { id, label } => (Some(id), Some(label)),
             Owner::Unknown => {
                 debug!("declined an elicitation for another session");
-                reply.reply(&CreateElicitationResponse::Cancel);
+                reply.reply(&cancelled());
                 return;
             }
         };
         let Some(form) = Form::from_request(request) else {
             debug!("declined an elicitation whose form cannot be shown");
-            reply.reply(&CreateElicitationResponse::Cancel);
+            reply.reply(&cancelled());
             return;
         };
         let form = match label {
@@ -118,25 +124,23 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
 
     fn asked_permission(
         &mut self,
-        asked: crate::acp::permission::RequestPermissionRequest,
-        reply: crate::acp::connection::Responder<RequestPermissionResponse>,
+        asked: RequestPermissionRequest,
+        reply: Responder<RequestPermissionResponse>,
     ) {
         let (owner, label) = match self.session_owner(&asked.session_id) {
             Owner::Parent => (None, None),
             Owner::Child { id, label } => (Some(id), Some(label)),
             Owner::Unknown => {
                 debug!("declined a permission request for another session");
-                reply.reply(&RequestPermissionResponse {
-                    outcome: RequestPermissionOutcome::Cancelled,
-                });
+                reply.reply(&crate::acp::chat::asks::cancelled_permission());
                 return;
             }
         };
         let trusted = trusted_answer(&asked.tool_call, &asked.options, &self.launch.trusted);
         if let Some(option_id) = trusted {
-            reply.reply(&RequestPermissionResponse {
-                outcome: RequestPermissionOutcome::Selected { option_id },
-            });
+            reply.reply(&crate::acp::chat::asks::selected_permission(
+                &domain_permission_option_id(&option_id),
+            ));
             return;
         }
         let tool = if let Some(label) = &label {

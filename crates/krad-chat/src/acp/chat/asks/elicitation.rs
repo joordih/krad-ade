@@ -4,10 +4,12 @@ use std::collections::{BTreeMap, HashSet};
 
 use self::answer::{Choice, Field, FieldKind, NO_LABEL, YES_LABEL};
 
-use crate::acp::elicitation::{
-    ArrayProperty, CreateElicitationRequest, CreateElicitationResponse, ElicitationProperty,
-    EnumOption, IntegerProperty, MultiSelectItems, NumberProperty, StringProperty,
+use agent_client_protocol_schema::v1::{
+    CreateElicitationResponse, ElicitationPropertySchema, EnumOption, IntegerPropertySchema,
+    MultiSelectItems, MultiSelectPropertySchema, NumberPropertySchema, StringPropertySchema,
 };
+
+use crate::acp::elicitation::{accepted, cancelled, declined, CreateElicitationRequest};
 use crate::control::{AskAnswer, PickedAnswer, Question, QuestionOption};
 
 const LEAVE_EMPTY_LABEL: &str = "(Leave this field empty)";
@@ -29,24 +31,24 @@ pub(crate) struct Form {
     fields: Vec<Field>,
 }
 
-fn metadata(property: &ElicitationProperty) -> (Option<&str>, Option<&str>) {
+fn metadata(property: &ElicitationPropertySchema) -> (Option<&str>, Option<&str>) {
     match property {
-        ElicitationProperty::String(property) => {
+        ElicitationPropertySchema::String(property) => {
             (property.title.as_deref(), property.description.as_deref())
         }
-        ElicitationProperty::Number(property) => {
+        ElicitationPropertySchema::Number(property) => {
             (property.title.as_deref(), property.description.as_deref())
         }
-        ElicitationProperty::Integer(property) => {
+        ElicitationPropertySchema::Integer(property) => {
             (property.title.as_deref(), property.description.as_deref())
         }
-        ElicitationProperty::Boolean(property) => {
+        ElicitationPropertySchema::Boolean(property) => {
             (property.title.as_deref(), property.description.as_deref())
         }
-        ElicitationProperty::Array(property) => {
+        ElicitationPropertySchema::Array(property) => {
             (property.title.as_deref(), property.description.as_deref())
         }
-        ElicitationProperty::Unknown => (None, None),
+        _ => (None, None),
     }
 }
 
@@ -154,9 +156,9 @@ fn from_values(values: Vec<String>, used: &mut HashSet<String>) -> Vec<Choice> {
         .collect()
 }
 
-fn string_kind(property: &StringProperty, used: &mut HashSet<String>) -> Option<FieldKind> {
+fn string_kind(property: &StringPropertySchema, used: &mut HashSet<String>) -> Option<FieldKind> {
     let titled = property.one_of.as_ref();
-    let plain = property.values.as_ref();
+    let plain = property.enum_values.as_ref();
     let choices = match (titled, plain) {
         (Some(options), _) if !options.is_empty() => Some(from_enum_options(options.clone(), used)),
         (_, Some(values)) if !values.is_empty() => Some(from_values(values.clone(), used)),
@@ -179,28 +181,29 @@ fn string_kind(property: &StringProperty, used: &mut HashSet<String>) -> Option<
     })
 }
 
-fn array_choices(property: &ArrayProperty, used: &mut HashSet<String>) -> Option<Vec<Choice>> {
-    match property.items.as_ref()? {
-        MultiSelectItems::Plain(values) if !values.is_empty() => {
-            Some(from_values(values.clone(), used))
+fn array_choices(
+    property: &MultiSelectPropertySchema,
+    used: &mut HashSet<String>,
+) -> Option<Vec<Choice>> {
+    match &property.items {
+        MultiSelectItems::String(values) if !values.values.is_empty() => {
+            Some(from_values(values.values.clone(), used))
         }
-        MultiSelectItems::Titled(options) if !options.is_empty() => {
-            Some(from_enum_options(options.clone(), used))
+        MultiSelectItems::Titled(options) if !options.options.is_empty() => {
+            Some(from_enum_options(options.options.clone(), used))
         }
-        MultiSelectItems::Plain(_) | MultiSelectItems::Titled(_) | MultiSelectItems::Unknown => {
-            None
-        }
+        _ => None,
     }
 }
 
-fn number_kind(property: &NumberProperty) -> FieldKind {
+fn number_kind(property: &NumberPropertySchema) -> FieldKind {
     FieldKind::Number {
         minimum: property.minimum,
         maximum: property.maximum,
     }
 }
 
-fn integer_kind(property: &IntegerProperty) -> FieldKind {
+fn integer_kind(property: &IntegerPropertySchema) -> FieldKind {
     FieldKind::Integer {
         minimum: property.minimum,
         maximum: property.maximum,
@@ -208,15 +211,15 @@ fn integer_kind(property: &IntegerProperty) -> FieldKind {
 }
 
 fn build_kind(
-    property: &ElicitationProperty,
+    property: &ElicitationPropertySchema,
     used_options: &mut HashSet<String>,
 ) -> Option<FieldKind> {
     match property {
-        ElicitationProperty::String(property) => string_kind(property, used_options),
-        ElicitationProperty::Number(property) => Some(number_kind(property)),
-        ElicitationProperty::Integer(property) => Some(integer_kind(property)),
-        ElicitationProperty::Boolean(_) => Some(FieldKind::Boolean),
-        ElicitationProperty::Array(property) => {
+        ElicitationPropertySchema::String(property) => string_kind(property, used_options),
+        ElicitationPropertySchema::Number(property) => Some(number_kind(property)),
+        ElicitationPropertySchema::Integer(property) => Some(integer_kind(property)),
+        ElicitationPropertySchema::Boolean(_) => Some(FieldKind::Boolean),
+        ElicitationPropertySchema::Array(property) => {
             let choices = array_choices(property, used_options)?;
             Some(FieldKind::Choice {
                 choices,
@@ -227,7 +230,7 @@ fn build_kind(
                 max_length: None,
             })
         }
-        ElicitationProperty::Unknown => None,
+        _ => None,
     }
 }
 
@@ -345,12 +348,12 @@ impl Form {
         answer: &AskAnswer,
     ) -> Result<CreateElicitationResponse, InvalidAnswer> {
         match answer {
-            AskAnswer::Deny { .. } => Ok(CreateElicitationResponse::Decline),
+            AskAnswer::Deny { .. } => Ok(declined()),
             AskAnswer::Answers(answers) => self.accept(answers),
             AskAnswer::Allow
             | AskAnswer::AllowAlways
             | AskAnswer::ApprovePlan { .. }
-            | AskAnswer::Chosen(_) => Ok(CreateElicitationResponse::Cancel),
+            | AskAnswer::Chosen(_) => Ok(cancelled()),
         }
     }
 
@@ -390,7 +393,7 @@ impl Form {
                 content.insert(field.key.clone(), value);
             }
         }
-        Ok(CreateElicitationResponse::Accept { content })
+        Ok(accepted(content))
     }
 
     pub(crate) fn reasked(&self, error: &InvalidAnswer) -> Vec<Question> {

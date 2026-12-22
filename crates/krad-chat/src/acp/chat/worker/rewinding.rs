@@ -1,10 +1,9 @@
+use agent_client_protocol_schema::v1::{SessionId, SessionUpdate};
 use krad_domain::{new_session_id, AcpWanted, RewindId, RewindPoint};
 
 use super::planning::Planning;
 use super::{ModelWish, WantedModel, Worker};
 use crate::acp::chat::opening::{OpenFailure, Opening};
-use crate::acp::ids::SessionId;
-use crate::acp::update::SessionUpdate;
 use crate::control::LiveEvent;
 use crate::live::LiveSession;
 use crate::rewind::{RewindError, RewindRequest, Rewound};
@@ -20,7 +19,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             return;
         };
         if let Some(id) = &chunk.message_id {
-            self.last_message = Some(RewindId::from(id.as_str()));
+            self.last_message = Some(RewindId::from(id.0.as_ref()));
         }
     }
 

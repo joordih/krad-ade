@@ -1,3 +1,4 @@
+use agent_client_protocol_schema::v1::{CancelRequestNotification, CreateTerminalRequest};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
@@ -10,11 +11,11 @@ use super::pending::{Answer, SessionState, Waiters};
 use super::responder::{AgentRequest, ReplyTo};
 use super::AcpClient;
 use super::Outgoing;
-use crate::acp::cancel::CancelRequestNotification;
 use crate::acp::elicitation::CreateElicitationRequest;
+use crate::acp::lenient::{clean_config_options, read_notification};
 use crate::acp::methods;
 use crate::acp::rpc::{ErrorCode, Incoming, RequestId, RpcError};
-use crate::acp::update::{SessionNotification, SessionUpdate};
+use crate::acp::secrets::Redacted;
 use crate::cloud::{HarnessLines, LineOrigin};
 
 const UPDATE_KIND_POINTER: &str = "/update/sessionUpdate";
@@ -78,7 +79,10 @@ impl<C: AcpClient> Router<C> {
             return;
         }
         match incoming {
-            Incoming::Success { id, result } => self.settle(&id, Ok(result)),
+            Incoming::Success { id, mut result } => {
+                clean_config_options(&mut result);
+                self.settle(&id, Ok(result));
+            }
             Incoming::Failure { id, error } => self.settle(&id, Err(error)),
             Incoming::Notification { method, params } => self.notified(&method, params),
             Incoming::Request { id, method, .. } if method == methods::ELICITATION_CREATE => {
@@ -140,11 +144,7 @@ impl<C: AcpClient> Router<C> {
             .pointer(UPDATE_KIND_POINTER)
             .and_then(Value::as_str)
             .map(str::to_owned);
-        match serde_json::from_value::<SessionNotification>(params) {
-            Ok(SessionNotification {
-                update: SessionUpdate::Unknown,
-                ..
-            }) => debug!(?kind, "skipped an ACP session update the app does not know"),
+        match read_notification(params) {
             Ok(notification) => {
                 trace!(?kind, "ACP session update");
                 self.client.session_update(notification);
@@ -199,7 +199,7 @@ impl<C: AcpClient> Router<C> {
 fn read_request(method: &str, params: Value, reply_to: &ReplyTo) -> Result<AgentRequest, RpcError> {
     Ok(match method {
         methods::SESSION_REQUEST_PERMISSION => {
-            AgentRequest::RequestPermission(read_params(params)?, reply_to.responder())
+            AgentRequest::RequestPermission(Box::new(read_params(params)?), reply_to.responder())
         }
         methods::FS_READ_TEXT_FILE => {
             AgentRequest::ReadTextFile(read_params(params)?, reply_to.responder())
@@ -207,9 +207,10 @@ fn read_request(method: &str, params: Value, reply_to: &ReplyTo) -> Result<Agent
         methods::FS_WRITE_TEXT_FILE => {
             AgentRequest::WriteTextFile(read_params(params)?, reply_to.responder())
         }
-        methods::TERMINAL_CREATE => {
-            AgentRequest::CreateTerminal(read_params(params)?, reply_to.responder())
-        }
+        methods::TERMINAL_CREATE => AgentRequest::CreateTerminal(
+            Redacted::new(read_params::<CreateTerminalRequest>(params)?),
+            reply_to.responder(),
+        ),
         methods::TERMINAL_OUTPUT => {
             AgentRequest::TerminalOutput(read_params(params)?, reply_to.responder())
         }

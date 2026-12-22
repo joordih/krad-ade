@@ -1,44 +1,35 @@
+use agent_client_protocol_schema::v1::{
+    CreateElicitationResponse, ElicitationAcceptAction, ElicitationAction, ElicitationContentValue,
+    ElicitationPropertySchema, ElicitationSchemaType, ElicitationScope,
+};
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
 
-use super::ids::{SessionId, ToolCallId};
-use super::rpc::RequestId;
+const UNREADABLE_ITEMS_TYPE: &str = "_unreadable";
+
+pub(crate) fn cancelled() -> CreateElicitationResponse {
+    CreateElicitationResponse::new(ElicitationAction::Cancel)
+}
+
+pub(crate) fn declined() -> CreateElicitationResponse {
+    CreateElicitationResponse::new(ElicitationAction::Decline)
+}
+
+pub(crate) fn accepted(
+    content: BTreeMap<String, ElicitationContentValue>,
+) -> CreateElicitationResponse {
+    CreateElicitationResponse::new(ElicitationAction::Accept(
+        ElicitationAcceptAction::new().content(content),
+    ))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ElicitationMode {
     Form,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ElicitationSessionScope {
-    pub session_id: SessionId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tool_call_id: Option<ToolCallId>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ElicitationRequestScope {
-    pub request_id: RequestId,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ElicitationScope {
-    Session(ElicitationSessionScope),
-    Request(ElicitationRequestScope),
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ElicitationSchemaType {
-    #[default]
-    Object,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -57,7 +48,7 @@ pub struct ElicitationSchema {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct ElicitationProperties(pub Vec<(String, ElicitationProperty)>);
+pub struct ElicitationProperties(pub Vec<(String, ElicitationPropertySchema)>);
 
 impl<'de> Deserialize<'de> for ElicitationProperties {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
@@ -77,9 +68,8 @@ impl<'de> Deserialize<'de> for ElicitationProperties {
                 A: MapAccess<'de>,
             {
                 let mut properties = Vec::new();
-                while let Some((name, property)) =
-                    map.next_entry::<String, ElicitationProperty>()?
-                {
+                while let Some((name, property)) = map.next_entry::<String, Value>()? {
+                    let property = read_property(property).map_err(serde::de::Error::custom)?;
                     properties.push((name, property));
                 }
                 Ok(ElicitationProperties(properties))
@@ -89,132 +79,22 @@ impl<'de> Deserialize<'de> for ElicitationProperties {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ElicitationProperty {
-    String(StringProperty),
-    Number(NumberProperty),
-    Integer(IntegerProperty),
-    Boolean(BooleanProperty),
-    Array(ArrayProperty),
-    #[serde(other)]
-    Unknown,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StringProperty {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub min_length: Option<u32>,
-    #[serde(default)]
-    pub max_length: Option<u32>,
-    #[serde(rename = "enum", default)]
-    pub values: Option<Vec<String>>,
-    #[serde(default)]
-    pub one_of: Option<Vec<EnumOption>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NumberProperty {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub minimum: Option<f64>,
-    #[serde(default)]
-    pub maximum: Option<f64>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IntegerProperty {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub minimum: Option<i64>,
-    #[serde(default)]
-    pub maximum: Option<i64>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BooleanProperty {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArrayProperty {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub min_items: Option<u64>,
-    #[serde(default)]
-    pub max_items: Option<u64>,
-    #[serde(default)]
-    pub items: Option<MultiSelectItems>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct EnumOption {
-    #[serde(rename = "const")]
-    pub value: String,
-    pub title: String,
-    #[serde(default)]
-    pub description: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum MultiSelectItems {
-    Plain(Vec<String>),
-    Titled(Vec<EnumOption>),
-    Unknown,
-}
-
-impl<'de> Deserialize<'de> for MultiSelectItems {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let value = Value::deserialize(deserializer)?;
-        let Value::Object(map) = &value else {
-            return Ok(Self::Unknown);
-        };
-        let kind = map.get("type").and_then(Value::as_str);
-        if kind == Some("string") {
-            let values = map
-                .get("enum")
-                .and_then(Value::as_array)
-                .and_then(|values| {
-                    values
-                        .iter()
-                        .map(|value| value.as_str().map(str::to_owned))
-                        .collect::<Option<Vec<_>>>()
-                });
-            return Ok(values.map_or(Self::Unknown, Self::Plain));
-        }
-        if kind.is_none() {
-            if let Some(any_of) = map.get("anyOf") {
-                let options = serde_json::from_value::<Vec<EnumOption>>(any_of.clone())
-                    .map_err(serde::de::Error::custom)?;
-                return Ok(Self::Titled(options));
-            }
-        }
-        Ok(Self::Unknown)
+fn read_property(mut value: Value) -> Result<ElicitationPropertySchema, serde_json::Error> {
+    if let Ok(property) = serde_json::from_value::<ElicitationPropertySchema>(value.clone()) {
+        return Ok(property);
     }
+    if value.get("type").and_then(Value::as_str) != Some("array") {
+        return serde_json::from_value(value);
+    }
+    if let Some(map) = value.as_object_mut() {
+        let mut items = serde_json::Map::new();
+        items.insert(
+            "type".to_owned(),
+            Value::String(UNREADABLE_ITEMS_TYPE.to_owned()),
+        );
+        map.insert("items".to_owned(), Value::Object(items));
+    }
+    serde_json::from_value(value)
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -227,30 +107,15 @@ pub struct CreateElicitationRequest {
     pub scope: ElicitationScope,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ElicitationContentValue {
-    String(String),
-    Integer(i64),
-    Number(f64),
-    Boolean(bool),
-    StringArray(Vec<String>),
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case")]
-pub enum CreateElicitationResponse {
-    Accept {
-        content: BTreeMap<String, ElicitationContentValue>,
-    },
-    Decline,
-    Cancel,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agent_client_protocol_schema::v1::{
+        self, CreateElicitationResponse, ElicitationAcceptAction, ElicitationAction,
+        ElicitationContentValue, RequestId,
+    };
     use serde_json::json;
+    use std::collections::BTreeMap;
 
     #[test]
     fn a_form_request_keeps_the_property_order_and_reads_its_scope() {
@@ -274,12 +139,13 @@ mod tests {
         let Ok(request) = request else {
             unreachable!("the elicitation request reads: {request:?}");
         };
+        let ElicitationScope::Session(scope) = &request.scope else {
+            unreachable!("the request is scoped to a session");
+        };
+        assert_eq!(scope.session_id, v1::SessionId::new("sess_1"));
         assert_eq!(
-            request.scope,
-            ElicitationScope::Session(ElicitationSessionScope {
-                session_id: SessionId("sess_1".to_owned()),
-                tool_call_id: Some(ToolCallId("call_1".to_owned())),
-            })
+            scope.tool_call_id.as_ref().map(|id| id.0.as_ref()),
+            Some("call_1")
         );
         let names: Vec<&str> = request
             .requested_schema
@@ -295,7 +161,7 @@ mod tests {
         );
         assert!(matches!(
             request.requested_schema.properties.0[2].1,
-            ElicitationProperty::Unknown
+            ElicitationPropertySchema::Other(_)
         ));
     }
 
@@ -310,11 +176,36 @@ mod tests {
         assert!(matches!(
             asked,
             Ok(CreateElicitationRequest {
-                scope: ElicitationScope::Request(ElicitationRequestScope {
-                    request_id: RequestId::Text(ref id)
-                }),
+                scope: ElicitationScope::Request(scope),
                 ..
-            }) if id == "req-7"
+            }) if scope.request_id == RequestId::Str("req-7".to_owned())
+        ));
+    }
+
+    #[test]
+    fn an_array_property_without_items_still_reads_as_an_array() {
+        let request: Result<CreateElicitationRequest, _> = serde_json::from_value(json!({
+            "message": "Pick",
+            "mode": "form",
+            "sessionId": "s",
+            "requestedSchema": {
+                "type": "object",
+                "properties": {
+                    "list": {"type": "array", "title": "List"},
+                    "broken": {"type": "array", "items": null, "title": "Broken"}
+                }
+            }
+        }));
+        let Ok(request) = request else {
+            unreachable!("the request reads: {request:?}");
+        };
+        assert!(matches!(
+            request.requested_schema.properties.0[0].1,
+            ElicitationPropertySchema::Array(_)
+        ));
+        assert!(matches!(
+            request.requested_schema.properties.0[1].1,
+            ElicitationPropertySchema::Array(_)
         ));
     }
 
@@ -341,8 +232,11 @@ mod tests {
             "tags".to_owned(),
             ElicitationContentValue::StringArray(vec!["a".to_owned(), "b".to_owned()]),
         );
+        let accept = CreateElicitationResponse::new(ElicitationAction::Accept(
+            ElicitationAcceptAction::new().content(content),
+        ));
         assert_eq!(
-            serde_json::to_value(CreateElicitationResponse::Accept { content }).ok(),
+            serde_json::to_value(accept).ok(),
             Some(json!({
                 "action": "accept",
                 "content": {
@@ -355,11 +249,11 @@ mod tests {
             }))
         );
         assert_eq!(
-            serde_json::to_value(CreateElicitationResponse::Decline).ok(),
+            serde_json::to_value(CreateElicitationResponse::new(ElicitationAction::Decline)).ok(),
             Some(json!({"action": "decline"}))
         );
         assert_eq!(
-            serde_json::to_value(CreateElicitationResponse::Cancel).ok(),
+            serde_json::to_value(CreateElicitationResponse::new(ElicitationAction::Cancel)).ok(),
             Some(json!({"action": "cancel"}))
         );
     }

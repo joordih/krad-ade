@@ -1,9 +1,8 @@
-use serde::Deserialize;
-
-use crate::acp::ids::PermissionOptionId;
-use crate::acp::permission::{PermissionOption, PermissionOptionKind};
-use crate::acp::update::{ToolCallUpdate, ToolKind};
 use crate::agent_call::agent_tool_titled;
+use agent_client_protocol_schema::v1::{
+    PermissionOption, PermissionOptionId, PermissionOptionKind, ToolCallUpdate, ToolKind,
+};
+use serde::Deserialize;
 
 const SHELL_OPERATORS: [char; 9] = [';', '&', '|', '<', '>', '`', '$', '(', ')'];
 const EXPANDED_IN_DOUBLE_QUOTES: [char; 2] = ['`', '$'];
@@ -43,7 +42,7 @@ struct ShellInput {
 }
 
 fn command_of(tool_call: &ToolCallUpdate) -> Option<String> {
-    let input = tool_call.raw_input.clone()?;
+    let input = tool_call.fields.raw_input.clone()?;
     serde_json::from_value::<ShellInput>(input)
         .ok()
         .map(|input| input.command)
@@ -60,12 +59,12 @@ pub(super) fn trusted_answer(
     options: &[PermissionOption],
     trusted: &[String],
 ) -> Option<PermissionOptionId> {
-    let is_trusted = match tool_call.kind {
+    let is_trusted = match tool_call.fields.kind {
         Some(ToolKind::Execute) => {
             command_of(tool_call).is_some_and(|command| runs_trusted(&command, trusted))
         }
         None | Some(ToolKind::Other) => {
-            let title = tool_call.title.as_deref().unwrap_or_default();
+            let title = tool_call.fields.title.as_deref().unwrap_or_default();
             !trusted.is_empty() && agent_tool_titled(title).is_some()
         }
         Some(_) => false,
@@ -106,7 +105,7 @@ mod tests {
     }
 
     fn answer(kind: &str, input: &serde_json::Value) -> Option<String> {
-        trusted_answer(&asked(kind, input), &options(), &trusted()).map(|id| id.0)
+        trusted_answer(&asked(kind, input), &options(), &trusted()).map(|id| id.0.to_string())
     }
 
     #[test]

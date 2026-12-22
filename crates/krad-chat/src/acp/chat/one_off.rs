@@ -1,3 +1,8 @@
+use agent_client_protocol_schema::v1::{
+    CancelRequestNotification, DeleteSessionRequest, ListSessionsRequest, NewSessionRequest,
+    SessionId, SessionNotification, SessionOptionsRequest,
+};
+use agent_client_protocol_schema::ProtocolVersion;
 use krad_domain::{AcpAgentStart, AcpOffered, AcpSession, AcpSessionList, ResumeId};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -9,14 +14,10 @@ use super::opening::initialize_request;
 use super::process::AgentProcess;
 use super::servers::Variables;
 use super::AcpConnection;
-use crate::acp::cancel::CancelRequestNotification;
 use crate::acp::connection::{AcpClient, AcpError, AgentRequest, SessionState};
-use crate::acp::ids::SessionId;
 use crate::acp::paths::AgentPaths;
 use crate::acp::rpc::ErrorCode;
-use crate::acp::session::{DeleteSessionRequest, ListSessionsRequest, SessionOptionsRequest};
-use crate::acp::setup::{AgentCapabilities, NewSessionRequest, ProtocolVersion};
-use crate::acp::update::SessionNotification;
+use crate::acp::setup::{AgentCapabilities, NewSessionResponse};
 use crate::process::Runner;
 
 const ACP_LISTING_DEADLINE: Duration = Duration::from_mins(2);
@@ -110,7 +111,7 @@ pub(crate) fn with_agent<T>(
         if initialized.protocol_version != ProtocolVersion::V1 {
             return Err(OneOffError::Message(format!(
                 "{UNSUPPORTED_VERSION_TEXT} {}",
-                initialized.protocol_version.0
+                initialized.protocol_version.as_u16()
             )));
         }
         work(
@@ -138,31 +139,25 @@ pub(crate) fn with_agent<T>(
 
 pub(crate) fn offers_with(
     connection: &AcpConnection,
-    capabilities: AgentCapabilities,
+    capabilities: &AgentCapabilities,
     cwd: &Path,
     deadline: Instant,
 ) -> Result<AcpOffered, OneOffError> {
     if capabilities.session_capabilities.options.is_offered() {
         let wait = left(deadline)?;
         let options = connection
-            .options(&SessionOptionsRequest {
-                cwd: cwd.to_path_buf(),
-                session_id: None,
-            })
+            .options(&SessionOptionsRequest::new(cwd.to_path_buf()))
             .wait_timeout(wait)
             .map_err(refused)?;
-        return Ok(offered(options.modes, None, &options.config_options));
+        let config_options = options.config_options.unwrap_or_default();
+        return Ok(offered(options.modes, None, &config_options));
     }
     let wait = left(deadline)?;
     let started = connection
-        .new_session(&NewSessionRequest {
-            cwd: cwd.to_path_buf(),
-            mcp_servers: Vec::new(),
-            config_options: Vec::new(),
-            meta: None,
-        })
+        .new_session(&NewSessionRequest::new(cwd.to_path_buf()))
         .wait_timeout(wait)
         .map_err(refused)?;
+    let started: NewSessionResponse = started;
     Ok(offered(
         started.modes,
         started.models,
@@ -172,7 +167,7 @@ pub(crate) fn offers_with(
 
 pub(crate) fn list_with(
     connection: &AcpConnection,
-    capabilities: AgentCapabilities,
+    capabilities: &AgentCapabilities,
     cwd: &Path,
     deadline: Instant,
 ) -> Result<AcpSessionList, OneOffError> {
@@ -184,18 +179,18 @@ pub(crate) fn list_with(
     let mut seen: HashSet<String> = HashSet::new();
     for _ in 0..MAX_LIST_PAGES {
         let wait = left(deadline)?;
+        let mut request = ListSessionsRequest::new();
+        request.cwd = Some(cwd.to_path_buf());
+        request.cursor.clone_from(&cursor);
         let response = connection
-            .list_sessions(&ListSessionsRequest {
-                cwd: Some(cwd.to_path_buf()),
-                cursor: cursor.clone(),
-            })
+            .list_sessions(&request)
             .wait_timeout(wait)
             .map_err(refused)?;
         for info in response.sessions {
             if info.cwd != cwd {
                 continue;
             }
-            let Ok(id) = ResumeId::try_from(info.session_id.0) else {
+            let Ok(id) = ResumeId::try_from(info.session_id.0.to_string()) else {
                 tracing::debug!("skipped an ACP session whose id is not a resume id");
                 continue;
             };
@@ -223,7 +218,7 @@ pub(crate) fn list_with(
 
 pub(crate) fn delete_with(
     connection: &AcpConnection,
-    capabilities: AgentCapabilities,
+    capabilities: &AgentCapabilities,
     session: &ResumeId,
     deadline: Instant,
 ) -> Result<(), OneOffError> {
@@ -232,9 +227,7 @@ pub(crate) fn delete_with(
     }
     let wait = left(deadline)?;
     let result = connection
-        .delete_session(&DeleteSessionRequest {
-            session_id: SessionId(session.as_str().to_owned()),
-        })
+        .delete_session(&DeleteSessionRequest::new(SessionId::new(session.as_str())))
         .wait_timeout(wait);
     match result {
         Ok(_) => Ok(()),
@@ -246,7 +239,7 @@ pub(crate) fn delete_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acp::session::SessionOptionsResponse;
+    use agent_client_protocol_schema::v1::SessionOptionsResponse;
 
     #[test]
     fn an_auth_required_refusal_asks_for_a_sign_in() {
@@ -265,7 +258,8 @@ mod tests {
     #[test]
     fn session_options_response_feeds_offers() {
         let options = SessionOptionsResponse::default();
-        let listed = offered(options.modes, None, &options.config_options);
+        let config_options = options.config_options.unwrap_or_default();
+        let listed = offered(options.modes, None, &config_options);
         assert!(listed.models.is_empty() && listed.options.is_empty());
     }
 }

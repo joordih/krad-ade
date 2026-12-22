@@ -1,5 +1,9 @@
 use super::*;
-use crate::acp::elicitation::{CreateElicitationRequest, ElicitationContentValue};
+use agent_client_protocol_schema::v1::{
+    CreateElicitationResponse, ElicitationAction, ElicitationContentValue,
+};
+
+use crate::acp::elicitation::CreateElicitationRequest;
 use crate::control::PickedAnswer;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -35,7 +39,10 @@ fn content(
     answer: &AskAnswer,
 ) -> Result<BTreeMap<String, ElicitationContentValue>, InvalidAnswer> {
     match form.answer(answer)? {
-        CreateElicitationResponse::Accept { content } => Ok(content),
+        CreateElicitationResponse {
+            action: ElicitationAction::Accept(action),
+            ..
+        } => Ok(action.content.unwrap_or_default()),
         other => Err(InvalidAnswer {
             question: 0,
             reason: format!("unexpected response: {other:?}"),
@@ -176,7 +183,7 @@ fn answers_map_back_to_typed_values_and_optional_fields_omit_their_key() {
         form.answer(&AskAnswer::Deny {
             message: String::new()
         }),
-        Ok(CreateElicitationResponse::Decline)
+        Ok(crate::acp::elicitation::declined())
     );
 }
 

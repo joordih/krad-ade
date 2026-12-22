@@ -3,18 +3,27 @@ mod compaction;
 mod message;
 mod plan;
 
+use agent_client_protocol_schema::v1::{
+    CompactionId, MessageId, Notice, NoticeSeverity, SessionId,
+};
 use krad_domain::{ChatEvent, ToolCall, ToolOutput, ToolUseId};
 use std::collections::HashMap;
 
 use crate::acp::chat::output::shown_text_output;
-use crate::acp::ids::{CompactionId, MessageId, SessionId};
-use crate::acp::update::Notice;
 use crate::control::LiveEvent;
 use message::MessageState;
 use plan::PlanSlot;
 
 pub(super) fn row_id(kind: &str, key: &str) -> ToolUseId {
     ToolUseId::from(format!("{}{kind}-{key}", super::RESERVED_ROW_PREFIX).as_str())
+}
+
+const fn severity_word(severity: &NoticeSeverity) -> &'static str {
+    match severity {
+        NoticeSeverity::Warning => "Warning",
+        NoticeSeverity::Error => "Error",
+        _ => "",
+    }
 }
 
 #[derive(Debug)]
@@ -54,7 +63,7 @@ impl Rows {
     }
 
     pub(super) fn scoped_row_id(&self, kind: &str, key: &str) -> ToolUseId {
-        let scope = self.root.as_ref().map_or("", |root| root.0.as_str());
+        let scope = self.root.as_ref().map_or("", |root| root.0.as_ref());
         row_id(kind, &format!("{}:{scope}-{key}", scope.len()))
     }
 
@@ -72,7 +81,7 @@ impl Rows {
             .and_then(|title| title.as_deref())
             .map(str::trim)
             .filter(|title| !title.is_empty())
-            .map_or_else(|| id.0.clone(), str::to_owned)
+            .map_or_else(|| id.0.to_string(), str::to_owned)
     }
 
     fn known_title(&self, id: &SessionId) -> Option<String> {
@@ -129,7 +138,7 @@ impl Rows {
 
     pub(super) fn notice(notice: Notice) -> Vec<LiveEvent> {
         let id = row_id("notice", &krad_domain::new_uuid());
-        let summary = notice.severity.word().to_owned();
+        let summary = severity_word(&notice.severity).to_owned();
         let call = ToolCall {
             id: Some(id.clone()),
             name: notice.title,

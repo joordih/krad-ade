@@ -1,18 +1,18 @@
+use agent_client_protocol_schema::v1::{
+    AuthCapabilities, AuthMethod, BooleanConfigOptionCapabilities, ClientCapabilities,
+    ClientSessionCapabilities, CompactionCapabilities, ElicitationCapabilities,
+    ElicitationFormCapabilities, FileSystemCapabilities, Implementation, InitializeRequest,
+    NoticeCapabilities, SessionConfigOptionsCapabilities, SessionId, SubagentCapabilities,
+};
+use agent_client_protocol_schema::ProtocolVersion;
 use krad_domain::{AcpAuthMethod, AcpSignIn, RewindId};
 use std::time::Duration;
 
 use super::choices::Choices;
 use crate::acp::connection::AcpError;
-use crate::acp::ids::SessionId;
-use crate::acp::meta::SessionMeta;
+use crate::acp::ids::domain_auth_method_id;
 use crate::acp::rpc::ErrorCode;
-use crate::acp::setup::{
-    AgentCapabilities, AuthCapabilities, AuthMethod, BooleanConfigOptionCapabilities,
-    ClientCapabilities, ClientSessionCapabilities, CompactionCapabilities, ElicitationCapabilities,
-    ElicitationFormCapabilities, FileSystemCapabilities, Implementation, InitializeRequest,
-    NewSessionResponse, NoticeCapabilities, PlanCapabilities, ProtocolVersion,
-    SessionConfigOptionsCapabilities, SubagentCapabilities,
-};
+use crate::acp::setup::{AgentCapabilities, NewSessionResponse};
 use crate::live::LiveSession;
 use crate::refused::ResumeRefused;
 
@@ -66,63 +66,59 @@ pub(super) enum OpenFailure {
 }
 
 pub(super) fn initialize_request() -> InitializeRequest {
-    InitializeRequest {
-        protocol_version: ProtocolVersion::V1,
-        client_capabilities: ClientCapabilities {
-            fs: FileSystemCapabilities {
-                read_text_file: true,
-                write_text_file: true,
-            },
-            terminal: true,
-            auth: AuthCapabilities { terminal: true },
-            session: Some(ClientSessionCapabilities {
-                config_options: Some(SessionConfigOptionsCapabilities {
-                    boolean: Some(BooleanConfigOptionCapabilities {}),
-                }),
-                notices: Some(NoticeCapabilities {}),
-                compaction: Some(CompactionCapabilities {}),
-            }),
-            elicitation: Some(ElicitationCapabilities {
-                form: Some(ElicitationFormCapabilities {}),
-                url: None,
-            }),
-            subagents: Some(SubagentCapabilities {}),
-            plan: Some(PlanCapabilities {}),
-        },
-        client_info: Some(Implementation {
-            name: CLIENT_NAME.to_owned(),
-            title: Some(CLIENT_TITLE.to_owned()),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-        }),
-    }
+    let capabilities = ClientCapabilities::default()
+        .fs(FileSystemCapabilities::default()
+            .read_text_file(true)
+            .write_text_file(true))
+        .terminal(true)
+        .auth(AuthCapabilities::default().terminal(true))
+        .session(
+            ClientSessionCapabilities::default()
+                .config_options(
+                    SessionConfigOptionsCapabilities::default()
+                        .boolean(BooleanConfigOptionCapabilities::default()),
+                )
+                .notices(NoticeCapabilities::default())
+                .compaction(CompactionCapabilities::default()),
+        )
+        .elicitation(
+            ElicitationCapabilities::default().form(ElicitationFormCapabilities::default()),
+        )
+        .subagents(SubagentCapabilities::default())
+        .plan(agent_client_protocol_schema::v1::PlanCapabilities::default());
+    InitializeRequest::new(ProtocolVersion::V1)
+        .client_capabilities(capabilities)
+        .client_info(
+            Implementation::new(CLIENT_NAME, env!("CARGO_PKG_VERSION")).title(CLIENT_TITLE),
+        )
 }
 
 pub(super) fn opening_for(
     session: &LiveSession,
     agent: &str,
-    capabilities: AgentCapabilities,
+    capabilities: &AgentCapabilities,
     import_history: bool,
 ) -> Result<Opening, ResumeRefused> {
     match session {
         LiveSession::Start(_) => Ok(Opening::New),
         LiveSession::Resume(id) if import_history && capabilities.load_session => {
-            Ok(Opening::Load(SessionId(id.as_str().to_owned())))
+            Ok(Opening::Load(SessionId::new(id.as_str())))
         }
         LiveSession::Resume(id)
             if capabilities.session_capabilities.resume.is_offered()
                 && !capabilities.cuts_sessions() =>
         {
-            Ok(Opening::Resume(SessionId(id.as_str().to_owned())))
+            Ok(Opening::Resume(SessionId::new(id.as_str())))
         }
         LiveSession::Resume(id) if capabilities.load_session => {
-            Ok(Opening::Load(SessionId(id.as_str().to_owned())))
+            Ok(Opening::Load(SessionId::new(id.as_str())))
         }
         LiveSession::Resume(_) => Err(ResumeRefused::MissingConversation(format!(
             "{agent} {CANNOT_LOAD_TEXT}"
         ))),
         LiveSession::Fork(id) if capabilities.session_capabilities.fork.is_offered() => {
             Ok(Opening::Fork {
-                from: SessionId(id.as_str().to_owned()),
+                from: SessionId::new(id.as_str()),
                 after: None,
             })
         }
@@ -151,38 +147,63 @@ pub(super) fn failure(error: AcpError, opening: &Opening, agent: &str) -> OpenFa
     }
 }
 
-pub(super) fn appended_instructions(
-    capabilities: AgentCapabilities,
-    instructions: Option<&str>,
-) -> Option<SessionMeta> {
-    let kept = instructions
-        .map(str::trim)
-        .filter(|kept| !kept.is_empty())?;
-    capabilities
-        .meta
-        .appends_system_prompt()
-        .then(|| SessionMeta::appending(kept))
-}
-
 pub(super) fn auth_methods(methods: &[AuthMethod]) -> Vec<AcpAuthMethod> {
     methods
         .iter()
-        .map(|method| match method {
-            AuthMethod::Agent(method) => AcpAuthMethod {
-                id: method.id.clone(),
-                name: method.name.clone(),
-                description: method.description.clone(),
-                sign_in: AcpSignIn::ByAgent,
-            },
-            AuthMethod::Terminal(method) => AcpAuthMethod {
-                id: method.id.clone(),
-                name: method.name.clone(),
-                description: method.description.clone(),
-                sign_in: AcpSignIn::InTerminal {
-                    args: method.args.clone(),
-                    env: method.env.clone(),
+        .filter_map(|method| {
+            Some(match method {
+                AuthMethod::Agent(method) => AcpAuthMethod {
+                    id: domain_auth_method_id(&method.id),
+                    name: method.name.clone(),
+                    description: method.description.clone(),
+                    sign_in: AcpSignIn::ByAgent,
                 },
-            },
+                AuthMethod::Terminal(method) => AcpAuthMethod {
+                    id: domain_auth_method_id(&method.id),
+                    name: method.name.clone(),
+                    description: method.description.clone(),
+                    sign_in: AcpSignIn::InTerminal {
+                        args: method.args.clone(),
+                        env: method.env.clone().into_iter().collect(),
+                    },
+                },
+                _ => return None,
+            })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_client_advertises_form_elicitation_and_boolean_config_options_without_url() {
+        let value = serde_json::to_value(initialize_request()).ok();
+        assert_eq!(
+            value,
+            Some(json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {
+                    "fs": {"readTextFile": true, "writeTextFile": true},
+                    "terminal": true,
+                    "auth": {"terminal": true},
+                    "session": {
+                        "configOptions": {"boolean": {}},
+                        "notices": {},
+                        "compaction": {}
+                    },
+                    "elicitation": {"form": {}},
+                    "subagents": {},
+                    "plan": {}
+                },
+                "clientInfo": {
+                    "name": "krad-ade",
+                    "title": "Krad ADE",
+                    "version": env!("CARGO_PKG_VERSION")
+                }
+            }))
+        );
+    }
 }

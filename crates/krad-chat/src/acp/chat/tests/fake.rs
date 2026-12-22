@@ -12,10 +12,10 @@ use std::time::Duration;
 
 use super::super::process::AgentProcess;
 use super::super::{spawn_worker, AcpChat, AcpWanted, Launch, Serving};
-use crate::acp::cancel::CancelRequestNotification;
+use agent_client_protocol_schema::v1::{CancelRequestNotification, SessionNotification};
+
 use crate::acp::client_side::OpenBuffers;
 use crate::acp::connection::{AcpClient, AcpConnection, AgentRequest, SessionState};
-use crate::acp::update::SessionNotification;
 use crate::control::LiveEvent;
 use crate::live::{LiveHarness, LiveSession};
 use crate::process::Runner;

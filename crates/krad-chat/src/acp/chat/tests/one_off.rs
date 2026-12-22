@@ -26,7 +26,7 @@ fn deadline() -> Instant {
 fn options_are_used_instead_of_creating_a_session_when_advertised() {
     let (connection, mut agent) = raw_connection();
     let caps = capabilities(json!({"sessionCapabilities": {"options": {}}}));
-    let worker = thread::spawn(move || offers_with(&connection, caps, Path::new(CWD), deadline()));
+    let worker = thread::spawn(move || offers_with(&connection, &caps, Path::new(CWD), deadline()));
     let request = agent.expect("session/options");
     assert_eq!(request["params"], json!({"cwd": CWD}));
     agent.reply(
@@ -64,7 +64,7 @@ fn options_are_used_instead_of_creating_a_session_when_advertised() {
 fn offers_without_the_options_capability_create_a_session_once() {
     let (connection, mut agent) = raw_connection();
     let caps = capabilities(json!({}));
-    let worker = thread::spawn(move || offers_with(&connection, caps, Path::new(CWD), deadline()));
+    let worker = thread::spawn(move || offers_with(&connection, &caps, Path::new(CWD), deadline()));
     let request = agent.expect("session/new");
     assert_eq!(request["params"], json!({"cwd": CWD, "mcpServers": []}));
     agent.reply(
@@ -92,7 +92,7 @@ fn listing_pages_until_a_repeated_cursor_and_drops_other_folders() {
         "loadSession": true,
         "sessionCapabilities": {"list": {}, "delete": {}, "resume": {}}
     }));
-    let worker = thread::spawn(move || list_with(&connection, caps, Path::new(CWD), deadline()));
+    let worker = thread::spawn(move || list_with(&connection, &caps, Path::new(CWD), deadline()));
     let first = agent.expect("session/list");
     assert_eq!(first["params"], json!({"cwd": CWD}));
     agent.reply(
@@ -139,7 +139,7 @@ fn listing_pages_until_a_repeated_cursor_and_drops_other_folders() {
 fn listing_without_the_capability_sends_nothing() {
     let (connection, agent) = raw_connection();
     let caps = capabilities(json!({}));
-    let result = list_with(&connection, caps, Path::new(CWD), deadline());
+    let result = list_with(&connection, &caps, Path::new(CWD), deadline());
     assert!(matches!(result, Err(OneOffError::Message(text)) if text.contains("cannot list")));
     assert!(agent.sent_nothing());
 }
@@ -149,7 +149,7 @@ fn deleting_an_unknown_session_counts_as_deleted() {
     let (connection, mut agent) = raw_connection();
     let caps = capabilities(json!({"sessionCapabilities": {"delete": {}}}));
     let session = resume("sess_1");
-    let worker = thread::spawn(move || delete_with(&connection, caps, &session, deadline()));
+    let worker = thread::spawn(move || delete_with(&connection, &caps, &session, deadline()));
     let request = agent.expect("session/delete");
     assert_eq!(request["params"], json!({"sessionId": "sess_1"}));
     agent.fail(&request, -32002, "Session not found");
@@ -165,7 +165,7 @@ fn deleting_without_the_capability_sends_nothing() {
     let (connection, agent) = raw_connection();
     let caps = capabilities(json!({}));
     let session = resume("sess_1");
-    let result = delete_with(&connection, caps, &session, deadline());
+    let result = delete_with(&connection, &caps, &session, deadline());
     assert!(matches!(result, Err(OneOffError::Message(text)) if text.contains("cannot delete")));
     assert!(agent.sent_nothing());
 }
@@ -189,7 +189,7 @@ fn an_expired_listing_deadline_stops_before_another_request() {
     let expired = Instant::now()
         .checked_sub(Duration::from_secs(1))
         .unwrap_or_else(Instant::now);
-    let result = list_with(&connection, caps, Path::new(CWD), expired);
+    let result = list_with(&connection, &caps, Path::new(CWD), expired);
     assert!(
         matches!(result, Err(OneOffError::Message(text)) if text.contains("did not answer in time"))
     );
@@ -206,7 +206,7 @@ fn listing_pages_share_one_deadline() {
     let shared_deadline = Instant::now() + budget;
     let began = Instant::now();
     let worker =
-        thread::spawn(move || list_with(&connection, caps, Path::new(CWD), shared_deadline));
+        thread::spawn(move || list_with(&connection, &caps, Path::new(CWD), shared_deadline));
     let first = agent.expect("session/list");
     thread::sleep(Duration::from_millis(160));
     agent.reply(

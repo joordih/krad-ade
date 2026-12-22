@@ -1,3 +1,7 @@
+use agent_client_protocol_schema::v1::{
+    ReadTextFileRequest, ReadTextFileResponse, SessionId, WriteTextFileRequest,
+    WriteTextFileResponse,
+};
 use krad_domain::{line_diff, FileEdit};
 use krad_host::{HostError, HostLink};
 use std::path::{Path, PathBuf};
@@ -6,10 +10,8 @@ use std::sync::Arc;
 use tracing::debug;
 
 use super::absolute;
-use crate::acp::files::{ReadTextFileRequest, ReadTextFileResponse, WriteTextFileRequest};
-use crate::acp::ids::SessionId;
 use crate::acp::paths::AgentPaths;
-use crate::acp::rpc::{EmptyResponse, ErrorCode, RpcError};
+use crate::acp::rpc::{ErrorCode, RpcError};
 
 const FIRST_LINE: u32 = 1;
 const LINE_END: char = '\n';
@@ -56,13 +58,18 @@ impl HostFiles {
         let text = self
             .current_text(&self.paths.opened(&request.path))
             .map_err(|error| failure(&error, READ_FAILED_TEXT))?;
-        Ok(ReadTextFileResponse {
-            content: excerpt(text, request.line, request.limit),
-        })
+        Ok(ReadTextFileResponse::new(excerpt(
+            text,
+            request.line,
+            request.limit,
+        )))
     }
 
     #[tracing::instrument(skip_all)]
-    pub(super) fn write(&self, request: WriteTextFileRequest) -> Result<EmptyResponse, RpcError> {
+    pub(super) fn write(
+        &self,
+        request: WriteTextFileRequest,
+    ) -> Result<WriteTextFileResponse, RpcError> {
         absolute(&self.paths, &self.host, &request.path)?;
         let path = self.paths.opened(&request.path);
         let previous = match self.current_text(&path) {
@@ -87,7 +94,7 @@ impl HostFiles {
         if self.written.send(written).is_err() {
             debug!("the chat stopped listening to the files an ACP agent writes");
         }
-        Ok(EmptyResponse {})
+        Ok(WriteTextFileResponse::new())
     }
 
     fn current_text(&self, path: &Path) -> Result<String, HostError> {

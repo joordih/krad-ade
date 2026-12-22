@@ -1,7 +1,7 @@
+use agent_client_protocol_schema::v1::MessageId;
 use krad_domain::ToolOutput;
 
 use crate::acp::chat::output::SHOWN_OUTPUT_BYTES;
-use crate::acp::ids::MessageId;
 
 const ENTRY_SEPARATOR: &str = "\n";
 

@@ -1,9 +1,9 @@
+use agent_client_protocol_schema::v1::SetSessionTitleRequest;
 use std::thread;
 use tracing::debug;
 
 use super::Worker;
 use crate::acp::chat::opening::SETUP_TIMEOUT;
-use crate::acp::session::SetSessionTitleRequest;
 use crate::control::LiveEvent;
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
@@ -14,10 +14,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         if !self.capabilities.session_capabilities.title.is_offered() {
             return;
         }
-        let pending = self.connection.set_title(&SetSessionTitleRequest {
-            session_id: session,
-            title,
-        });
+        let pending = self
+            .connection
+            .set_title(&SetSessionTitleRequest::new(session, title));
         let inbound = self.inbound.clone();
         thread::spawn(move || {
             let outcome = pending

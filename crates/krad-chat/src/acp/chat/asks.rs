@@ -1,18 +1,31 @@
 mod elicitation;
 
+use agent_client_protocol_schema::v1::{
+    CreateElicitationResponse, ElicitationAction, PermissionOption, RequestPermissionOutcome,
+    RequestPermissionResponse, SelectedPermissionOutcome,
+};
 use krad_domain::{AcpPermissionKind, AcpPermissionOption, AskOutcome, AskVerdict, ToolCall};
 use std::collections::HashMap;
 use tracing::debug;
 
 use crate::acp::connection::Responder as Reply;
-use crate::acp::elicitation::CreateElicitationResponse;
-use crate::acp::ids::SessionId;
-use crate::acp::permission::{
-    PermissionOption, RequestPermissionOutcome, RequestPermissionResponse,
-};
+use crate::acp::elicitation::cancelled;
+use crate::acp::ids::{domain_permission_option_id, permission_kind, wire_permission_option_id};
 use crate::acp::rpc::RequestId;
 use crate::control::{AskAnswer, AskKind, Responder, ToolAsk};
 pub(super) use elicitation::Form;
+
+pub(super) fn cancelled_permission() -> RequestPermissionResponse {
+    RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled)
+}
+
+pub(super) fn selected_permission(
+    id: &krad_domain::AcpPermissionOptionId,
+) -> RequestPermissionResponse {
+    RequestPermissionResponse::new(RequestPermissionOutcome::Selected(
+        SelectedPermissionOutcome::new(wire_permission_option_id(id)),
+    ))
+}
 
 #[derive(Debug)]
 enum Waiting {
@@ -20,19 +33,19 @@ enum Waiting {
         kind: AskKind,
         reply: Reply<RequestPermissionResponse>,
         request_id: Option<RequestId>,
-        owner: Option<SessionId>,
+        owner: Option<agent_client_protocol_schema::v1::SessionId>,
     },
     Elicitation {
         form: Form,
         kind: AskKind,
         reply: Reply<CreateElicitationResponse>,
         request_id: Option<RequestId>,
-        owner: Option<SessionId>,
+        owner: Option<agent_client_protocol_schema::v1::SessionId>,
     },
 }
 
 impl Waiting {
-    fn owner(&self) -> Option<&SessionId> {
+    fn owner(&self) -> Option<&agent_client_protocol_schema::v1::SessionId> {
         match self {
             Self::Permission { owner, .. } | Self::Elicitation { owner, .. } => owner.as_ref(),
         }
@@ -49,13 +62,11 @@ impl Waiting {
     fn answer_cancelled(self) -> AskKind {
         match self {
             Self::Permission { kind, reply, .. } => {
-                reply.reply(&RequestPermissionResponse {
-                    outcome: RequestPermissionOutcome::Cancelled,
-                });
+                reply.reply(&cancelled_permission());
                 kind
             }
             Self::Elicitation { kind, reply, .. } => {
-                reply.reply(&CreateElicitationResponse::Cancel);
+                reply.reply(&cancelled());
                 kind
             }
         }
@@ -76,9 +87,9 @@ pub(super) struct Asks {
 
 fn option(offered: PermissionOption) -> AcpPermissionOption {
     AcpPermissionOption {
-        id: offered.option_id,
+        id: domain_permission_option_id(&offered.option_id),
         name: offered.name,
-        kind: offered.kind,
+        kind: permission_kind(offered.kind),
     }
 }
 
@@ -88,9 +99,9 @@ fn outcome(kind: &AskKind, answer: &AskAnswer) -> RequestPermissionOutcome {
     };
     match answer {
         AskAnswer::Chosen(id) if options.iter().any(|option| &option.id == id) => {
-            RequestPermissionOutcome::Selected {
-                option_id: id.clone(),
-            }
+            RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
+                wire_permission_option_id(id),
+            ))
         }
         AskAnswer::Chosen(_)
         | AskAnswer::Allow
@@ -103,14 +114,14 @@ fn outcome(kind: &AskKind, answer: &AskAnswer) -> RequestPermissionOutcome {
 
 fn permission_verdict(kind: &AskKind, reply: &RequestPermissionOutcome) -> AskVerdict {
     match reply {
-        RequestPermissionOutcome::Cancelled => AskVerdict::Cancelled,
-        RequestPermissionOutcome::Selected { option_id } => {
+        RequestPermissionOutcome::Selected(selected) => {
             let AskKind::AcpPermission { options, .. } = kind else {
                 return AskVerdict::Cancelled;
             };
+            let option_id = domain_permission_option_id(&selected.option_id);
             match options
                 .iter()
-                .find(|option| &option.id == option_id)
+                .find(|option| option.id == option_id)
                 .map(|option| option.kind)
             {
                 Some(AcpPermissionKind::AllowOnce) => AskVerdict::Allowed,
@@ -120,14 +131,15 @@ fn permission_verdict(kind: &AskKind, reply: &RequestPermissionOutcome) -> AskVe
                 }
             }
         }
+        _ => AskVerdict::Cancelled,
     }
 }
 
 fn elicitation_verdict(response: &CreateElicitationResponse) -> AskVerdict {
-    match response {
-        CreateElicitationResponse::Accept { .. } => AskVerdict::Answered,
-        CreateElicitationResponse::Decline => AskVerdict::Denied,
-        CreateElicitationResponse::Cancel => AskVerdict::Cancelled,
+    match response.action {
+        ElicitationAction::Accept(_) => AskVerdict::Answered,
+        ElicitationAction::Decline => AskVerdict::Denied,
+        _ => AskVerdict::Cancelled,
     }
 }
 
@@ -144,7 +156,7 @@ impl Asks {
         tool: ToolCall,
         options: Vec<PermissionOption>,
         reply: Reply<RequestPermissionResponse>,
-        owner: Option<SessionId>,
+        owner: Option<agent_client_protocol_schema::v1::SessionId>,
     ) -> ToolAsk {
         let ask = self.next;
         self.next += 1;
@@ -170,7 +182,7 @@ impl Asks {
         &mut self,
         form: Form,
         reply: Reply<CreateElicitationResponse>,
-        owner: Option<SessionId>,
+        owner: Option<agent_client_protocol_schema::v1::SessionId>,
     ) -> ToolAsk {
         let ask = self.next;
         self.next += 1;
@@ -211,9 +223,7 @@ impl Asks {
             Waiting::Permission { kind, reply, .. } => {
                 let reply_outcome = outcome(&kind, answer);
                 let verdict = permission_verdict(&kind, &reply_outcome);
-                reply.reply(&RequestPermissionResponse {
-                    outcome: reply_outcome,
-                });
+                reply.reply(&RequestPermissionResponse::new(reply_outcome));
                 AnswerOutcome::Done(kind.outcome(verdict))
             }
             Waiting::Elicitation {
@@ -248,7 +258,10 @@ impl Asks {
         }
     }
 
-    fn withdraw(&mut self, keep: impl Fn(Option<&SessionId>) -> bool) -> Vec<ToolAsk> {
+    fn withdraw(
+        &mut self,
+        keep: impl Fn(Option<&agent_client_protocol_schema::v1::SessionId>) -> bool,
+    ) -> Vec<ToolAsk> {
         let ids: Vec<u64> = self
             .waiting
             .iter()
@@ -271,7 +284,10 @@ impl Asks {
         self.withdraw(|owner| owner.is_none())
     }
 
-    pub(super) fn cancel_child(&mut self, child: &SessionId) -> Vec<ToolAsk> {
+    pub(super) fn cancel_child(
+        &mut self,
+        child: &agent_client_protocol_schema::v1::SessionId,
+    ) -> Vec<ToolAsk> {
         self.withdraw(|owner| owner == Some(child))
     }
 
@@ -325,9 +341,9 @@ mod tests {
     }
 
     fn selected(id: &str) -> RequestPermissionOutcome {
-        RequestPermissionOutcome::Selected {
-            option_id: AcpPermissionOptionId(id.to_owned()),
-        }
+        RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
+            wire_permission_option_id(&AcpPermissionOptionId(id.to_owned())),
+        ))
     }
 
     #[test]

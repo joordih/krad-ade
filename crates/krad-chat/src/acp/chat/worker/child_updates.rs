@@ -1,12 +1,12 @@
+use agent_client_protocol_schema::v1::{
+    ContentChunk, SessionId, SessionMessage, SessionMessageChunk, SessionUpdate, SubagentUpdate,
+    ToolCall, ToolCallUpdate,
+};
+use agent_client_protocol_schema::MaybeUndefined;
 use tracing::debug;
 
 use super::Worker;
 use crate::acp::chat::translate::text::message_text;
-use crate::acp::ids::SessionId;
-use crate::acp::update::{
-    ContentChunk, Patch, SessionMessage, SessionMessageChunk, SessionUpdate, SubagentUpdate,
-    ToolCall, ToolCallUpdate,
-};
 use crate::control::LiveEvent;
 
 const CHILD_OUTPUT_FLUSH_BYTES: usize = 8 * 1024;
@@ -135,20 +135,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             SessionUpdate::SubagentUpdate(update) => {
                 self.announced_child(child, update, historical);
             }
-            SessionUpdate::AgentThoughtChunk(_)
-            | SessionUpdate::UserMessageChunk(_)
-            | SessionUpdate::Plan(_)
-            | SessionUpdate::PlanUpdate(_)
-            | SessionUpdate::PlanRemoved(_)
-            | SessionUpdate::Notice(_)
-            | SessionUpdate::CompactionUpdate(_)
-            | SessionUpdate::CompactionSummaryChunk(_)
-            | SessionUpdate::AvailableCommandsUpdate(_)
-            | SessionUpdate::CurrentModeUpdate(_)
-            | SessionUpdate::ConfigOptionUpdate(_)
-            | SessionUpdate::UsageUpdate(_)
-            | SessionUpdate::SessionInfoUpdate(_)
-            | SessionUpdate::Unknown => {}
+            _ => {}
         }
     }
 
@@ -157,8 +144,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             return;
         };
         let boundary = self.children.child(child_id).is_some_and(|child| {
-            chunk.message_id.is_some()
-                && child.current_message.as_deref() != chunk.message_id.as_deref()
+            chunk.message_id.is_some() && child.current_message != chunk.message_id
         });
         if boundary {
             let events = self.flush_child_output(child_id);
@@ -170,9 +156,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         if chunk.message_id.is_some() {
             child.current_message.clone_from(&chunk.message_id);
         }
-        child
-            .log
-            .agent(chunk.message_id.as_deref(), &text, boundary);
+        child.log.agent(
+            chunk.message_id.as_ref().map(|id| id.0.as_ref()),
+            &text,
+            boundary,
+        );
         child.changed(text.len());
         self.flush_child_if_large(child_id);
     }
@@ -183,16 +171,17 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 return;
             };
             child.current_message = None;
-            child.tools.insert(call.tool_call_id, call.title.clone());
-            child.log.line(&call.title);
-            child.changed(call.title.len());
+            let title = call.title;
+            child.tools.insert(call.tool_call_id, title.clone());
+            child.log.line(&title);
+            child.changed(title.len());
         }
         let events = self.flush_child_output(child_id);
         self.emit_all(events);
     }
 
     fn child_tool_update(&mut self, child_id: &SessionId, update: &ToolCallUpdate) {
-        let Some(title) = update.title.as_deref() else {
+        let Some(title) = update.fields.title.as_deref() else {
             return;
         };
         let changed = self.children.child(child_id).is_some_and(|child| {
@@ -222,9 +211,11 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             ..
         } = message;
         let text = match content {
-            Patch::Unchanged => return,
-            Patch::Cleared => String::new(),
-            Patch::Set(blocks) => blocks.iter().filter_map(message_text).collect::<String>(),
+            MaybeUndefined::Undefined => return,
+            MaybeUndefined::Null => String::new(),
+            MaybeUndefined::Value(blocks) => {
+                blocks.iter().filter_map(message_text).collect::<String>()
+            }
         };
         let bytes = text.len();
         {
