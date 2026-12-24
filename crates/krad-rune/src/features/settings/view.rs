@@ -236,6 +236,7 @@ pub(crate) fn view(m: &Model) -> El {
         Some(super::MCP_SERVERS) => standard_section_view(m, super::MCP_SERVERS)
             .gap(16.)
             .child(super::mcp::view(m)),
+        Some(super::KRAD_CONNECT) => super::connect::view(m),
         Some(super::CLOUD_RUNNERS) => standard_section_view(m, super::CLOUD_RUNNERS)
             .gap(16.)
             .child(super::runners::view(m)),

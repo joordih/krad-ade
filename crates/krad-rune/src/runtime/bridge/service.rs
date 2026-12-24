@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     features::session::terminal, features::variants::run as run_variant,
-    runtime::chat::commands as chat_commands, runtime::chat::feed as chat_feed,
+    runtime::chat::commands as chat_commands, runtime::chat::feed as chat_feed, runtime::connect,
     runtime::connection,
 };
 use krad_protocol::{AgentRef, ChatCommand};
@@ -24,11 +24,22 @@ pub(super) fn serve_connected(
 ) -> Result<(), String> {
     let client = &connection.client;
     emit(Update::ProfileDir(connection.dir.clone()));
-    serve(client, input, emit)
+    let connect = connect::Host::start(client, &connection.dir);
+    serve_with(client, Some(connect), input, emit)
 }
 
+#[cfg(test)]
 pub(super) fn serve(
     client: &krad_client::InProcess,
+    input: &Receiver<Request>,
+    emit: impl Fn(Update) + Sync,
+) -> Result<(), String> {
+    serve_with(client, None, input, emit)
+}
+
+fn serve_with(
+    client: &krad_client::InProcess,
+    connect: Option<connect::Host>,
     input: &Receiver<Request>,
     emit: impl Fn(Update) + Sync,
 ) -> Result<(), String> {
@@ -41,7 +52,7 @@ pub(super) fn serve(
                 emit(Update::Composer(Box::new(catalog)));
             });
         });
-        let served = dispatch(&queries, client, input, emit);
+        let served = dispatch(&queries, client, connect, input, emit);
         drop(queries);
         served
     })
@@ -197,6 +208,7 @@ fn interrupt_chat(client: &krad_client::InProcess, key: AgentRef) -> Update {
 fn dispatch(
     queries: &std::sync::mpsc::Sender<composer::usage::ChatSpend>,
     client: &krad_client::InProcess,
+    connect: Option<connect::Host>,
     input: &Receiver<Request>,
     emit: impl Fn(Update),
 ) -> Result<(), String> {
@@ -205,7 +217,7 @@ fn dispatch(
     let watch_companions = || crate::features::kraddies::adapter::watch(client);
     let mut companions = crate::COMPANIONS_ENABLED.then(watch_companions);
     let mut variants = crate::features::variants::watch(client);
-    let mut settings = settings::Settings::default();
+    let mut settings = settings::Settings::with_connect(connect);
     let mut reviews = Vec::new();
     let mut shells = Vec::new();
     emit(Update::Connected);

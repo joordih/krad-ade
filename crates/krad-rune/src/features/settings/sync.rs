@@ -101,6 +101,7 @@ impl Model {
                 }
                 self.checking_health = self.any_checking();
             }
+            Update::Connect(update) => self.connect.apply(update),
             Update::Runner(shown) => self.runners.state_changed(shown),
             Update::RunnerLogins(logins) => self.runners.logins_changed(logins),
             Update::RunnerGone(runner) => self.runners.forget(runner),
@@ -121,6 +122,7 @@ impl Model {
         self.pending.clear();
         self.submitted = None;
         self.checking_health = false;
+        *self.connect = super::connect::Phones::default();
         self.integration = IntegrationView::Unknown;
         *self.accounts = Accounts::default();
         self.defaults.chooser = None;

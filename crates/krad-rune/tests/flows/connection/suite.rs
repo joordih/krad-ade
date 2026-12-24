@@ -509,3 +509,40 @@ fn only_a_manual_save_adds_a_kraddie_to_the_profile() -> Result<(), Box<dyn std:
     assert_eq!(saved[0].kraddie.id(), id);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn a_served_phone_connection_lets_the_runtime_stop() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::runtime::connect::{Host, Order, Reach, Update};
+    use krad_web_listener::{write_web_access, WebAccess};
+
+    let dir = TestProfile::create()?;
+    let connection = connect_in(&dir.0)?.ok_or("busy")?;
+    let served = dir.0.join("runtime");
+    fs::create_dir_all(&served)?;
+    let access = WebAccess {
+        bind: "127.0.0.1:0".parse()?,
+        tls: None,
+        names: Vec::new(),
+    };
+    write_web_access(&served, &access)?;
+    let host = Host::start(&connection.client, &dir.0);
+    host.order(&Order::Invite)
+        .map_err(|_| "the host stopped early")?;
+    let deadline = Instant::now() + SETTLE_TIMEOUT;
+    let mut heard = Vec::new();
+    while heard.len() < 2 {
+        assert!(Instant::now() < deadline, "heard only {heard:?}");
+        heard.extend(host.updates());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let [Update::Status(status), Update::Invited(invite)] = heard.as_slice() else {
+        return Err("a status and a code were expected".into());
+    };
+    assert_eq!(status.reach, Reach::Serving(invite.address.clone()));
+    drop(host);
+    let address = invite.address.trim_start_matches("http://");
+    assert!(std::net::TcpStream::connect(address).is_err());
+    drop(connection);
+    Ok(dir.wait_for_shutdown()?)
+}

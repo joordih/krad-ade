@@ -77,7 +77,7 @@ fn saved_settings_filter_section_names_and_hide_private_configuration() {
         .harness_commands
         .insert(AgentPreset::Codex, "private-command".into());
     let mut model = Model::from_settings(settings);
-    assert_eq!(visible(&model).len(), 16);
+    assert_eq!(visible(&model).len(), 17);
     assert_eq!(model.sections[NOTIFICATIONS].name, "Notifications");
     assert!(model
         .sections

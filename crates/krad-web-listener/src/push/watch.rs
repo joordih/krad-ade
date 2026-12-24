@@ -192,7 +192,7 @@ pub(crate) fn watch(
         .name(SEND_THREAD.to_owned())
         .spawn(move || deliver(&push, &notices, &delivering))?;
     let mut feed = server.handle.subscribe();
-    let server = Arc::clone(server);
+    let server = Arc::downgrade(server);
     let stopping = stopping.clone();
     thread::Builder::new()
         .name(WATCH_THREAD.to_owned())
@@ -204,6 +204,9 @@ pub(crate) fn watch(
                     return;
                 }
                 let notices = watcher.take(next);
+                let Some(server) = server.upgrade() else {
+                    return;
+                };
                 for runner in &watcher.ready {
                     reached.reach(&server, *runner, &sender);
                 }

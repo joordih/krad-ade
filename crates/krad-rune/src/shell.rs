@@ -104,6 +104,7 @@ enum Menu {
 pub(crate) enum SettingsPage {
     Gateway,
     Skills,
+    Connect,
     CloudRunners,
     McpServers { is_adding: bool },
 }

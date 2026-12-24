@@ -1,5 +1,6 @@
 //! Offscreen-only fixtures. Use the session view without polling a profile or starting a runtime.
 use super::Scene;
+use crate::runtime::connect::{Invite, Reach, Status};
 use crate::{
     features::{chat::WorkerKind, settings::Model as Preferences, subagents::Subagent},
     runtime::chat::feed::{SharedChat, SharedPage},
@@ -11,9 +12,9 @@ use crate::{
 use krad_domain::{
     AgentPreset, AgentTool, AnswerPart, AskKind, ChatImage, ChatMessage, ContextOrigin,
     ContextSource, Effort, EnvironmentName, ImageFormat, McpServer, McpServerState, McpTransport,
-    Mention, NodeKind, PromptAsker, PromptForm, PromptItem, PromptSpec, RunnerCli, RunnerLogin,
-    SessionId, Settings, ShownOutput, Speaker, TerminalId, ToolCall, ToolKind, ToolUseId,
-    WhenNobody, WorkerOutcome, WorkerReport,
+    Mention, NodeKind, PairedDevice, PairingPermissions, PromptAsker, PromptForm, PromptItem,
+    PromptSpec, RunnerCli, RunnerLogin, SessionId, Settings, ShownOutput, Speaker, TerminalId,
+    ToolCall, ToolKind, ToolUseId, WhenNobody, WorkerOutcome, WorkerReport,
 };
 use krad_protocol::{
     AgentRef, ChatAsk, ChatAskId, ChatContext, ChatState, CliLogin, PendingPrompt, PromptId,
@@ -21,6 +22,7 @@ use krad_protocol::{
 };
 use krad_store::{FileView, SideTab};
 
+const CODE_LIFETIME: std::time::Duration = std::time::Duration::from_mins(10);
 pub(crate) const SCENES: &[Scene] = &[
     ("context", |s| show(s, false)),
     ("context-raw", |s| show(s, true)),
@@ -49,6 +51,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("chat-markdown", super::answer::show),
     ("question", question),
     ("settings-runners", runners),
+    ("settings-connect", connect),
     ("settings-skills", |s| preferences(s, SettingsPage::Skills)),
     ("settings-mcp", |s| {
         preferences(s, SettingsPage::McpServers { is_adding: true });
@@ -83,6 +86,39 @@ fn question(s: &mut State) {
             },
         },
     });
+}
+
+fn connect(s: &mut State) {
+    let (Ok(install), Ok(device), Ok(code)) = (
+        "web-0123456789ab".parse(),
+        "iPhone".parse(),
+        "ABCD2345".parse(),
+    ) else {
+        return;
+    };
+    let address = "https://laptop.tailnet.ts.net:7421";
+    let now = std::time::SystemTime::now();
+    let phone = PairedDevice {
+        install,
+        device,
+        paired_at: now.into(),
+        last_used: Some(now.into()),
+        permissions: PairingPermissions::default(),
+    };
+    let status = Status {
+        reach: Reach::Serving(address.into()),
+        devices: vec![phone],
+    };
+    let invite = Invite {
+        address: address.into(),
+        code,
+        expires: (now + CODE_LIFETIME).into(),
+    };
+    let mut model = Preferences::sample(Settings::default());
+    model.sample_connect(status, invite);
+    show(s, false);
+    s.home.show_settings(SettingsPage::Connect);
+    s.home.settings = Load::Ready(model);
 }
 
 fn runners(s: &mut State) {

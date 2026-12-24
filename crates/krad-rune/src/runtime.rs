@@ -1,6 +1,7 @@
 pub(crate) mod attention_feed;
 pub(crate) mod bridge;
 pub(crate) mod chat;
+pub(crate) mod connect;
 pub(crate) mod connection;
 pub(crate) mod files;
 pub(crate) mod model_id;

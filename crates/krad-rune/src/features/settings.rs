@@ -1,4 +1,5 @@
 mod accounts;
+mod connect;
 mod context_windows;
 mod extensions;
 mod fonts;
@@ -54,9 +55,10 @@ const GATEWAY: usize = 4;
 const MCP_SERVERS: usize = 5;
 const SKILLS: usize = 6;
 const EXTENSIONS: usize = 9;
-const CLOUD_RUNNERS: usize = 11;
-const NOTIFICATIONS: usize = 13;
-const TERMINAL: usize = 14;
+const KRAD_CONNECT: usize = 10;
+const CLOUD_RUNNERS: usize = 12;
+const NOTIFICATIONS: usize = 14;
+const TERMINAL: usize = 15;
 const HOVER: u32 = 0xffff_ff0f;
 const INPUT_BORDER: u32 = 0xffff_ff1a;
 const HARNESS_MARK_BG: u32 = 0x2e_2e_2e;
@@ -83,6 +85,7 @@ pub(crate) enum Action {
     IntegrationStatus,
     InstallIntegration,
     Runner(RunnerCommand),
+    Connect(crate::runtime::connect::Order),
     AcpAuthStatus { agent: AcpAgentId },
     AcpLogout { agent: AcpAgentId },
 }
@@ -117,6 +120,7 @@ pub(crate) struct Model {
     library: Box<skills::Library>,
     mcp: Box<mcp::Servers>,
     runners: Box<runners::Runners>,
+    connect: Box<connect::Phones>,
     defaults: Defaults,
     accounts: Box<accounts::Accounts>,
     save_status: SaveStatus,
@@ -147,6 +151,7 @@ impl Model {
             library: Box::default(),
             mcp: Box::default(),
             runners: Box::default(),
+            connect: Box::default(),
             defaults: Defaults::default(),
             accounts: Box::default(),
             save_status: SaveStatus::Idle,
@@ -310,6 +315,7 @@ impl Model {
         match page {
             SettingsPage::Gateway => self.select(GATEWAY),
             SettingsPage::Skills => self.select(SKILLS),
+            SettingsPage::Connect => self.select(KRAD_CONNECT),
             SettingsPage::CloudRunners => self.select(CLOUD_RUNNERS),
             SettingsPage::McpServers { is_adding } => {
                 self.select(MCP_SERVERS);

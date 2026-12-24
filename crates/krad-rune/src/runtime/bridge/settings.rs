@@ -1,5 +1,6 @@
 use super::{Bridge, Request, Update};
 use crate::features::settings::{adapter, Action};
+use crate::runtime::connect;
 use krad_client::InProcess;
 use krad_domain::ScaleStep;
 use krad_protocol::{Command, SettingsCommand};
@@ -10,9 +11,26 @@ pub(super) struct Settings {
     watch: Option<adapter::Watch>,
     integration: Option<Receiver<Option<adapter::Update>>>,
     auth: Option<adapter::AuthAsk>,
+    connect: Option<connect::Host>,
 }
 
 impl Settings {
+    pub(super) fn with_connect(connect: Option<connect::Host>) -> Self {
+        Self {
+            connect,
+            ..Self::default()
+        }
+    }
+
+    fn order_connect(&self, order: &connect::Order) -> Option<adapter::Update> {
+        match &self.connect {
+            Some(host) => host.order(order).err().map(adapter::Update::Connect),
+            None => Some(adapter::Update::Connect(connect::Update::Status(
+                connect::Status::default(),
+            ))),
+        }
+    }
+
     pub(super) fn dispatch(&mut self, client: &InProcess, action: Action, emit: &impl Fn(Update)) {
         if let Some(update) = self.run(client, action) {
             emit(Update::Settings(update));
@@ -24,7 +42,7 @@ impl Settings {
             Action::Subscribe => {
                 self.watch = Some(adapter::watch(client));
                 self.auth = None;
-                None
+                self.order_connect(&connect::Order::Report)
             }
             Action::AcpAuthStatus { agent } => match adapter::AuthAsk::send(client, agent) {
                 Ok(ask) => {
@@ -54,6 +72,7 @@ impl Settings {
                     Err(error) => Some(adapter::Update::Refused(error.to_string())),
                 }
             }
+            Action::Connect(order) => self.order_connect(&order),
             _ => adapter::run(client, action),
         }
     }
@@ -63,6 +82,9 @@ impl Settings {
             Some(watch) => watch.poll()?,
             None => Vec::new(),
         };
+        if let Some(host) = &self.connect {
+            updates.extend(host.updates().map(adapter::Update::Connect));
+        }
         if let Some(answered) = self.auth.as_mut().and_then(adapter::AuthAsk::poll) {
             self.auth = None;
             updates.push(answered);
