@@ -28,7 +28,7 @@ struct PairingView: View {
                     .modifier(Bobbing()).padding(.top, isSheet ? 36 : 72)
                 VStack(spacing: 8) {
                     Text("Connect to your computer").font(.ui(TextSize.heading, .semibold)).foregroundStyle(Color.strong)
-                    Text("In Krad on your computer, open Settings, then Web access, and create a pairing code.")
+                    Text("In Krad on your computer, open Settings, then Krad Connect, and pair a phone.")
                         .font(.ui(TextSize.row)).foregroundStyle(Color.subtle).multilineTextAlignment(.center)
                 }
                 if ScannerView.isAvailable {

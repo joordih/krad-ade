@@ -5,7 +5,7 @@ A native SwiftUI client for the Krad runtime. It uses the same protocol as the w
 ## Requirements
 
 - Xcode 27 or later, and iOS 26.1 or later
-- Web access turned on in Krad on your computer. The app connects over HTTPS; plain HTTP works only for `localhost`.
+- Krad Connect turned on in Settings, in Krad on your computer, and Tailscale on both. The app connects over HTTPS; plain HTTP works only for `localhost`.
 
 ## Run it
 
