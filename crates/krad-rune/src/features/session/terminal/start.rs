@@ -230,7 +230,7 @@ impl Watch {
         Ok(())
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn drop_subscription(&self) {
         if let Some(stream) = &self.stream {
             self.handle

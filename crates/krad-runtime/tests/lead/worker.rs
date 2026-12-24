@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 mod repo;
 
 const FAKE_CLAUDE: &str = "../krad-chat/tests/fixtures/fake-harness/claude";
+const FAKE_CODEX: &str = "../krad-chat/tests/fixtures/fake-harness/codex";
 pub(super) const RECORDED_ANSWER: &str = "Two tabs rotate at once.";
 const TASK: &str = "Find why the rotation races";
 const WAIT: Duration = Duration::from_secs(10);
@@ -56,13 +57,29 @@ pub(super) fn start(data: EnvironmentData) -> Result<RuntimeHandle, Box<dyn Erro
 pub(super) fn start_all(
     environments: Vec<EnvironmentData>,
 ) -> Result<RuntimeHandle, Box<dyn Error>> {
-    let fake = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(FAKE_CLAUDE)
-        .canonicalize()?;
+    start_with(environments, fake_harnesses()?)
+}
+
+pub(super) fn fake_harnesses() -> Result<Settings, Box<dyn Error>> {
     let mut settings = Settings::default();
-    settings
-        .harness_commands
-        .insert(AgentPreset::ClaudeCode, fake.to_string_lossy().into_owned());
+    for (harness, program) in [
+        (AgentPreset::ClaudeCode, FAKE_CLAUDE),
+        (AgentPreset::Codex, FAKE_CODEX),
+    ] {
+        let fake = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(program)
+            .canonicalize()?;
+        settings
+            .harness_commands
+            .insert(harness, fake.to_string_lossy().into_owned());
+    }
+    Ok(settings)
+}
+
+pub(super) fn start_with(
+    environments: Vec<EnvironmentData>,
+    settings: Settings,
+) -> Result<RuntimeHandle, Box<dyn Error>> {
     Ok(Runtime::start(RuntimeSetup {
         bus: Some(BusSetup::default()),
         environments: EnvironmentsSetup {

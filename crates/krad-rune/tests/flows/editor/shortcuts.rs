@@ -61,6 +61,7 @@ fn shortcut_runtime(state: State) -> Runtime<State> {
             scale: 1.,
         },
     );
+    rt.set_key_platform(rune::KeyPlatform::Mac);
     rt.set_strict_keys(true);
     rt.frame(0.);
     rt
