@@ -9,13 +9,13 @@ use krad_domain::{AcpPermissionKind, AcpPermissionOption, AskOutcome, AskVerdict
 use std::collections::{HashMap, HashSet};
 use tracing::debug;
 
-use crate::control::{AskAnswer, AskKind, Responder, ToolAsk};
 use crate::harness::acp::connection::Responder as Reply;
 use crate::harness::acp::elicitation::{accepted_without_content, cancelled};
 use crate::harness::acp::ids::{
     domain_permission_option_id, permission_kind, wire_permission_option_id,
 };
 use crate::harness::acp::rpc::RequestId;
+use crate::live::control::{AskAnswer, AskKind, Responder, ToolAsk};
 pub(super) use elicitation::Form;
 use pick::{NotOffered, Pick};
 

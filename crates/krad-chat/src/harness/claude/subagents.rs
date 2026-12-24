@@ -2,8 +2,8 @@ use krad_host::HostLink;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::error::ChatError;
 use crate::harness::claude::history::{read_lines, Sidechain, TranscriptChunk};
+use crate::live::error::ChatError;
 
 pub(crate) const SUBAGENTS_DIR: &str = "subagents";
 const RECORD_PREFIX: &str = "agent-";

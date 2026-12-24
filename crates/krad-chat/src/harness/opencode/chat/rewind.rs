@@ -3,7 +3,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{session_path, Worker};
-use crate::rewind::{RewindError, RewindRequest, Rewound};
+use crate::live::rewind::{RewindError, RewindRequest, Rewound};
 
 const STAGE_TAIL: &str = "/revert/stage";
 const COMMIT_TAIL: &str = "/revert/commit";

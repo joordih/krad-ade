@@ -11,8 +11,8 @@ use std::borrow::Cow;
 use crate::harness::claude::edits::file_edit;
 use crate::harness::claude::parse::tool_summary;
 use crate::harness::codex::{CodexAsk, RpcId};
-use crate::refused::ResumeRefused;
-use crate::rewind::{RewindError, Rewound};
+use crate::live::refused::ResumeRefused;
+use crate::live::rewind::{RewindError, Rewound};
 
 mod catalog;
 mod held;

@@ -11,10 +11,10 @@ use std::sync::mpsc::SyncSender;
 use tracing::debug;
 
 use super::Outgoing;
-use crate::control::json_line;
 use crate::harness::acp::elicitation::CreateElicitationRequest;
 use crate::harness::acp::rpc::{ErrorCode, OutgoingError, OutgoingResult, RequestId, RpcError};
 use crate::harness::acp::secrets::Redacted;
+use crate::live::control::json_line;
 
 const UNANSWERED_TEXT: &str = "the client dropped the request without answering";
 

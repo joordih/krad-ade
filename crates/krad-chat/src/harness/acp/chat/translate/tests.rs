@@ -125,7 +125,7 @@ fn a_new_title_updates_the_shown_tool_under_its_id() {
 
 #[test]
 fn a_wsl_agent_s_diffs_and_locations_show_as_the_app_sees_them() {
-    let runner = crate::process::Runner::Wsl {
+    let runner = crate::transport::process::Runner::Wsl {
         distro: "Ubuntu".to_owned(),
         program: "opencode".to_owned(),
     };

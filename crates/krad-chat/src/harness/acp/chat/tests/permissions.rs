@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use super::fake::{order, start, start_permitted, Started, SESSION};
 use super::{fresh, opened, prompted};
-use crate::control::{AcpEvent, LiveEvent};
+use crate::live::control::{AcpEvent, LiveEvent};
 use crate::live::Order;
 
 fn session() -> Value {

@@ -3,10 +3,10 @@ use krad_domain::{new_session_id, AcpWanted, RewindId, RewindPoint};
 
 use super::planning::Planning;
 use super::{ModelWish, WantedModel, Worker};
-use crate::control::LiveEvent;
 use crate::harness::acp::chat::opening::{OpenFailure, Opening};
+use crate::live::control::LiveEvent;
+use crate::live::rewind::{RewindError, RewindRequest, Rewound};
 use crate::live::LiveSession;
-use crate::rewind::{RewindError, RewindRequest, Rewound};
 
 const FIRST_PROMPT: usize = 0;
 const SIGN_IN_FIRST_TEXT: &str = "the agent asks to sign in again before it rewinds";

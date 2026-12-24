@@ -2,8 +2,8 @@ use krad_domain::{AgentTool, ChatEvent, PermissionMode, ToolCall, ToolKind, Tool
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::agent_call::agent_tool_summary;
-use crate::checklist::todos;
+use crate::content::agent_call::agent_tool_summary;
+use crate::content::checklist::todos;
 use crate::harness::claude::edits::{file_edit, patched_edit};
 
 mod context;

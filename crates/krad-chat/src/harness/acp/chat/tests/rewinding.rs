@@ -3,9 +3,9 @@ use serde_json::{json, Value};
 
 use super::fake::{order, start, Started, CWD, SESSION};
 use super::{fresh, is_ready, prompted, resume_id};
-use crate::control::LiveEvent;
+use crate::live::control::LiveEvent;
+use crate::live::rewind::{RewindError, RewindRequest, Rewound};
 use crate::live::{LiveSession, Order};
-use crate::rewind::{RewindError, RewindRequest, Rewound};
 
 const BRANCH: &str = "sess_2";
 

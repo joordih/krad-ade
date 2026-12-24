@@ -6,8 +6,8 @@ use agent_client_protocol_schema::MaybeUndefined;
 use tracing::debug;
 
 use super::Worker;
-use crate::control::LiveEvent;
 use crate::harness::acp::chat::translate::text::message_text;
+use crate::live::control::LiveEvent;
 
 const CHILD_OUTPUT_FLUSH_BYTES: usize = 8 * 1024;
 

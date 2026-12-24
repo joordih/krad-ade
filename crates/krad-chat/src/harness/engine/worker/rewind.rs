@@ -2,8 +2,8 @@ use krad_domain::RewindPoint;
 
 use super::super::session::{read_records, restore, Record};
 use super::{Phase, Worker};
-use crate::control::LiveEvent;
-use crate::rewind::{RewindError, RewindRequest, Rewound};
+use crate::live::control::LiveEvent;
+use crate::live::rewind::{RewindError, RewindRequest, Rewound};
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn rewind(&mut self, request: &RewindRequest) {

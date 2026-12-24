@@ -1,8 +1,8 @@
 use krad_host::HostLink;
 use std::path::{Path, PathBuf};
 
-use crate::prompt::shared_skill_message;
 use crate::skills::SkillFile;
+use krad_domain::shared_skill_message;
 
 const BRIEF: &str = "You are a coding agent working inside Krad ADE, a desktop app where the user runs many agents in sessions. You help with software engineering tasks in the user's workspace by reading code, editing files and running commands with your tools.
 

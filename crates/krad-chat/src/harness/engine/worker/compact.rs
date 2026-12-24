@@ -2,12 +2,12 @@ use krad_domain::ChatEvent;
 use std::thread;
 
 use super::{Inbound, Phase, Worker, MAX_OUTPUT_TOKENS};
-use crate::control::LiveEvent;
 use crate::harness::engine::attachments::Attachments;
 use crate::harness::engine::gateway::GatewayError;
 use crate::harness::engine::provider::stream;
 use crate::harness::engine::session::{Chosen, Record};
 use crate::harness::engine::wire::{answer_text, Message, Protocol, Request};
+use crate::live::control::LiveEvent;
 
 const COMPACT_AT_PERCENT: u64 = 80;
 const PERCENT: u64 = 100;

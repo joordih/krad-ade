@@ -4,8 +4,8 @@ use serde_json::Value;
 
 use crate::harness::claude::history::is_prompt;
 use crate::live::new_session_id;
+use crate::live::rewind::{ResumeCut, RewindError};
 use crate::live::LiveSession;
-use crate::rewind::{ResumeCut, RewindError};
 
 const UUID_KEY: &str = "uuid";
 const PARENT_KEY: &str = "parentUuid";

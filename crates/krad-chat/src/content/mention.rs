@@ -4,7 +4,7 @@ use krad_domain::{wsl_linux_path, ChatImage, Prompt};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::process::Runner;
+use crate::transport::process::Runner;
 
 const DATA_URL_SCHEME: &str = "data:";
 const DATA_URL_BASE64: &str = ";base64,";
@@ -58,7 +58,8 @@ pub(crate) fn attachment_path(attachments: &Path, image: &Path) -> Option<PathBu
 
 pub(crate) fn served_image(runner: &Runner, image: &ChatImage) -> io::Result<String> {
     match runner {
-        Runner::Ssh { link, .. } | Runner::Cloud(crate::cloud::CloudRun { link, .. }) => {
+        Runner::Ssh { link, .. }
+        | Runner::Cloud(crate::transport::cloud::CloudRun { link, .. }) => {
             upload_image(link, &image.path)
         }
         Runner::Native(_) | Runner::Wsl { .. } => Ok(served_path(runner, &image.path)),

@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::harness::antigravity::listed_models;
-use crate::process::{harness_command, Runner};
+use crate::transport::process::{harness_command, Runner};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 const VERSION_ARGS: &[&str] = &["--version"];

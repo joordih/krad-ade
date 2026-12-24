@@ -6,7 +6,7 @@ use std::sync::mpsc::channel;
 
 use super::events::{said, tools_of, Item, UserContent};
 use super::rpc::{AppServer, CodexError};
-use crate::process::Runner;
+use crate::transport::process::Runner;
 
 const TURNS_LIST: &str = "thread/turns/list";
 const FULL_ITEMS: &str = "full";

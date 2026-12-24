@@ -1,3 +1,9 @@
+pub(crate) mod control;
+pub(crate) mod error;
+pub(crate) mod exit;
+pub(crate) mod refused;
+pub(crate) mod rewind;
+
 use krad_domain::{
     AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, Effort, GatewayAccess, ModelId,
     PermissionMode, Prompt, UsageBudget,
@@ -9,16 +15,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::control::{AskAnswer, LiveEvent, ToolAsk};
-use crate::error::ChatError;
 use crate::harness::acp::{spawn_acp, AcpConfig};
 use crate::harness::claude::chat::spawn_claude;
 use crate::harness::claude::message::SlashCommand;
 use crate::harness::codex::spawn_codex;
 use crate::harness::engine::{spawn_engine, EngineConfig};
 use crate::harness::opencode::{spawn_opencode, OpencodeServer};
-use crate::process::Runner;
-use crate::rewind::RewindRequest;
+use crate::live::control::{AskAnswer, LiveEvent, ToolAsk};
+use crate::live::error::ChatError;
+use crate::live::rewind::RewindRequest;
+use crate::transport::process::Runner;
 pub(crate) use krad_domain::new_uuid;
 pub use krad_domain::{new_session_id, LiveSession};
 

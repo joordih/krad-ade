@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::borrow::Cow;
 
 use super::wire::ToolSpec;
-use crate::control::{PickedAnswer, Question};
+use crate::live::control::{PickedAnswer, Question};
 
 pub(crate) const QUESTIONS_TOOL: &str = "ask_user";
 pub(crate) const QUESTIONS_LABEL: &str = "AskUserQuestion";

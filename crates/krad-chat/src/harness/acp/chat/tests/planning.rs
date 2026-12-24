@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use super::fake::{order, start, start_importing, Started, SESSION};
 use super::{fresh, is_ready, prompted, resume_id};
-use crate::control::{LiveEvent, ToolAsk};
+use crate::live::control::{LiveEvent, ToolAsk};
 use crate::live::{LiveSession, Order};
 
 const PLAN: &str = "# Plan\n1. Add hello.txt\n";

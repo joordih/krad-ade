@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use super::super::AcpWanted;
 use super::fake::{order, start, start_choosing, start_wanting, Started, CWD, SESSION};
 use super::{fresh, is_ready};
-use crate::control::{AcpEvent, LiveEvent};
+use crate::live::control::{AcpEvent, LiveEvent};
 use crate::live::{AcpOrder, Order};
 
 fn config(current_fast: bool) -> Value {

@@ -2,7 +2,7 @@ use krad_domain::wsl_windows_path;
 use krad_host::HostLink;
 use std::path::{Path, PathBuf};
 
-use crate::process::Runner;
+use crate::transport::process::Runner;
 
 const SHOWN_SEPARATOR: &str = "/";
 const DRIVE_MARK: u8 = b':';

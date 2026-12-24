@@ -5,9 +5,9 @@ use agent_client_protocol_schema::MaybeUndefined;
 use krad_domain::{ToolCall, ToolKind as ShownKind, ToolOutput};
 
 use super::Rows;
-use crate::control::LiveEvent;
 use crate::harness::acp::chat::output::{shown_text_output, BoundedText};
 use crate::harness::acp::chat::translate::text::message_text;
+use crate::live::control::LiveEvent;
 
 const COMPACTING: &str = "Compacting context";
 const COMPACTED: &str = "Context compacted";

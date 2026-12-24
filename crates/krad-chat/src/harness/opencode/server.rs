@@ -16,9 +16,11 @@ mod endpoint;
 mod requests;
 mod routes;
 
-use crate::cloud::CloudRun;
 use crate::live::keep_stderr_tail;
-use crate::process::{spawn_fed, spawn_harness, ssh_command_reading_secret, Harness, Runner};
+use crate::transport::cloud::CloudRun;
+use crate::transport::process::{
+    spawn_fed, spawn_harness, ssh_command_reading_secret, Harness, Runner,
+};
 pub use endpoint::new_opencode_password;
 use endpoint::new_password;
 pub(super) use endpoint::{Endpoint, Secret};

@@ -1,28 +1,11 @@
-mod agent_call;
-mod checklist;
-mod cloud;
-mod control;
-mod error;
-mod exit;
+mod content;
 mod harness;
 mod health;
-mod instructions;
 mod live;
-mod mention;
 mod models;
-mod process;
-mod prompt;
-mod refused;
-mod rewind;
 mod skills;
-mod streamed;
+mod transport;
 
-pub use cloud::{stop_cloud_process, AttachRefusal, CloudRun};
-pub use control::{
-    AcpEvent, AskAnswer, AskKind, Catalog, CommandOffer, LiveEvent, ModelOffer, ModelSource,
-    PickedAnswer, Question, QuestionOption, SourceRank, ToolAsk,
-};
-pub use error::ChatError;
 pub use harness::acp;
 pub use harness::acp::AcpAuthInfo;
 pub use harness::acp::{
@@ -61,20 +44,26 @@ pub use harness::opencode::{
     watch_opencode_session, OpencodeError, OpencodeServer,
 };
 pub use health::{harness_health, harness_off_path};
+pub use krad_domain::shared_skill_message;
 pub use krad_domain::AcpOffered;
 pub use krad_domain::Speaker;
 pub use krad_domain::{ChatEvent, Effort, RewindPoint, RewindScope, ToolCall, ToolUseId};
+pub use live::control::{
+    AcpEvent, AskAnswer, AskKind, Catalog, CommandOffer, LiveEvent, ModelOffer, ModelSource,
+    PickedAnswer, Question, QuestionOption, SourceRank, ToolAsk,
+};
+pub use live::error::ChatError;
+pub use live::refused::ResumeRefused;
+pub use live::rewind::{RewindError, RewindRequest, Rewound};
 pub use live::{
     new_session_id, start_chat, BusVars, ChatBackend, LiveChat, LiveConfig, LiveSession,
 };
 pub use models::{
     acp_auth_status, acp_delete_session, acp_list_sessions, acp_logout, acp_offers, claude_models,
 };
-pub use process::Runner;
-pub use prompt::shared_skill_message;
-pub use refused::ResumeRefused;
-pub use rewind::{RewindError, RewindRequest, Rewound};
 pub use skills::{
     claude_skills, enabled_count, search_skills, skill_library, LibraryFilter, LibrarySkill, Skill,
     SkillHarness, SkillPlace, SkillScope, SkillSource,
 };
+pub use transport::cloud::{stop_cloud_process, AttachRefusal, CloudRun};
+pub use transport::process::Runner;

@@ -9,7 +9,7 @@ use super::super::one_off::{
 };
 use super::fake::{connection_with, raw_connection, CWD};
 use crate::harness::acp::setup::AgentCapabilities;
-use crate::process::Runner;
+use crate::transport::process::Runner;
 
 fn capabilities(value: Value) -> AgentCapabilities {
     serde_json::from_value(value).unwrap_or_else(|error| unreachable!("capabilities read: {error}"))

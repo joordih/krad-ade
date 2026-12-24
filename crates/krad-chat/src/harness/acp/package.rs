@@ -8,7 +8,7 @@ use std::process::Output;
 use std::time::Duration;
 use thiserror::Error;
 
-use crate::process::{harness_command, Runner};
+use crate::transport::process::{harness_command, Runner};
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 const INSTALL_TIMEOUT: Duration = Duration::from_mins(10);

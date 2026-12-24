@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use tracing::{debug, info};
 
-use crate::cloud::HarnessLines;
 use crate::live::keep_stderr_tail;
-use crate::process::{spawn_harness, Harness, Runner};
+use crate::transport::cloud::HarnessLines;
+use crate::transport::process::{spawn_harness, Harness, Runner};
 
 const NO_PIPE_TEXT: &str = "the agent started without its standard pipes";
 const STOPPED_BEFORE_START_TEXT: &str = "the chat stopped before the agent started";

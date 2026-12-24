@@ -7,8 +7,8 @@ use super::plan::{self, PLAN_LABEL, PLAN_TOOL};
 use super::questions::{self, QUESTIONS_LABEL, QUESTIONS_TOOL};
 use super::tools::{Action, Workspace};
 use super::wire::Call;
-use crate::checklist::TODO_TOOL;
-use crate::control::Question;
+use crate::content::checklist::TODO_TOOL;
+use crate::live::control::Question;
 
 pub(crate) enum EngineCall {
     Questions(Result<Vec<Question>, String>),

@@ -3,7 +3,7 @@ use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::mention::read_image;
+use crate::content::mention::read_image;
 
 const MENTION_MARK: char = '@';
 const COMMAND_MARK: char = '/';

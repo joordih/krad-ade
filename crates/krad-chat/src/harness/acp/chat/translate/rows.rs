@@ -9,8 +9,8 @@ use agent_client_protocol_schema::v1::{
 use krad_domain::{ChatEvent, ToolCall, ToolOutput, ToolUseId};
 use std::collections::HashMap;
 
-use crate::control::LiveEvent;
 use crate::harness::acp::chat::output::shown_text_output;
+use crate::live::control::LiveEvent;
 use message::MessageState;
 use plan::PlanSlot;
 

@@ -6,9 +6,9 @@ use krad_domain::{
 };
 
 use super::Rows;
-use crate::control::LiveEvent;
 use crate::harness::acp::chat::output::shown_text_output;
 use crate::harness::acp::paths::AgentPaths;
+use crate::live::control::LiveEvent;
 
 const PLAN_NAME: &str = "Plan";
 const PLAN_REMOVED: &str = "Plan removed";

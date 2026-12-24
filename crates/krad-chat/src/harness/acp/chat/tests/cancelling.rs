@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use super::fake::{order, start, Started, SESSION};
 use super::{fresh, is_ready};
-use crate::control::LiveEvent;
+use crate::live::control::LiveEvent;
 use crate::live::Order;
 
 fn opened() -> Started {
@@ -39,7 +39,7 @@ fn elicitation_params() -> Value {
     })
 }
 
-fn next_ask(started: &Started) -> Box<crate::control::ToolAsk> {
+fn next_ask(started: &Started) -> Box<crate::live::control::ToolAsk> {
     match started
         .until(|event| matches!(event, LiveEvent::Ask(_)))
         .pop()
@@ -49,7 +49,7 @@ fn next_ask(started: &Started) -> Box<crate::control::ToolAsk> {
     }
 }
 
-fn withdrawn(started: &Started) -> Box<crate::control::ToolAsk> {
+fn withdrawn(started: &Started) -> Box<crate::live::control::ToolAsk> {
     match started
         .until(|event| matches!(event, LiveEvent::Withdrawn(_)))
         .pop()

@@ -3,9 +3,9 @@ use agent_client_protocol_schema::MaybeUndefined;
 use krad_domain::{ToolCall, ToolKind as ShownKind, ToolOutput};
 
 use super::Rows;
-use crate::control::LiveEvent;
 use crate::harness::acp::chat::output::BoundedText;
 use crate::harness::acp::chat::translate::text::message_text;
+use crate::live::control::LiveEvent;
 
 const MESSAGE_TO: &str = "Message to";
 const MESSAGE_FROM: &str = "Message from";

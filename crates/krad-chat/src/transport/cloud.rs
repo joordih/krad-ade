@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 pub(crate) use lines::{HarnessLines, LineOrigin};
 
-use crate::process::Runner;
+use crate::transport::process::Runner;
 
 const CWD_FLAG: &str = "--cwd";
 const PASS_FLAG: &str = "--pass";

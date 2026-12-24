@@ -4,7 +4,7 @@ use std::sync::mpsc::Sender;
 use std::sync::PoisonError;
 
 use super::{Pushed, RpcId, Waiters};
-use crate::cloud::LineOrigin;
+use crate::transport::cloud::LineOrigin;
 
 #[derive(Debug, Deserialize)]
 struct RpcFailure {

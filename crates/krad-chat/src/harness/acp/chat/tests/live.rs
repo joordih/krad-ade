@@ -11,11 +11,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::super::{spawn_acp, AcpChat, AcpConfig, AcpWanted};
-use crate::control::{AcpEvent, LiveEvent};
 use crate::harness::acp::client_side::OpenBuffers;
+use crate::live::control::{AcpEvent, LiveEvent};
+use crate::live::rewind::{RewindRequest, Rewound};
 use crate::live::{AcpOrder, BusVars, LiveHarness, LiveSession, Order};
-use crate::process::Runner;
-use crate::rewind::{RewindRequest, Rewound};
+use crate::transport::process::Runner;
 
 const AGENT_VAR: &str = "KRAD_ACP_LIVE_AGENT";
 const AGENT_ID_VAR: &str = "KRAD_ACP_LIVE_ID";
@@ -289,7 +289,7 @@ fn is_over(event: &LiveEvent) -> bool {
     )
 }
 
-fn proposed(events: &Receiver<LiveEvent>) -> (Box<crate::control::ToolAsk>, String) {
+fn proposed(events: &Receiver<LiveEvent>) -> (Box<crate::live::control::ToolAsk>, String) {
     match next_until(events, is_over).pop() {
         Some(LiveEvent::Ask(ask)) => match ask.kind.clone() {
             AskKind::Plan { plan } => (ask, plan),

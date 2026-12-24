@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::steps::{checklist_of, exit_code, tool_id, tool_kind, tool_summary};
-use crate::instructions::without_instructions;
+use crate::content::instructions::without_instructions;
 
 const GEMINI_DIR: &str = ".gemini";
 const CLI_DIR: &str = "antigravity-cli";

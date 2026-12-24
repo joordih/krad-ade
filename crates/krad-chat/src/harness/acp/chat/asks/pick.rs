@@ -4,7 +4,7 @@ use krad_domain::{
 };
 use std::collections::HashSet;
 
-use crate::control::{AskAnswer, AskKind};
+use crate::live::control::{AskAnswer, AskKind};
 
 const FEWEST_ANSWERS: usize = 2;
 const ONLY_OFFERED_TEXT: &str = "This agent only takes one of the answers it offers.";

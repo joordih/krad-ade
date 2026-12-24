@@ -25,9 +25,9 @@ use krad_domain::{
 };
 use serde_json::json;
 
-use crate::control::{AcpEvent, AskAnswer, AskKind, LiveEvent};
+use crate::live::control::{AcpEvent, AskAnswer, AskKind, LiveEvent};
+use crate::live::refused::ResumeRefused;
 use crate::live::{AcpOrder, LiveHarness, LiveSession, Order};
-use crate::refused::ResumeRefused;
 use fake::{order, start, start_instructed, Started, CWD, SESSION};
 
 fn resume_id(text: &str) -> ResumeId {
@@ -449,7 +449,7 @@ fn a_rewind_is_refused_and_the_chat_ends_when_the_agent_goes_away() {
     opened(&mut started, &json!({"sessionId": SESSION}));
     order(
         &started,
-        Order::Rewind(crate::rewind::RewindRequest {
+        Order::Rewind(crate::live::rewind::RewindRequest {
             point: krad_domain::RewindPoint::Prompt(0),
             scope: krad_domain::RewindScope::Conversation,
             home: None,
@@ -457,7 +457,7 @@ fn a_rewind_is_refused_and_the_chat_ends_when_the_agent_goes_away() {
     );
     assert!(matches!(
         started.event(),
-        LiveEvent::Rewound(Err(crate::rewind::RewindError::Unsupported))
+        LiveEvent::Rewound(Err(crate::live::rewind::RewindError::Unsupported))
     ));
     let Started {
         chat,

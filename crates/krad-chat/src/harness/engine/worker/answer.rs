@@ -1,8 +1,8 @@
 use krad_domain::ChatEvent;
 
 use super::{Phase, Worker};
-use crate::control::{AskAnswer, LiveEvent, Responder, ToolAsk};
 use crate::harness::engine::{plan, questions};
+use crate::live::control::{AskAnswer, LiveEvent, Responder, ToolAsk};
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn answer(&mut self, ask: &ToolAsk, answer: &AskAnswer) {

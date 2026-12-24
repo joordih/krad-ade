@@ -20,7 +20,7 @@ use crate::harness::acp::elicitation::{declined, ElicitationMode};
 use crate::harness::acp::paths::AgentPaths;
 use crate::harness::acp::rpc::ErrorCode;
 use crate::harness::acp::setup::{AgentCapabilities, NewSessionResponse};
-use crate::process::Runner;
+use crate::transport::process::Runner;
 
 const ACP_LISTING_DEADLINE: Duration = Duration::from_mins(2);
 const MAX_LIST_PAGES: usize = 100;

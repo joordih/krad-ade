@@ -14,9 +14,9 @@ use thiserror::Error;
 
 mod incoming;
 
-use crate::control::json_line;
+use crate::live::control::json_line;
 use crate::live::keep_stderr_tail;
-use crate::process::{spawn_harness, Harness, Runner};
+use crate::transport::process::{spawn_harness, Harness, Runner};
 use incoming::route;
 
 const APP_SERVER_ARGS: [&str; 1] = ["app-server"];

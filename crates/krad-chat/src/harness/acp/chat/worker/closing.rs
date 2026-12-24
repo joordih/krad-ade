@@ -3,7 +3,7 @@ use std::time::Duration;
 use tracing::debug;
 
 use super::Worker;
-use crate::control::LiveEvent;
+use crate::live::control::LiveEvent;
 
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 

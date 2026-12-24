@@ -6,7 +6,6 @@ use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use super::{Flow, Replay, Worker, LINK_WAIT_TIMEOUT};
-use crate::control::LiveEvent;
 use crate::harness::acp::chat::choices::Choices;
 use crate::harness::acp::chat::opening::{
     auth_methods, failure, OpenFailure, Opened, Opening, SETUP_TIMEOUT,
@@ -18,6 +17,7 @@ use crate::harness::acp::meta::ForkMeta;
 use crate::harness::acp::setup::{
     appended_instructions, standard_system_prompt, ForkSessionRequest, LoadSessionResponse,
 };
+use crate::live::control::LiveEvent;
 use crate::live::Order;
 
 const OPEN_WAIT_POLL: Duration = Duration::from_millis(10);
@@ -303,9 +303,9 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                     .retain(|inbound| matches!(inbound, Inbound::Order(_)));
                 self.signing_in = Some(opening);
                 let methods = auth_methods(&self.methods);
-                (self.sink)(LiveEvent::Acp(crate::control::AcpEvent::SignInNeeded(
-                    methods,
-                )));
+                (self.sink)(LiveEvent::Acp(
+                    crate::live::control::AcpEvent::SignInNeeded(methods),
+                ));
                 Flow::Go
             }
             Err(OpenFailure::Refused(refused)) => {

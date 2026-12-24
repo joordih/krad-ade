@@ -3,8 +3,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{AppServer, Worker};
-use crate::control::LiveEvent;
-use crate::rewind::{RewindError, RewindRequest, Rewound};
+use crate::live::control::LiveEvent;
+use crate::live::rewind::{RewindError, RewindRequest, Rewound};
 
 const THREAD_REVERT: &str = "thread/revert";
 

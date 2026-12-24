@@ -24,7 +24,6 @@ pub(super) struct WantedModel {
 const NO_MODELS_TEXT: &str =
     "the agent offers no models to choose from, so it keeps its own instead of";
 const MODEL_NOT_OFFERED_TEXT: &str = "the agent does not offer the model";
-use crate::control::{AcpEvent, LiveEvent};
 use crate::harness::acp::chat::choices::{switch_on, Setter};
 use crate::harness::acp::chat::opening::auth_methods;
 use crate::harness::acp::chat::{settle_later, Answered, Ticket};
@@ -32,6 +31,7 @@ use crate::harness::acp::config;
 use crate::harness::acp::connection::AcpError;
 use crate::harness::acp::ids::{auth_method_id, mode_id};
 use crate::harness::acp::setup::SetSessionModelRequest;
+use crate::live::control::{AcpEvent, LiveEvent};
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn choose_wanted(&mut self) -> Vec<Ticket> {

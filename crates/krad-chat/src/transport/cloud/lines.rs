@@ -172,7 +172,7 @@ impl<R: Read> Iterator for HarnessLines<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cloud::CloudRun;
+    use crate::transport::cloud::CloudRun;
     use krad_domain::Host;
     use krad_host::{HostContext, HostLink};
     use std::path::PathBuf;

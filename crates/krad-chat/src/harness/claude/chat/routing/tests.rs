@@ -1,6 +1,6 @@
 use super::*;
-use crate::control::AskKind;
-use crate::refused::ResumeRefused;
+use crate::live::control::AskKind;
+use crate::live::refused::ResumeRefused;
 use krad_domain::ChatEvent;
 
 const INIT_ID: &str = "krad_0";

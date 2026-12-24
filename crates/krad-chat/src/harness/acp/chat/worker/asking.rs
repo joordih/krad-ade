@@ -5,7 +5,6 @@ use agent_client_protocol_schema::v1::{
 use tracing::debug;
 
 use super::{Flow, Worker};
-use crate::control::{AskKind, LiveEvent};
 use crate::harness::acp::chat::asks::Form;
 use crate::harness::acp::chat::opening::Opening;
 use crate::harness::acp::chat::trusted::trusted_answer;
@@ -14,6 +13,7 @@ use crate::harness::acp::elicitation::{
     cancelled, declined, CreateElicitationRequest, ElicitationMode,
 };
 use crate::harness::acp::ids::domain_permission_option_id;
+use crate::live::control::{AskKind, LiveEvent};
 
 enum Owner {
     Parent,

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use ureq::Agent;
 
 use super::server::{Endpoint, OpencodeError, Secret};
-use crate::process::{harness_command, Runner};
+use crate::transport::process::{harness_command, Runner};
 
 const START_ARGS: [&str; 2] = ["service", "start"];
 const STATE_HOME_VAR: &str = "XDG_STATE_HOME";

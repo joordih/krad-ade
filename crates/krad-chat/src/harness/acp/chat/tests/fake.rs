@@ -14,11 +14,11 @@ use super::super::process::AgentProcess;
 use super::super::{spawn_worker, AcpChat, AcpWanted, Launch, Serving};
 use agent_client_protocol_schema::v1::{CancelRequestNotification, SessionNotification};
 
-use crate::control::LiveEvent;
 use crate::harness::acp::client_side::OpenBuffers;
 use crate::harness::acp::connection::{AcpClient, AcpConnection, AgentRequest, SessionState};
+use crate::live::control::LiveEvent;
 use crate::live::{LiveHarness, LiveSession};
-use crate::process::Runner;
+use crate::transport::process::Runner;
 
 pub(super) const WAIT: Duration = Duration::from_secs(5);
 pub(super) const QUIET: Duration = Duration::from_millis(200);
@@ -239,7 +239,7 @@ pub(super) fn start_cloud(session: &LiveSession) -> Started {
     let process = "chat-test"
         .parse()
         .unwrap_or_else(|error| unreachable!("a valid cloud process id: {error}"));
-    let run = crate::cloud::CloudRun::new(
+    let run = crate::transport::cloud::CloudRun::new(
         HostLink::Local,
         PathBuf::from("krad"),
         pairing,

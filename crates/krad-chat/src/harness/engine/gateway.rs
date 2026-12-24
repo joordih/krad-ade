@@ -5,8 +5,8 @@ use std::time::Duration;
 use thiserror::Error;
 use ureq::Agent;
 
-use crate::control::{ModelOffer, ModelSource};
 use crate::harness::engine::Protocol;
+use crate::live::control::{ModelOffer, ModelSource};
 
 const MODELS_PATH: &str = "/v1/models";
 pub(crate) const AUTHORIZATION: &str = "Authorization";

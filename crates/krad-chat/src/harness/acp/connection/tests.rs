@@ -467,7 +467,7 @@ fn a_replayed_journal_answers_pending_requests_but_shows_no_old_updates() -> Tes
     .concat();
     let live = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess_abc123def456","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"new"}}}}"#;
     let journal = format!("krad-journal 0 {}\n{replayed}{live}\n", replayed.len());
-    let cursor = Arc::new(crate::cloud::CloudCursor::starting_at(
+    let cursor = Arc::new(crate::transport::cloud::CloudCursor::starting_at(
         krad_domain::JournalOffset(0),
     ));
     let (agent_reads, client_writes) = pipe()?;

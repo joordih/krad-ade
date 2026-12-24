@@ -32,8 +32,8 @@ use super::setup::{
     ForkSessionRequest, InitializeResponse, ListSessionsResponse, LoadSessionResponse,
     NewSessionResponse, SetConfigOptionResponse, SetSessionModelRequest,
 };
-use crate::cloud::HarnessLines;
-use crate::control::json_line;
+use crate::live::control::json_line;
+use crate::transport::cloud::HarnessLines;
 use pending::{OpeningKind, Waiters};
 use router::Router;
 

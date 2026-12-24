@@ -15,8 +15,8 @@ use crate::harness::acp::ids::domain_auth_method_id;
 use crate::harness::acp::rpc::ErrorCode;
 use crate::harness::acp::secrets::Redacted;
 use crate::harness::acp::setup::{AgentCapabilities, NewSessionResponse};
+use crate::live::refused::ResumeRefused;
 use crate::live::LiveSession;
-use crate::refused::ResumeRefused;
 
 pub(super) const SETUP_TIMEOUT: Duration = Duration::from_mins(2);
 const CLIENT_NAME: &str = "krad-ade";

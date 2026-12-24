@@ -3,9 +3,9 @@ use serde_json::{json, Value};
 
 use super::fake::{order, start, Started, QUIET, SESSION};
 use super::{fresh, is_ready, prompted};
-use crate::control::{AskAnswer, AskKind, LiveEvent};
+use crate::live::control::{AskAnswer, AskKind, LiveEvent};
+use crate::live::rewind::RewindRequest;
 use crate::live::{AcpOrder, LiveSession, Order};
-use crate::rewind::RewindRequest;
 
 const LEAVE_EMPTY: &str = "(Leave this field empty)";
 
@@ -37,7 +37,7 @@ fn schema_for(session: &str, properties: &Value, required: &[&str]) -> Value {
     })
 }
 
-fn ask(started: &mut Started, id: &str, params: &Value) -> Box<crate::control::ToolAsk> {
+fn ask(started: &mut Started, id: &str, params: &Value) -> Box<crate::live::control::ToolAsk> {
     started.agent.ask(id, "elicitation/create", params);
     match started.event() {
         LiveEvent::Ask(ask) => ask,
@@ -372,7 +372,7 @@ fn a_session_scoped_elicitation_is_cancelled_during_a_sign_in_retry_and_that_aft
     let new = started.agent.expect("session/new");
     started.agent.fail(&new, -32000, "Authentication required");
     match started.event() {
-        LiveEvent::Acp(crate::control::AcpEvent::SignInNeeded(_)) => {}
+        LiveEvent::Acp(crate::live::control::AcpEvent::SignInNeeded(_)) => {}
         other => unreachable!("expected a sign-in, got {other:?}"),
     }
     order(
@@ -557,7 +557,7 @@ fn link_params(scope: Value, id: &str, url: &str) -> Value {
     params
 }
 
-fn url_ask(started: &mut Started, id: &str, params: &Value) -> Box<crate::control::ToolAsk> {
+fn url_ask(started: &mut Started, id: &str, params: &Value) -> Box<crate::live::control::ToolAsk> {
     let ask = ask(started, id, params);
     let AskKind::Url {
         agent,
@@ -586,7 +586,7 @@ fn a_link_request_during_sign_in_is_asked_answered_and_the_session_opens() {
     let new = started.agent.expect("session/new");
     started.agent.fail(&new, -32000, "Authentication required");
     match started.event() {
-        LiveEvent::Acp(crate::control::AcpEvent::SignInNeeded(_)) => {}
+        LiveEvent::Acp(crate::live::control::AcpEvent::SignInNeeded(_)) => {}
         other => unreachable!("expected a sign-in, got {other:?}"),
     }
     order(

@@ -3,8 +3,8 @@ use agent_client_protocol_schema::v1::{
     CreateElicitationResponse, ElicitationAction, ElicitationContentValue,
 };
 
-use crate::control::PickedAnswer;
 use crate::harness::acp::elicitation::CreateElicitationRequest;
+use crate::live::control::PickedAnswer;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 

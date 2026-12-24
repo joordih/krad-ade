@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use thiserror::Error;
 
-use crate::cloud::CloudRun;
-use crate::process::Runner;
+use crate::transport::cloud::CloudRun;
+use crate::transport::process::Runner;
 
 use agent_client_protocol_schema::v1::{
     self, HttpHeader, McpCapabilities, McpServer, McpServerHttp, McpServerStdio,

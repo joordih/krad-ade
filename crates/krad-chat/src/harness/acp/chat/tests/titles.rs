@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::fake::{order, start, Started, SESSION};
 use super::{fresh, is_ready};
-use crate::control::{AcpEvent, LiveEvent};
+use crate::live::control::{AcpEvent, LiveEvent};
 use crate::live::{AcpOrder, Order};
 
 fn opened(capabilities: &serde_json::Value) -> Started {

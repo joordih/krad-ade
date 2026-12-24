@@ -3,7 +3,7 @@ use krad_domain::{ChatEvent, FileEdit, ToolCall, ToolKind as ShownKind, ToolUseI
 
 use super::rows::row_id;
 use super::{agent_tool_use_id, Translator};
-use crate::control::LiveEvent;
+use crate::live::control::LiveEvent;
 
 const WRITE_TITLE: &str = "Write";
 

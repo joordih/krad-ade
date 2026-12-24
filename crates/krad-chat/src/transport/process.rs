@@ -8,7 +8,7 @@ use std::process::Command;
 
 pub(crate) use spawn::{spawn_fed, spawn_harness, Harness};
 
-use crate::cloud::CloudRun;
+use crate::transport::cloud::CloudRun;
 
 const WSLENV_VAR: &str = "WSLENV";
 const WSLENV_SEPARATOR: &str = ":";

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use super::events::{BASH_TOOL, EDIT_TOOL};
 use super::rpc::RpcId;
-use crate::control::{AskAnswer, AskKind, Question, QuestionOption, Responder, ToolAsk};
+use crate::live::control::{AskAnswer, AskKind, Question, QuestionOption, Responder, ToolAsk};
 
 const COMMAND_APPROVAL: &str = "item/commandExecution/requestApproval";
 const FILE_APPROVAL: &str = "item/fileChange/requestApproval";
@@ -303,7 +303,7 @@ pub(crate) fn reply(codex: &CodexAsk, answer: &AskAnswer) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::control::PickedAnswer;
+    use crate::live::control::PickedAnswer;
     use serde_json::json;
 
     fn command_ask(params: &Value) -> ToolAsk {

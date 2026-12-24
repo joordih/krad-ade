@@ -4,8 +4,8 @@ use std::path::Path;
 use std::time::Duration;
 use thiserror::Error;
 
-use crate::control::ModelOffer;
-use crate::process::{harness_command, Runner};
+use crate::live::control::ModelOffer;
+use crate::transport::process::{harness_command, Runner};
 
 const MODELS_ARGS: [&str; 1] = ["models"];
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);

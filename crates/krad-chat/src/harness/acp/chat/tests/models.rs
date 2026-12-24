@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use super::super::AcpWanted;
 use super::fake::{order, start, start_choosing, start_wanting, Started, SESSION};
 use super::{fresh, is_ready};
-use crate::control::{AcpEvent, LiveEvent};
+use crate::live::control::{AcpEvent, LiveEvent};
 use crate::live::Order;
 
 fn wanting(model: &str) -> Started {

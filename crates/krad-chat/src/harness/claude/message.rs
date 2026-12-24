@@ -1,8 +1,8 @@
 use krad_domain::{Prompt, RewindId};
 use serde::Serialize;
 
-use crate::control::json_line;
-use crate::mention::{read_prompt, shown_path, EncodedImage};
+use crate::content::mention::{read_prompt, shown_path, EncodedImage};
+use crate::live::control::json_line;
 
 pub use krad_domain::SlashCommand;
 

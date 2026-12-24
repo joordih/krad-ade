@@ -8,9 +8,9 @@ use krad_domain::{ChatImage, Mention, Prompt};
 use std::io;
 use std::path::Path;
 
+use crate::content::mention::{read_image, served_image, served_path};
 use crate::harness::acp::setup::AgentCapabilities;
-use crate::mention::{read_image, served_image, served_path};
-use crate::process::Runner;
+use crate::transport::process::Runner;
 
 const FILE_SCHEME: &str = "file://";
 const URI_SEPARATOR: char = '/';

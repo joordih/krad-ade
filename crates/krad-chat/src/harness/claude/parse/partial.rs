@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{claude, str_at, PARENT_TOOL_USE};
-use crate::streamed::StreamedText;
+use crate::content::streamed::StreamedText;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]

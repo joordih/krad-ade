@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 use super::chat::session_path;
 use super::events::PermissionAsked;
 use super::tools::harness_tool;
-use crate::control::{
+use crate::live::control::{
     AskAnswer, AskKind, FormSlot, FormValue, PickedAnswer, Question, QuestionOption, Responder,
     ToolAsk,
 };

@@ -14,12 +14,12 @@ use super::pending::{Answer, SessionState, Waiters};
 use super::responder::{AgentRequest, ReplyTo};
 use super::AcpClient;
 use super::Outgoing;
-use crate::cloud::{HarnessLines, LineOrigin};
 use crate::harness::acp::elicitation::CreateElicitationRequest;
 use crate::harness::acp::lenient::{clean_config_options, read_notification};
 use crate::harness::acp::methods;
 use crate::harness::acp::rpc::{ErrorCode, Incoming, RequestId, RpcError};
 use crate::harness::acp::secrets::Redacted;
+use crate::transport::cloud::{HarnessLines, LineOrigin};
 
 const UPDATE_KIND_POINTER: &str = "/update/sessionUpdate";
 const UNKNOWN_METHOD_TEXT: &str = "Krad ADE does not handle this method";

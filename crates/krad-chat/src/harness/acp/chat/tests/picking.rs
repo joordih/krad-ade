@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use super::fake::{order, start, Started, SESSION};
 use super::{fresh, opened};
-use crate::control::{AskKind, LiveEvent, ToolAsk};
+use crate::live::control::{AskKind, LiveEvent, ToolAsk};
 use crate::live::Order;
 
 const QUESTION: &str = "Location: where should it live?";

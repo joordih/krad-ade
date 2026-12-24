@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use tracing::debug;
 
 use super::{Author, Queued, Worker};
-use crate::control::LiveEvent;
+use crate::live::control::LiveEvent;
 
 const PLAN_MODE: &str = "plan";
 const ASKING_MODE: &str = "default";

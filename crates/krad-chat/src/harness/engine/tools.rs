@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::mcp::{shown_tool, McpToolbox};
-use crate::agent_call::{agent_tool_kind, agent_tool_summary};
+use crate::content::agent_call::{agent_tool_kind, agent_tool_summary};
 
 pub(crate) use fetch::WebUrl;
 pub(crate) use shell::Background;

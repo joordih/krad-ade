@@ -31,8 +31,8 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::thread;
 
-use crate::control::{Catalog, CommandOffer, LiveEvent};
 use crate::harness::engine::gateway::GatewayModel;
+use crate::live::control::{Catalog, CommandOffer, LiveEvent};
 use crate::live::{BusVars, LiveHarness, LiveSession, Order};
 use crate::skills::skill_files;
 use mcp::{McpStartFailure, McpTool, McpToolbox};

@@ -37,7 +37,7 @@ use agent_client_protocol_schema::v1::{
 };
 use agent_client_protocol_schema::ProtocolVersion;
 
-use crate::control::{AcpEvent, AskKind, LiveEvent};
+use crate::content::instructions::with_instructions;
 use crate::harness::acp::client_side::{ClientSide, FileWritten};
 use crate::harness::acp::connection::{AcpConnection, AcpError};
 use crate::harness::acp::ids::domain_mode_id;
@@ -45,9 +45,9 @@ use crate::harness::acp::prompt::{PromptResponse, TurnUsage};
 use crate::harness::acp::rpc::wire_request_id;
 use crate::harness::acp::secrets::Redacted;
 use crate::harness::acp::setup::AgentCapabilities;
-use crate::instructions::with_instructions;
+use crate::live::control::{AcpEvent, AskKind, LiveEvent};
+use crate::live::refused::ResumeRefused;
 use crate::live::{AcpOrder, LiveSession, Order};
-use crate::refused::ResumeRefused;
 use children::Children;
 use choosing::{ModelWish, WantedModel};
 use opening::OpenError;

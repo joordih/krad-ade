@@ -5,8 +5,8 @@ use std::sync::mpsc::channel;
 
 use super::limits::{LimitsRead, ReadParams, RATE_LIMITS_READ};
 use super::rpc::{AppServer, CodexError};
-use crate::control::{Catalog, CommandOffer, ModelOffer, ModelSource};
-use crate::process::Runner;
+use crate::live::control::{Catalog, CommandOffer, ModelOffer, ModelSource};
+use crate::transport::process::Runner;
 use krad_domain::{humanize_model_id, split_context, Effort};
 
 const MODEL_LIST: &str = "model/list";

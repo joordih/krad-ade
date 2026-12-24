@@ -5,7 +5,7 @@ use std::sync::PoisonError;
 
 use super::fake::{start, Started, SESSION};
 use super::{fresh, opened, prompted};
-use crate::control::LiveEvent;
+use crate::live::control::LiveEvent;
 
 struct Scratch(PathBuf);
 

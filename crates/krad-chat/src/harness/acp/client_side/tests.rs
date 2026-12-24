@@ -244,7 +244,7 @@ fn a_relative_terminal_folder_is_invalid_params() {
 
 #[test]
 fn a_wsl_agent_s_terminal_runs_in_its_distro_where_it_asked() -> TestResult {
-    let runner = crate::process::Runner::Wsl {
+    let runner = crate::transport::process::Runner::Wsl {
         distro: "Ubuntu".to_owned(),
         program: "opencode".to_owned(),
     };

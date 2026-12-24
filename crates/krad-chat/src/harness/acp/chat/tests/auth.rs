@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 
 use super::fake::{start, Started, QUIET, SESSION};
 use super::{fresh, is_ready, prompted};
-use crate::control::{AcpEvent, LiveEvent};
+use crate::live::control::{AcpEvent, LiveEvent};
 use crate::live::LiveSession;
 
 fn opened_with_status(accounts: &Value) -> (Started, Value) {

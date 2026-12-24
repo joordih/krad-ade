@@ -25,7 +25,6 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tracing::debug;
 
-use crate::control::LiveEvent;
 use crate::harness::acp::client_side::{ClientSide, FileWritten, OpenBuffers};
 use crate::harness::acp::connection::{
     AcpClient, AcpConnection, AcpError, AgentRequest, Pending, SessionState,
@@ -35,8 +34,9 @@ use crate::harness::acp::paths::AgentPaths;
 use crate::harness::acp::prompt::PromptResponse;
 use crate::harness::acp::rpc::EmptyResponse;
 use crate::harness::acp::setup::SetConfigOptionResponse;
+use crate::live::control::LiveEvent;
 use crate::live::{BusVars, LiveHarness, LiveSession, Order};
-use crate::process::Runner;
+use crate::transport::process::Runner;
 use agent_client_protocol_schema::v1::{
     AuthStatusUpdateNotification, CancelRequestNotification, CompleteElicitationNotification,
     ElicitationScope, SessionNotification, SetSessionModeResponse,

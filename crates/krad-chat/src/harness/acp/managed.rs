@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::package::{failure_reason, AcpPackageError};
-use crate::process::{harness_command, Runner};
+use crate::transport::process::{harness_command, Runner};
 
 const UPDATE_INTERVAL: Duration = Duration::from_hours(24);
 const INSTALL_TIMEOUT: Duration = Duration::from_mins(10);

@@ -3,8 +3,8 @@ use krad_domain::{ChatEvent, ToolOutput, ToolUseId};
 use std::time::{Duration, Instant};
 
 use super::Worker;
-use crate::control::LiveEvent;
 use crate::harness::acp::chat::output::terminal_output;
+use crate::live::control::LiveEvent;
 
 pub(super) const TERMINAL_REFRESH: Duration = Duration::from_millis(250);
 

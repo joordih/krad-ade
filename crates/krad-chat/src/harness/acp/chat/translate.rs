@@ -18,10 +18,10 @@ use std::mem;
 use self::rows::Rows;
 use self::text::{content_text, message_text};
 use super::output::shown_text_output;
-use crate::agent_call::{agent_tool_kind, agent_tool_summary, agent_tool_titled};
-use crate::control::{Catalog, CommandOffer, LiveEvent};
+use crate::content::agent_call::{agent_tool_kind, agent_tool_summary, agent_tool_titled};
 use crate::harness::acp::paths::AgentPaths;
 use crate::harness::claude::parse::tool_summary;
+use crate::live::control::{Catalog, CommandOffer, LiveEvent};
 
 pub(super) const RESERVED_ROW_PREFIX: &str = "krad-acp-";
 const ESCAPED_AGENT_PREFIX: &str = "krad-acp-agent-";

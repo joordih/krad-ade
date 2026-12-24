@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 
 use super::{harness_command, Runner};
-use crate::cloud::HarnessLines;
+use crate::transport::cloud::HarnessLines;
 
 pub(crate) struct Harness {
     pub(crate) child: Child,

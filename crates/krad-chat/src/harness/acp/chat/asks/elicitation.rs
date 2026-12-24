@@ -9,8 +9,8 @@ use agent_client_protocol_schema::v1::{
     MultiSelectItems, MultiSelectPropertySchema, NumberPropertySchema, StringPropertySchema,
 };
 
-use crate::control::{AskAnswer, PickedAnswer, Question, QuestionOption};
 use crate::harness::acp::elicitation::{accepted, cancelled, declined, CreateElicitationRequest};
+use crate::live::control::{AskAnswer, PickedAnswer, Question, QuestionOption};
 
 const LEAVE_EMPTY_LABEL: &str = "(Leave this field empty)";
 const HIDDEN_OTHER: &str = "Other";

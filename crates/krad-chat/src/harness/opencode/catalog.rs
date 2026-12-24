@@ -4,7 +4,7 @@ use std::thread;
 
 use super::events::model_selector;
 use super::server::{OpencodeError, OpencodeServer};
-use crate::control::{Catalog, CommandOffer, ModelOffer, ModelSource};
+use crate::live::control::{Catalog, CommandOffer, ModelOffer, ModelSource};
 use krad_domain::{humanize_model_id, split_context, Effort};
 
 const MODELS_PATH: &str = "/api/model";

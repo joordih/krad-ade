@@ -1,4 +1,4 @@
-use crate::agent_call::agent_tool_titled;
+use crate::content::agent_call::agent_tool_titled;
 use agent_client_protocol_schema::v1::{
     PermissionOption, PermissionOptionId, PermissionOptionKind, ToolCallUpdate, ToolKind,
 };

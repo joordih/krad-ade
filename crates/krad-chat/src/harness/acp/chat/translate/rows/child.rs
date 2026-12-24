@@ -2,7 +2,7 @@ use agent_client_protocol_schema::v1::SessionId;
 use krad_domain::{ToolCall, ToolKind as ShownKind, ToolOutput};
 
 use super::Rows;
-use crate::control::LiveEvent;
+use crate::live::control::LiveEvent;
 
 impl Rows {
     pub(in crate::harness::acp::chat) fn subagent_row(

@@ -4,14 +4,14 @@ use std::sync::mpsc::channel;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::control::{LiveEvent, ModelOffer};
-use crate::error::ChatError;
 use crate::harness::acp::{
     delete_with, list_with, logout_with, offers_with, status_with, with_agent,
 };
+use crate::live::control::{LiveEvent, ModelOffer};
+use crate::live::error::ChatError;
 use crate::live::{new_session_id, start_chat, ChatBackend, LiveConfig};
 use crate::live::{BusVars, LiveSession};
-use crate::process::Runner;
+use crate::transport::process::Runner;
 
 const CATALOG_WAIT: Duration = Duration::from_secs(30);
 const ACP_SIGN_IN_TEXT: &str = "sign in to the agent in a chat first, then its models show here";

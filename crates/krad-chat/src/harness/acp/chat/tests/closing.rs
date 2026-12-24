@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::fake::{start, start_cloud, Started, QUIET, SESSION, WAIT};
 use super::{fresh, is_ready};
-use crate::control::LiveEvent;
+use crate::live::control::LiveEvent;
 use crate::live::LiveHarness;
 
 const CLOSE_SETTLE: Duration = Duration::from_millis(20);
@@ -121,7 +121,7 @@ fn an_agent_that_already_left_is_not_sent_a_session_close() {
 fn dropping_a_chat_kills_an_agent_that_ignores_stdin_eof() {
     use crate::harness::acp::{AcpConfig, AcpWanted};
     use crate::live::{new_session_id, start_chat, BusVars, ChatBackend, LiveSession};
-    use crate::process::Runner;
+    use crate::transport::process::Runner;
     use krad_domain::{AcpAgent, AcpAgentStart};
     use std::collections::HashMap;
     use std::os::unix::fs::PermissionsExt;

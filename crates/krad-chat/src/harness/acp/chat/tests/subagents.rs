@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use super::fake::{order, start, Started, QUIET, SESSION};
 use super::{fresh, is_ready, prompted};
-use crate::control::LiveEvent;
+use crate::live::control::LiveEvent;
 use crate::live::{LiveSession, Order};
 
 fn opened() -> Started {
@@ -46,7 +46,7 @@ fn permission_params(session: &str) -> Value {
     })
 }
 
-fn next_ask(started: &Started) -> Box<crate::control::ToolAsk> {
+fn next_ask(started: &Started) -> Box<crate::live::control::ToolAsk> {
     match started
         .until(|event| matches!(event, LiveEvent::Ask(_)))
         .pop()

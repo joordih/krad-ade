@@ -3,8 +3,8 @@ use std::thread;
 use tracing::debug;
 
 use super::Worker;
-use crate::control::LiveEvent;
 use crate::harness::acp::chat::opening::SETUP_TIMEOUT;
+use crate::live::control::LiveEvent;
 
 impl<S: FnMut(LiveEvent)> Worker<S> {
     pub(super) fn set_title(&self, title: String, request: u64) {

@@ -26,7 +26,7 @@ use tracing::debug;
 use super::absolute;
 use crate::harness::acp::paths::AgentPaths;
 use crate::harness::acp::rpc::{ErrorCode, RpcError};
-use crate::process::wsl_command;
+use crate::transport::process::wsl_command;
 use agent_client_protocol_schema::v1::CreateTerminalRequest;
 use output::Output;
 

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use super::wire::Message;
-use crate::mention::{read_image, shown_path, EncodedImage};
+use crate::content::mention::{read_image, shown_path, EncodedImage};
 
 const UNREADABLE_LEAD: &str = "[The image ";
 const UNREADABLE_TAIL: &str = " could not be read]";

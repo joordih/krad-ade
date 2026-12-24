@@ -9,9 +9,9 @@ use std::time::Duration;
 use tracing::debug;
 
 use super::{AcpError, Outgoing};
-use crate::control::json_line;
 use crate::harness::acp::methods;
 use crate::harness::acp::rpc::{ErrorCode, OutgoingNotification, RpcError};
+use crate::live::control::json_line;
 
 pub(super) type Answer = Result<Value, RpcError>;
 
