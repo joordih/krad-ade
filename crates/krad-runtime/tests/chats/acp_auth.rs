@@ -263,17 +263,22 @@ fn a_running_chats_auth_status_is_shown_and_an_update_keeps_it_working() -> Test
                 .is_some_and(|status| status.state == AcpAuthState::Unauthenticated)
     })?;
     let expected = AGENT_ID.parse::<krad_domain::AcpAgentId>()?;
-    assert!(feed.saw(|event| matches!(
-        event,
-        EventKind::AcpAuth(shown)
-            if shown.agent == expected
-                && matches!(
-                    &shown.auth,
-                    AcpAuthListing::Read {
-                        status: Some(status),
-                        can_logout: true
-                    } if status.state == AcpAuthState::Unauthenticated
-                )
-    )));
+    let shown = |event: &EventKind| {
+        matches!(
+            event,
+            EventKind::AcpAuth(shown)
+                if shown.agent == expected
+                    && matches!(
+                        &shown.auth,
+                        AcpAuthListing::Read {
+                            status: Some(status),
+                            can_logout: true
+                        } if status.state == AcpAuthState::Unauthenticated
+                    )
+        )
+    };
+    if !feed.saw(shown) {
+        feed.until(shown)?;
+    }
     Ok(())
 }

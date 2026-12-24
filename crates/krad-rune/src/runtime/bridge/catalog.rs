@@ -127,10 +127,9 @@ impl super::Bridge {
 
     pub(crate) fn terminal_agents(&self) -> impl Iterator<Item = AgentPreset> + '_ {
         let listing = &self.composer.catalog.listings;
-        AgentPreset::NATIVE.into_iter().filter(|agent| {
-            agent.program().is_some()
-                && (listing.local_agents().contains(agent) || listing.configured.contains(agent))
-        })
+        AgentPreset::NATIVE
+            .into_iter()
+            .filter(|agent| agent.program().is_some() && listing.local_agents().contains(agent))
     }
 
     pub(crate) fn sync_defaults(&self, model: &mut crate::features::chat::start::Model) -> bool {

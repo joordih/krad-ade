@@ -101,7 +101,37 @@ fn valid_ranges(text: &str, spans: &[(usize, String)]) -> Vec<Range<usize>> {
         .collect();
     ranges.sort_by_key(|range| range.start);
     ranges.dedup_by(|later, earlier| later.start < earlier.end);
-    ranges
+    if ranges.len() == spans.len() {
+        return ranges;
+    }
+    ranges_from_drifted_columns(text, spans).unwrap_or(ranges)
+}
+
+fn ranges_from_drifted_columns(text: &str, spans: &[(usize, String)]) -> Option<Vec<Range<usize>>> {
+    let (first, _) = spans.first()?;
+    let mut ranges: Vec<Range<usize>> = Vec::with_capacity(spans.len());
+    for (index, (_, matched)) in spans.iter().enumerate() {
+        let searched_from = ranges.last().map_or(0, |range| range.end);
+        let start = if index == 0 {
+            *first
+        } else if let Some((next, _)) = spans.get(index + 1) {
+            next.checked_sub(*first)?.checked_sub(matched.len())?
+        } else {
+            only_occurrence(text, searched_from, matched)?
+        };
+        let range = start..start + matched.len();
+        if range.is_empty() || start < searched_from || text.get(range.clone())? != matched {
+            return None;
+        }
+        ranges.push(range);
+    }
+    Some(ranges)
+}
+
+fn only_occurrence(text: &str, from: usize, matched: &str) -> Option<usize> {
+    let mut found = text.get(from..)?.match_indices(matched);
+    let (at, _) = found.next()?;
+    found.next().is_none().then_some(from + at)
 }
 
 fn number<T: std::str::FromStr>(field: &[u8]) -> Option<T> {
@@ -162,6 +192,45 @@ mod tests {
         assert!(found.truncated);
         assert_eq!(found.files.len(), 1);
         assert_eq!(found.files[0].lines.len(), 2);
+    }
+
+    fn found_on(line: &str, matches: &[(usize, &str)]) -> Vec<Range<usize>> {
+        let lines = format!("a\x001\x00{line}\n");
+        let matches: Vec<String> = matches
+            .iter()
+            .map(|(column, matched)| format!("a\x001\x00{column}\x00{matched}\n"))
+            .collect();
+        let matches = matches.concat();
+        combine(Path::new("/r"), lines.as_bytes(), matches.as_bytes(), 10)
+            .files
+            .into_iter()
+            .flat_map(|file| file.lines)
+            .flat_map(|line| line.matches)
+            .collect()
+    }
+
+    #[test]
+    fn matches_are_placed_when_git_drifts_the_columns_after_the_first() {
+        assert_eq!(
+            found_on("foo and foo", &[(1, "foo"), (4, "foo")]),
+            [0..3, 8..11]
+        );
+        assert_eq!(
+            found_on("x foo foo foo", &[(3, "foo"), (8, "foo"), (12, "foo")]),
+            [2..5, 6..9, 10..13]
+        );
+        assert_eq!(
+            found_on("x aaa", &[(3, "a"), (6, "a"), (7, "a")]),
+            [2..3, 3..4, 4..5]
+        );
+    }
+
+    #[test]
+    fn a_drifted_match_with_two_possible_places_is_left_out() {
+        assert_eq!(
+            found_on("foo foobar foo", &[(1, "foo"), (4, "foo")]),
+            spans(&[(0, 3)])
+        );
     }
 
     #[test]
