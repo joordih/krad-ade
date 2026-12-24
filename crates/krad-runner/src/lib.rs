@@ -35,7 +35,7 @@ pub use hosted::{
     RUNNER_ENVIRONMENT,
 };
 #[cfg(all(unix, feature = "runtime"))]
-pub use krad_runtime::WaitError;
+pub use krad_runtime::{RuntimeHandle, WaitError};
 #[cfg(all(unix, feature = "runtime"))]
 pub use serving::serve_runner;
 #[cfg(unix)]

@@ -155,7 +155,8 @@ pub fn bind_web_access(
         .map(Certificates::load)
         .transpose()?
         .map(Arc::new);
-    let socket = TcpListener::bind(access.bind)?;
+    let socket =
+        TcpListener::bind(access.bind).map_err(|error| WebAccessError::Bind(access.bind, error))?;
     let address = socket.local_addr()?;
     let (sender, streams) = mpsc::sync_channel(PENDING_STREAMS);
     let stopping = Stopping::default();

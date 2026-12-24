@@ -1,5 +1,5 @@
 use krad_domain::{
-    DeviceName, InstallId, PairingCode, PairingPermissions, PairingToken, Timestamp,
+    DeviceName, InstallId, PairedDevice, PairingCode, PairingPermissions, PairingToken, Timestamp,
 };
 use krad_protocol::RequestId;
 use krad_runtime::RuntimeHandle;
@@ -13,7 +13,7 @@ use std::thread;
 use super::connection::serve_connection;
 use super::listener::{Listener, Stream};
 use super::pairing_codes::{PairingCodes, Redeemed};
-use crate::pairings::{authorize, pair, unpair};
+use crate::pairings::{authorize, pair, paired_devices, unpair};
 
 const CONNECTION_THREAD: &str = "krad-runner-connection";
 const REQUEST_SPACE_BITS: u32 = 32;
@@ -115,6 +115,11 @@ impl RuntimeServer {
         self.codes.offer(permissions)
     }
 
+    #[must_use]
+    pub fn devices(&self) -> Vec<PairedDevice> {
+        paired_devices(&self.root)
+    }
+
     pub(crate) fn next_key(&self) -> ConnectionKey {
         ConnectionKey(self.connections.fetch_add(1, Ordering::Relaxed))
     }
@@ -167,7 +172,10 @@ impl RuntimeServer {
         }
     }
 
-    pub(crate) fn revoke(&self, install: &InstallId) -> io::Result<bool> {
+    /// # Errors
+    ///
+    /// Fails when the pairing exists and cannot be removed.
+    pub fn revoke(&self, install: &InstallId) -> io::Result<bool> {
         let removed = unpair(&self.root, install)?;
         let streams = self.live().remove(install).unwrap_or_default();
         for close in streams.values() {

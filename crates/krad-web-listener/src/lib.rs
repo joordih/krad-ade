@@ -2,6 +2,7 @@
 
 mod assets;
 mod config;
+mod connect;
 mod cookie;
 mod guard;
 mod http;
@@ -18,6 +19,7 @@ pub use config::{
     read_web_access, turn_off_web_access, web_access_file, write_web_access, TlsFiles, WebAccess,
     WebAccessError,
 };
+pub use connect::Connect;
 pub use listener::{
     bind_web_access, serve_web_access, start_web_access, web_transport, ServedWebAccess,
     WebListener,

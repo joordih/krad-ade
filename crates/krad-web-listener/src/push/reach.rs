@@ -48,7 +48,7 @@ fn send(output: &mut impl io::Write, message: Message) -> io::Result<()> {
 }
 
 fn follow(
-    server: &RuntimeServer,
+    server: Arc<RuntimeServer>,
     runner: CloudRunnerId,
     sender: &SyncSender<Notice>,
     stopping: &Stopping,
@@ -56,6 +56,7 @@ fn follow(
     let line = futures::executor::block_on(server.handle.connect_runner(runner))
         .map_err(|_| io::Error::other("the runtime stopped"))?
         .map_err(|error| io::Error::other(error.to_string()))?;
+    drop(server);
     let stop = line.stop;
     let mut output = BufWriter::new(line.output);
     let mut input = BufReader::new(line.input);
@@ -111,7 +112,7 @@ impl Reached {
         let spawned = thread::Builder::new()
             .name(RUNNER_THREAD.to_owned())
             .spawn(move || {
-                if let Err(error) = follow(&server, runner, &sender, &reached.stopping) {
+                if let Err(error) = follow(server, runner, &sender, &reached.stopping) {
                     tracing::debug!(%error, "push notifications stopped following a cloud runner");
                 }
                 reached.lines().open.remove(&runner);

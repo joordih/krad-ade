@@ -86,6 +86,7 @@ impl ThemeCache {
             .spawn(move || {
                 let library = krad_palette::theme_library(krad_store::read_user_themes());
                 let mut feed = handle.subscribe();
+                drop(handle);
                 while let Some(item) = futures::executor::block_on(feed.next()) {
                     if stopping.stopped() {
                         break;
