@@ -49,6 +49,8 @@ pub(crate) use utilities::{open_terminal_button, TerminalBody, CHAT_PANEL};
 use files::list;
 use files::read_git_head;
 use highlight::{highlight_lines, SourceLine};
+#[cfg(test)]
+pub(crate) use language::Stamp;
 pub(crate) use language::{DraftChange, DraftRevision, FixRefused, LanguageSetup, QuickFix};
 use reveal::Reveal;
 use tabs::Tab;

@@ -278,3 +278,20 @@ fn a_chat_path_without_its_first_folders_opens_the_file_or_asks_which() -> Resul
     assert_eq!(rt.state.home.editor.selected_path(), Some(Path::new(FULL)));
     Ok(())
 }
+
+#[test]
+fn discarding_a_refused_save_shows_the_disk() -> Result<(), Box<dyn Error>> {
+    let (dir, mut rt) = open("refused", "one\n", None)?;
+    let root = dir.0.clone();
+    let path = dir.0.join(FILE);
+    press(&mut rt, FIELD);
+    send(&mut rt, Key::Text("typed".into()));
+    fs::write(&path, "three\n")?;
+    let mut saved = false;
+    rt.update(|s, _| saved = s.home.drafts.save(Path::new(FILE), &s.home.bridge));
+    assert!(saved);
+    step(&mut rt, &root);
+    press(&mut rt, "Discard");
+    wait_for(&mut rt, &root, |rt| text(rt) == "three\n")?;
+    Ok(())
+}

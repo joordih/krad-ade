@@ -27,6 +27,10 @@ impl Model {
         let path = match self.page {
             Page::Notes => self.notes_mut().and_then(|model| model.selected_path()),
             Page::Editor => self.editor.selected_path().map(std::path::Path::to_owned),
+            Page::Session => self
+                .session_file
+                .document_path(&self.drafts)
+                .map(std::path::Path::to_owned),
             _ => None,
         };
         path.is_some_and(|path| self.drafts.save(&path, &self.bridge))
@@ -78,7 +82,7 @@ impl Model {
                 )
             });
             self.select_group(0);
-            self.kraddies = live_kraddies::Model::default();
+            *self.kraddies = live_kraddies::Model::default();
             self.settings = Load::Idle;
             self.profile = Load::Idle;
         } else if event.is_command('e') {

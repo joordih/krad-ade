@@ -310,7 +310,7 @@ fn problem_lens_and_minimap_follow_editor_settings() {
     assert!(m.worst_problem(m.selected_problems(), 0..3).is_none());
     m.minimap = Minimap::Hidden;
     let mut state = State::default();
-    state.home.editor = m;
+    *state.home.editor = m;
     let rt = runtime(state);
     assert!(rt.find("source").is_some());
     assert!(rt.find("editor-minimap").is_none());

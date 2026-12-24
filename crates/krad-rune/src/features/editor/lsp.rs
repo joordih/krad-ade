@@ -28,6 +28,8 @@ mod sync;
 mod tests;
 
 use document::Held;
+#[cfg(test)]
+pub(crate) use document::Stamp;
 pub(crate) use document::{DraftChange, DraftRevision};
 pub(crate) use fixes::{FixRefused, FixState, QuickFix};
 pub(super) use install::Notice;

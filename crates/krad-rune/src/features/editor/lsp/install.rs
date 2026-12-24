@@ -108,7 +108,12 @@ fn install(setup: &LanguageSetup, folder: &Path, file: &Path) -> Result<(), Stri
     tools
         .install_on(link, platform, &plan, folder, chosen)
         .map(drop)
-        .map_err(|error| offline.unwrap_or_else(|| error.to_string()))
+        .map_err(|error| match offline {
+            Some(refresh) => {
+                format!("{error} (the package list could not be refreshed: {refresh})")
+            }
+            None => error.to_string(),
+        })
 }
 
 impl LanguageServers {
@@ -131,7 +136,11 @@ impl LanguageServers {
         match self.slots.get(plan)? {
             Slot::Unavailable(missing) => Some(Notice::Missing {
                 message: missing.message.clone(),
-                offer: missing.offer.clone(),
+                offer: if matches!(self.install.work, Load::Pending(_)) {
+                    None
+                } else {
+                    missing.offer.clone()
+                },
             }),
             Slot::Failed(reason) => Some(Notice::Failed(reason.clone())),
             Slot::Starting { .. } | Slot::Running { .. } => None,
@@ -162,11 +171,15 @@ impl LanguageServers {
             .start(move || install(&setup, &folder, &file));
     }
 
-    pub(in crate::features::editor) fn retry(&mut self, path: &Path) {
+    pub(in crate::features::editor) fn retry(&mut self, root: &Path, path: &Path) {
         let Some(plan) = self.plan_of(path).cloned() else {
             return;
         };
         if self.install.plan.as_ref() == Some(&plan) {
+            if matches!(self.install.work, Load::Failed(_)) {
+                self.install_for(root, path);
+                return;
+            }
             self.install = Install::default();
         }
         if matches!(self.slots.get(&plan), Some(Slot::Failed(_))) {
@@ -204,10 +217,11 @@ impl LanguageServers {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        tests::{deliver, rust_plan, starting},
+        tests::{deliver, rust_plan, starting, Folder},
         Document, Event, Life, Target,
     };
     use super::*;
+    use std::time::{Duration, Instant};
 
     const FILE: &str = "src/main.rs";
 
@@ -287,8 +301,72 @@ mod tests {
             servers.notice_for(file),
             Some(Notice::Failed("stopped".into()))
         );
-        servers.retry(file);
+        servers.retry(&std::env::temp_dir(), file);
         assert!(servers.slots.is_empty() && servers.documents.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn trying_again_after_a_failed_install_installs_again() -> Result<(), String> {
+        let (mut servers, plan) = waiting()?;
+        let folder = Folder::create().map_err(|error| error.to_string())?;
+        let registry = folder.0.join("languages").join("registry");
+        std::fs::create_dir_all(&registry).map_err(|error| error.to_string())?;
+        std::fs::write(
+            registry.join("registry.json"),
+            r#"[{"name":"dummy","languages":["Dummy"],"source":{"id":"pkg:npm/dummy@1.0.0"},"bin":{"dummy":"npm:dummy"}}]"#,
+        )
+        .map_err(|error| error.to_string())?;
+        servers.setup = Some(LanguageSetup::local(
+            "local",
+            &folder.0,
+            &folder.0,
+            &krad_domain::Settings::default(),
+        ));
+        servers.install.plan = Some(plan.clone());
+        servers.install.work = Load::Failed("failed".into());
+        let file = Path::new(FILE);
+        servers.retry(&folder.0, file);
+        assert_eq!(servers.install.plan, Some(plan));
+        assert!(matches!(servers.install.work, Load::Pending(_)));
+        let mut tx = Tx::default();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while matches!(servers.install.work, Load::Pending(_)) && Instant::now() < deadline {
+            servers.install.work.poll(&mut tx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn another_install_hides_the_offer() -> Result<(), String> {
+        let (mut servers, plan) = waiting()?;
+        let start = servers.last_start;
+        let missing = Missing::server(&plan.server, &HostLink::Local);
+        deliver(&mut servers, &plan, start, Event::Unavailable(missing));
+        servers.receive();
+        let file = Path::new(FILE);
+        assert_eq!(
+            servers.notice_for(file),
+            Some(Notice::Missing {
+                message: "rust-analyzer is not installed".into(),
+                offer: Some("Install rust-analyzer".into()),
+            })
+        );
+        let mut other = plan.clone();
+        other.server.package = "other".into();
+        let (_, receiver) = std::sync::mpsc::channel();
+        servers.install = Install {
+            plan: Some(other),
+            work: Load::Pending(receiver),
+        };
+        assert_eq!(
+            servers.notice_for(file),
+            Some(Notice::Missing {
+                message: "rust-analyzer is not installed".into(),
+                offer: None,
+            })
+        );
         Ok(())
     }
 }

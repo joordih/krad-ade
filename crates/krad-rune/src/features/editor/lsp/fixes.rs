@@ -100,8 +100,8 @@ pub(crate) struct QuickFix {
     pub(crate) root: PathBuf,
     pub(crate) relative: PathBuf,
     pub(crate) line: Option<usize>,
-    base: Stamp,
-    edits: Vec<TextEdit>,
+    pub(crate) base: Stamp,
+    pub(crate) edits: Vec<TextEdit>,
 }
 
 impl QuickFix {

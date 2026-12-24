@@ -57,6 +57,13 @@ impl Preview {
         }
     }
 
+    pub(crate) fn document_path(&self, drafts: &crate::features::drafts::Model) -> Option<&Path> {
+        self.document
+            .as_ref()
+            .filter(|(project, _)| drafts.is_in(&project.root))
+            .map(|(_, path)| path.as_path())
+    }
+
     fn matches(&self, root: &Project, path: &OpenFile) -> bool {
         self.target
             .as_ref()

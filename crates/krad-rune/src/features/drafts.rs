@@ -383,7 +383,17 @@ impl Model {
                     buffer.shared.clone_from(&buffer.saved);
                 }
             }
-            changed |= buffer.reread(tx);
+            if buffer.reread(tx) {
+                changed = true;
+                told |= tell(
+                    sink.filter(|_| active),
+                    DraftChange::Saved {
+                        root: key.root.clone(),
+                        relative: key.relative.clone(),
+                        text: buffer.original.clone(),
+                    },
+                );
+            }
             if let Some(change) = buffer.share(key) {
                 told |= tell(sink.filter(|_| active), change);
             }
@@ -398,13 +408,14 @@ impl Model {
         changed
     }
     fn discard(&mut self, key: &Key) {
-        let dropped = match self.open.get_mut(key) {
+        let (dropped, stale) = match self.open.get_mut(key) {
             Some(Load::Ready(buffer)) if self.documents.contains(key) => {
+                let stale = matches!(buffer.saving, Load::Failed(_));
                 buffer.restore();
-                true
+                (true, stale)
             }
-            Some(_) => self.open.remove(key).is_some(),
-            None => false,
+            Some(_) => (self.open.remove(key).is_some(), false),
+            None => (false, false),
         };
         if dropped && self.key(&key.relative).as_ref() == Some(key) {
             tell(
@@ -414,6 +425,9 @@ impl Model {
                     relative: key.relative.clone(),
                 },
             );
+            if stale {
+                self.refresh(&key.relative);
+            }
         }
     }
     pub(crate) fn apply_fix(&mut self, fix: &QuickFix) -> Result<(), FixRefused> {
@@ -425,7 +439,11 @@ impl Model {
             return Err(FixRefused::ReadOnly);
         }
         match self.open.get_mut(&key) {
-            Some(Load::Ready(buffer)) => buffer.fix(fix),
+            Some(Load::Ready(buffer)) => {
+                let fixed = buffer.fix(fix);
+                self.documents.insert(key);
+                fixed
+            }
             Some(Load::Failed(_)) => Err(FixRefused::Unavailable),
             Some(Load::Idle | Load::Pending(_)) => Err(FixRefused::Opening),
             None => {
@@ -449,6 +467,7 @@ impl Model {
             return false;
         }
         let (reply, receiver) = channel();
+        buffer.fresh = Load::Idle;
         buffer.sent = buffer.text();
         let job = Save {
             key,
@@ -645,6 +664,9 @@ impl Model {
         let Some(Load::Ready(buffer)) = self.open.get_mut(&key) else {
             return false;
         };
+        if matches!(buffer.saving, Load::Pending(_)) && !self.documents.contains(&key) {
+            return false;
+        }
         let handled = typing::key(&mut buffer.edit, event);
         buffer.touched |= handled;
         handled
@@ -662,6 +684,9 @@ impl Model {
                 .smart_period(false)
                 .text_replacement(false)
                 .on_input_key(move |s: &mut State, event: &rune::KeyEvent, tx: &mut Tx| {
+                    if event.is_command('s') {
+                        return s.home.drafts.save(&relative, &s.home.bridge);
+                    }
                     find_key(s, event, tx) || s.home.drafts.write_key(&relative, event)
                 }),
         )

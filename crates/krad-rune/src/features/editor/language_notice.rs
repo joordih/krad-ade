@@ -86,6 +86,7 @@ impl Model {
     }
 
     fn retry_language(&mut self, path: &Path) {
-        self.language.retry(path);
+        let root = self.root.clone();
+        self.language.retry(&root, path);
     }
 }
