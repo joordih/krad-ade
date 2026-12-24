@@ -6,6 +6,7 @@ mod properties;
 mod reading;
 mod syntax;
 mod tabs;
+mod vault_entry;
 
 pub use docs::*;
 pub use format::*;
@@ -15,6 +16,7 @@ pub use properties::*;
 pub use reading::*;
 pub use syntax::*;
 pub use tabs::*;
+pub use vault_entry::{vault_dir, vault_path, VaultEntry, VaultEntryKind};
 
 use crate::model::ModelId;
 

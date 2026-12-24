@@ -86,7 +86,7 @@ impl From<AutomationEvent> for KraddieWake {
 mod tests {
     use super::super::automation::CodeHostTrigger;
     use super::*;
-    use crate::code_host::CodeHost;
+    use crate::review::code_host::CodeHost;
 
     #[test]
     fn wakes_keep_their_shape_on_disk_and_old_event_wakes_still_read() {

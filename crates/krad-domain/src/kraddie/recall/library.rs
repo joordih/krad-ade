@@ -221,11 +221,11 @@ pub(super) mod tests {
     use crate::kraddie::Kraddie;
     use std::time::Duration;
 
-    pub(in crate::recall) fn id(text: &str) -> KraddieId {
+    pub(in crate::kraddie::recall) fn id(text: &str) -> KraddieId {
         KraddieId::try_from(text.to_owned()).unwrap_or_else(|_| unreachable!())
     }
 
-    pub(in crate::recall) fn book(facts: &[(&str, &[&str], u64)]) -> DigestBook {
+    pub(in crate::kraddie::recall) fn book(facts: &[(&str, &[&str], u64)]) -> DigestBook {
         let mut book = DigestBook::default();
         for (terminal, (title, facts, seconds)) in (1u64..).zip(facts) {
             book.record(DigestDraft {
@@ -245,7 +245,7 @@ pub(super) mod tests {
         book
     }
 
-    pub(in crate::recall) fn library() -> (MemoryLibrary, Vec<Kraddie>) {
+    pub(in crate::kraddie::recall) fn library() -> (MemoryLibrary, Vec<Kraddie>) {
         let mut a = Kraddie::new(
             "A".parse().unwrap_or_else(|_| unreachable!()),
             AgentPreset::ClaudeCode,

@@ -1,6 +1,6 @@
 use super::super::schedule::KraddieSchedule;
-use crate::code_host::CodeHost;
 use crate::event::{AppEvent, EventKind};
+use crate::review::code_host::CodeHost;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
