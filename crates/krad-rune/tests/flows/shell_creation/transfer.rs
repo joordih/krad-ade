@@ -46,7 +46,7 @@ fn fixture(root: &Path) -> Result<krad_runtime::RuntimeSetup> {
     Ok(setup)
 }
 
-fn scene(root: &Path) -> Result<(Runtime<State>, krad_client::InProcess)> {
+fn scene(root: &Path) -> Result<(Box<Runtime<State>>, krad_client::InProcess)> {
     let setup = fixture(root)?;
     let env = setup.environments.state.environments[0].clone();
     let client = krad_client::InProcess::new(krad_runtime::Runtime::start(setup)?);
@@ -56,7 +56,12 @@ fn scene(root: &Path) -> Result<(Runtime<State>, krad_client::InProcess)> {
         environments: vec![env.into()],
         ..Profile::default()
     });
-    let mut rt = Runtime::new(state, crate::view, (1440., 900.), Env::new(true, 1.));
+    let mut rt = Box::new(Runtime::new(
+        state,
+        crate::view,
+        (1440., 900.),
+        Env::new(true, 1.),
+    ));
     rt.set_strict_keys(true);
     rt.set_system_reduced_motion(true);
     rt.update(|s, tx| s.home.new_chat(tx));
@@ -211,7 +216,7 @@ fn stale_switch_cannot_replace_the_active_chat_or_lose_the_next_turn() -> Result
 
 fn editor_scene() -> Result<(
     Project,
-    Runtime<State>,
+    Box<Runtime<State>>,
     krad_client::InProcess,
     krad_protocol::AgentRef,
 )> {

@@ -85,7 +85,7 @@ fn conversation(
         tx.focus("chat-draft", false);
     });
     rt.frame(0.016);
-    Ok((rt, project))
+    Ok((*rt, project))
 }
 
 fn find(rt: &mut Runtime<State>, text: &str) {
