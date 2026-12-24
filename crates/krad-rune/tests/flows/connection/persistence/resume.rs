@@ -226,7 +226,7 @@ fn changing_an_open_chat_keeps_its_model_effort_and_resume() -> Result<(), Box<d
         &mut environments,
         ChatCommand::SetEffort {
             chat,
-            effort: Effort::High,
+            effort: Some(Effort::High),
         },
     )?;
     drop(connection);
@@ -274,7 +274,7 @@ fn sending_from_a_new_tab_resumes_only_that_tab_after_restart() -> Result<(), Bo
     let session = env.session_of(first).ok_or("missing session")?;
     let mut draft = crate::features::chat::start::Model::default();
     draft.follow_chat(AgentPreset::ClaudeCode, Some(model.clone()));
-    let (agent, choice) = (draft.harness, draft.chat_choice());
+    let (agent, choice) = (draft.harness, draft.chat_choice(&[]));
     let (updated, second) =
         crate::runtime::mutations::add(client, ENVIRONMENT, &project, session, agent, choice)?;
     commands::open(client, &updated, second)?;

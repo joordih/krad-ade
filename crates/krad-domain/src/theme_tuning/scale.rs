@@ -6,6 +6,14 @@ use serde::{Deserialize, Serialize};
 #[serde(from = "u16", into = "u16")]
 pub struct InterfaceScale(u16);
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ScaleStep {
+    Bigger,
+    Smaller,
+}
+
 impl InterfaceScale {
     pub const MIN: u16 = 80;
     pub const MAX: u16 = 150;
@@ -40,6 +48,14 @@ impl InterfaceScale {
     #[must_use]
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    #[must_use]
+    pub const fn stepped(self, step: ScaleStep) -> Self {
+        match step {
+            ScaleStep::Bigger => Self::new(self.0.saturating_add(Self::STEP)),
+            ScaleStep::Smaller => Self::new(self.0.saturating_sub(Self::STEP)),
+        }
     }
 
     pub fn steps() -> impl Iterator<Item = Self> {
@@ -88,6 +104,17 @@ mod tests {
             .collect();
         assert_eq!(steps, [80, 90, 100, 110, 120, 130, 140, 150]);
         assert!(steps.contains(&InterfaceScale::DEFAULT));
+    }
+
+    #[test]
+    fn a_step_moves_one_step_and_stays_within_the_bounds() {
+        let normal = InterfaceScale::default();
+        assert_eq!(normal.stepped(ScaleStep::Bigger).percent(), 110);
+        assert_eq!(normal.stepped(ScaleStep::Smaller).percent(), 90);
+        let largest = InterfaceScale::new(InterfaceScale::MAX);
+        assert_eq!(largest.stepped(ScaleStep::Bigger), largest);
+        let smallest = InterfaceScale::new(InterfaceScale::MIN);
+        assert_eq!(smallest.stepped(ScaleStep::Smaller), smallest);
     }
 
     #[test]

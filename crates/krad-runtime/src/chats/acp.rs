@@ -81,8 +81,11 @@ impl AcpChat {
         }
     }
 
-    pub(super) fn follow_effort(&mut self, effort: Effort) {
-        self.wanted.effort = Some(effort);
+    pub(super) fn follow_effort(&mut self, effort: Option<Effort>) {
+        self.wanted.effort = effort;
+        let Some(effort) = effort else {
+            return;
+        };
         for (option, value) in AcpEffort::choose(&self.shown.options, effort) {
             self.chose(&AcpChoice::Option(option, value));
         }
@@ -235,8 +238,10 @@ mod tests {
     #[test]
     fn an_effort_chosen_before_or_after_the_agent_reports_is_wanted_at_the_next_start() {
         let mut acp = AcpChat::default();
-        acp.follow_effort(Effort::High);
+        acp.follow_effort(Some(Effort::High));
         assert_eq!(acp.wanted_now().effort, Some(Effort::High));
+        acp.follow_effort(None);
+        assert_eq!(acp.wanted_now().effort, None);
         let choice = |value: &str| krad_domain::AcpConfigChoice {
             value: AcpConfigValue(value.to_owned()),
             name: value.to_owned(),
@@ -251,7 +256,7 @@ mod tests {
             current: AcpConfigValue("low".to_owned()),
             choices: vec![choice("low"), choice("high")],
         }]));
-        acp.follow_effort(Effort::High);
+        acp.follow_effort(Some(Effort::High));
         assert_eq!(
             acp.wanted_now().options,
             [(id, AcpConfigValue("high".to_owned()))]

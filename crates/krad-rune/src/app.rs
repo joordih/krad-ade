@@ -129,9 +129,11 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn content(s: &State, cx: &mut Cx<State>) -> El {
     if !s.preview {
-        return s.home.with_sizes(cx, |cx| {
+        cx.zoom(s.home.display.scale());
+        let shown = s.home.with_sizes(cx, |cx| {
             s.home.display.view(cx, |cx| home::commands::view(s, cx))
         });
+        return home::zoom::watched(shown);
     }
     match s.page {
         Page::Session => session::view(s, cx),

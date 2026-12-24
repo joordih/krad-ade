@@ -182,7 +182,7 @@ fn composer_changes_follow_only_the_current_chat() {
     bridge.poll(&mut model, Some(key("a")), true);
     assert!(
         matches!(input.try_recv(), Ok(Request::Configure(target, command))
-        if target == key("a") && matches!(command.as_ref(), ChatCommand::SetEffort { chat, effort: Effort::High } if chat == &target))
+        if target == key("a") && matches!(command.as_ref(), ChatCommand::SetEffort { chat, effort: Some(Effort::High) } if chat == &target))
     );
     model.pending_action = Some(ComposerAction::SetEffort(Effort::Low));
     bridge.poll(&mut model, Some(key("b")), true);
@@ -442,4 +442,61 @@ fn context_readings_belong_to_the_chat_that_reported_them() {
     assert_eq!(bridge.chat_metrics(Some(&key("b"))).tokens, None);
     bridge.poll(&mut model, Some(key("a")), true);
     assert_eq!(model.context.samples(), [16_000]);
+}
+
+#[test]
+fn the_wheel_scales_the_interface_only_with_the_command_key() {
+    use krad_domain::ScaleStep;
+    use krad_protocol::SettingsCommand;
+    use rune::{MagnifyEvent, Mods, WheelEvent};
+
+    const NOTCH: f32 = 40.;
+    let (bridge, input, _output) = setup();
+    let mut state = crate::State::default();
+    state.home.bridge = bridge;
+    let mut rt = rune::Runtime::new(
+        state,
+        |_: &crate::State, _| crate::shell::zoom::watched(rune::el().w_full().h_full()),
+        (200., 100.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(1. / 60.);
+    let turned = |cmd, dy| {
+        let mut event = WheelEvent::new(0., dy).at(50., 50.);
+        event.mods = Mods {
+            cmd,
+            ..Mods::default()
+        };
+        event
+    };
+    rt.wheel_event(turned(false, NOTCH));
+    rt.frame(1. / 60.);
+    assert!(input.try_recv().is_err());
+    rt.wheel_event(turned(true, NOTCH));
+    rt.frame(1. / 60.);
+    assert!(matches!(
+        input.try_recv(),
+        Ok(Request::Appearance(SettingsCommand::StepInterfaceScale {
+            step: ScaleStep::Bigger
+        }))
+    ));
+    rt.wheel_event(turned(true, -NOTCH));
+    rt.frame(1. / 60.);
+    assert!(matches!(
+        input.try_recv(),
+        Ok(Request::Appearance(SettingsCommand::StepInterfaceScale {
+            step: ScaleStep::Smaller
+        }))
+    ));
+    rt.magnify_event(MagnifyEvent::new(0.5).at(50., 50.));
+    rt.frame(1. / 60.);
+    assert!(input.try_recv().is_err());
+    rt.magnify_event(MagnifyEvent::new(0.5).at(50., 50.).wheel(true));
+    rt.frame(1. / 60.);
+    assert!(matches!(
+        input.try_recv(),
+        Ok(Request::Appearance(SettingsCommand::StepInterfaceScale {
+            step: ScaleStep::Bigger
+        }))
+    ));
 }

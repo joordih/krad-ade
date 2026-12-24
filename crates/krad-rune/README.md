@@ -150,6 +150,8 @@ In read-only mode, saved Claude Code, ACP and Gateway chats open at the latest 2
 
 Choose a harness, then use the adjacent model selector to pick a model. Supported harnesses also accept a custom model ID. For opencode, enter `provider/model`. In Settings → Gateway, use Check to load the configured endpoint’s catalog. Select models and press Apply to offer them in Home and chat in selection order. Changing a model in an open chat updates that tab only. Settings → Harnesses sets the defaults for new chats after Apply. An explicit choice in the composer takes precedence. Enter sends a message, Shift-Enter inserts a newline, and Stop interrupts a working turn. Acknowledgement means the runtime accepted the message. The provider can still fail.
 
+Next to the model, **Effort** opens a slider with the levels the chosen model takes. Drag it, click a level or use the arrow keys. The level is applied when you release the slider. Home and open chats share it, and models without levels do not show it. When a chat moves to a model that does not take its level, Krad moves it to the nearest one, or clears it if the model takes none.
+
 Show side panel opens the last tab used. Drag the divider to adjust the width. Below 520 px, Browse files opens a short scrollable list above the diff when several files changed. Selecting a file closes the list. Widening the panel restores the two columns and keeps the selected diff. Rune reads the changes index on demand and requests the diff for the selected file. The list and diff render rows around the viewport.
 
 In a writable local session, open Terminal in the side panel or the Editor drawer. If the session has no terminal, choose Add terminal. This adds a pane to the current session and keeps the chat selected. Choose Start shell or submit the first command to launch the shell. Rune updates the shell’s rows and columns as the panel changes size. Hiding and reopening the panel reconnects to the same shell.
@@ -202,6 +204,8 @@ A chat gets these tools when it starts. Reopen Krad to give them to a chat that 
 Settings → Appearance shows four themes per page from the Krad theme library, including installed user themes. Select a theme and choose Apply. System follows the operating system’s light or dark mode. Workspace overrides take precedence. Rune uses the shared Krad palette for interface colors and syntax highlighting.
 
 With the profile unlocked for editing, open the command palette and choose Toggle dark mode to switch immediately. The runtime saves the new light or dark mode and leaves other pending preferences in Settings. To resume following the operating system, choose System in Settings → Appearance and apply it.
+
+**Interface scale** sizes the whole interface from 80% to 150% in steps of 10. Hold ⌘ on macOS, or Ctrl on Windows and Linux, and turn the mouse wheel to change it from any view. Up makes the interface bigger. The wheel saves the new scale immediately, and the row in Settings waits for Apply. The macOS window buttons keep their size and position.
 
 On macOS, Glass uses the native glass material, Blurred uses the popover material, and Mica uses the sidebar material. Windows uses Mica or Acrylic and Linux requests blur where available. Reduced transparency gives the window an opaque background.
 

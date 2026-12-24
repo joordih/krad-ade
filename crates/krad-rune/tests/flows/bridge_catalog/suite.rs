@@ -645,6 +645,71 @@ fn the_open_chat_asks_for_the_models_of_its_own_host_and_harness() {
 }
 
 #[test]
+fn a_model_moves_or_drops_the_effort_it_does_not_take() -> Result<(), &'static str> {
+    use krad_domain::EffortSnap;
+
+    let with = |value: &str, efforts: &[Effort]| ModelOffer {
+        efforts: efforts.to_vec(),
+        ..offer(value, value, None)
+    };
+    let mut fold = fold();
+    fold.event(listed(
+        AgentPreset::Codex,
+        vec![
+            with("full", &Effort::ALL),
+            with("short", &[Effort::Low, Effort::High]),
+            with("plain", &[]),
+        ],
+    ));
+    let mut shown = Shown::default();
+    shown.replace(fold.catalog(), None);
+    let mut chat = summary(AgentPreset::Codex);
+    chat.state.effort = Some(Effort::Max);
+    let snap = |chat: &SharedChat, model: &str| {
+        ModelId::parse(model)
+            .map(|model| shown.effort_for(chat, &model))
+            .ok_or("invalid model")
+    };
+    assert_eq!(snap(&chat, "full")?, EffortSnap::Kept);
+    assert_eq!(
+        snap(&chat, "short")?,
+        EffortSnap::Moved {
+            from: Effort::Max,
+            to: Effort::High
+        }
+    );
+    assert_eq!(snap(&chat, "plain")?, EffortSnap::Dropped(Effort::Max));
+    assert_eq!(snap(&chat, "unlisted")?, EffortSnap::Kept);
+
+    let (mut bridge, input, _output) = crate::runtime::bridge::tests::setup();
+    bridge.composer = shown;
+    chat.tail.chat = bridge.active.clone().ok_or("no active chat")?;
+    chat.tail.chat.environment = key(LEAD).environment;
+    bridge.active = Some(chat.tail.chat.clone());
+    let target = chat.tail.chat.clone();
+    bridge.summary = Some(chat.into());
+    let model = ModelId::parse("plain").ok_or("invalid model")?;
+    let mut view = crate::features::chat::Model::default();
+    view.pending_action = Some(crate::features::chat::ComposerAction::SetModel(model));
+    bridge.poll(&mut view, Some(target), true);
+    let sent: Vec<_> = input
+        .try_iter()
+        .filter_map(|request| match request {
+            crate::runtime::bridge::Request::Configure(_, command) => Some(*command),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(
+        sent.as_slice(),
+        [
+            krad_protocol::ChatCommand::SetEffort { effort: None, .. },
+            krad_protocol::ChatCommand::SetModel { .. }
+        ]
+    ));
+    Ok(())
+}
+
+#[test]
 fn gateway_offers_follow_connection_in_home_and_chat() {
     use krad_domain::{GatewayModel, LoginPlace, Vendor};
     use krad_protocol::GatewayState;

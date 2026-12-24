@@ -42,6 +42,7 @@ mod usage;
 use crate::ui::Load;
 mod side_panel;
 mod workers;
+pub(crate) mod zoom;
 use crate::{
     features::editor as live_editor,
     features::kraddies as live_kraddies,
@@ -112,6 +113,7 @@ pub(crate) struct Model {
     update_check: Load<updates::Check>,
     update_button: updates::Button,
     pub(crate) display: crate::ui::theme::Display,
+    wheel: zoom::Wheel,
     profile: Load<Profile>,
     templates: templates::Picker,
     cloud: cloud::Panel,

@@ -225,8 +225,9 @@ impl Model {
             return;
         };
 
-        let choice = self.start_chat.chat_choice();
         let harness = self.start_chat.harness;
+        let (offers, _) = self.bridge.workspace_models(&name, harness);
+        let choice = self.start_chat.chat_choice(offers);
         let project = (name.clone(), root.clone());
         let target = self
             .creation

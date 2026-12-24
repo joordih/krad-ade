@@ -32,7 +32,7 @@ use defaults::{defaults_rows, Defaults};
 use krad_domain::HarnessHealth;
 #[cfg(test)]
 use krad_domain::SignIn;
-use krad_domain::{AcpAgentId, AgentPreset, FontSize, GatewayUrl, Settings, TimeOfDay};
+use krad_domain::{AcpAgentId, AgentPreset, FontSize, GatewayUrl, ScaleStep, Settings, TimeOfDay};
 use krad_protocol::{GatewayState, HarnessCheck, HarnessChecked, HealthPlace, RunnerCommand};
 use rune::{col, el, icon, El, Icon, TextEdit};
 use std::{collections::VecDeque, io::ErrorKind};
@@ -224,6 +224,18 @@ impl Model {
 
     fn step_code_font_size(&mut self, delta: i16) {
         self.mutate(|settings| step_size(&mut settings.editor_font, delta));
+    }
+
+    fn step_interface_scale(&mut self, delta: i16) {
+        let step = if delta < 0 {
+            ScaleStep::Smaller
+        } else {
+            ScaleStep::Bigger
+        };
+        self.mutate(|settings| {
+            let scale = &mut settings.theme_tuning.interface_scale;
+            *scale = scale.stepped(step);
+        });
     }
 
     fn step_terminal_font_size(&mut self, delta: i16) {

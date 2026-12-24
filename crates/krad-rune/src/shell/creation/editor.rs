@@ -40,15 +40,12 @@ impl Model {
         }
         self.bridge
             .sync_workspace_defaults(&workspace, &mut defaults);
+        let (offers, _) = self.bridge.workspace_models(&workspace, defaults.harness);
+        let choice = defaults.chat_choice(offers);
         self.creation.editor_source = Some((id, self.chat_key()));
-        self.creation.editor_request = self.bridge.add_chat(
-            workspace,
-            root,
-            id,
-            defaults.harness,
-            defaults.chat_choice(),
-            None,
-        );
+        self.creation.editor_request =
+            self.bridge
+                .add_chat(workspace, root, id, defaults.harness, choice, None);
         self.menu = crate::shell::Menu::Closed;
         tx.request_poll();
     }
