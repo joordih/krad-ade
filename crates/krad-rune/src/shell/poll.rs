@@ -156,9 +156,13 @@ impl Model {
                 let moved = self
                     .editor
                     .track_location(&path, session, &mut self.drafts, tx);
-                self.editor.poll(&path, tx) | self.editor.finish_fix(&mut self.drafts) | moved
+                self.editor.poll(&path, tx)
+                    | self.editor.finish_fix(&mut self.drafts)
+                    | self.editor.finish_mention(&self.drafts, tx)
+                    | moved
             })
         } else {
+            self.editor.forget_mention();
             false
         }
     }

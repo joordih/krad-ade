@@ -19,6 +19,7 @@ mod git;
 mod highlight;
 mod history;
 mod lsp;
+pub(crate) mod mention;
 mod minimap;
 use lsp as language;
 mod syntax_lang;
@@ -98,6 +99,7 @@ pub(crate) struct Model {
     remote: Option<krad_host::HostLink>,
     icons: tree::Icons,
     history: history::History,
+    mentions: mention::Mentions,
     search: Option<search::Search>,
     find: Option<find::Find>,
     root: PathBuf,

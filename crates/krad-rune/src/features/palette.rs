@@ -96,6 +96,11 @@ impl Model {
         tx.focus(QUERY_KEY, false);
     }
 
+    pub(crate) fn ask(&mut self, query: &str) {
+        self.query = TextEdit::new(query);
+        self.reset_selection();
+    }
+
     pub(crate) fn add_control(
         &mut self,
         title: &str,

@@ -151,6 +151,10 @@ pub(crate) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if !s.preview {
         let searching = s.palette.wants_notes(tx);
         let changed = s.home.poll_with_search(tx, searching);
+        if let Some(path) = s.home.editor.take_mention_choice() {
+            home::commands::open_palette(s, tx);
+            s.palette.ask(&path);
+        }
         let changed = changed
             | s.alerts
                 .as_mut()

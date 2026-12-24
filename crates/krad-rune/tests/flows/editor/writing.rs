@@ -17,6 +17,7 @@ fn step(rt: &mut Runtime<State>, root: &Path) {
         home.editor
             .track_location(&root, None, &mut home.drafts, tx);
         home.editor.poll(&root, tx);
+        home.editor.finish_mention(&home.drafts, tx);
     });
     rt.frame(1. / 60.);
 }
@@ -234,5 +235,46 @@ fn clicking_below_a_short_file_writes_at_its_end() -> Result<(), Box<dyn Error>>
     rt.frame(0.);
     send(&mut rt, Key::Text("end".into()));
     assert_eq!(text(&rt), "let a = 1;\nend");
+    Ok(())
+}
+
+#[test]
+fn a_chat_path_without_its_first_folders_opens_the_file_or_asks_which() -> Result<(), Box<dyn Error>>
+{
+    const SHORT: &str = "host/src/wsl.rs";
+    const FULL: &str = "crates/host/src/wsl.rs";
+    let (dir, mut rt) = open("mention", "fn main() {}\n", None)?;
+    for folder in ["crates/host/src", "crates/other/src"] {
+        fs::create_dir_all(dir.0.join(folder))?;
+        fs::write(dir.0.join(folder).join("lib.rs"), "")?;
+    }
+    fs::write(dir.0.join(FULL), "fn found() {}\n")?;
+    let mention = |rt: &mut Runtime<State>, path: &str| {
+        let (root, path) = (dir.0.clone(), path.into());
+        rt.update(move |s, _| {
+            s.home.editor.open_mention(
+                krad_host::HostLink::Local,
+                &root,
+                path,
+                mention::Target::File { line: Some(1) },
+            );
+        });
+    };
+    mention(&mut rt, SHORT);
+    wait_for(&mut rt, &dir.0, |rt| {
+        rt.state.home.editor.selected_path() == Some(Path::new(FULL))
+    })?;
+    mention(&mut rt, "src/lib.rs");
+    let mut asked = None;
+    for _ in 0..400 {
+        step(&mut rt, &dir.0);
+        asked = rt.state.home.editor.take_mention_choice();
+        if asked.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(asked.as_deref(), Some("src/lib.rs"));
+    assert_eq!(rt.state.home.editor.selected_path(), Some(Path::new(FULL)));
     Ok(())
 }

@@ -245,6 +245,8 @@ In Editor, open a file and type. Line numbers, syntax colours and the minimap st
 
 Rune checks the original content before sending a write and keeps the draft on failure. The runtime cannot guarantee that another process will leave the path and content untouched between the check and the write. Symlink paths, mixed line endings and binary files are unsupported.
 
+A file named in a chat opens in the Editor even when the message shortens its path, as in `host/src/wsl.rs` for `crates/host/src/wsl.rs`. If several files match, the command palette opens with that path so you can choose one.
+
 The editor runs language servers on the machine that holds the project, this computer, a WSL distribution or an SSH host, when Rune owns the profile lock. If the server of the open file is missing, a bar above the code names it and offers to install it there, along with the runtime it needs. Nothing is downloaded until you choose Install. Use **Hide language server notice** to dismiss the bar until the project closes. Problems keeps the notice. Choose Quick fix beside a diagnostic or in Problems to see suggestions. Selecting a suggestion checks that the current text matches the version the server saw and applies a supported single-file edit to the draft. Save the draft to write it to disk. Ask the agent appends a diagnostic to the active chat draft and leaves sending to you.
 
 ## Context snapshots
