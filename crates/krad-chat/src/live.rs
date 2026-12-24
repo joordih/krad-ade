@@ -11,13 +11,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::acp::{spawn_acp, AcpConfig};
-use crate::codex::spawn_codex;
 use crate::control::{AskAnswer, LiveEvent, ToolAsk};
-use crate::engine::{spawn_engine, EngineConfig};
 use crate::error::ChatError;
+use crate::harness::acp::{spawn_acp, AcpConfig};
+use crate::harness::codex::spawn_codex;
+use crate::harness::engine::{spawn_engine, EngineConfig};
+use crate::harness::opencode::{spawn_opencode, OpencodeServer};
 use crate::message::SlashCommand;
-use crate::opencode::{spawn_opencode, OpencodeServer};
 use crate::process::Runner;
 use crate::rewind::RewindRequest;
 use claude::spawn_claude;

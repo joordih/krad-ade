@@ -8,8 +8,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use std::borrow::Cow;
 
-use crate::codex::{CodexAsk, RpcId};
 use crate::edits::file_edit;
+use crate::harness::codex::{CodexAsk, RpcId};
 use crate::parse::tool_summary;
 use crate::refused::ResumeRefused;
 use crate::rewind::{RewindError, Rewound};
