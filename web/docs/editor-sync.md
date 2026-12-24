@@ -6,7 +6,7 @@ one text.
 
 ## The Rust reference
 
-`../../crates/krad-domain/src/text_edit.rs` is the single definition of the algorithm:
+`../../crates/krad-domain/src/project/text_edit.rs` is the single definition of the algorithm:
 
 - `TextEdit { start, end, text }` replaces the UTF-16 range `[start, end)` with `text`.
 - `transformed_over(applied, order)` rewrites an edit so it applies after `applied`. `order` says

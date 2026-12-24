@@ -14,8 +14,8 @@ Work in the krad repo and follow its `CLAUDE.md`. Answer in the user's language.
 
 Check the program is installed (`command -v`), and record its version, its `--help` and the help of any
 subcommand about `acp`, `server`, `exec`, `print`, `output-format` or `wire`. Look at what Krad already
-has: `BUILT_IN_ACP_AGENTS` in `crates/krad-domain/src/acp.rs` and `AgentPreset` in
-`crates/krad-domain/src/agent.rs`. It may be there already, at a lower level than the user wants.
+has: `BUILT_IN_ACP_AGENTS` in `crates/krad-domain/src/agent/acp.rs` and `AgentPreset` in
+`crates/krad-domain/src/agent/preset.rs`. It may be there already, at a lower level than the user wants.
 
 If it is not installed, assess from its official docs and source, mark every such fact `docs only`, and
 ask before installing anything.

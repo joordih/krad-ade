@@ -1,5 +1,5 @@
 target/
-!crates/krad-domain/src/target/
+!crates/krad-domain/src/agents_api/target/
 .opencode/
 .krad-ade/
 .claude/*

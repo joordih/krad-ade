@@ -47,7 +47,7 @@ version: finish what its line says is missing.
   phone's Back leaves the session instead of re-entering it. The desktop side-by-side check is still
   to do.
 - [x] **Panes and tabs.** Session panes, tab strip, splitting, focus, drag to reorder. `session_pane/`,
-  `layout.rs`, `surface.rs`, `crates/krad-domain/src/persisted_layout/` (from the repo root) for its types. Tabs are runtime state (`node` area); pane
+  `layout.rs`, `surface.rs`, `crates/krad-domain/src/layout/persisted_layout/` (from the repo root) for its types. Tabs are runtime state (`node` area); pane
   arrangement is per browser (keep it in `localStorage`). Done: the tab strip with focus, a new chat
   (harness-agnostic: its model picks the harness), a new terminal with a chosen harness, close and rename a tab,
   tab menus by right click, long press or the phone's "..." button, horizontal and vertical splits
