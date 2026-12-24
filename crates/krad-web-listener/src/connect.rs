@@ -1,0 +1,172 @@
+mod awake;
+mod tailnet;
+
+use krad_domain::{
+    InstallId, PairedDevice, PairingCode, PairingPermission, PairingPermissions, Timestamp,
+};
+use krad_host::runner::ensure_private_dir;
+use krad_runner::{RuntimeHandle, RuntimeServer};
+use std::io;
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+
+use crate::config::{read_web_access, turn_off_web_access, WebAccess};
+use crate::listener::{serve_web_access, ServedWebAccess};
+use awake::{keep_awake_for_agents, KeptAwake};
+use tailnet::{tailnet_web_access, CertRenewer};
+
+const FOLDER: &str = "runtime";
+const IS_OFF: &str = "Krad Connect is off";
+const NO_CODE: &str = "no pairing code could be made";
+const PHONE_PERMISSIONS: [PairingPermission; 3] = [
+    PairingPermission::Read,
+    PairingPermission::Answer,
+    PairingPermission::Drive,
+];
+
+struct Serving {
+    served: ServedWebAccess,
+    address: String,
+    _awake: KeptAwake,
+    _renewer: Option<CertRenewer>,
+}
+
+pub struct Connect {
+    server: Arc<RuntimeServer>,
+    serving: Option<Serving>,
+    problem: Option<String>,
+}
+
+fn address_of(access: &WebAccess, bound: SocketAddr) -> String {
+    match access.names.first().filter(|_| access.secure()) {
+        Some(name) => format!("https://{name}:{}", bound.port()),
+        None => format!("http://{bound}"),
+    }
+}
+
+impl Connect {
+    /// # Errors
+    ///
+    /// Fails when the folder of the pairings cannot be made private.
+    pub fn new(runtime: RuntimeHandle, config: &Path) -> io::Result<Self> {
+        let root = config.join(FOLDER);
+        ensure_private_dir(&root)?;
+        Ok(Self {
+            server: RuntimeServer::new(runtime, &root),
+            serving: None,
+            problem: None,
+        })
+    }
+
+    #[must_use]
+    pub fn address(&self) -> Option<&str> {
+        self.serving
+            .as_ref()
+            .map(|serving| serving.address.as_str())
+    }
+
+    #[must_use]
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
+    pub fn resume(&mut self) {
+        if self.serving.is_some() {
+            return;
+        }
+        let resumed = read_web_access(self.server.root())
+            .map_err(io::Error::other)
+            .and_then(|saved| saved.map_or(Ok(()), |access| self.serve(&access)));
+        self.problem = resumed.err().map(|error| error.to_string());
+    }
+
+    /// # Errors
+    ///
+    /// Fails when Tailscale gives this computer no name or certificate, or its address cannot be
+    /// served.
+    pub fn turn_on(&mut self) -> io::Result<()> {
+        let access = tailnet_web_access(self.server.root())?;
+        let served = self.serve(&access);
+        self.problem = served.as_ref().err().map(ToString::to_string);
+        served
+    }
+
+    /// # Errors
+    ///
+    /// Fails when the saved settings cannot be removed.
+    pub fn turn_off(&mut self) -> io::Result<()> {
+        self.stop();
+        self.problem = None;
+        turn_off_web_access(self.server.root()).map(drop)
+    }
+
+    /// # Errors
+    ///
+    /// Fails while nothing is served, or when no code could be made.
+    pub fn invite(&self) -> io::Result<(PairingCode, Timestamp)> {
+        if self.serving.is_none() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, IS_OFF));
+        }
+        self.server
+            .offer_pairing_code(PairingPermissions::from_iter(PHONE_PERMISSIONS))
+            .ok_or_else(|| io::Error::other(NO_CODE))
+    }
+
+    #[must_use]
+    pub fn devices(&self) -> Vec<PairedDevice> {
+        self.server.devices()
+    }
+
+    /// # Errors
+    ///
+    /// Fails when the pairing exists and cannot be removed.
+    pub fn forget(&self, install: &InstallId) -> io::Result<()> {
+        self.server.revoke(install).map(drop)
+    }
+
+    fn stop(&mut self) {
+        if let Some(serving) = self.serving.take() {
+            serving.served.stop();
+        }
+    }
+
+    fn serve(&mut self, access: &WebAccess) -> io::Result<()> {
+        self.stop();
+        let served = serve_web_access(access, &self.server).map_err(io::Error::other)?;
+        let awake = match keep_awake_for_agents(self.server.handle.clone()) {
+            Ok(awake) => awake,
+            Err(error) => {
+                served.stop();
+                return Err(error);
+            }
+        };
+        let renewer = access
+            .tls
+            .as_ref()
+            .zip(access.names.first())
+            .and_then(|(tls, name)| {
+                CertRenewer::start(
+                    self.server.root().to_owned(),
+                    tls.certificate.clone(),
+                    name.clone(),
+                )
+            });
+        self.serving = Some(Serving {
+            address: address_of(access, served.address),
+            served,
+            _awake: awake,
+            _renewer: renewer,
+        });
+        Ok(())
+    }
+}
+
+impl Drop for Connect {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests;

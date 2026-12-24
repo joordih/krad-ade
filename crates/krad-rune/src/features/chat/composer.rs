@@ -22,6 +22,8 @@ const CONTROL_INK: u32 = 0xdb_dbdb;
 const WORKER_CHECK: Mark = Mark::new(Glyph::Check, "m1.5 5.5 2.2 2.2L8.5 2.5");
 const TIGHT_CONTROL: f32 = 24.;
 const EFFORT_MARK: f32 = 13.;
+const EFFORT_UNLIT: u32 = 0x6a_6a6a;
+const EFFORT_UNSET: &str = "Effort";
 const EFFORT_BARS: [f32; 4] = [4., 7., 10., 13.];
 const CARET_DOWN: Mark = Mark::new(Glyph::ChevronDown, "m2.5 4 2.5 2.5L7.5 4");
 const PLUS: Mark = Mark::new(Glyph::Add, "M8 3v10M3 8h10");
@@ -247,18 +249,33 @@ fn model_control(m: &Model, meta: &Meta<'_>) -> Option<El> {
     )
 }
 
-fn effort_mark(position: usize) -> El {
-    let reached = (position * EFFORT_BARS.len()).div_ceil(Effort::ALL.len() - 1);
+pub(super) fn effort_mark(effort: Option<Effort>, levels: &[Effort]) -> El {
+    let steps = levels.len().saturating_sub(1).max(1);
+    let reached = effort.map_or(0, |effort| {
+        let position = effort_position(Some(effort), levels);
+        (position * EFFORT_BARS.len()).div_ceil(steps).max(1)
+    });
     let mut mark = row().gap(1.5).h(EFFORT_MARK).items_end();
     for (index, height) in EFFORT_BARS.into_iter().enumerate() {
-        let lit = index < reached.max(1);
+        let lit = index < reached;
         mark = mark.child(el().size(2.5, height).radius(1.).fill(ink(if lit {
             CONTROL_INK
         } else {
-            DISABLED
+            EFFORT_UNLIT
         })));
     }
     mark
+}
+
+pub(super) fn effort_position(effort: Option<Effort>, levels: &[Effort]) -> usize {
+    levels
+        .iter()
+        .position(|level| Some(*level) == effort)
+        .unwrap_or_default()
+}
+
+pub(super) fn effort_label(effort: Option<Effort>) -> &'static str {
+    effort.map_or(EFFORT_UNSET, Effort::label)
 }
 
 fn picker_face(item: El, tight: bool, mark: El, name: &str) -> El {
@@ -274,27 +291,28 @@ fn picker_face(item: El, tight: bool, mark: El, name: &str) -> El {
     .child(icon(CARET_DOWN, 10., DIM))
 }
 
-fn effort_control(m: &Model, effort: Effort, tight: bool) -> El {
-    let initial = Effort::ALL
-        .iter()
-        .position(|candidate| *candidate == effort)
-        .unwrap_or_default();
+fn effort_control(m: &Model, meta: &Meta<'_>, tight: bool) -> El {
+    let name = effort_label(meta.effort);
     picker_face(
         toolbar_button(
             "chat-effort",
             "Effort",
-            matches!(m.picker, Some(Picker::Effort(_))),
+            matches!(m.picker, Some(Picker::Effort)),
         )
-        .help(format!("Effort: {}", effort.label())),
+        .help(format!(
+            "Effort: {}",
+            meta.effort.map_or("Default", Effort::label)
+        )),
         tight,
-        effort_mark(initial),
-        effort.label(),
+        effort_mark(meta.effort, meta.efforts),
+        name,
     )
-    .on_press(move |s: &mut State| {
-        let open = !matches!(s.home.chat.picker, Some(Picker::Effort(_)));
+    .on_press(|s: &mut State, tx: &mut Tx| {
+        let open = !matches!(s.home.chat.picker, Some(Picker::Effort));
         s.home.chat.close_popovers();
         if open {
-            s.home.chat.picker = Some(Picker::Effort(initial));
+            s.home.chat.picker = Some(Picker::Effort);
+            tx.focus(picker::EFFORT_TRACK, false);
         }
     })
 }
@@ -303,11 +321,11 @@ fn tight_toolbar(meta: &Meta<'_>) -> bool {
     let Some(width) = meta.panel_width else {
         return false;
     };
-    if meta.harness.is_none() && meta.effort.is_none() && !modes::offers(meta) {
+    if meta.harness.is_none() && meta.efforts.is_empty() && !modes::offers(meta) {
         return false;
     }
     let mut needed = 280.;
-    if meta.effort.is_some() {
+    if !meta.efforts.is_empty() {
         needed += 92.;
     }
     needed += modes::width(meta);
@@ -366,8 +384,8 @@ fn composer_toolbar(m: &Model, busy: bool, meta: &Meta<'_>) -> El {
     if let Some(model) = model_control(m, meta) {
         bar = bar.child(if compact { model.px(4.).gap(3.) } else { model });
     }
-    if let Some(effort) = meta.effort {
-        let picker = effort_control(m, effort, tight);
+    if !meta.efforts.is_empty() {
+        let picker = effort_control(m, meta, tight);
         bar = bar.child(if compact && !tight {
             picker.px(4.).gap(3.).min_w(0.).shrink()
         } else {

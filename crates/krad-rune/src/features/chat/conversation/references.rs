@@ -1,5 +1,6 @@
+use super::mentioned::spaced_path;
 use crate::{
-    features::editor::mention::Target,
+    features::{chat::viewer, editor::mention::Target},
     ui::markdown::{self, Inline},
     Page, State,
 };
@@ -10,9 +11,9 @@ use std::path::{Component, Path};
 const EXTENSIONS: &[&str] = &[
     "rs", "toml", "lock", "md", "js", "jsx", "ts", "tsx", "json", "yaml", "yml", "html", "css",
     "scss", "swift", "py", "java", "c", "h", "cpp", "go", "sh", "xml", "sql", "txt", "png", "jpg",
-    "svg", "vue", "rb", "kt", "dart", "zig", "lua", "php", "csv", "pdf", "mjs", "cjs", "mdx",
-    "env", "conf", "ini", "gradle", "cs", "cxx", "hpp", "hxx", "svelte", "ex", "exs", "r", "scala",
-    "kts", "ipynb",
+    "jpeg", "gif", "webp", "svg", "vue", "rb", "kt", "dart", "zig", "lua", "php", "csv", "pdf",
+    "mjs", "cjs", "mdx", "env", "conf", "ini", "gradle", "cs", "cxx", "hpp", "hxx", "svelte", "ex",
+    "exs", "r", "scala", "kts", "ipynb",
 ];
 
 static FILE: Icon = Icon {
@@ -36,7 +37,7 @@ fn location(value: &str) -> (&str, Option<usize>) {
     (path, line)
 }
 
-fn reference(token: &str) -> Option<&str> {
+pub(super) fn reference(token: &str) -> Option<&str> {
     let token = token.split_once("](").map_or(token, |(_, target)| target);
     let value = token
         .trim_matches(['(', ')', '[', ']', '"', '\'', '`', ',', ';', '!', '?'])
@@ -134,9 +135,25 @@ fn glyph(value: &str) -> InlineIcon {
 fn follow(s: &mut State, target: &str, tx: &mut Tx) {
     if markdown::is_url(target) {
         markdown::open_url(s, target, tx);
+    } else if let Some(photo) = s.home.chat.picture(target) {
+        let opener = tx.focused().map(str::to_owned);
+        viewer::open(s, [photo].into(), 0, opener, tx);
     } else {
         open(s, target, tx);
     }
+}
+
+fn spaced_paths(inline: &Inline) -> Vec<(Range<usize>, String)> {
+    inline
+        .spans
+        .iter()
+        .filter(|span| span.mono)
+        .map(|span| span.start as usize..span.end as usize)
+        .filter_map(|range| {
+            let code = inline.text.get(range.clone())?;
+            spaced_path(code).then(|| (range, code.to_owned()))
+        })
+        .collect()
 }
 
 fn link_references(mut el: El, text: &str, taken: &[(Range<usize>, String)]) -> (El, bool) {
@@ -171,7 +188,16 @@ pub(super) fn decorate(el: El, text: &str, taken: &[(Range<usize>, String)]) -> 
 }
 
 pub(super) fn decorate_inline(el: El, inline: &Inline) -> El {
-    let (mut el, mut linked) = link_references(el, &inline.text, &inline.links);
+    let mut taken = spaced_paths(inline);
+    let paths = taken.len();
+    taken.extend_from_slice(&inline.links);
+    let (mut el, mut linked) = link_references(el, &inline.text, &taken);
+    for (range, target) in &taken[..paths] {
+        el = el
+            .inline_icon(range.start, glyph(target))
+            .link(markdown::link(range.clone(), target));
+        linked = true;
+    }
     for (range, target) in &inline.links {
         let file = reference(target);
         if file.is_none() && !markdown::is_url(target) {

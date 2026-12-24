@@ -14,6 +14,11 @@ const BUSY: &str = "the chat is still answering";
 const NOT_NOW: &str = "the chat cannot take a message in the middle of this turn";
 const NOT_QUEUED: &str = "no queued message at this place";
 
+fn queue_effort(commands: &mut Vec<SlashCommand>, effort: Option<Effort>) {
+    commands.retain(|command| !matches!(command, SlashCommand::Effort(_)));
+    commands.extend(effort.map(SlashCommand::Effort));
+}
+
 impl Chats {
     pub(super) fn queue_prompt(&mut self, id: &AgentRef, prompt: Prompt) -> Reply {
         let Some(chat) = self.open.get_mut(id) else {
@@ -90,16 +95,19 @@ impl Chats {
         Reply::Accepted
     }
 
-    pub(super) fn set_effort(&mut self, id: &AgentRef, effort: Effort) -> Reply {
+    pub(super) fn set_effort(&mut self, id: &AgentRef, effort: Option<Effort>) -> Reply {
         let Some(chat) = self.open.get_mut(id) else {
             return refused(ErrorCode::NotFound, UNKNOWN_CHAT);
         };
-        chat.choices.effort = Some(effort);
+        chat.choices.effort = effort;
         if let Some(acp) = chat.acp.as_mut() {
             acp.follow_effort(effort);
         }
-        if chat.live.is_some() {
-            chat.commands.push(SlashCommand::Effort(effort));
+        if chat.harness.answers_slash_commands() {
+            let effort = effort.filter(|_| chat.live.is_some());
+            queue_effort(&mut chat.commands, effort);
+        } else if let Some(live) = chat.live() {
+            live.set_effort(effort);
         }
         Reply::Accepted
     }
@@ -211,5 +219,26 @@ impl Chats {
         work.effects
             .push(ChatEffect::ReconcileAsks { chat: id.clone() });
         Reply::Accepted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_last_chosen_effort_waits_for_the_turn_to_end() {
+        let mut commands = vec![SlashCommand::Thinking(true)];
+        queue_effort(&mut commands, Some(Effort::Max));
+        queue_effort(&mut commands, Some(Effort::Low));
+        assert_eq!(
+            commands,
+            [
+                SlashCommand::Thinking(true),
+                SlashCommand::Effort(Effort::Low)
+            ]
+        );
+        queue_effort(&mut commands, None);
+        assert_eq!(commands, [SlashCommand::Thinking(true)]);
     }
 }

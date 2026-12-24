@@ -90,8 +90,7 @@ fn restarting_after_handoff_restores_the_same_chat_and_provider_history() -> Res
     answer(&mut rt, AgentPreset::ClaudeCode, 2)?;
     let key = rt.state.home.chat_key().ok_or("missing chat")?;
     let session = rt.state.home.tab_session().ok_or("missing session")?.id;
-    press(&mut rt, "chat-harness");
-    press(&mut rt, "start-harness-1");
+    switch_to(&mut rt, AgentPreset::Codex);
     let model = krad_domain::ModelId::parse(MODEL).ok_or("invalid model")?;
     rt.update(|s, _| s.home.start_chat.choice = Some(model.clone()));
     send(&mut rt, "continue here");
@@ -162,8 +161,7 @@ fn verify_restored_reply(rt: &mut Runtime<State>, root: &Path) -> Result<()> {
     })?;
     rt.update(|s, _| s.home.navigate(Page::Session));
     wait(rt, |rt| rt.find("chat-harness").is_some())?;
-    press(rt, "chat-harness");
-    press(rt, "start-harness-0");
+    switch_to(rt, AgentPreset::ClaudeCode);
     send(rt, "back to Claude");
     answer(rt, AgentPreset::ClaudeCode, 4)?;
     let wire = fs::read_to_string(root.join("claude.input"))?;

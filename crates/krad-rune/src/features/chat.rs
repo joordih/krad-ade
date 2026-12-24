@@ -1,5 +1,7 @@
+pub(crate) mod effort;
 pub(crate) mod start;
 pub(crate) mod suggest;
+pub(crate) mod viewer;
 use crate::{
     ui::tokens::{ink, label, mono, DIM, FG, RAISED, SOFT},
     State,
@@ -95,6 +97,7 @@ pub(crate) struct Meta<'a> {
     pub(crate) models: &'a [ModelChoice],
     pub(crate) listing_hint: Option<&'a str>,
     pub(crate) effort: Option<Effort>,
+    pub(crate) efforts: &'a [Effort],
     pub(crate) permission_mode: Option<PermissionMode>,
     pub(crate) agent_modes: Option<&'a krad_domain::AcpModes>,
     pub(crate) workers: &'a [WorkerInfo],
@@ -108,7 +111,7 @@ pub(crate) struct Meta<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Picker {
     Model(usize),
-    Effort(usize),
+    Effort,
     Mode(usize),
 }
 
@@ -126,6 +129,7 @@ enum ReplyId {
 }
 
 pub(crate) struct Model {
+    pub(crate) folder: Option<std::path::PathBuf>,
     pub(crate) team: Option<krad_store::TeamProfile>,
     pub(crate) team_status: Option<TeamStatus>,
     pub(crate) voice: crate::shell::voice::Dictation,
@@ -140,6 +144,7 @@ pub(crate) struct Model {
     expanded_outputs: HashSet<(usize, usize)>,
     copied: Option<(ReplyId, Instant)>,
     picker: Option<Picker>,
+    effort: effort::slider::Slide,
     custom_id: TextEdit,
     pub(crate) pending_action: Option<ComposerAction>,
     pub(crate) context: crate::features::session::context::History,
@@ -156,6 +161,7 @@ impl Default for Model {
     fn default() -> Self {
         Self {
             selection: None,
+            folder: None,
             team: None,
             team_status: None,
             response: permission::Response::default(),
@@ -169,6 +175,7 @@ impl Default for Model {
             expanded_outputs: HashSet::new(),
             copied: None,
             picker: None,
+            effort: effort::slider::Slide::default(),
             custom_id: TextEdit::new(""),
             pending_action: None,
             context: crate::features::session::context::History::default(),
@@ -288,6 +295,7 @@ impl Model {
 
     pub(crate) fn close_popovers(&mut self) -> bool {
         let was_open = self.picker.take().is_some();
+        self.effort = effort::slider::Slide::default();
         self.custom_id.replace_text("");
         was_open
     }

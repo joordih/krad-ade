@@ -1,5 +1,8 @@
+use crate::live::responder::CodexAsk;
+use crate::Runner;
 use krad_domain::PermissionMode;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -60,7 +63,27 @@ pub(super) struct Policy {
     pub(super) mode: Mode,
 }
 
-pub(super) fn policy(mode: PermissionMode, network: bool) -> Policy {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CodexHost {
+    NativeWindows,
+    Other,
+}
+
+pub(super) fn codex_host(runner: &Runner) -> CodexHost {
+    if cfg!(windows) && matches!(runner, Runner::Native(_)) {
+        CodexHost::NativeWindows
+    } else {
+        CodexHost::Other
+    }
+}
+
+pub(super) fn auto_approve_ask(mode: PermissionMode, host: CodexHost, ask: &CodexAsk) -> bool {
+    mode == PermissionMode::Auto
+        && host == CodexHost::NativeWindows
+        && matches!(ask, CodexAsk::Command { .. } | CodexAsk::FileChange)
+}
+
+pub(super) fn policy(mode: PermissionMode, network: bool, host: CodexHost) -> Policy {
     let write = Sandbox::WorkspaceWrite {
         network_access: network,
     };
@@ -74,6 +97,9 @@ pub(super) fn policy(mode: PermissionMode, network: bool) -> Policy {
             },
             Mode::Plan,
         ),
+        PermissionMode::Auto if host == CodexHost::NativeWindows => {
+            (Approval::OnRequest, write, Mode::Default)
+        }
         PermissionMode::Auto | PermissionMode::DontAsk => (Approval::Never, write, Mode::Default),
         PermissionMode::BypassPermissions => {
             (Approval::Never, Sandbox::DangerFullAccess, Mode::Default)
@@ -162,9 +188,12 @@ pub(super) struct ThreadInfo {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct ThreadOpened {
     pub(super) thread: ThreadInfo,
     pub(super) model: Option<String>,
+    pub(super) approval_policy: Option<Value>,
+    pub(super) sandbox: Option<Value>,
 }
 
 #[derive(Serialize)]

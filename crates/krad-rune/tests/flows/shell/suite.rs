@@ -640,6 +640,14 @@ fn filtering_settings_keeps_the_search_focus_and_the_draft(
 fn general_opens_first_and_choosing_a_harness_only_edits_the_draft(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut rt = settings_screen()?;
+    rt.state
+        .home
+        .settings_mut()
+        .ok_or("missing settings")?
+        .apply(live_settings::adapter::Update::Agents(
+            krad_domain::Host::default(),
+            krad_domain::AgentPreset::NATIVE.to_vec(),
+        ));
     assert!(rt.find("settings-section-0").is_some());
     let saved = rt
         .state

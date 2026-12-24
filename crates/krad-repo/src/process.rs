@@ -45,7 +45,7 @@ pub(crate) fn git_output<S: AsRef<OsStr>>(
     if host.is_local() {
         let mut command = local_git_command(repo, &[]);
         command.args(args);
-        return Ok(command.output()?);
+        return Ok(krad_host::local_output(command)?);
     }
     Ok(host.output(&host_git_command(repo, args, &[]))?)
 }

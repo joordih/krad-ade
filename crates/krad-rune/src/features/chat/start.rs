@@ -3,7 +3,7 @@ use crate::{
     ui::tokens::{button, icon, ink, keys, label, DIM, FG, PANEL, RAISED, SOFT},
     State,
 };
-use krad_domain::{AgentPreset, ModelId, ModelOffer, PermissionMode, DEFAULT_CHAT_HARNESS};
+use krad_domain::{AgentPreset, Effort, ModelId, ModelOffer, PermissionMode, DEFAULT_CHAT_HARNESS};
 use rune::{col, row, spacer, text_input, El, Key, Mods, ScrollSpec, TextEdit, TextStyle, Tx};
 
 mod attachments;
@@ -26,6 +26,8 @@ pub(super) const DRAFT: &str = "new-chat-draft";
 const COMPOSER_WIDTH: f32 = 720.;
 const COMPOSER_HEIGHT: f32 = 114.;
 const SIDE_PADDING: f32 = 16.;
+const PALETTE_NAME_WIDTH_MAC: f32 = 480.;
+const PALETTE_NAME_WIDTH: f32 = 560.;
 const ERROR: u32 = 0xf1_7471;
 const PLACEHOLDER: &str = "Ask anything, / for commands, @ for context...";
 const LEAD_PROMPT: &str =
@@ -61,6 +63,9 @@ pub(crate) struct Model {
     pub(crate) harness: AgentPreset,
     pub(crate) choice: Option<ModelId>,
     pub(crate) permission_mode: PermissionMode,
+    effort: Option<Effort>,
+    slide: super::effort::slider::Slide,
+    remembered_effort: Option<Effort>,
     pub(crate) draft: TextEdit,
     pub(super) suggest: super::suggest::Suggest,
     handoff: Option<handoff::Handoff>,
@@ -81,6 +86,9 @@ impl Default for Model {
             harness: DEFAULT_CHAT_HARNESS,
             choice: None,
             permission_mode: PermissionMode::Manual,
+            effort: None,
+            slide: super::effort::slider::Slide::default(),
+            remembered_effort: None,
             draft: TextEdit::new(""),
             voice: crate::shell::voice::Dictation::default(),
             suggest: super::suggest::Suggest::default(),
@@ -202,7 +210,11 @@ fn template_chip(title: &'static str) -> El {
         .child(label(title, 13., SOFT))
 }
 
-fn templates(width: f32) -> El {
+fn templates(width: f32, platform: rune::KeyPlatform) -> El {
+    let (palette_keys, palette_name_width) = match platform {
+        rune::KeyPlatform::Mac => ("⌘K", PALETTE_NAME_WIDTH_MAC),
+        _ => ("Ctrl+Shift+P", PALETTE_NAME_WIDTH),
+    };
     let first = row()
         .gap(6.)
         .center_y()
@@ -247,16 +259,8 @@ fn templates(width: f32) -> El {
         .h(28.)
         .px(10.)
         .gap(8.)
-        .children((width >= 480.).then(|| label("Command palette", 13., SOFT)))
-        .child(keys(
-            if matches!(rune::KeyPlatform::current(), rune::KeyPlatform::Mac) {
-                "⌘K"
-            } else {
-                "Ctrl+Shift+P"
-            },
-            12.,
-            DIM,
-        ))
+        .children((width >= palette_name_width).then(|| label("Command palette", 13., SOFT)))
+        .child(keys(palette_keys, 12., DIM))
         .on_press(|s: &mut State| {
             s.home.start_chat.dismiss_picker();
             s.home.start_chat.intent = Some(Intent::Palette);
@@ -316,7 +320,7 @@ pub(crate) fn home_view(
         .child(composer(model, models, pending, connected, width));
     if !pending {
         content = content
-            .child(templates(width).key("new-chat-templates"))
+            .child(templates(width, rune::KeyPlatform::current()).key("new-chat-templates"))
             .child(
                 row()
                     .key("new-chat-project")

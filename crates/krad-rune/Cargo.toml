@@ -22,5 +22,10 @@ krad-extensions.workspace = true
 krad-store.workspace = true
 krad-update.workspace = true
 krad-voice.workspace = true
+qrcode.workspace = true
 rune.workspace = true
 serde_json.workspace = true
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+krad-web-listener.workspace = true

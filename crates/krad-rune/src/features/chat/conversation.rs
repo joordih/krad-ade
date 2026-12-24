@@ -2,11 +2,10 @@ use super::{pictures, ring, Earlier, Model, COPY_FEEDBACK, ERROR, GREEN};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::subagents::{self, Subagent},
-    ui::thumbnail,
     ui::tokens::{icon, ink, DIM, FG, SOFT},
     State,
 };
-use krad_domain::{AnswerPart, AskVerdict, ChatMessage, Mention, Speaker, ToolCall};
+use krad_domain::{AnswerPart, AskVerdict, ChatMessage, Speaker, ToolCall};
 use markdown::arrival;
 pub(crate) use markdown::{assistant_text, Place};
 use rune::{col, row, spacer, El, ScrollSpec, Tx};
@@ -16,7 +15,9 @@ use std::{
 };
 
 mod actions;
+mod images;
 mod markdown;
+mod mentioned;
 mod references;
 mod tools;
 use super::{Messages, ReplyId};
@@ -25,8 +26,6 @@ use crate::ui::text_scale::chat as factor;
 pub(super) use tools::tool_group_summary;
 use tools::{flush_tools, tool_verb};
 
-const IMAGE_GAP: f32 = 8.;
-const IMAGES_PER_ROW: usize = 4;
 pub(super) const BUBBLE: u32 = 0x2e_2e2e;
 
 fn label(value: impl Into<String>, size: f32, color: u32) -> El {
@@ -107,43 +106,8 @@ fn prompt_text(current: &str) -> El {
         .selectable(true)
 }
 
-fn prompt_images(message: &ChatMessage, index: usize) -> Option<El> {
-    let images: Vec<_> = message
-        .mentions
-        .iter()
-        .filter_map(|mention| match mention {
-            Mention::Image(image) => Some(image),
-            Mention::Path(_) => None,
-        })
-        .collect();
-    if images.is_empty() {
-        return None;
-    }
-    let names: Vec<&str> = pictures::tokens(&message.text)
-        .map(|token| token.name)
-        .collect();
-    let mut rows = col().key(format!("prompt-images-{index}")).gap(IMAGE_GAP);
-    for (line, chunk) in images.chunks(IMAGES_PER_ROW).enumerate() {
-        let mut tiles = row().gap(IMAGE_GAP);
-        for (at, image) in chunk.iter().enumerate() {
-            let at = line * IMAGES_PER_ROW + at;
-            let name = names
-                .get(at)
-                .map_or_else(|| format!("Image {}", at + 1), |name| (*name).to_owned());
-            tiles = tiles.child(thumbnail::tile(
-                format!("prompt-image-{index}-{at}"),
-                &name,
-                super::format_label(image.format),
-                thumbnail::of_file(&image.path).as_ref(),
-            ));
-        }
-        rows = rows.child(tiles);
-    }
-    Some(rows)
-}
-
 fn question(message: &ChatMessage, index: usize) -> El {
-    let mut body = prompt_body().children(prompt_images(message, index));
+    let mut body = prompt_body().children(images::shown(message, index));
     let history = crate::features::chat::start::split_history(&message.text);
     let current = history.map_or(message.text.as_str(), |(_, question)| question);
     if !current.is_empty() {
@@ -315,6 +279,7 @@ fn answer(
             body = body.child(words(&message.text, message.parts.len()));
         }
         if !live {
+            body = body.children(images::mentioned(m, message, index));
             let reply = source.clone();
             let mut bar = row()
                 .gap(2.)

@@ -4,8 +4,9 @@ use super::{
     font_value, material_label, on, permissions_label, read_only, sound_label, toggle,
     toggle_api_discovery, toggle_code_tools, toggle_extension_tools, toggle_minimap,
     toggle_performance, toggle_toolchain_activation, toggle_updates, toggle_usage,
-    ApiDiscoveryFile, AppUpdateCheck, CodeTools, Control, ExtensionTools, GitlabSignIn, Minimap,
-    ModelPickerLayout, OfferedTwin, PerformanceMode, Row, Section, Settings, WebhookSigning,
+    ApiDiscoveryFile, AppUpdateCheck, Category, CodeTools, Control, ExtensionTools, GitlabSignIn,
+    Minimap, ModelPickerLayout, OfferedTwin, PerformanceMode, Row, Section, Settings,
+    WebhookSigning,
 };
 
 fn notifications(settings: &Settings) -> Section {
@@ -17,6 +18,7 @@ fn notifications(settings: &Settings) -> Section {
     };
     Section {
         name: "Notifications",
+        category: Category::System,
         subtitle: "What reaches you while Krad is in the background",
         rows: vec![
             read_only(
@@ -56,6 +58,7 @@ fn appearance(settings: &Settings) -> Section {
         .map_or(13, krad_domain::FontSize::points);
     Section {
         name: "Appearance",
+        category: Category::App,
         subtitle: "Theme, window material, icons and fonts",
         rows: vec![
             read_only(
@@ -67,6 +70,11 @@ fn appearance(settings: &Settings) -> Section {
                 "Window material",
                 "Liquid Glass on macOS, Mica on Windows",
                 material_label(settings.window_material),
+            ),
+            read_only(
+                "Interface scale",
+                "Size of the whole interface, also with ⌘ or Ctrl and the mouse wheel",
+                format!("{}%", settings.theme_tuning.interface_scale.percent()),
             ),
             read_only(
                 "Icons",
@@ -96,6 +104,7 @@ pub(in crate::features::settings) fn sections(s: &Settings) -> Vec<Section> {
     let mut sections = vec![
         Section {
             name: "General",
+            category: Category::App,
             subtitle: "Application behavior and default agent",
             rows: vec![
                 toggle(
@@ -138,6 +147,7 @@ pub(in crate::features::settings) fn sections(s: &Settings) -> Vec<Section> {
     sections.push(notifications(s));
     sections.push(Section {
         name: "Terminal",
+        category: Category::System,
         subtitle: "Text and clipboard behavior in terminal panes",
         rows: vec![
             read_only(
@@ -169,6 +179,7 @@ fn agents(s: &Settings) -> [Section; 5] {
 fn harnesses_section(s: &Settings) -> Section {
     Section {
         name: "Harnesses",
+        category: Category::Agents,
         subtitle: "Agent CLIs Krad finds on PATH and starts in chats and terminals",
         rows: vec![
             read_only(
@@ -203,6 +214,7 @@ fn models_section(s: &Settings) -> Section {
     };
     Section {
         name: "Models",
+        category: Category::Agents,
         subtitle: "Model choices across harnesses",
         rows: vec![
             read_only(
@@ -228,6 +240,7 @@ fn models_section(s: &Settings) -> Section {
 fn gateway_section(s: &Settings) -> Section {
     Section {
         name: "Gateway",
+        category: Category::Agents,
         subtitle: "Connection preferences and available overrides",
         rows: vec![
             read_only(
@@ -258,6 +271,7 @@ fn gateway_section(s: &Settings) -> Section {
 fn mcp_section(s: &Settings) -> Section {
     Section {
         name: "MCP servers",
+        category: Category::Agents,
         subtitle: "Tool servers that start with every Gateway chat",
         rows: vec![
             read_only(
@@ -278,6 +292,7 @@ fn mcp_section(s: &Settings) -> Section {
 fn skills_section(s: &Settings) -> Section {
     Section {
         name: "Skills & plugins",
+        category: Category::Agents,
         subtitle: "Skills, agents and commands offered in chats",
         rows: vec![read_only(
             "Turned off",
@@ -292,6 +307,7 @@ fn tools(s: &Settings) -> [Section; 3] {
     [
         Section {
             name: "Languages",
+            category: Category::Development,
             subtitle: "Editor features and language support",
             rows: vec![
                 cycle(
@@ -316,6 +332,7 @@ fn tools(s: &Settings) -> [Section; 3] {
         },
         Section {
             name: "Toolchains",
+            category: Category::Development,
             subtitle: "Project toolchain preferences",
             rows: vec![toggle(
                 "Activation",
@@ -326,6 +343,7 @@ fn tools(s: &Settings) -> [Section; 3] {
         },
         Section {
             name: "Extensions",
+            category: Category::Development,
             subtitle: "Installed extension preferences",
             rows: vec![
                 read_only(
@@ -345,7 +363,7 @@ fn tools(s: &Settings) -> [Section; 3] {
     ]
 }
 
-fn integrations(s: &Settings) -> [Section; 3] {
+fn integrations(s: &Settings) -> [Section; 4] {
     let sign_in = match s.gitlab.sign_in {
         GitlabSignIn::Browser => "Browser",
         GitlabSignIn::DeviceCode => "Device code",
@@ -358,7 +376,14 @@ fn integrations(s: &Settings) -> [Section; 3] {
         .count();
     [
         Section {
+            name: "Krad Connect",
+            category: Category::Integrations,
+            subtitle: "Use the agents of this computer from Krad on your phone",
+            rows: Vec::new(),
+        },
+        Section {
             name: "Code hosts",
+            category: Category::Integrations,
             subtitle: "Code host preferences",
             rows: vec![cycle(
                 "GitLab sign-in",
@@ -369,6 +394,7 @@ fn integrations(s: &Settings) -> [Section; 3] {
         },
         Section {
             name: "Cloud runners",
+            category: Category::Integrations,
             subtitle: "Remote execution preferences",
             rows: vec![cycle(
                 "Session limit",
@@ -379,6 +405,7 @@ fn integrations(s: &Settings) -> [Section; 3] {
         },
         Section {
             name: "Webhooks",
+            category: Category::Integrations,
             subtitle: "Event delivery configuration",
             rows: vec![
                 read_only(
@@ -409,6 +436,7 @@ fn beta(s: &Settings) -> Section {
     };
     Section {
         name: "Beta",
+        category: Category::System,
         subtitle: "Experimental interface preferences",
         rows: vec![
             cycle(

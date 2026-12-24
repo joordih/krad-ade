@@ -31,6 +31,13 @@ impl Chat {
             .unwrap_or(Launch::Pending)
     }
 
+    fn start_failure(&self) -> Option<&str> {
+        if self.generation != 0 || self.place.cloud.is_some() || !self.has_work() {
+            return None;
+        }
+        self.problem.as_deref()
+    }
+
     pub(super) fn shown_launch(&self) -> ChatLaunch {
         let asked = self.working || !self.outbox.is_empty();
         if asked && self.launch() == Launch::Pending {
@@ -96,6 +103,10 @@ impl Chats {
         Some(reason)
     }
 
+    pub(crate) fn start_failure(&self, id: &AgentRef) -> Option<&str> {
+        self.open.get(id)?.start_failure()
+    }
+
     pub(crate) fn launch(&self, id: &AgentRef) -> Launch {
         self.open
             .get(id)
@@ -137,14 +148,13 @@ impl Chats {
         prompt: Prompt,
         work: &mut ChatWork<'_>,
     ) -> Reply {
-        if let Some(level) = effort {
-            if self
+        if effort.is_some()
+            && self
                 .open
                 .get(id)
                 .is_some_and(|chat| chat.choices.effort != effort)
-            {
-                self.set_effort(id, level);
-            }
+        {
+            self.set_effort(id, effort);
         }
         self.send_prompt(id, prompt, work)
     }

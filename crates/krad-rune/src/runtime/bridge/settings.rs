@@ -1,6 +1,8 @@
 use super::{Bridge, Request, Update};
 use crate::features::settings::{adapter, Action};
+use crate::runtime::connect;
 use krad_client::InProcess;
+use krad_domain::ScaleStep;
 use krad_protocol::{Command, SettingsCommand};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
@@ -9,9 +11,26 @@ pub(super) struct Settings {
     watch: Option<adapter::Watch>,
     integration: Option<Receiver<Option<adapter::Update>>>,
     auth: Option<adapter::AuthAsk>,
+    connect: Option<connect::Host>,
 }
 
 impl Settings {
+    pub(super) fn with_connect(connect: Option<connect::Host>) -> Self {
+        Self {
+            connect,
+            ..Self::default()
+        }
+    }
+
+    fn order_connect(&self, order: &connect::Order) -> Option<adapter::Update> {
+        match &self.connect {
+            Some(host) => host.order(order).err().map(adapter::Update::Connect),
+            None => Some(adapter::Update::Connect(connect::Update::Status(
+                connect::Status::default(),
+            ))),
+        }
+    }
+
     pub(super) fn dispatch(&mut self, client: &InProcess, action: Action, emit: &impl Fn(Update)) {
         if let Some(update) = self.run(client, action) {
             emit(Update::Settings(update));
@@ -23,7 +42,7 @@ impl Settings {
             Action::Subscribe => {
                 self.watch = Some(adapter::watch(client));
                 self.auth = None;
-                None
+                self.order_connect(&connect::Order::Report)
             }
             Action::AcpAuthStatus { spot, agent } => {
                 match adapter::AuthAsk::send(client, spot.clone(), agent) {
@@ -57,6 +76,7 @@ impl Settings {
                     Err(error) => Some(adapter::Update::Refused(error.to_string())),
                 }
             }
+            Action::Connect(order) => self.order_connect(&order),
             _ => adapter::run(client, action),
         }
     }
@@ -66,6 +86,9 @@ impl Settings {
             Some(watch) => watch.poll()?,
             None => Vec::new(),
         };
+        if let Some(host) = &self.connect {
+            updates.extend(host.updates().map(adapter::Update::Connect));
+        }
         if let Some(answered) = self.auth.as_mut().and_then(adapter::AuthAsk::poll) {
             self.auth = None;
             updates.push(answered);
@@ -89,20 +112,23 @@ impl Settings {
     }
 }
 
-pub(super) fn toggle(client: &InProcess, system_dark: bool) -> Update {
-    let command = SettingsCommand::ToggleAppearance { system_dark };
+pub(super) fn appearance(client: &InProcess, command: SettingsCommand) -> Update {
     Update::AppearanceResult(adapter::send(client, Command::Settings(command)))
 }
 
 impl Bridge {
     pub(crate) fn toggle_appearance(&mut self, system_dark: bool) {
+        self.change_appearance(SettingsCommand::ToggleAppearance { system_dark });
+    }
+
+    pub(crate) fn step_interface_scale(&mut self, step: ScaleStep) {
+        self.change_appearance(SettingsCommand::StepInterfaceScale { step });
+    }
+
+    fn change_appearance(&mut self, command: SettingsCommand) {
         if self.connected() && !self.read_only() {
             if let Some(link) = &self.link {
-                if link
-                    .send
-                    .send(Request::ToggleAppearance(system_dark))
-                    .is_err()
-                {
+                if link.send.send(Request::Appearance(command)).is_err() {
                     self.appearance_error = Some("Could not change appearance".into());
                 }
             }

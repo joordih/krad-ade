@@ -1,10 +1,10 @@
 use super::worker::{
-    chat_permission_mode, lead_environment, led_runtime, main_environment, open_lead_chat,
-    retire_and_reopen, spawned, start, Folder,
+    chat_permission_mode, fake_harnesses, lead_environment, led_runtime, main_environment,
+    open_lead_chat, retire_and_reopen, spawned, start, start_with, Folder,
 };
 use super::{answered, call_from, TestResult, ENVIRONMENT, LEAD};
 use futures::executor::block_on;
-use krad_agents::{Request, Response};
+use krad_agents::{ErrorCode, Request, Response};
 use krad_chat::new_session_id;
 use krad_domain::{
     AgentPreset, ChatChoice, EnvironmentEdit, EnvironmentName, Host, LeadOrigin, ModelId,
@@ -211,5 +211,38 @@ fn a_subagent_without_a_harness_runs_on_the_one_that_offers_its_model() -> TestR
     }
     let refused = answered(call_from(&runtime, LEAD, spawn(Some("mistral")))?)?;
     assert!(matches!(refused, Response::Error(_)), "{refused:?}");
+    Ok(())
+}
+
+#[test]
+fn a_subagent_whose_harness_is_not_installed_is_refused_at_once_and_leaves_nothing_open(
+) -> TestResult {
+    let folder =
+        Folder(std::env::temp_dir().join(format!("krad-lead-{}", new_session_id().as_str())));
+    std::fs::create_dir_all(&folder.0)?;
+    let mut environment = lead_environment(&folder.0)?;
+    environment.nodes[0].harness = Some(AgentPreset::ClaudeCode);
+    let mut settings = fake_harnesses()?;
+    let missing = folder.0.join("codex").to_string_lossy().into_owned();
+    settings
+        .harness_commands
+        .insert(AgentPreset::Codex, missing);
+    let runtime = start_with(vec![environment], settings)?;
+    let spawn = Request::Spawn {
+        agent: Some(AgentPreset::Codex),
+        worktree: None,
+        title: None,
+        task: "Find why the rotation races".to_owned(),
+        model: None,
+    };
+    let refused = answered(call_from(&runtime, LEAD, spawn)?)?;
+    assert!(
+        matches!(&refused, Response::Error(error) if error.code == ErrorCode::Failed
+            && error.message.contains(AgentPreset::Codex.display_name())),
+        "{refused:?}"
+    );
+    let left = main_environment(&runtime)?;
+    assert!(left.nodes.iter().all(|node| node.id == LEAD));
+    assert_eq!(left.sessions.len(), 1);
     Ok(())
 }

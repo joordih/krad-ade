@@ -2,11 +2,12 @@ use super::{icon, row, El, Model, State, Tx, COMPOSER_HEIGHT, DIM};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::chat::{
-        format_label, pasted, pick_images, pictures, Offer, ATTACH_HELP, ATTACH_LABEL,
-        IMAGE_EXTENSIONS,
+        format_label, pasted, pick_images, pictures,
+        viewer::{self, Photo, Source},
+        Offer, ATTACH_HELP, ATTACH_LABEL, IMAGE_EXTENSIONS,
     },
     runtime::bridge::MAX_IMAGES,
-    ui::thumbnail,
+    ui::thumbnail::{self, Crop},
 };
 use krad_domain::ImageFormat;
 use rune::{ClipboardContent, Image};
@@ -35,7 +36,7 @@ impl Held {
                 .pasted
                 .get_or_init(|| thumbnail::of_bytes(&image.bytes))
                 .clone(),
-            Offer::File(path) => thumbnail::of_file(path),
+            Offer::File(path) => thumbnail::of_file(path, Crop::Tile),
             Offer::NoClipboardImage => None,
         }
     }
@@ -74,6 +75,17 @@ impl Model {
         pictures::ids(&self.draft)
             .into_iter()
             .filter_map(|id| self.images.held.iter().find(|held| held.id == id))
+    }
+
+    fn photos(&self) -> impl Iterator<Item = Photo> + '_ {
+        self.shown_images().map(|held| Photo {
+            name: held.offer.name(),
+            source: match &held.offer {
+                Offer::Pasted(image) => Source::Bytes(image.bytes.as_slice().into()),
+                Offer::File(path) => Source::File(path.clone()),
+                Offer::NoClipboardImage => Source::Bytes(Arc::default()),
+            },
+        })
     }
 
     pub(super) fn has_images(&self) -> bool {
@@ -225,12 +237,11 @@ pub(super) fn drop_target(face: El, enabled: bool) -> El {
 fn chip(index: usize, held: &Held, pending: bool) -> El {
     let name = held.offer.name();
     let id = held.id.clone();
-    let tile = thumbnail::tile(
-        format!("new-image-{index}"),
-        &name,
-        held.format(),
-        held.preview().as_ref(),
-    );
+    let key = format!("new-image-{index}");
+    let tile = thumbnail::tile(key.clone(), &name, held.format(), held.preview().as_ref());
+    let tile = viewer::openable(tile, key, move |s| {
+        (s.home.start_chat.photos().collect(), index)
+    });
     if pending {
         return tile;
     }

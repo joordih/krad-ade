@@ -5,7 +5,7 @@ use crate::{
     test_support::press,
     Page, State, WINDOW,
 };
-use krad_domain::{review::IssueNumber, EnvironmentData, EnvironmentName, RuntimeState};
+use krad_domain::{EnvironmentData, EnvironmentName, RuntimeState};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use std::{
     error::Error,
@@ -111,6 +111,7 @@ fn preview_cancel_and_confirm_from_the_palette() -> Result<()> {
 #[cfg(unix)]
 fn issue_preview_creates_the_requested_worktree_only_after_confirmation() -> Result<()> {
     use crate::shell::workspace::tests::git;
+    use krad_domain::review::IssueNumber;
     let dir = crate::features::palette::TestProject::new("issue-template", &[FILE])?;
     fs::write(
         dir.0.join(FILE),

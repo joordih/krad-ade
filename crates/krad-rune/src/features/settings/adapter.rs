@@ -1,4 +1,5 @@
 use super::Action;
+use crate::runtime::connect;
 use futures::{FutureExt, StreamExt};
 use krad_client::{Feeds, InProcess, RuntimeClient};
 use krad_domain::{
@@ -106,6 +107,7 @@ pub(crate) enum Update {
     AcpAuth(AcpAuthShown),
     AcpAuthAnswered(HarnessSpot, AcpAgentId, Option<AcpAuthListing>),
     AcpLogoutFailed(HarnessSpot, AcpAgentId, String),
+    Connect(connect::Update),
     Refused(String),
 }
 
@@ -204,7 +206,7 @@ impl AuthAsk {
 
 pub(crate) fn run(client: &InProcess, action: Action) -> Option<Update> {
     let outcome = match action {
-        Action::Subscribe | Action::AcpAuthStatus { .. } => return None,
+        Action::Subscribe | Action::AcpAuthStatus { .. } | Action::Connect(_) => return None,
         Action::Save(settings) => save(client, settings).map(Some),
         Action::CheckHealth(spot) => {
             send(client, Command::Health(HealthCommand::Check { spot })).map(|()| None)

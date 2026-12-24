@@ -77,11 +77,14 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
         }
     }
 
-    pub(super) fn choose_effort(&mut self, effort: Effort) {
+    pub(super) fn choose_effort(&mut self, effort: Option<Effort>) {
         if self.session.is_none() {
-            self.wanted.effort = Some(effort);
+            self.wanted.effort = effort;
             return;
         }
+        let Some(effort) = effort else {
+            return;
+        };
         for (option, value) in AcpEffort::choose(&self.choices.others, effort) {
             self.choose_option(&option, value);
         }

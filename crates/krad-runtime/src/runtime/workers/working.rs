@@ -122,8 +122,9 @@ impl Runtime {
     pub(in crate::runtime) fn follow_workers(&mut self) {
         let (chats, hosts) = (&self.chats, &self.hosts);
         let launch = |worker: &AgentRef| match chats.launch(worker) {
-            Launch::Pending => hosts
-                .unreachable(&worker.environment)
+            Launch::Pending => chats
+                .start_failure(worker)
+                .or_else(|| hosts.unreachable(&worker.environment))
                 .map_or(Launch::Pending, |reason| Launch::Failed(reason.to_owned())),
             launch => launch,
         };

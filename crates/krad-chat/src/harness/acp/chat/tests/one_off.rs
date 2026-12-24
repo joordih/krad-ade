@@ -11,6 +11,9 @@ use super::fake::{connection_with, raw_connection, CWD};
 use crate::harness::acp::setup::AgentCapabilities;
 use crate::transport::process::Runner;
 
+const SHARED_BUDGET: Duration = Duration::from_secs(1);
+const FIRST_PAGE_DELAY: Duration = Duration::from_millis(600);
+
 fn capabilities(value: Value) -> AgentCapabilities {
     serde_json::from_value(value).unwrap_or_else(|error| unreachable!("capabilities read: {error}"))
 }
@@ -320,13 +323,12 @@ fn listing_pages_share_one_deadline() {
     let caps = capabilities(json!({
         "sessionCapabilities": {"list": {}}
     }));
-    let budget = Duration::from_millis(250);
-    let shared_deadline = Instant::now() + budget;
+    let shared_deadline = Instant::now() + SHARED_BUDGET;
     let began = Instant::now();
     let worker =
         thread::spawn(move || list_with(&connection, &caps, Path::new(CWD), shared_deadline));
     let first = agent.expect("session/list");
-    thread::sleep(Duration::from_millis(160));
+    thread::sleep(FIRST_PAGE_DELAY);
     agent.reply(
         &first,
         &json!({
@@ -350,7 +352,7 @@ fn listing_pages_share_one_deadline() {
         "expected a timeout error, got {result:?}"
     );
     assert!(
-        elapsed < Duration::from_millis(400),
+        elapsed < FIRST_PAGE_DELAY + SHARED_BUDGET,
         "second page got a fresh deadline instead of sharing the first: {elapsed:?}"
     );
 }

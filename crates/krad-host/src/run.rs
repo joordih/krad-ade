@@ -1,17 +1,26 @@
 use std::io::{ErrorKind, Read, Write};
-use std::process::{Command, Output, Stdio};
-use std::sync::mpsc;
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::error::{HostError, Waited};
 
-const STDERR_LIMIT_BYTES: u64 = 16 * 1024;
+const STDERR_LIMIT_BYTES: usize = 16 * 1024;
 const READER_THREAD: &str = "krad-ade-host-output";
+const CHUNK_BYTES: usize = 8 * 1024;
+const QUEUED_CHUNKS: usize = 16;
+const EXIT_POLL: Duration = Duration::from_millis(50);
+const PIPE_GRACE: Duration = Duration::from_secs(1);
 
-enum Stream {
+enum Chunk {
     Out(Vec<u8>),
     Err(Vec<u8>),
+}
+
+struct Limits {
+    stderr_bytes: usize,
+    deadline: Option<(Instant, Waited)>,
 }
 
 /// # Errors
@@ -19,6 +28,17 @@ enum Stream {
 /// Returns [`HostError::TimedOut`] when the command is still running at `timeout`.
 pub fn local_output_within(command: Command, timeout: Duration) -> Result<Output, HostError> {
     output_within(command, timeout, Waited::Command)
+}
+
+/// # Errors
+///
+/// Returns [`HostError::Io`] when the command cannot run.
+pub fn local_output(command: Command) -> Result<Output, HostError> {
+    let limits = Limits {
+        stderr_bytes: usize::MAX,
+        deadline: None,
+    };
+    output_fed(command, None, &limits)
 }
 
 pub(crate) fn output_within(
@@ -30,10 +50,22 @@ pub(crate) fn output_within(
 }
 
 pub(crate) fn output_fed_within(
-    mut command: Command,
+    command: Command,
     input: Option<&[u8]>,
     timeout: Duration,
     waited: Waited,
+) -> Result<Output, HostError> {
+    let limits = Limits {
+        stderr_bytes: STDERR_LIMIT_BYTES,
+        deadline: Some((Instant::now() + timeout, waited)),
+    };
+    output_fed(command, input, &limits)
+}
+
+fn output_fed(
+    mut command: Command,
+    input: Option<&[u8]>,
+    limits: &Limits,
 ) -> Result<Output, HostError> {
     if input.is_some() {
         command.stdin(Stdio::piped());
@@ -47,56 +79,96 @@ pub(crate) fn output_fed_within(
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         match stdin.write_all(input).and_then(|()| stdin.flush()) {
             Err(error) if error.kind() != ErrorKind::BrokenPipe => {
-                child.kill().ok();
-                child.wait().ok();
+                stop(&mut child);
                 return Err(error.into());
             }
             _ => {}
         }
     }
-    let (sender, streams) = mpsc::channel();
-    let mut readers = 0;
-    if let Some(mut stdout) = child.stdout.take() {
-        let sender = sender.clone();
-        thread::Builder::new()
-            .name(READER_THREAD.to_owned())
-            .spawn(move || {
-                let mut bytes = Vec::new();
-                stdout.read_to_end(&mut bytes).ok();
-                sender.send(Stream::Out(bytes)).ok();
-            })?;
-        readers += 1;
+    let (sender, chunks) = sync_channel(QUEUED_CHUNKS);
+    if let Some(stdout) = child.stdout.take() {
+        relay(stdout, Chunk::Out, sender.clone())?;
     }
     if let Some(stderr) = child.stderr.take() {
-        let sender = sender.clone();
-        thread::Builder::new()
-            .name(READER_THREAD.to_owned())
-            .spawn(move || {
-                let mut bytes = Vec::new();
-                let mut limited = stderr.take(STDERR_LIMIT_BYTES);
-                limited.read_to_end(&mut bytes).ok();
-                std::io::copy(&mut limited.into_inner(), &mut std::io::sink()).ok();
-                sender.send(Stream::Err(bytes)).ok();
-            })?;
-        readers += 1;
+        relay(stderr, Chunk::Err, sender.clone())?;
     }
     drop(sender);
-    let deadline = Instant::now() + timeout;
+    collect(&mut child, &chunks, limits)
+}
+
+fn stop(child: &mut Child) {
+    child.kill().ok();
+    child.wait().ok();
+}
+
+fn relay(
+    mut pipe: impl Read + Send + 'static,
+    chunk: fn(Vec<u8>) -> Chunk,
+    chunks: SyncSender<Chunk>,
+) -> Result<(), HostError> {
+    thread::Builder::new()
+        .name(READER_THREAD.to_owned())
+        .spawn(move || {
+            let mut buffer = [0_u8; CHUNK_BYTES];
+            loop {
+                let read = match pipe.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(read) => read,
+                    Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                };
+                if chunks.send(chunk(buffer[..read].to_vec())).is_err() {
+                    break;
+                }
+            }
+        })?;
+    Ok(())
+}
+
+fn collect(
+    child: &mut Child,
+    chunks: &Receiver<Chunk>,
+    limits: &Limits,
+) -> Result<Output, HostError> {
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
-    for _ in 0..readers {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match streams.recv_timeout(left) {
-            Ok(Stream::Out(bytes)) => stdout = bytes,
-            Ok(Stream::Err(bytes)) => stderr = bytes,
-            Err(_) => {
-                child.kill().ok();
-                child.wait().ok();
+    let mut exited: Option<ExitStatus> = None;
+    loop {
+        let patience = if exited.is_some() {
+            PIPE_GRACE
+        } else {
+            EXIT_POLL
+        };
+        let left = limits.deadline.map_or(patience, |(deadline, _)| {
+            deadline.saturating_duration_since(Instant::now())
+        });
+        match chunks.recv_timeout(patience.min(left)) {
+            Ok(Chunk::Out(bytes)) => stdout.extend(bytes),
+            Ok(Chunk::Err(bytes)) => {
+                let room = limits.stderr_bytes.saturating_sub(stderr.len());
+                stderr.extend(bytes.into_iter().take(room));
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) if exited.is_some() => {
+                tracing::debug!("another process still holds the pipes of a finished command");
+                break;
+            }
+            Err(RecvTimeoutError::Timeout) => exited = child.try_wait()?,
+        }
+        if let Some((deadline, waited)) = limits.deadline {
+            if Instant::now() >= deadline {
+                if exited.is_some() {
+                    break;
+                }
+                stop(child);
                 return Err(HostError::TimedOut(waited));
             }
         }
     }
-    let status = child.wait()?;
+    let status = match exited {
+        Some(status) => status,
+        None => child.wait()?,
+    };
     Ok(Output {
         status,
         stdout,
@@ -116,6 +188,29 @@ mod tests {
         let result = output_within(command, Duration::from_millis(300), Waited::Command);
         assert!(matches!(result, Err(HostError::TimedOut(Waited::Command))));
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_finished_command_is_answered_while_another_process_holds_its_pipes(
+    ) -> Result<(), HostError> {
+        let held = || {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", "sleep 8 & printf out; printf err >&2; exit 4"]);
+            command
+        };
+        let limit = Duration::from_secs(5);
+        for run in [
+            |command, limit| local_output_within(command, limit),
+            |command, _| local_output(command),
+        ] {
+            let started = Instant::now();
+            let output = run(held(), limit)?;
+            assert!(started.elapsed() < limit);
+            assert_eq!(output.stdout, b"out");
+            assert_eq!(output.stderr, b"err");
+            assert_eq!(output.status.code(), Some(4));
+        }
+        Ok(())
     }
 
     #[test]

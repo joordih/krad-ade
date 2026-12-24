@@ -1,4 +1,5 @@
 mod accounts;
+mod connect;
 mod context_windows;
 mod extensions;
 mod fonts;
@@ -34,7 +35,8 @@ use krad_domain::HarnessHealth;
 #[cfg(test)]
 use krad_domain::SignIn;
 use krad_domain::{
-    AcpAgentId, AgentPreset, EnvironmentName, FontSize, GatewayUrl, Host, Settings, TimeOfDay,
+    AcpAgentId, AgentPreset, EnvironmentName, FontSize, GatewayUrl, Host, ScaleStep, Settings,
+    TimeOfDay,
 };
 use krad_protocol::{
     GatewayState, HarnessCheck, HarnessChecked, HarnessSpot, HealthPlace, RunnerCommand,
@@ -59,9 +61,10 @@ const GATEWAY: usize = 4;
 const MCP_SERVERS: usize = 5;
 const SKILLS: usize = 6;
 const EXTENSIONS: usize = 9;
-const CLOUD_RUNNERS: usize = 11;
-const NOTIFICATIONS: usize = 13;
-const TERMINAL: usize = 14;
+const KRAD_CONNECT: usize = 10;
+const CLOUD_RUNNERS: usize = 12;
+const NOTIFICATIONS: usize = 14;
+const TERMINAL: usize = 15;
 const HOVER: u32 = 0xffff_ff0f;
 const INPUT_BORDER: u32 = 0xffff_ff1a;
 const HARNESS_MARK_BG: u32 = 0x2e_2e_2e;
@@ -88,6 +91,7 @@ pub(crate) enum Action {
     IntegrationStatus,
     InstallIntegration,
     Runner(RunnerCommand),
+    Connect(crate::runtime::connect::Order),
     AcpAuthStatus {
         spot: HarnessSpot,
         agent: AcpAgentId,
@@ -130,6 +134,7 @@ pub(crate) struct Model {
     library: Box<skills::Library>,
     mcp: Box<mcp::Servers>,
     runners: Box<runners::Runners>,
+    connect: Box<connect::Phones>,
     defaults: Defaults,
     accounts: Box<accounts::Accounts>,
     save_status: SaveStatus,
@@ -162,6 +167,7 @@ impl Model {
             library: Box::default(),
             mcp: Box::default(),
             runners: Box::default(),
+            connect: Box::default(),
             defaults: Defaults::default(),
             accounts: Box::default(),
             save_status: SaveStatus::Idle,
@@ -239,6 +245,18 @@ impl Model {
 
     fn step_code_font_size(&mut self, delta: i16) {
         self.mutate(|settings| step_size(&mut settings.editor_font, delta));
+    }
+
+    fn step_interface_scale(&mut self, delta: i16) {
+        let step = if delta < 0 {
+            ScaleStep::Smaller
+        } else {
+            ScaleStep::Bigger
+        };
+        self.mutate(|settings| {
+            let scale = &mut settings.theme_tuning.interface_scale;
+            *scale = scale.stepped(step);
+        });
     }
 
     fn step_terminal_font_size(&mut self, delta: i16) {
@@ -355,6 +373,7 @@ impl Model {
         match page {
             SettingsPage::Gateway => self.select(GATEWAY),
             SettingsPage::Skills => self.select(SKILLS),
+            SettingsPage::Connect => self.select(KRAD_CONNECT),
             SettingsPage::CloudRunners => self.select(CLOUD_RUNNERS),
             SettingsPage::McpServers { is_adding } => {
                 self.select(MCP_SERVERS);

@@ -402,6 +402,7 @@ mod tests {
             for key in [
                 "Choose harness",
                 "Choose model",
+                "Choose effort",
                 "Choose permission",
                 "Dictate with Whisper",
                 "Send",
@@ -420,7 +421,7 @@ mod tests {
                 }
                 boxes.push(b);
             }
-            assert_eq!(boxes[0][1] < boxes[4][1] - 1., width < 350.);
+            assert_eq!(boxes[0][1] < boxes[5][1] - 1., width < 350.);
         }
         Ok(())
     }

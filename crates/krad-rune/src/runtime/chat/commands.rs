@@ -147,7 +147,7 @@ fn chosen(current: &ChatChoice, command: &ChatCommand) -> Option<ChatChoice> {
     let mut choice = current.clone();
     match command {
         ChatCommand::SetModel { model, .. } => choice.model = Some(model.clone()),
-        ChatCommand::SetEffort { effort, .. } => choice.effort = Some(*effort),
+        ChatCommand::SetEffort { effort, .. } => choice.effort = *effort,
         ChatCommand::SetPermissionMode { mode, .. } => {
             choice.mode = Some(*mode);
             choice.agent_mode = None;
@@ -369,8 +369,8 @@ mod tests {
         let mut draft = crate::features::chat::start::Model::default();
         draft.follow_chat(harness(source), source.choice.model.clone());
         assert_eq!(draft.harness, AgentPreset::Codex);
-        assert_eq!(draft.chat_choice().model, Some(model));
-        assert_eq!(draft.chat_choice().mode, Some(PermissionMode::Manual));
+        assert_eq!(draft.chat_choice(&[]).model, Some(model));
+        assert_eq!(draft.chat_choice(&[]).mode, Some(PermissionMode::Manual));
         assert!(runtime_node(&env, TerminalId(99)).is_err());
         Ok(())
     }

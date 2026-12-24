@@ -3,7 +3,6 @@ use krad_protocol::{ErrorCode, Message, PairingAnswer, PairingCommand, Reply, Re
 use super::connection::Peer;
 use super::permits::needed_for_pairing;
 use super::server::{RedeemRefusal, RuntimeServer};
-use crate::pairings::paired_devices;
 
 const NOT_ALLOWED: &str = "pairing other devices needs the admin permission";
 const MORE_THAN_HELD: &str = "a pairing code cannot grant more than its maker holds";
@@ -75,7 +74,7 @@ pub(crate) fn answer_pairing(
             Err(refusal) => redeem_refused(&refusal),
         },
         PairingCommand::ListPairings => PairingOutcome::Answered(PairingAnswer::Pairings {
-            devices: paired_devices(&server.root),
+            devices: server.devices(),
         }),
         PairingCommand::RevokePairing { install } => match server.revoke(&install) {
             Ok(true) => PairingOutcome::Answered(PairingAnswer::Revoked),

@@ -43,6 +43,7 @@ mod usage;
 use crate::ui::Load;
 mod side_panel;
 mod workers;
+pub(crate) mod zoom;
 use crate::{
     features::editor as live_editor,
     features::kraddies as live_kraddies,
@@ -104,6 +105,7 @@ enum Menu {
 pub(crate) enum SettingsPage {
     Gateway,
     Skills,
+    Connect,
     CloudRunners,
     McpServers { is_adding: bool },
 }
@@ -113,6 +115,8 @@ pub(crate) struct Model {
     update_check: Load<updates::Check>,
     update_button: updates::Button,
     pub(crate) display: crate::ui::theme::Display,
+    wheel: zoom::Wheel,
+    pub(crate) viewer: Option<Box<crate::features::chat::viewer::Viewer>>,
     profile: Load<Profile>,
     templates: templates::Picker,
     cloud: cloud::Panel,
@@ -302,6 +306,23 @@ impl Model {
         self.profile = Load::Ready(profile);
         self.session = Some(0);
         self.collapsed = true;
+    }
+    fn local_chat_folder(&self) -> Option<&std::path::Path> {
+        let (_, group) = self.local_project()?;
+        let session = group.sessions.get(self.selected()?)?;
+        let pane = self
+            .detail
+            .active(session)
+            .and_then(|at| session.panes.get(at));
+        (session.placement.is_none() && pane.is_none_or(|pane| !pane.cloud))
+            .then_some(group.root.as_path())
+    }
+    fn sync_chat_folder(&mut self) -> bool {
+        if self.local_chat_folder() == self.chat.folder.as_deref() {
+            return false;
+        }
+        self.chat.folder = self.local_chat_folder().map(std::path::Path::to_owned);
+        true
     }
     pub(crate) fn selected_chat_key(&self) -> Option<krad_protocol::AgentRef> {
         let env = self.environment()?;

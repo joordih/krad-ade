@@ -12,15 +12,15 @@ use super::catalog::{listing, Listing};
 use super::events::{tools_of, Item, ItemNotice, Translator, ITEM_STARTED};
 use super::rpc::{AppServer, CodexError, Pushed};
 use crate::content::mention::{served_image, served_path};
-use crate::live::control::LiveEvent;
+use crate::live::control::{AskAnswer, LiveEvent};
 use crate::live::refused::ResumeRefused;
 use crate::live::responder::Responder;
 use crate::live::rewind::ResumeCut;
 use crate::live::LiveConfig;
 use crate::live::{LiveHarness, LiveSession, Order};
 use wire::{
-    inputs, policy, Collaboration, CollaborationSettings, ThreadOpen, ThreadOpened, TurnInterrupt,
-    TurnStart, TurnSteer,
+    auto_approve_ask, codex_host, inputs, policy, CodexHost, Collaboration, CollaborationSettings,
+    ThreadOpen, ThreadOpened, TurnInterrupt, TurnStart, TurnSteer,
 };
 
 const THREAD_START: &str = "thread/start";
@@ -76,6 +76,7 @@ struct Worker<S> {
     model: Option<String>,
     effort: Option<Effort>,
     mode: PermissionMode,
+    host: CodexHost,
     network: bool,
     listing: Listing,
     translator: Translator,
@@ -99,6 +100,7 @@ pub(crate) fn spawn_codex(
             model: config.model.as_ref().map(|model| model.as_str().to_owned()),
             effort: config.effort,
             mode: config.permission_mode.unwrap_or(PermissionMode::Manual),
+            host: codex_host(&config.runner),
             thread: String::new(),
             listing: Listing::default(),
             translator: Translator::default(),
@@ -146,7 +148,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
     }
 
     fn open(&mut self, server: &AppServer, session: &LiveSession) -> Result<bool, CodexError> {
-        let policy = policy(self.mode, self.network);
+        let policy = policy(self.mode, self.network, self.host);
         let instructions = self.config.system_prompt.clone();
         let opening = |thread_id| ThreadOpen {
             thread_id,
@@ -174,6 +176,12 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             Err(error) => return Err(error),
         };
         self.thread = opened.thread.id;
+        tracing::info!(
+            thread = %self.thread,
+            approval_policy = ?opened.approval_policy,
+            sandbox = ?opened.sandbox,
+            "codex thread opened"
+        );
         if let Ok(resume) = ResumeId::try_from(self.thread.clone()) {
             self.emit(ChatEvent::Session(resume));
         }
@@ -207,7 +215,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 )
                 .map(drop);
         }
-        let policy = policy(self.mode, self.network);
+        let policy = policy(self.mode, self.network, self.host);
         let model = self.model.as_deref().or(self.translator.model.as_deref());
         let effort = self.effort.map(|effort| effort.to_string());
         let collaboration_mode = model.map(|model| Collaboration {
@@ -252,7 +260,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.model = Some(model.as_str().to_owned());
                 self.emit(ChatEvent::Model(model.as_str().to_owned()));
             }
-            Order::Effort(effort) => self.effort = Some(effort),
+            Order::Effort(effort) => self.effort = effort,
             Order::Mode(mode) => {
                 self.mode = mode;
                 self.emit(ChatEvent::PermissionMode(mode));
@@ -294,7 +302,20 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
             }
             Pushed::Request { id, method, params } => {
                 match server_ask(id.clone(), &method, &params, &self.changes) {
-                    Some(ask) => (self.sink)(LiveEvent::Ask(Box::new(ask))),
+                    Some(ask) => {
+                        let approved = match &ask.responder {
+                            Responder::Codex { ask: codex_ask, .. }
+                                if auto_approve_ask(self.mode, self.host, codex_ask) =>
+                            {
+                                reply(codex_ask, &AskAnswer::Allow)
+                            }
+                            _ => None,
+                        };
+                        match approved {
+                            Some(body) => server.answer(&id, &body),
+                            None => (self.sink)(LiveEvent::Ask(Box::new(ask))),
+                        }
+                    }
                     None => server.refuse(&id),
                 }
             }

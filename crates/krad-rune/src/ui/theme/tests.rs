@@ -254,3 +254,42 @@ fn applied_arcade_visibility_tracks_settings_without_a_theme_change() {
     assert!(rt.state.home.display.arcade_enabled());
     assert!(rt.find("home-arcade").is_some());
 }
+
+#[test]
+fn the_interface_scale_follows_the_settings() {
+    let mut rt = runtime();
+    assert!((rt.state.home.display.scale() - 1.).abs() < f32::EPSILON);
+    let mut settings = Settings::default();
+    settings.theme_tuning.interface_scale = InterfaceScale::new(130);
+    show(&mut rt, &settings, "main");
+    assert!((rt.state.home.display.scale() - 1.3).abs() < f32::EPSILON);
+}
+
+#[test]
+fn a_bigger_interface_scale_zooms_the_whole_window() -> Result<(), &'static str> {
+    const WIDTH: f32 = 1200.;
+    let state = Box::<State>::default();
+    let mut rt = Runtime::new(*state, crate::view, (WIDTH, 900.), Env::new(true, 1.));
+    rt.set_system_reduced_motion(true);
+    settle(&mut rt);
+    let right = |rt: &Runtime<State>| {
+        rt.presented("workspace-frame")
+            .map(|(bounds, _)| bounds[0] + bounds[2])
+            .ok_or("missing frame")
+    };
+    let normal = right(&rt)?;
+    let mut settings = Settings::default();
+    let scale = InterfaceScale::new(InterfaceScale::MAX);
+    settings.theme_tuning.interface_scale = scale;
+    let source = Arc::new(Source::read(&settings));
+    rt.update(move |s, tx| {
+        s.home.display.apply(&source, None, tx);
+    });
+    settle(&mut rt);
+    let narrower = normal - right(&rt)?;
+    assert!(
+        (narrower - (WIDTH - WIDTH / scale.factor())).abs() < 1.,
+        "{narrower}"
+    );
+    Ok(())
+}

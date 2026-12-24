@@ -1,13 +1,13 @@
 use super::{can_pick_model, modes, Picker, DRAFT};
 use crate::{
     features::chat::{
-        count_f32, ComposerAction, Meta, Model, ModelChoice, DARK, DISABLED, ERROR, LIGHT, SURFACE,
+        count_f32, effort::slider::Slider, ComposerAction, Meta, Model, ModelChoice, DARK,
+        DISABLED, ERROR, LIGHT, SURFACE,
     },
     runtime::model_id::CustomRule,
     ui::tokens::{ink, label, mono, DIM, FG, RAISED},
     State,
 };
-use krad_domain::Effort;
 use rune::{
     col, el, row, text_input, Color, Curve, El, Key, KeyEvent, Mods, ScrollSpec, Shadow, TextStyle,
     Transition, Tx,
@@ -28,6 +28,7 @@ const CUSTOM_HEIGHT: f32 = CUSTOM_INPUT_HEIGHT + CUSTOM_NOTE_HEIGHT + 2. * CUSTO
 const CUSTOM_PLACEHOLDER: &str = "Custom model ID";
 const CUSTOM_NOTE: &str = "Enter to use this ID";
 const CUSTOM_USE: &str = "Use";
+pub(super) const EFFORT_TRACK: &str = "chat-effort-track";
 pub(super) const CUSTOM_MODEL: &str = "chat-model-custom";
 
 pub(super) fn popover_shell(key: &'static str, width: f32, count: usize) -> El {
@@ -214,23 +215,21 @@ fn model_popover(m: &Model, models: &[ModelChoice], hover: usize, rule: Option<C
     menu
 }
 
-fn effort_popover(hover: usize) -> El {
-    let clamped = hover.min(Effort::ALL.len().saturating_sub(1));
-    let mut menu =
-        popover_shell("chat-effort-picker", SMALL_PICKER_WIDTH, Effort::ALL.len()).child(
-            highlight("chat-effort-selection", SMALL_PICKER_WIDTH, clamped),
-        );
-    for (index, effort) in Effort::ALL.into_iter().enumerate() {
-        menu = menu.child(
-            option(format!("chat-effort-option-{index}"), effort.label())
-                .child(label(effort.label(), 14., FG))
-                .on_press(move |s: &mut State| {
-                    s.home.chat.pending_action = Some(ComposerAction::SetEffort(effort));
-                    s.home.chat.close_popovers();
-                }),
-        );
+fn effort_popover(m: &Model, meta: &Meta<'_>) -> El {
+    Slider {
+        track: EFFORT_TRACK,
+        stop: "chat-effort-option",
+        levels: meta.efforts,
+        effort: meta.effort,
+        slide: m.effort,
+        act: |s, change, _| {
+            if let Some(effort) = s.home.chat.effort.apply(change) {
+                s.home.chat.pending_action = Some(ComposerAction::SetEffort(effort));
+            }
+        },
     }
-    menu
+    .view(meta.panel_width.unwrap_or(f32::INFINITY))
+    .key("chat-effort-picker")
 }
 
 pub(super) fn picker(m: &Model, meta: &Meta<'_>) -> Option<El> {
@@ -244,7 +243,7 @@ pub(super) fn picker(m: &Model, meta: &Meta<'_>) -> Option<El> {
             ),
             "chat-model",
         ),
-        Picker::Effort(hover) if meta.effort.is_some() => (effort_popover(hover), "chat-effort"),
+        Picker::Effort if !meta.efforts.is_empty() => (effort_popover(m, meta), "chat-effort"),
         Picker::Mode(hover) if modes::offers(meta) => (modes::popover(meta, hover), modes::CONTROL),
         _ => return None,
     };

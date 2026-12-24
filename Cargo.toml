@@ -42,6 +42,7 @@ pet-core = { git = "https://github.com/microsoft/python-environment-tools", rev 
 pet-poetry = { git = "https://github.com/microsoft/python-environment-tools", rev = "02dd29e49e3c71d4ec06e1072d6331494a12e01d" }
 pet-reporter = { git = "https://github.com/microsoft/python-environment-tools", rev = "02dd29e49e3c71d4ec06e1072d6331494a12e01d" }
 portable-pty = "0.9"
+qrcode = { version = "0.14", default-features = false }
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = [
   "ring",
@@ -94,5 +95,10 @@ whisper-rs-sys = { git = "https://github.com/raloonsoc/whisper-rs", rev = "00e0c
 
 [profile.dev.package]
 harfrust = { opt-level = 3 }
+rune-codecs = { opt-level = 3 }
+rune-deflate = { opt-level = 3 }
+rune-image = { opt-level = 3 }
+rune-jpeg = { opt-level = 3 }
+rune-webp = { opt-level = 3 }
 taffy = { opt-level = 3 }
 whisper-rs-sys = { opt-level = 3 }

@@ -63,7 +63,7 @@ fn choices_made_before_the_session_opens_are_kept_for_it() {
     started.agent.initialized(&json!({}), &json!([]));
     let new = started.agent.expect("session/new");
     order(&started, Order::Mode(PermissionMode::Plan));
-    order(&started, Order::Effort(Effort::High));
+    order(&started, Order::Effort(Some(Effort::High)));
     started.agent.reply(&new, &session());
     sets_mode(&mut started, "plan");
     let set = started.agent.expect("session/set_config_option");
@@ -78,7 +78,7 @@ fn a_prompt_waits_for_the_starting_mode_and_not_for_another_answer() {
     let mut started = start_permitted(&fresh(), PermissionMode::Plan);
     opened(&mut started, &session());
     let mode = started.agent.expect("session/set_mode");
-    order(&started, Order::Effort(Effort::High));
+    order(&started, Order::Effort(Some(Effort::High)));
     let effort = started.agent.expect("session/set_config_option");
     order(&started, Order::Send(Prompt::from("hi")));
     let session = session();
@@ -95,7 +95,7 @@ fn a_prompt_waits_for_the_starting_mode_and_not_for_another_answer() {
 fn an_effort_sets_the_option_of_the_agent() {
     let mut started = start(&fresh());
     opened(&mut started, &session());
-    order(&started, Order::Effort(Effort::High));
+    order(&started, Order::Effort(Some(Effort::High)));
     let set = started.agent.expect("session/set_config_option");
     assert_eq!(
         set["params"],
@@ -147,7 +147,7 @@ fn a_refused_mode_is_dropped_while_another_choice_is_unanswered() {
     let mut started = start(&fresh());
     opened(&mut started, &session());
     order(&started, Order::Mode(PermissionMode::Plan));
-    order(&started, Order::Effort(Effort::High));
+    order(&started, Order::Effort(Some(Effort::High)));
     let mode = started.agent.expect("session/set_mode");
     started.agent.expect("session/set_config_option");
     started.agent.fail(&mode, -32602, "not now");

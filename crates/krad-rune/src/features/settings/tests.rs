@@ -85,7 +85,7 @@ fn saved_settings_filter_section_names_and_hide_private_configuration() {
         .harness_commands
         .insert(AgentPreset::Codex, "private-command".into());
     let mut model = Model::from_settings(settings);
-    assert_eq!(visible(&model).len(), 16);
+    assert_eq!(visible(&model).len(), 17);
     assert_eq!(model.sections[NOTIFICATIONS].name, "Notifications");
     assert!(model
         .sections
@@ -254,6 +254,14 @@ fn every_section_renders_with_strict_keys_and_fixed_sidebar() {
     assert!(rt.find("pref-code-font").is_some());
     assert!(rt.find("code-font-dec").is_some());
     assert!(rt.find("code-font-inc").is_some());
+    let scale = |rt: &Runtime<Model>| rt.state.settings.theme_tuning.interface_scale.percent();
+    assert_eq!(scale(&rt), 100);
+    rt.update(|m, _| m.step_interface_scale(1));
+    assert_eq!(scale(&rt), 110);
+    rt.update(|m, _| m.step_interface_scale(-1));
+    assert_eq!(scale(&rt), 100);
+    assert!(rt.find("interface-scale-dec").is_some());
+    assert!(rt.find("interface-scale-inc").is_some());
     rt.update(|m, _| m.selected = HARNESSES);
     rt.frame(1. / 60.);
     for i in [0, 1, 3] {
@@ -695,6 +703,31 @@ fn the_answer_fills_in_a_status_whose_event_was_missed_but_never_replaces_a_newe
     );
     assert_eq!(model.accounts.listed.get(&heard), Some(&newer));
     Ok(())
+}
+
+#[test]
+fn categories_head_their_sections_and_searching_keeps_only_the_matching_ones() {
+    let mut rt = render_section(live(Settings::default()));
+    let top = |rt: &rune::Runtime<_>, key: &str| rt.presented(key).map(|(b, _)| b[1]);
+    for (category, first) in [
+        ("App", "General"),
+        ("Agents", "Harnesses"),
+        ("Development", "Languages"),
+        ("Integrations", "Code hosts"),
+        ("System", "Notifications"),
+    ] {
+        let heading = top(&rt, &format!("settings-category-{category}"));
+        assert!(heading.is_some() && heading < top(&rt, first), "{category}");
+    }
+    rt.update(|m, _| m.selected = NOTIFICATIONS);
+    rt.set_system_reduced_motion(true);
+    rt.settle_all();
+    rt.frame(1.);
+    assert_eq!(top(&rt, "settings-highlight"), top(&rt, "Notifications"));
+    rt.update(|m, _| m.query = TextEdit::new("Webhooks"));
+    rt.frame(2.);
+    assert!(rt.find("settings-category-Integrations").is_some());
+    assert!(rt.find("settings-category-Agents").is_none());
 }
 
 #[test]

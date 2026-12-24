@@ -54,7 +54,7 @@ pub(crate) enum Order {
     Send(Prompt),
     Interrupt,
     Model(ModelId),
-    Effort(Effort),
+    Effort(Option<Effort>),
     Mode(PermissionMode),
     Answer(Box<ToolAsk>, AskAnswer),
     Rewind(RewindRequest),
@@ -93,7 +93,7 @@ pub(crate) trait LiveHarness: Send {
     fn run(&self, command: &SlashCommand) {
         match command {
             SlashCommand::Model(model) => self.order(Order::Model(model.clone())),
-            SlashCommand::Effort(effort) => self.order(Order::Effort(*effort)),
+            SlashCommand::Effort(effort) => self.order(Order::Effort(Some(*effort))),
             SlashCommand::Thinking(_) => {}
         }
     }
@@ -123,6 +123,10 @@ impl LiveChat {
 
     pub fn set_model(&self, model: &ModelId) {
         self.harness.order(Order::Model(model.clone()));
+    }
+
+    pub fn set_effort(&self, effort: Option<Effort>) {
+        self.harness.order(Order::Effort(effort));
     }
 
     pub fn set_permission_mode(&self, mode: PermissionMode) {

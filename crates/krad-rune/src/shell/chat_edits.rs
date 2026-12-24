@@ -118,13 +118,11 @@ impl Model {
         defaults.follow_chat(chat.state.harness, chat.state.chosen_model.clone());
         self.bridge
             .sync_workspace_defaults(&workspace, &mut defaults);
-        self.creation.fork = self.bridge.fork_chat(
-            workspace,
-            root,
-            session,
-            (defaults.harness, defaults.chat_choice()),
-            fork,
-        );
+        let (offers, _) = self.bridge.workspace_models(&workspace, defaults.harness);
+        let choice = defaults.chat_choice(offers);
+        self.creation.fork =
+            self.bridge
+                .fork_chat(workspace, root, session, (defaults.harness, choice), fork);
         self.creation.fork_source = Some(key);
         tx.request_poll();
     }

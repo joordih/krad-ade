@@ -29,6 +29,8 @@ pub enum WebAccessError {
     PublicBind(SocketAddr),
     #[error("web access off loopback needs a certificate and its key")]
     NeedsTls,
+    #[error("could not listen on {0}; another program may be using it")]
+    Bind(SocketAddr, #[source] io::Error),
     #[error("the web access settings could not be read or written")]
     Io(#[from] io::Error),
     #[error("the web access settings are not valid")]

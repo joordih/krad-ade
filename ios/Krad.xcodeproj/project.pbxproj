@@ -1,0 +1,402 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		51A7971A2D3393F3CC28A979 /* Inter-Italic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6F89E0C45C6951DEA9958C4C /* Inter-Italic.ttf */; };
+		548940615EE6081CE11E76EC /* IBMPlexMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 89E39FC560BA45B8EB44BBD7 /* IBMPlexMono-Regular.ttf */; };
+		7FC942CA5B85E13DDF2BA7B7 /* Inter-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1CF5780CB29F15C9EC4184FA /* Inter-Regular.ttf */; };
+		83DA1E047108BA962D0DC703 /* Inter-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 86A2E1C975B2091519769E49 /* Inter-Bold.ttf */; };
+		A3AE515003C7D4674C7B7C88 /* IBMPlexMono-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 317008EACE18D47F23913FBB /* IBMPlexMono-Medium.ttf */; };
+		E10E43D69B91698C1097F4CB /* Inter-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 8CD309C584D03C8708392423 /* Inter-Medium.ttf */; };
+		F3FE0BA1896234A015BE7006 /* Inter-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 4B7D63D8981AB63409C3F9C0 /* Inter-SemiBold.ttf */; };
+		FEB524E4D5AC5048A36D9413 /* Inter-BoldItalic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 3487BFC69AE99A80ACC06357 /* Inter-BoldItalic.ttf */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		431387EB7262E1CFC79B125E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4DC844ABCCFC0D132D087C1C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E60BBA71779475324C8BF19F;
+			remoteInfo = Krad;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		1CF5780CB29F15C9EC4184FA /* Inter-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Inter-Regular.ttf"; path = "../assets/fonts/Inter-Regular.ttf"; sourceTree = "<group>"; };
+		317008EACE18D47F23913FBB /* IBMPlexMono-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "IBMPlexMono-Medium.ttf"; path = "../assets/fonts/IBMPlexMono-Medium.ttf"; sourceTree = "<group>"; };
+		3487BFC69AE99A80ACC06357 /* Inter-BoldItalic.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Inter-BoldItalic.ttf"; path = "../assets/fonts/Inter-BoldItalic.ttf"; sourceTree = "<group>"; };
+		4B7D63D8981AB63409C3F9C0 /* Inter-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Inter-SemiBold.ttf"; path = "../assets/fonts/Inter-SemiBold.ttf"; sourceTree = "<group>"; };
+		6F89E0C45C6951DEA9958C4C /* Inter-Italic.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Inter-Italic.ttf"; path = "../assets/fonts/Inter-Italic.ttf"; sourceTree = "<group>"; };
+		707A1B8AA6F495C9BF6658C2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Config/Info.plist; sourceTree = "<group>"; };
+		86A2E1C975B2091519769E49 /* Inter-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Inter-Bold.ttf"; path = "../assets/fonts/Inter-Bold.ttf"; sourceTree = "<group>"; };
+		89E39FC560BA45B8EB44BBD7 /* IBMPlexMono-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "IBMPlexMono-Regular.ttf"; path = "../assets/fonts/IBMPlexMono-Regular.ttf"; sourceTree = "<group>"; };
+		8CD309C584D03C8708392423 /* Inter-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Inter-Medium.ttf"; path = "../assets/fonts/Inter-Medium.ttf"; sourceTree = "<group>"; };
+		B61A6D542F9036550BA9C401 /* KradTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KradTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D2A57DC1D883FD21FB995169 /* Krad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Krad.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		0AB5D272D9CEC7E6FCF899D5 /* KradTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = KradTests;
+			sourceTree = "<group>";
+		};
+		36221D9392F3BA21C137106F /* Krad */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Krad;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4F8073AB12106A49778C2DEB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C5590C9FC9333DDD743D098E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		980D14C0C85495B48B9A9134 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				1CF5780CB29F15C9EC4184FA /* Inter-Regular.ttf */,
+				8CD309C584D03C8708392423 /* Inter-Medium.ttf */,
+				4B7D63D8981AB63409C3F9C0 /* Inter-SemiBold.ttf */,
+				86A2E1C975B2091519769E49 /* Inter-Bold.ttf */,
+				6F89E0C45C6951DEA9958C4C /* Inter-Italic.ttf */,
+				3487BFC69AE99A80ACC06357 /* Inter-BoldItalic.ttf */,
+				89E39FC560BA45B8EB44BBD7 /* IBMPlexMono-Regular.ttf */,
+				317008EACE18D47F23913FBB /* IBMPlexMono-Medium.ttf */,
+			);
+			name = Fonts;
+			sourceTree = "<group>";
+		};
+		D6E4A9B6646C62FC48BAA6DD /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D2A57DC1D883FD21FB995169 /* Krad.app */,
+				B61A6D542F9036550BA9C401 /* KradTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		FAD58DE7366495DB4650CFEF = {
+			isa = PBXGroup;
+			children = (
+				36221D9392F3BA21C137106F /* Krad */,
+				0AB5D272D9CEC7E6FCF899D5 /* KradTests */,
+				980D14C0C85495B48B9A9134 /* Fonts */,
+				707A1B8AA6F495C9BF6658C2 /* Info.plist */,
+				D6E4A9B6646C62FC48BAA6DD /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D113AD2533A227DEB22D3427 /* KradTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E2DD201233A3CCF3212C3098 /* Build configuration list for PBXNativeTarget "KradTests" */;
+			buildPhases = (
+				7627D03339E3C3FEDBED0BE7 /* Sources */,
+				4F8073AB12106A49778C2DEB /* Frameworks */,
+				5CD09BEBEF748F57AA4B4D6F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2254342BECCEAFBD04538E0A /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				0AB5D272D9CEC7E6FCF899D5 /* KradTests */,
+			);
+			name = KradTests;
+			productName = KradTests;
+			productReference = B61A6D542F9036550BA9C401 /* KradTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		E60BBA71779475324C8BF19F /* Krad */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B3ACA53AFEAD8AEFCADFCBCC /* Build configuration list for PBXNativeTarget "Krad" */;
+			buildPhases = (
+				027BBCD44413BDD7D5D612E5 /* Sources */,
+				C5590C9FC9333DDD743D098E /* Frameworks */,
+				4989F62C11E951F4D81A7968 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				36221D9392F3BA21C137106F /* Krad */,
+			);
+			name = Krad;
+			productName = Krad;
+			productReference = D2A57DC1D883FD21FB995169 /* Krad.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4DC844ABCCFC0D132D087C1C /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2730;
+				LastUpgradeCheck = 2730;
+			};
+			buildConfigurationList = 2D6CADEF21B99EA5E890ABE8 /* Build configuration list for PBXProject "Krad" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = FAD58DE7366495DB4650CFEF;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D6E4A9B6646C62FC48BAA6DD /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E60BBA71779475324C8BF19F /* Krad */,
+				D113AD2533A227DEB22D3427 /* KradTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4989F62C11E951F4D81A7968 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7FC942CA5B85E13DDF2BA7B7 /* Inter-Regular.ttf in Resources */,
+				E10E43D69B91698C1097F4CB /* Inter-Medium.ttf in Resources */,
+				F3FE0BA1896234A015BE7006 /* Inter-SemiBold.ttf in Resources */,
+				83DA1E047108BA962D0DC703 /* Inter-Bold.ttf in Resources */,
+				51A7971A2D3393F3CC28A979 /* Inter-Italic.ttf in Resources */,
+				FEB524E4D5AC5048A36D9413 /* Inter-BoldItalic.ttf in Resources */,
+				548940615EE6081CE11E76EC /* IBMPlexMono-Regular.ttf in Resources */,
+				A3AE515003C7D4674C7B7C88 /* IBMPlexMono-Medium.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5CD09BEBEF748F57AA4B4D6F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		027BBCD44413BDD7D5D612E5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7627D03339E3C3FEDBED0BE7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		2254342BECCEAFBD04538E0A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E60BBA71779475324C8BF19F /* Krad */;
+			targetProxy = 431387EB7262E1CFC79B125E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		43ADF472203157914B4DFC0E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				SDKROOT = iphoneos;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		4BA46895E192633BA695C492 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.krad.mobile.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Krad.app/Krad";
+			};
+			name = Release;
+		};
+		5365CFEB3A9F968AE2A4F960 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AZ8TXA5LH7;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Krad;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Krad scans the pairing code your computer shows.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Krad connects to the runtime on your computer.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.krad.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D60D4498BDB58F743890E96E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.krad.mobile.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Krad.app/Krad";
+			};
+			name = Debug;
+		};
+		DC1741E4A1F402A39E4980FC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AZ8TXA5LH7;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Krad;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Krad scans the pairing code your computer shows.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Krad connects to the runtime on your computer.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.krad.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		F7A05CCCA6FC7FCDE22B0386 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2D6CADEF21B99EA5E890ABE8 /* Build configuration list for PBXProject "Krad" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F7A05CCCA6FC7FCDE22B0386 /* Debug */,
+				43ADF472203157914B4DFC0E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B3ACA53AFEAD8AEFCADFCBCC /* Build configuration list for PBXNativeTarget "Krad" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5365CFEB3A9F968AE2A4F960 /* Debug */,
+				DC1741E4A1F402A39E4980FC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E2DD201233A3CCF3212C3098 /* Build configuration list for PBXNativeTarget "KradTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D60D4498BDB58F743890E96E /* Debug */,
+				4BA46895E192633BA695C492 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 4DC844ABCCFC0D132D087C1C /* Project object */;
+}

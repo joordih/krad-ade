@@ -78,6 +78,7 @@ fn command(rt: &mut Runtime<State>, query: &str) {
     assert!(!rt.state.palette.open);
 }
 
+#[cfg(unix)]
 fn open(rt: &mut Runtime<State>) -> Result<()> {
     command(rt, SELECT);
     wait(rt, |rt| rt.find(AUTO).is_some())

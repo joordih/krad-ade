@@ -85,6 +85,18 @@ impl AppSettings {
                 });
                 Some(Reply::Accepted)
             }
+            SettingsCommand::StepInterfaceScale { step } => {
+                let tuning = &mut self.current.theme_tuning;
+                let scale = tuning.interface_scale.stepped(step);
+                if scale != tuning.interface_scale {
+                    tuning.interface_scale = scale;
+                    self.dirty = true;
+                    outbox.push(EventKind::SettingsChanged {
+                        settings: self.snapshot(),
+                    });
+                }
+                Some(Reply::Accepted)
+            }
             SettingsCommand::SetMcpProjectTrust { folder, trust } => {
                 self.trust_mcp_project(&folder, trust, outbox);
                 Some(Reply::Accepted)
@@ -184,6 +196,7 @@ impl AppSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use krad_domain::{InterfaceScale, ScaleStep};
     use std::sync::mpsc::sync_channel;
 
     #[test]
@@ -217,6 +230,35 @@ mod tests {
                 kept.flush();
             }
         }
+    }
+
+    #[test]
+    fn stepping_the_interface_scale_is_kept_and_announced_until_its_bound() {
+        let (inbox, _input) = sync_channel(1);
+        let mut kept = AppSettings::start(SettingsSetup::default(), &inbox);
+        let bigger = SettingsCommand::StepInterfaceScale {
+            step: ScaleStep::Bigger,
+        };
+        let mut events = Vec::new();
+        assert_eq!(
+            kept.execute(bigger.clone(), &mut events),
+            Some(Reply::Accepted)
+        );
+        assert_eq!(kept.current.theme_tuning.interface_scale.percent(), 110);
+        assert_eq!(
+            events,
+            vec![EventKind::SettingsChanged {
+                settings: kept.snapshot()
+            }]
+        );
+        assert!(kept.dirty);
+
+        let largest = InterfaceScale::new(InterfaceScale::MAX);
+        kept.current.theme_tuning.interface_scale = largest;
+        events.clear();
+        assert_eq!(kept.execute(bigger, &mut events), Some(Reply::Accepted));
+        assert_eq!(kept.current.theme_tuning.interface_scale, largest);
+        assert_eq!(events, []);
     }
 
     #[test]
