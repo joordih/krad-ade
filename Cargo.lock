@@ -2045,9 +2045,12 @@ dependencies = [
  "krad-store",
  "krad-update",
  "krad-voice",
+ "krad-web-listener",
+ "qrcode",
  "rune",
  "rune-notify",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -3206,6 +3209,12 @@ source = "git+https://github.com/anomalyco/rune?rev=1755fada47bec71a7f64ff97f2ad
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quote"

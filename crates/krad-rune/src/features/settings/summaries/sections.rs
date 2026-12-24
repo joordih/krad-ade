@@ -358,7 +358,7 @@ fn tools(s: &Settings) -> [Section; 3] {
     ]
 }
 
-fn integrations(s: &Settings) -> [Section; 3] {
+fn integrations(s: &Settings) -> [Section; 4] {
     let sign_in = match s.gitlab.sign_in {
         GitlabSignIn::Browser => "Browser",
         GitlabSignIn::DeviceCode => "Device code",
@@ -370,6 +370,12 @@ fn integrations(s: &Settings) -> [Section; 3] {
         .filter(|h| h.signing == WebhookSigning::Signed)
         .count();
     [
+        Section {
+            name: "Krad Connect",
+            category: Category::Integrations,
+            subtitle: "Use the agents of this computer from Krad on your phone",
+            rows: Vec::new(),
+        },
         Section {
             name: "Code hosts",
             category: Category::Integrations,
