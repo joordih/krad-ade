@@ -32,8 +32,12 @@ use defaults::{defaults_rows, Defaults};
 use krad_domain::HarnessHealth;
 #[cfg(test)]
 use krad_domain::SignIn;
-use krad_domain::{AcpAgentId, AgentPreset, FontSize, GatewayUrl, Settings, TimeOfDay};
-use krad_protocol::{GatewayState, HarnessCheck, HarnessChecked, HealthPlace, RunnerCommand};
+use krad_domain::{
+    AcpAgentId, AgentPreset, EnvironmentName, FontSize, GatewayUrl, Host, Settings, TimeOfDay,
+};
+use krad_protocol::{
+    GatewayState, HarnessCheck, HarnessChecked, HarnessSpot, HealthPlace, RunnerCommand,
+};
 use rune::{col, el, icon, El, Icon, TextEdit};
 use std::{collections::VecDeque, io::ErrorKind};
 use summaries::{
@@ -77,7 +81,7 @@ static CHEVRON: Icon = Icon::svg(
 pub(crate) enum Action {
     Subscribe,
     Save(Box<Settings>),
-    CheckHealth,
+    CheckHealth(HarnessSpot),
     CheckGateway(Option<GatewayUrl>),
     ListModels(AgentPreset),
     IntegrationStatus,
@@ -107,6 +111,7 @@ pub(crate) struct Model {
     quiet_start: TextEdit,
     quiet_end: TextEdit,
     health: Vec<HarnessChecked>,
+    remote: Option<(EnvironmentName, Host)>,
     gateway: GatewayState,
     windows: windows::Windows,
     integration: IntegrationView,
@@ -137,6 +142,7 @@ impl Model {
             quiet_start: TextEdit::new(""),
             quiet_end: TextEdit::new(""),
             health: Vec::new(),
+            remote: None,
             gateway: GatewayState::default(),
             windows: windows::Windows::default(),
             integration: IntegrationView::Unknown,
@@ -246,8 +252,30 @@ impl Model {
         });
     }
 
+    pub(crate) fn look_at(&mut self, remote: Option<(EnvironmentName, Host)>) {
+        if self.remote != remote {
+            self.remote = remote;
+            self.checking_health = self.any_checking();
+        }
+    }
+
+    fn spot(&self) -> HarnessSpot {
+        HarnessSpot {
+            environment: self.remote.as_ref().map(|(name, _)| name.clone()),
+            root: None,
+        }
+    }
+
+    fn is_shown(&self, place: &HealthPlace) -> bool {
+        match (&self.remote, place) {
+            (Some((_, shown)), HealthPlace::Ssh { host }) => shown == host,
+            (None, HealthPlace::ThisComputer | HealthPlace::Wsl { .. }) => true,
+            _ => false,
+        }
+    }
+
     fn request_health_check(&mut self) {
-        if !self.checking_health && self.queue(Action::CheckHealth) {
+        if !self.checking_health && self.queue(Action::CheckHealth(self.spot())) {
             self.checking_health = true;
         }
     }
@@ -329,8 +357,16 @@ impl Model {
     fn health_for(&self, preset: AgentPreset) -> Option<&HarnessCheck> {
         self.health
             .iter()
-            .find(|item| item.harness == preset && item.place == HealthPlace::ThisComputer)
-            .or_else(|| self.health.iter().find(|item| item.harness == preset))
+            .find(|item| {
+                item.harness == preset
+                    && self.remote.is_none()
+                    && item.place == HealthPlace::ThisComputer
+            })
+            .or_else(|| {
+                self.health
+                    .iter()
+                    .find(|item| item.harness == preset && self.is_shown(&item.place))
+            })
             .map(|item| &item.check)
     }
 }
@@ -368,7 +404,7 @@ fn divider() -> El {
     el().h(1.).fill(hair())
 }
 
-fn heading_block(title: &'static str, subtitle: &'static str) -> El {
+fn heading_block(title: &'static str, subtitle: &str) -> El {
     col()
         .child(label(title, 16., WHITE).font(font(16., 600.)))
         .child(label(subtitle, 14., SUB).mt(4.).mb(20.).wrap())

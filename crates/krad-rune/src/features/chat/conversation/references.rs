@@ -86,7 +86,7 @@ fn open(s: &mut State, id: &str) {
     };
     let (path, line) = location(id);
     let absolute = Path::new(path);
-    let relative = if absolute.is_absolute() {
+    let relative = if krad_domain::is_rooted(absolute) {
         let Ok(inner) = absolute.strip_prefix(&project.root) else {
             return;
         };

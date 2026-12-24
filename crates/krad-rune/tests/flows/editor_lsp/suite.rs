@@ -1,4 +1,3 @@
-use super::ServerPlan;
 use super::{
     adapter,
     document::{self, Drafts, Held, Stamp, Step, DRAFT_PAUSE},
@@ -6,9 +5,11 @@ use super::{
     Document, DraftChange, DraftRevision, Event, LanguageServers, Life, Message, Reply, Slot,
     StartId, Target,
 };
+use super::{install, ServerPlan};
 use crate::features::editor::Problem;
 use krad_domain::{new_uuid, ProblemSeverity};
 use krad_extensions::LanguageTools;
+use krad_host::HostLink;
 use krad_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, Position, Range};
 use krad_lsp::{file_uri, LspClient, ServerSettings};
 use rune::Tx;
@@ -161,7 +162,7 @@ fn a_file_lists_its_problems_by_line() {
 #[test]
 fn published_addresses_are_read_relative_to_the_project() -> io::Result<()> {
     let folder = Folder::create()?;
-    let roots = adapter::Roots::new(&folder.0);
+    let roots = adapter::Roots::new(&HostLink::Local, &folder.0);
     let inside = file_uri(&folder.0.join("src/main.rs")).map_err(io::Error::other)?;
     let outside = file_uri(Path::new("/elsewhere/main.rs")).map_err(io::Error::other)?;
     let project = file_uri(&folder.0).map_err(io::Error::other)?;
@@ -204,12 +205,17 @@ fn documents_are_read_only_inside_the_project() -> io::Result<()> {
     fs::write(folder.0.join("src/main.rs"), "fn main() {}\n")?;
     fs::write(folder.0.join("blob.bin"), [0_u8, 1, 2])?;
     assert_eq!(
-        document::read(&folder.0, Path::new("src/main.rs"))?,
+        document::read(&HostLink::Local, &folder.0, Path::new("src/main.rs"))?,
         "fn main() {}\n"
     );
-    assert!(document::read(&folder.0, Path::new("../main.rs")).is_err());
-    assert!(document::read(&folder.0, Path::new("blob.bin")).is_err());
-    assert!(document::read(Path::new("relative"), Path::new("src/main.rs")).is_err());
+    assert!(document::read(&HostLink::Local, &folder.0, Path::new("../main.rs")).is_err());
+    assert!(document::read(&HostLink::Local, &folder.0, Path::new("blob.bin")).is_err());
+    assert!(document::read(
+        &HostLink::Local,
+        Path::new("relative"),
+        Path::new("src/main.rs")
+    )
+    .is_err());
     Ok(())
 }
 
@@ -252,7 +258,7 @@ fn published_diagnostics_reach_the_problems_until_the_server_goes_away() -> Resu
         &mut servers,
         &plan,
         start,
-        Event::Unavailable("rust-analyzer is not installed".into()),
+        Event::Unavailable(install::Missing::server(&plan.server, &HostLink::Local)),
     );
     assert!(servers.receive());
     let notice = servers.problems();
@@ -414,6 +420,7 @@ fn link<'a>(client: &'a LspClient, root: &'a Path, plan: &ServerPlan) -> Link<'a
     let (events, _) = channel();
     Link {
         client,
+        host: &HostLink::Local,
         root,
         relative: Path::new("src/main.rs"),
         language: "rust",

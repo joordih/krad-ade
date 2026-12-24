@@ -9,6 +9,7 @@ use crate::{
 use rune::{col, El, FocusGroupAxis, ScrollSpec};
 const PROBLEM_HEIGHT: f32 = 44.;
 const TAB_HEIGHT: f32 = 28.;
+pub(crate) const CHAT_PANEL: &str = "editor-chat";
 const CHAT_HEADER: f32 = 44.;
 
 const TABS_LABEL: &str = "Utilities";
@@ -395,7 +396,7 @@ pub(super) fn chat_panel(m: &Model, chat: El, width: f32) -> El {
                     .on_press(|s: &mut State, tx: &mut rune::Tx| s.home.choose_editor_agent(tx)),
             );
     }
-    panel().key("editor-chat").w(width).child(bar).child(
+    panel().key(CHAT_PANEL).w(width).child(bar).child(
         col()
             .key("editor-chat-body")
             .grow(1.)

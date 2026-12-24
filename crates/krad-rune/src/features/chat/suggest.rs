@@ -445,6 +445,7 @@ pub(super) fn menu(suggest: &Suggest, surface: Surface, width: f32) -> Option<El
                 Kind::Command => "Commands and skills",
             })
             .anchored_fit(surface.anchor(), rune::Side::Top, rune::Align::Start, GAP)
+            .anchored_in(crate::features::editor::CHAT_PANEL)
             .w(width)
             .padding(PADDING)
             .radius(10.)

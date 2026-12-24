@@ -1,4 +1,4 @@
-use super::{FolderAction, Model, NEW};
+use super::{FolderAction, Model, NEW, NEW_WSL};
 use crate::{
     runtime::profile::{Environment, Profile},
     shell::{
@@ -105,9 +105,23 @@ pub(in crate::shell) fn picker(m: &Model, menu: El, profile: &Profile) -> El {
     for (index, env) in profile.environments.iter().enumerate() {
         menu = menu.child(choice(index, env, index == profile.active));
     }
+    if m.folder_actions()
+        .any(|action| action == FolderAction::NewWslWorkspace)
+    {
+        menu = menu.child(
+            command(NEW_WSL, REMOTE).on_press(|s: &mut State, tx: &mut Tx| {
+                s.home.choose_folder(FolderAction::NewWslWorkspace, tx);
+            }),
+        );
+    }
     let mut projects = m
         .folder_actions()
-        .filter(|a| *a != FolderAction::NewWorkspace)
+        .filter(|a| {
+            !matches!(
+                a,
+                FolderAction::NewWorkspace | FolderAction::NewWslWorkspace
+            )
+        })
         .peekable();
     if projects.peek().is_some() || m.can_activate() || m.has_archive() {
         menu = section(menu, "Project");

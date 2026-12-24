@@ -382,6 +382,57 @@ mod tests {
     }
 
     #[test]
+    fn handoff_menus_stay_inside_the_editor_chat() -> Result<(), &'static str> {
+        const WINDOW: (f32, f32) = (1400., 900.);
+        for (kind, menu) in [
+            ("Choose harness", 220.),
+            ("Choose model", 340.),
+            ("Choose permission", 250.),
+        ] {
+            let mut state = crate::State::default();
+            state.home.start_chat.harness = AgentPreset::Codex;
+            state.home.start_chat.handoff = Some(Handoff {
+                source: AgentPreset::ClaudeCode,
+                source_model: String::new(),
+                len: 1,
+                transcript: "Question".into(),
+                preview: false,
+                count: 1,
+                partial: false,
+            });
+            let mut rt = rune::Runtime::new(
+                state,
+                |s, _| {
+                    rune::row()
+                        .size(WINDOW.0, WINDOW.1)
+                        .child(rune::spacer())
+                        .child(
+                            col()
+                                .key(crate::features::editor::CHAT_PANEL)
+                                .w(390.)
+                                .h_full()
+                                .px(12.)
+                                .clip_rounded(10.)
+                                .child(rune::spacer())
+                                .child(s.home.start_chat.switch_dock(&[], None, 390.)),
+                        )
+                },
+                WINDOW,
+                rune::Env::new(true, 1.),
+            );
+            rt.frame(0.);
+            crate::test_support::press(&mut rt, kind);
+            rt.frame(0.6);
+            rt.settle_all();
+            let ([x, y, w, h], _) = rt.presented("start-chat-picker").ok_or("missing menu")?;
+            assert!((w - menu).abs() < 1., "{kind}: {w}");
+            assert!(x >= 1010. && x + w <= WINDOW.0, "{kind}: {x} {w}");
+            assert!(y >= 0. && y + h <= WINDOW.1, "{kind}: {y} {h}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn multiline_quotes_fit_the_wire_budget() {
         let mut transcript = Transcript::default();
         assert!(!transcript.push(Speaker::User, &"\n".repeat(MAX_BYTES)));

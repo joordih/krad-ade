@@ -18,7 +18,7 @@ const LIST_GAP: f32 = 2.;
 const INSET: f32 = 4.;
 const RADIUS: f32 = 6.;
 const HOVER: f32 = 0.06;
-const FOLDER_PLUS: &str =
+pub(super) const FOLDER_PLUS: &str =
     "M2 4a1 1 0 0 1 1-1h3l2 2h5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1ZM6 9h4M8 7v4";
 const ICON: f32 = 16.;
 const ACTION_TEXT: f32 = 14.;

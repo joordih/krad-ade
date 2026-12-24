@@ -1,4 +1,7 @@
+use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 const WSL_HOSTS: [&str; 2] = ["wsl.localhost", "wsl$"];
 const WSL_HOST: &str = "wsl.localhost";
@@ -13,10 +16,73 @@ const EXEC_FLAG: &str = "--exec";
 pub const POSIX_SHELL: &str = "sh";
 pub const POSIX_SHELL_COMMAND_FLAG: &str = "-c";
 const EXEC_ARGUMENTS: &str = r#"exec "$@""#;
+const HOME_DIR: &str = "~";
+const OPTION_PREFIX: char = '-';
 
 pub const WSL_PROGRAM: &str = "wsl.exe";
 pub const WSL_LOGIN_SHELL_SCRIPT: &str =
     r#"script="$1"; shift; exec "${SHELL:-sh}" -lic "$script" sh "$@""#;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(as = "String"))]
+#[serde(try_from = "String", into = "String")]
+pub struct WslDistro(String);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WslDistroError;
+
+impl fmt::Display for WslDistroError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("That is not the name of a WSL distribution")
+    }
+}
+
+impl std::error::Error for WslDistroError {}
+
+impl WslDistro {
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl FromStr for WslDistro {
+    type Err = WslDistroError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        let name = raw.trim();
+        let separators = [WINDOWS_SEPARATOR, LINUX_SEPARATOR];
+        if name.is_empty()
+            || name.starts_with(OPTION_PREFIX)
+            || name.contains(separators)
+            || name.chars().any(char::is_control)
+        {
+            return Err(WslDistroError);
+        }
+        Ok(Self(name.to_owned()))
+    }
+}
+
+impl TryFrom<String> for WslDistro {
+    type Error = WslDistroError;
+
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        raw.parse()
+    }
+}
+
+impl From<WslDistro> for String {
+    fn from(distro: WslDistro) -> Self {
+        distro.0
+    }
+}
+
+impl fmt::Display for WslDistro {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WslPath {
@@ -138,9 +204,36 @@ pub fn wsl_login_exec_args(distro: &str, linux_dir: &str) -> Vec<String> {
     .to_vec()
 }
 
+#[must_use]
+pub fn wsl_home_exec_args(distro: &WslDistro) -> Vec<String> {
+    [
+        DISTRO_FLAG,
+        distro.as_str(),
+        CD_FLAG,
+        HOME_DIR,
+        EXEC_FLAG,
+        POSIX_SHELL,
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_distribution_name_can_never_be_an_option_or_a_path() {
+        for name in ["Ubuntu", " Ubuntu-24.04 ", "My Distro"] {
+            assert_eq!(
+                name.parse::<WslDistro>().map(String::from),
+                Ok(name.trim().to_owned())
+            );
+        }
+        for name in ["", "  ", "--exec", "a/b", r"a\b", "a\nb"] {
+            assert_eq!(name.parse::<WslDistro>(), Err(WslDistroError), "{name:?}");
+        }
+    }
 
     #[test]
     fn unc_paths_map_to_distro_and_linux_path_and_back() {

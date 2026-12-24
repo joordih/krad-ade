@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::path::Path;
 use std::str::FromStr;
+
+use crate::WslDistro;
 
 const USER_SEPARATOR: char = '@';
 const PORT_SEPARATOR: char = ':';
@@ -8,6 +11,8 @@ const BRACKET_OPEN: char = '[';
 const BRACKET_CLOSE: char = ']';
 const OPTION_PREFIX: char = '-';
 const LOCAL_LABEL: &str = "This computer";
+const WSL_LABEL: &str = "WSL: ";
+const POSIX_ROOT: char = '/';
 const HOST_KEYWORD: &str = "Host";
 const COMMENT_MARK: char = '#';
 const OPTION_SEPARATOR: char = '=';
@@ -24,6 +29,9 @@ pub enum Host {
     },
     Extension {
         machine: ExtensionMachine,
+    },
+    Wsl {
+        distro: WslDistro,
     },
 }
 
@@ -45,7 +53,7 @@ impl Host {
     #[must_use]
     pub const fn destination(&self) -> Option<&SshDestination> {
         match self {
-            Self::Local | Self::Extension { .. } => None,
+            Self::Local | Self::Extension { .. } | Self::Wsl { .. } => None,
             Self::Ssh { destination } => Some(destination),
         }
     }
@@ -54,8 +62,21 @@ impl Host {
     pub const fn machine(&self) -> Option<&ExtensionMachine> {
         match self {
             Self::Extension { machine } => Some(machine),
-            Self::Local | Self::Ssh { .. } => None,
+            Self::Local | Self::Ssh { .. } | Self::Wsl { .. } => None,
         }
+    }
+
+    #[must_use]
+    pub const fn distro(&self) -> Option<&WslDistro> {
+        match self {
+            Self::Wsl { distro } => Some(distro),
+            Self::Local | Self::Ssh { .. } | Self::Extension { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_remote_shell(&self) -> bool {
+        matches!(self, Self::Ssh { .. } | Self::Wsl { .. })
     }
 }
 
@@ -65,8 +86,14 @@ impl fmt::Display for Host {
             Self::Local => f.write_str(LOCAL_LABEL),
             Self::Ssh { destination } => destination.fmt(f),
             Self::Extension { machine } => f.write_str(&machine.label),
+            Self::Wsl { distro } => write!(f, "{WSL_LABEL}{distro}"),
         }
     }
+}
+
+#[must_use]
+pub fn is_rooted(path: &Path) -> bool {
+    path.is_absolute() || path.to_string_lossy().starts_with(POSIX_ROOT)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -245,6 +272,29 @@ mod tests {
     use super::*;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn a_wsl_host_keeps_its_distribution_and_is_reached_without_ssh() -> TestResult {
+        let host = Host::Wsl {
+            distro: "Ubuntu-24.04".parse()?,
+        };
+        let json = serde_json::to_string(&host)?;
+        assert_eq!(json, r#"{"kind":"wsl","distro":"Ubuntu-24.04"}"#);
+        assert_eq!(serde_json::from_str::<Host>(&json)?, host);
+        assert!(serde_json::from_str::<Host>(r#"{"kind":"wsl","distro":"--exec"}"#).is_err());
+        assert_eq!(host.to_string(), "WSL: Ubuntu-24.04");
+        assert_eq!(host.destination(), None);
+        assert!(host.is_remote_shell());
+        assert!(!host.is_local());
+        Ok(())
+    }
+
+    #[test]
+    fn a_folder_of_a_linux_host_is_rooted_on_every_computer() {
+        assert!(is_rooted(Path::new("/home/dev/api")));
+        assert!(!is_rooted(Path::new("home/dev/api")));
+        assert!(!is_rooted(Path::new("")));
+    }
 
     #[test]
     fn an_alias_is_a_destination_on_its_own() -> TestResult {

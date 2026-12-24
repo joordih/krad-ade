@@ -55,7 +55,7 @@ impl Model {
         let Some(search) = self.search.as_mut() else {
             return;
         };
-        if !self.root.is_absolute() || search.query.text.is_empty() {
+        if !krad_domain::is_rooted(&self.root) || search.query.text.is_empty() {
             return;
         }
         if matches!(search.hits, Load::Pending(_)) {

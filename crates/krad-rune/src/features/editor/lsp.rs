@@ -2,10 +2,11 @@ use super::Problem;
 use crate::ui::Load;
 use krad_domain::{ExtensionEntry, JavaEngine, ProblemSeverity, ServerRuntimePaths};
 use krad_extensions::{trusted_manifest_folders, BundledManifest, LanguageTools};
+use krad_host::HostLink;
 use krad_lsp::{DocumentChange, LanguageServer};
 use rune::Tx;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         mpsc::{channel, Receiver, Sender},
@@ -19,6 +20,7 @@ mod scoped;
 use scoped::Key as ServerPlan;
 mod document;
 mod fixes;
+mod install;
 mod server;
 mod sync;
 #[cfg(test)]
@@ -28,6 +30,7 @@ mod tests;
 use document::Held;
 pub(crate) use document::{DraftChange, DraftRevision};
 pub(crate) use fixes::{FixRefused, FixState, QuickFix};
+pub(super) use install::Notice;
 use server::{Event, Launch, Message, Reply, StartId};
 
 struct WakeEditor(rune::Waker);
@@ -48,6 +51,7 @@ const TOOLS_FAILED: &str = "Language servers are off";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LanguageSetup {
     pub(crate) project: (String, PathBuf),
+    pub(crate) link: HostLink,
     pub(crate) timeout: Duration,
     pub(crate) config_dir: PathBuf,
     pub(crate) extensions: Vec<ExtensionEntry>,
@@ -64,12 +68,19 @@ impl LanguageSetup {
     ) -> Self {
         Self {
             project: (environment.to_owned(), root.to_owned()),
+            link: HostLink::Local,
             config_dir: config.to_owned(),
             timeout: settings.host_timeouts.command.duration(),
             extensions: settings.extensions.clone(),
             java_engine: settings.java_engine,
             server_runtimes: settings.server_runtimes.clone(),
         }
+    }
+
+    #[must_use]
+    pub(crate) fn on(mut self, link: HostLink) -> Self {
+        self.link = link;
+        self
     }
 
     fn bundled(&self) -> Vec<BundledManifest> {
@@ -80,9 +91,12 @@ impl LanguageSetup {
     }
 
     pub(crate) fn load(&self) -> Result<Arc<LanguageTools>, String> {
+        self.tools().map(Arc::new)
+    }
+
+    fn tools(&self) -> Result<LanguageTools, String> {
         let folders = trusted_manifest_folders(&self.config_dir, &self.extensions);
         LanguageTools::load_with(&self.config_dir, &folders, &self.bundled())
-            .map(Arc::new)
             .map_err(|error| error.to_string())
     }
 }
@@ -98,7 +112,7 @@ enum Slot {
         pulls: bool,
         roots: Arc<adapter::Roots>,
     },
-    Unavailable(String),
+    Unavailable(install::Missing),
     Failed(String),
 }
 
@@ -112,7 +126,7 @@ impl Slot {
 
     fn notice(&self) -> Option<Problem> {
         let (severity, message) = match self {
-            Self::Unavailable(message) => (ProblemSeverity::Info, message),
+            Self::Unavailable(missing) => (ProblemSeverity::Info, &missing.message),
             Self::Failed(message) => (ProblemSeverity::Error, message),
             Self::Starting { .. } | Self::Running { .. } => return None,
         };
@@ -179,6 +193,8 @@ pub(super) struct LanguageServers {
     diagnosed: fixes::Diagnosed,
     fixing: Option<fixes::Fixing>,
     last_ask: fixes::FixAsk,
+    install: install::Install,
+    dismissed: HashSet<String>,
 }
 
 impl LanguageServers {
@@ -189,6 +205,8 @@ impl LanguageServers {
         self.leave_project();
         self.drafts = document::Drafts::default();
         self.edits = Inbox::default();
+        self.install = install::Install::default();
+        self.dismissed.clear();
         self.tools = Load::Idle;
         if let Some(setup) = &setup {
             let loading = setup.clone();
@@ -242,6 +260,7 @@ impl LanguageServers {
         self.setup.as_ref()?;
         let now = Instant::now();
         let mut changed = self.receive_drafts(root, now);
+        changed |= self.poll_install(tx);
         changed |= self.tools.poll(tx) && matches!(self.tools, Load::Failed(_));
         let Load::Ready(tools) = &self.tools else {
             return changed.then(|| self.problems());
@@ -321,6 +340,7 @@ impl LanguageServers {
                 tools: Arc::clone(tools),
                 config: setup.config_dir.clone(),
                 timeout: setup.timeout,
+                link: setup.link.clone(),
             },
             root: root.to_path_buf(),
             chosen: setup.server_runtimes.clone(),

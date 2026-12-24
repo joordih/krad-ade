@@ -110,7 +110,7 @@ fn state(servers: &LanguageServers) -> Option<&FixState> {
 fn ask_in_memory(root: &Path) -> Result<(FakeServer, thread::JoinHandle<Found>), String> {
     let (client, server) = FakeServer::start()?;
     let address = file_uri(&root.join(MAIN)).map_err(|error| error.to_string())?;
-    let roots = Arc::new(Roots::new(root));
+    let roots = Arc::new(Roots::new(&krad_host::HostLink::Local, root));
     let asked = params(address, mismatched());
     let finding =
         thread::spawn(move || futures::executor::block_on(find(client, asked, roots, MAIN.into())));

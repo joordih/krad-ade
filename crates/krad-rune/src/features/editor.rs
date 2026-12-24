@@ -4,12 +4,14 @@ use rune::{col, row, El, Tx};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::mpsc::Sender,
+    rc::Rc,
+    sync::{mpsc::Sender, Arc},
     time::Instant,
 };
 
 pub(crate) mod browse;
 mod code;
+mod document;
 mod files;
 mod find_in_file;
 use find_in_file as find;
@@ -17,16 +19,22 @@ mod git;
 mod highlight;
 mod history;
 mod lsp;
+mod minimap;
 use lsp as language;
 mod syntax_lang;
 use syntax_lang as languages;
+mod language_notice;
 mod lens;
 mod reload;
+pub(crate) use lens::Ask;
 pub(crate) use reload::RELOAD;
 mod find_in_project;
 mod reveal;
+pub(crate) mod sheet;
+pub(crate) mod typing;
 use find_in_project as search;
 pub(crate) mod session_file;
+pub(crate) mod tab_strip;
 mod tabs;
 #[cfg(test)]
 #[path = "../../tests/flows/editor/suite.rs"]
@@ -34,7 +42,7 @@ mod tests;
 pub(crate) mod toolchains;
 mod tree;
 mod utilities;
-pub(crate) use utilities::{open_terminal_button, TerminalBody};
+pub(crate) use utilities::{open_terminal_button, TerminalBody, CHAT_PANEL};
 
 #[cfg(test)]
 use files::list;
@@ -102,7 +110,9 @@ pub(crate) struct Model {
     selected: Option<usize>,
     reveal_tab: bool,
     resuming: bool,
-    source: Load<Vec<SourceLine>>,
+    source: Load<Arc<[SourceLine]>>,
+    viewed: Rc<sheet::Pane>,
+    on_disk: tabs::OnDisk,
     line: Option<usize>,
     detected_branch: Option<String>,
     git: git::Shown,
@@ -111,6 +121,7 @@ pub(crate) struct Model {
     pub(crate) git_totals: LineCount,
     pub(crate) git_statuses: HashMap<PathBuf, PatchStatus>,
     pub(crate) problems: Vec<Problem>,
+    pub(crate) ask: lens::Ask,
     pub(crate) chat_target: Option<krad_domain::SessionId>,
     pub(crate) chat_subtitle: Option<String>,
     tree_width: crate::ui::split::Size,
@@ -325,7 +336,7 @@ impl Model {
         let revealed = self.advance_reveal(tx);
         if std::mem::take(&mut self.reveal_tab) {
             if let Some(index) = self.selected {
-                code::reveal_tab(index, tx);
+                tab_strip::reveal_tab(index, tx);
             }
         }
         let loaded = self.source.poll(tx);
@@ -402,7 +413,7 @@ impl Model {
         if drafts.opening(&fix.relative) {
             return false;
         }
-        if !drafts.has_draft(&fix.relative) || fix.root != self.root {
+        if !drafts.is_open(&fix.relative) || fix.root != self.root {
             self.language.settle_fix(Err(FixRefused::Unavailable));
         } else {
             self.apply_fix(fix.clone(), drafts);
@@ -430,14 +441,26 @@ impl Model {
     pub(crate) fn reload_saved(&mut self, relative: &Path, text: &str) {
         if self.selected_path() == Some(relative) {
             self.invalidate_preview_search();
-            self.source = Load::Ready(highlight_lines(relative, text));
+            self.source = Load::Ready(highlight_lines(relative, text).into());
         }
     }
 }
 
 #[cfg(test)]
 pub(crate) fn view(model: &Model, edits: &crate::features::drafts::Model) -> El {
-    view_full(model, edits, None, None, &[], crate::WINDOW, None)
+    col()
+        .grow(1.)
+        .min_h(0.)
+        .children(tab_strip::view(model, edits, crate::WINDOW.0))
+        .child(view_full(
+            model,
+            edits,
+            None,
+            None,
+            &[],
+            crate::WINDOW,
+            None,
+        ))
 }
 
 struct Columns {

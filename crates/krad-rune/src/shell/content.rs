@@ -1,4 +1,5 @@
 mod archive;
+mod empty;
 mod fold;
 mod overview;
 mod switcher;
@@ -116,21 +117,13 @@ fn body(m: &Model, width: f32, height: f32, fold: Fold, reduced: bool) -> El {
         return live_kraddies::view(&m.kraddies, p, m.page, width);
     }
     let Some(env) = m.environment() else {
-        return panel(super::workspace::actions(
-            m,
-            col().gap(8.).child(ui::label("No saved workspaces", MUTED)),
-        ));
+        return empty::view(m, width, height);
     };
     if m.page == Page::Variants {
         return live_variants::view(&m.variants, &m.bridge, env, width);
     }
     let Some(group) = m.group() else {
-        return panel(super::workspace::actions(
-            m,
-            col()
-                .gap(8.)
-                .child(ui::label("No saved projects in this workspace", MUTED)),
-        ));
+        return empty::view(m, width, height);
     };
     if matches!(m.page, Page::Session | Page::NewChat) {
         return sessions_page(m, env, group, width, height, fold, reduced);
@@ -145,14 +138,14 @@ fn body(m: &Model, width: f32, height: f32, fold: Fold, reduced: bool) -> El {
                 live_notes::view(model, &m.drafts, reduced, super::templates::docs::tools(m))
             }
             Load::Failed(message) => panel(caption(message, SECONDARY)),
-            _ if !env.local && m.ssh_ready(env) && group.root.is_absolute() => {
+            _ if !env.local && m.ssh_ready(env) && krad_domain::is_rooted(&group.root) => {
                 panel(ui::label("Loading notes…", MUTED))
             }
             _ if !env.local => panel(ui::label(
                 "Remote notes require a runtime connection",
                 MUTED,
             )),
-            _ if !group.root.is_absolute() => {
+            _ if !krad_domain::is_rooted(&group.root) => {
                 panel(ui::label("Select a project to view notes", MUTED))
             }
             _ => panel(ui::label("Loading notes…", MUTED)),
@@ -160,7 +153,7 @@ fn body(m: &Model, width: f32, height: f32, fold: Fold, reduced: bool) -> El {
         Page::Editor if !env.local && m.editor_project().is_none() => {
             panel(caption(m.remote_editor_status(), MUTED))
         }
-        Page::Editor if !group.root.is_absolute() => {
+        Page::Editor if !krad_domain::is_rooted(&group.root) => {
             panel(ui::label("Select a project to browse files", MUTED))
         }
         Page::Editor => super::editor::view(m, reduced, width - fold.width(m, width), height),
@@ -220,8 +213,12 @@ fn sessions_page(
         } else if m.bridge.read_only() {
             Some("Read only · You can draft a message. Reconnect with ⌘R to send.")
         } else if m.bridge.ssh_state(env).is_some() {
-            Some("Connect via SSH to send a message.")
-        } else if !env.local || !group.root.is_absolute() {
+            Some(if m.bridge.workspace_host(&env.id).distro().is_some() {
+                "Connect to WSL to send a message."
+            } else {
+                "Connect via SSH to send a message."
+            })
+        } else if !env.local || !krad_domain::is_rooted(&group.root) {
             Some("Choose a local project to send a message.")
         } else {
             Some("Connecting to Krad…")

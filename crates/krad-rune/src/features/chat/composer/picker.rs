@@ -253,5 +253,9 @@ pub(super) fn picker(m: &Model, meta: &Meta<'_>) -> Option<El> {
     } else {
         control
     };
-    Some(popup.anchored_fit(anchor, rune::Side::Top, rune::Align::Start, PICKER_GAP))
+    Some(
+        popup
+            .anchored_fit(anchor, rune::Side::Top, rune::Align::Start, PICKER_GAP)
+            .anchored_in(crate::features::editor::CHAT_PANEL),
+    )
 }

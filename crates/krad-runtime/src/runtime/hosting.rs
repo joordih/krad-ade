@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use super::{refused, Runtime};
 use crate::gateway::Gateway;
-use crate::hosts::{HostWork, Hosts};
+use crate::hosts::{Detection, HostWork, Hosts};
 use crate::jobs::JobDone;
 use crate::terminals::Shared;
 
@@ -40,7 +40,7 @@ impl Runtime {
                 if !self.environments.knows(environment) {
                     return Some(refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT));
                 }
-                self.detect_host_agents(environment);
+                self.detect_host_agents(environment, Detection::Again);
                 return Some(Reply::Accepted);
             }
             HostCommand::DetectLocalAgents { place } => {
@@ -76,6 +76,7 @@ impl Runtime {
             }
             HostCommand::OpenSignIn { .. }
             | HostCommand::SshHosts
+            | HostCommand::WslDistros
             | HostCommand::AcpPackages { .. }
             | HostCommand::InstallAcpPackage { .. }
             | HostCommand::Unknown => None,
@@ -132,10 +133,14 @@ impl Runtime {
         Some(reply)
     }
 
-    pub(super) fn detect_host_agents(&self, environment: &EnvironmentName) {
+    pub(super) fn detect_host_agents(
+        &self,
+        environment: &EnvironmentName,
+        detection: Detection,
+    ) -> bool {
         let acp_agents = self.settings.current.acp.all_agents();
         self.hosts
-            .detect_agents(environment, acp_agents, &self.jobs);
+            .detect_agents(environment, acp_agents, detection, &self.jobs)
     }
 
     pub(super) fn tick_hosts(&mut self) {
@@ -240,7 +245,11 @@ impl Runtime {
             }
             JobDone::SignInEnvRead(read) => self.sign_in_env_read(read),
             JobDone::HostAgentsFound(found) => {
+                let detection = found.detection.clone();
                 self.hosts.agents_found(found, &mut self.outbox);
+                if let Detection::BeforeCheck(spot) = detection {
+                    self.check_health(&spot);
+                }
                 self.flush_chats();
             }
             JobDone::LocalAgentsFound(found) => {

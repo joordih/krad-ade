@@ -187,13 +187,9 @@ pub(crate) fn run(client: &InProcess, action: Action) -> Option<Update> {
     let outcome = match action {
         Action::Subscribe | Action::AcpAuthStatus { .. } => return None,
         Action::Save(settings) => save(client, settings).map(Some),
-        Action::CheckHealth => send(
-            client,
-            Command::Health(HealthCommand::Check {
-                spot: HarnessSpot::default(),
-            }),
-        )
-        .map(|()| None),
+        Action::CheckHealth(spot) => {
+            send(client, Command::Health(HealthCommand::Check { spot })).map(|()| None)
+        }
         Action::CheckGateway(url) => send(
             client,
             Command::Gateway(GatewayCommand::Check { url, key: None }),

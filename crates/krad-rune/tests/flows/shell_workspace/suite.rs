@@ -241,3 +241,41 @@ fn branch_collisions_show_the_effective_name_only_for_worktrees() {
     assert_eq!(folder_error(message, false), message);
     assert_eq!(folder_error("Permission denied", true), "Permission denied");
 }
+
+#[test]
+fn a_wsl_form_offers_distributions_and_keeps_linux_paths() -> Result<(), Box<dyn std::error::Error>>
+{
+    rune::ensure_el_hooks();
+    let ubuntu: WslDistro = "Ubuntu".parse()?;
+    let debian: WslDistro = "Debian".parse()?;
+    let mut state = State::default();
+    state.home.menu = Menu::Folder;
+    state.home.folder.place = Place::Wsl {
+        distros: Load::Ready(vec![ubuntu.clone(), debian.clone()]),
+        chosen: Some(ubuntu),
+    };
+    let mut rt = Runtime::new(
+        state,
+        |s: &State, _| form(&s.home),
+        WINDOW,
+        Env::new(true, 1.),
+    );
+    rt.set_strict_keys(true);
+    rt.frame(0.);
+    press(&mut rt, "wsl-distro-Debian");
+    let folder = &rt.state.home.folder;
+    assert_eq!(folder.distro(), Some(&debian));
+    assert_eq!(
+        folder.picked(wsl_unc_path("Debian", "/home/dev/api")),
+        Ok("/home/dev/api".to_owned())
+    );
+    assert_eq!(
+        folder.picked(wsl_unc_path("Ubuntu", "/home/dev/api")),
+        Err(OTHER_DISTRO.to_owned())
+    );
+    assert_eq!(
+        rt.state.home.browse_start(),
+        Some(wsl_unc_path("Debian", WSL_START))
+    );
+    Ok(())
+}

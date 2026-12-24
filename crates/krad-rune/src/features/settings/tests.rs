@@ -142,7 +142,10 @@ fn model_actions_and_external_updates_work_end_to_end() {
     );
 
     model.request_health_check();
-    assert_eq!(model.take_action(), Some(Action::CheckHealth));
+    assert_eq!(
+        model.take_action(),
+        Some(Action::CheckHealth(HarnessSpot::default()))
+    );
     model.apply(checked(
         AgentPreset::ClaudeCode,
         HarnessCheck::Done(HarnessHealth::Found {
@@ -587,6 +590,34 @@ fn a_font_is_picked_from_the_bundled_and_installed_families() -> Result<(), &'st
 }
 
 #[test]
+fn an_open_font_picker_covers_the_rows_below_it() -> Result<(), &'static str> {
+    rune::ensure_el_hooks();
+    let mut model = live(Settings::default());
+    model.selected = APPEARANCE;
+    model.fonts = fonts::Picker::loaded(vec![fonts::Installed {
+        name: "Georgia".into(),
+        is_mono: false,
+    }]);
+    let mut state = crate::State::default();
+    state.home.settings = crate::ui::Load::Ready(model);
+    let mut rt = rune::Runtime::new(
+        state,
+        |s, _| match &s.home.settings {
+            crate::ui::Load::Ready(model) => view(model),
+            _ => el(),
+        },
+        (1200., 900.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    let (x, y) = rt.find("pref-code-font").ok_or("missing code font")?;
+    crate::test_support::press(&mut rt, "pref-ui-font");
+    let top = rt.element_at(x, y).ok_or("nothing drawn")?;
+    assert!(top.path.contains("font-picker"), "{}", top.path);
+    Ok(())
+}
+
+#[test]
 fn the_answer_fills_in_a_status_whose_event_was_missed_but_never_replaces_a_newer_one(
 ) -> Result<(), Box<dyn std::error::Error>> {
     use krad_protocol::AcpAuthListing;
@@ -610,5 +641,39 @@ fn the_answer_fills_in_a_status_whose_event_was_missed_but_never_replaces_a_newe
         Some(&AcpAuthListing::NotInstalled)
     );
     assert_eq!(model.accounts.listed.get(&heard), Some(&newer));
+    Ok(())
+}
+
+#[test]
+fn a_remote_workspace_shows_and_checks_the_harnesses_of_its_own_host(
+) -> Result<(), krad_domain::WslDistroError> {
+    let host = Host::Wsl {
+        distro: "Ubuntu".parse()?,
+    };
+    let name = EnvironmentName::new("linux".into());
+    let mut model = Model::sample(Settings::default());
+    let found = HarnessCheck::Done(HarnessHealth::Found {
+        version: Some(HarnessVersion::new(0, 178, 0)),
+        sign_in: SignIn::SignedIn,
+    });
+    model.apply(checked(AgentPreset::Codex, found));
+    assert_eq!(cli_status(&model, AgentPreset::Codex).state, "Ready");
+
+    model.look_at(Some((name.clone(), host.clone())));
+    assert_eq!(cli_status(&model, AgentPreset::Codex).state, "Unchecked");
+    model.request_health_check();
+    assert_eq!(
+        model.take_action(),
+        Some(Action::CheckHealth(HarnessSpot::at(name, None)))
+    );
+    model.apply(Update::Health(HarnessChecked {
+        place: HealthPlace::Ssh { host },
+        harness: AgentPreset::Codex,
+        check: HarnessCheck::Done(HarnessHealth::Missing),
+    }));
+    assert_eq!(cli_status(&model, AgentPreset::Codex).state, "Unreachable");
+
+    model.look_at(None);
+    assert_eq!(cli_status(&model, AgentPreset::Codex).state, "Ready");
     Ok(())
 }

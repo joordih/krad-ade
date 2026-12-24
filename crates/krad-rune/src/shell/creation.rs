@@ -104,7 +104,9 @@ impl Model {
     pub(super) fn can_create_chat(&self) -> bool {
         self.can_create()
             || (self.environment().is_some_and(|env| self.ssh_ready(env))
-                && self.group().is_some_and(|group| group.root.is_absolute()))
+                && self
+                    .group()
+                    .is_some_and(|group| krad_domain::is_rooted(&group.root)))
     }
     fn target(&self) -> Option<Project> {
         Some((self.environment()?.id.clone(), self.group()?.root.clone()))

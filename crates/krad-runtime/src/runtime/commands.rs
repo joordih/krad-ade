@@ -70,6 +70,7 @@ impl Runtime {
             Command::Node(command) => self.execute_edit(id, command.into()),
             Command::Host(
                 ask @ (HostCommand::SshHosts
+                | HostCommand::WslDistros
                 | HostCommand::AcpPackages { .. }
                 | HostCommand::InstallAcpPackage { .. }),
             ) => self.execute_host_ask(ask, sink),

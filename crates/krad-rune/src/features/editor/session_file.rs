@@ -1,4 +1,4 @@
-use super::{code, files, Load, Model, SourceLine};
+use super::{code, document, files, Load, Model, SourceLine};
 use crate::{features::session::PreparedDetail, runtime::bridge::files::Project};
 use crate::{
     shell as home,
@@ -8,7 +8,10 @@ use crate::{
 use krad_domain::{FileView, OpenFile};
 use krad_host::HostLink;
 use rune::{col, row, El, Tx};
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 enum Content {
     Code(Vec<SourceLine>),
@@ -37,12 +40,21 @@ fn load(link: &HostLink, root: &Path, file: &OpenFile) -> Result<Content, String
 #[derive(Default)]
 pub(crate) struct Preview {
     target: Option<(Project, OpenFile)>,
+    document: Option<(Project, PathBuf)>,
     source: Load<Content>,
 }
 
 impl Preview {
     pub(crate) fn poll(&mut self, tx: &mut Tx) -> bool {
         self.source.poll(tx)
+    }
+
+    pub(crate) fn sync_document(&self, drafts: &mut crate::features::drafts::Model) {
+        if let Some((project, path)) = &self.document {
+            if drafts.is_in(&project.root) {
+                drafts.show(path);
+            }
+        }
     }
 
     fn matches(&self, root: &Project, path: &OpenFile) -> bool {
@@ -101,9 +113,30 @@ impl Preview {
             .child(open);
         let body = if file.view == FileView::Edit {
             bar = bar.child(drafts.button(path));
-            drafts
-                .styled_editor(path, editor.code_style())
-                .unwrap_or_else(|| self.preview(&scope, file, editor))
+            let shown = (scope.clone(), path.to_owned());
+            let hidden = shown.clone();
+            col()
+                .key(format!("session-document-{}", path.display()))
+                .grow(1.)
+                .min_w(0.)
+                .min_h(0.)
+                .on_mount(move |s: &mut State, tx: &mut Tx| {
+                    let home = &mut s.home;
+                    home.session_file.document = Some(shown.clone());
+                    if home.drafts.is_in(&shown.0.root) {
+                        home.drafts.refresh(&shown.1);
+                    }
+                    tx.request_poll();
+                })
+                .on_unmount(move |s: &mut State, _: &mut Tx| {
+                    if s.home.session_file.document.as_ref() == Some(&hidden) {
+                        s.home.session_file.document = None;
+                    }
+                })
+                .child(
+                    document::view(editor, path, drafts)
+                        .unwrap_or_else(|| self.preview(&scope, file, editor)),
+                )
         } else {
             let title = if let FileView::Commit(id) = &file.view {
                 id.short()
@@ -144,7 +177,11 @@ impl Preview {
             })
             .on_unmount(move |s: &mut State, _: &mut Tx| {
                 if s.home.session_file.matches(&target.0, &target.1) {
-                    s.home.session_file = Self::default();
+                    let document = s.home.session_file.document.take();
+                    s.home.session_file = Self {
+                        document,
+                        ..Self::default()
+                    };
                 }
             });
         let message = match &self.source {

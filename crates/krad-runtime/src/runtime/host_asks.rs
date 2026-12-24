@@ -3,7 +3,7 @@ use krad_domain::{
     acp_package, built_in_acp_agents, parse_wsl_path, ssh_config_aliases, AcpAgentId, AcpPackage,
     AcpPackageState, EnvironmentName, NpmPackage,
 };
-use krad_host::{read_ssh_config, HostLink};
+use krad_host::{read_ssh_config, wsl_distros, HostLink};
 use krad_protocol::{
     AcpPackageShown, Answer, ErrorCode, HarnessSpot, HostCommand, Reply, RepoCommand, SubagentsAsk,
     TranscriptAsk,
@@ -133,6 +133,12 @@ impl Runtime {
             HostCommand::SshHosts => self.answer_in_job(sink, || Answer::SshHosts {
                 aliases: std::env::home_dir().map_or_else(Vec::new, |home| {
                     ssh_config_aliases(&read_ssh_config(&HostLink::Local, &home))
+                }),
+            }),
+            HostCommand::WslDistros => self.answer_in_job(sink, || Answer::WslDistros {
+                distros: wsl_distros().unwrap_or_else(|error| {
+                    tracing::debug!(%error, "could not list the WSL distributions");
+                    Vec::new()
                 }),
             }),
             HostCommand::AcpPackages { spot } => self.ask_packages(&spot, None, sink),

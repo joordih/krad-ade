@@ -9,7 +9,7 @@ const INSTALL_ID_FILE: &str = "install-id";
 #[must_use]
 pub fn install_id(fresh: impl FnOnce() -> Option<InstallId>) -> Option<InstallId> {
     let dir = config_dir()?;
-    read_or_create(&dir, fresh)
+    install_id_in(&dir, fresh)
 }
 
 #[must_use]
@@ -20,7 +20,8 @@ pub fn existing_install_id(dir: &Path) -> Option<InstallId> {
         .ok()
 }
 
-fn read_or_create(dir: &Path, fresh: impl FnOnce() -> Option<InstallId>) -> Option<InstallId> {
+#[must_use]
+pub fn install_id_in(dir: &Path, fresh: impl FnOnce() -> Option<InstallId>) -> Option<InstallId> {
     let path = dir.join(INSTALL_ID_FILE);
     if let Some(id) = existing_install_id(dir) {
         return Some(id);
@@ -41,8 +42,8 @@ mod tests {
         assert!(existing_install_id(&dir).is_none());
         assert!(!dir.exists());
         let given = || "0123456789abcdef0123456789abcdef".parse().ok();
-        let first = read_or_create(&dir, given).ok_or("no id")?;
-        let second = read_or_create(&dir, || None).ok_or("no id")?;
+        let first = install_id_in(&dir, given).ok_or("no id")?;
+        let second = install_id_in(&dir, || None).ok_or("no id")?;
         assert_eq!(first, second);
         assert_eq!(existing_install_id(&dir), Some(second));
         assert_eq!(first.as_str(), "0123456789abcdef0123456789abcdef");

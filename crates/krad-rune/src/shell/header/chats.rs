@@ -434,17 +434,11 @@ fn button(key: &'static str, path: &'static str) -> El {
 }
 
 fn add_button(m: &Model) -> Option<El> {
-    if m.can_add_chat_tab() {
-        return Some(
-            button("New chat tab", ADD)
-                .help("New chat tab · Right-click to compose in Home")
-                .on_press(|s: &mut State, tx: &mut Tx| s.home.new_chat_tab(tx))
-                .on_secondary_press(|s: &mut State, _, tx: &mut Tx| s.home.compose_tab(tx)),
-        );
-    }
-    m.editor_chat_target().map(|_| {
+    m.can_add_chat_tab().then(|| {
         button("New chat tab", ADD)
-            .on_press(|s: &mut State, tx: &mut Tx| s.home.add_editor_chat(None, tx))
+            .help("New chat tab · Right-click to compose in Home")
+            .on_press(|s: &mut State, tx: &mut Tx| s.home.new_chat_tab(tx))
+            .on_secondary_press(|s: &mut State, _, tx: &mut Tx| s.home.compose_tab(tx))
     })
 }
 

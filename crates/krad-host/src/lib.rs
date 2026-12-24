@@ -24,6 +24,7 @@ mod ssh_config;
 mod terminal;
 pub mod toolchain_cli;
 mod upload;
+mod wsl;
 
 pub use command::{env_file_text, quote, HostCommand, Program};
 pub use context::HostContext;
@@ -45,3 +46,4 @@ pub use ssh::{SshArgs, Transport, LOOPBACK};
 pub use ssh_config::read_ssh_config;
 pub use terminal::{RemoteTerminal, TerminalControl};
 pub use upload::{local_size, UploadProgress};
+pub use wsl::{wsl_distros, wsl_folder};

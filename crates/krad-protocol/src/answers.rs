@@ -6,7 +6,7 @@ use krad_domain::{
 };
 use krad_domain::{
     DirEntry, FileStat, ImageFormat, ProjectMatches, ReplacedFile, Skill, TextMatch, UndoOutcome,
-    VaultEntry,
+    VaultEntry, WslDistro,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -99,6 +99,9 @@ pub enum Answer {
     },
     SshHosts {
         aliases: Vec<String>,
+    },
+    WslDistros {
+        distros: Vec<WslDistro>,
     },
     Folders {
         dir: PathBuf,

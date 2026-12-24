@@ -30,7 +30,7 @@ impl Model {
             root: self
                 .group()
                 .map(|group| group.root.clone())
-                .filter(|root| root.is_absolute()),
+                .filter(|root| krad_domain::is_rooted(root)),
         })
     }
 

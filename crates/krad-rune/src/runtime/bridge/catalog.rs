@@ -8,8 +8,8 @@ use krad_domain::{
     ModelSource, ResumeId,
 };
 use krad_protocol::{
-    AgentRef, ChatAskId, ChatState, Command, EventKind, Feed, HarnessSpot, ListedModels,
-    ModelsCommand, Reply, Snapshot,
+    AgentRef, ChatAskId, ChatState, Command, EventKind, Feed, HarnessSpot, HostCommand,
+    ListedModels, ModelsCommand, Reply, Snapshot,
 };
 use krad_runtime::{CloseMode, WaitError};
 use std::{
@@ -38,6 +38,7 @@ use listing::{Asked, Listings};
 const BATCH: usize = 512;
 const PACE: Duration = Duration::from_millis(250);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+const DETECT_PACE: Duration = Duration::from_secs(15);
 const UNCONFIRMED: &str = "The runtime did not confirm the model listing.";
 const FREE: &str = "Free";
 
@@ -68,6 +69,7 @@ pub(super) struct Shown {
     pending_fonts: Option<(String, String)>,
     chat: Option<(AgentRef, AgentPreset)>,
     asked: HashMap<Key, Asked>,
+    detected: HashMap<EnvironmentName, std::time::Instant>,
     pub(super) models: Vec<ModelChoice>,
     pub(super) workers: Vec<WorkerInfo>,
     pub(super) subagents: Vec<Subagent>,
@@ -234,7 +236,7 @@ impl super::Bridge {
     }
 
     fn request_at(&mut self, environment: EnvironmentName, host: Host, harness: AgentPreset) {
-        if matches!(host, Host::Ssh { .. })
+        if host.is_remote_shell()
             && !self
                 .composer
                 .catalog
@@ -244,12 +246,38 @@ impl super::Bridge {
         {
             return;
         }
+        if self.composer.catalog.listings.is_missing(&host, harness) {
+            self.detect_agents(environment);
+            return;
+        }
         self.ask_models(HarnessSpot::at(environment, None), (host, harness));
     }
 
     pub(super) fn models_refused(&mut self, key: Key, error: String) {
         if self.composer.asked.contains_key(&key) {
             self.composer.asked.insert(key, Asked::Refused(error));
+        }
+    }
+
+    fn detect_agents(&mut self, environment: EnvironmentName) {
+        let recent = self
+            .composer
+            .detected
+            .get(&environment)
+            .is_some_and(|at| at.elapsed() < DETECT_PACE);
+        if recent || !self.connected {
+            return;
+        }
+        let Some(link) = &self.link else {
+            return;
+        };
+        let command = HostCommand::DetectAgents {
+            environment: environment.clone(),
+        };
+        if link.send.send(super::Request::Connect(command)).is_ok() {
+            self.composer
+                .detected
+                .insert(environment, std::time::Instant::now());
         }
     }
 

@@ -224,6 +224,7 @@ pub enum HostCommand {
     },
     CloseAll,
     SshHosts,
+    WslDistros,
     AcpPackages {
         spot: HarnessSpot,
     },

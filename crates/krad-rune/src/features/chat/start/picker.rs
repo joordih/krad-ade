@@ -261,6 +261,7 @@ pub(super) fn shell(kind: Kind, count: usize, items: El, available: f32) -> El {
     col()
         .key("start-chat-picker")
         .anchored_fit(kind.trigger(), rune::Side::Top, rune::Align::Start, GAP)
+        .anchored_in(crate::features::editor::CHAT_PANEL)
         .w(width)
         .padding(PADDING)
         .radius(8.)

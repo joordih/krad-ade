@@ -4,6 +4,7 @@ use super::{
     DraftChange, LanguageServers, Life, Slot,
 };
 use crate::ui::Load;
+use krad_host::HostLink;
 use krad_lsp::{DocumentChange, LspClient, LspError};
 use rune::Tx;
 use std::{
@@ -13,6 +14,7 @@ use std::{
 
 pub(super) struct Link<'a> {
     pub(super) client: &'a LspClient,
+    pub(super) host: &'a HostLink,
     pub(super) root: &'a Path,
     pub(super) relative: &'a Path,
     pub(super) language: &'a str,
@@ -73,10 +75,10 @@ impl Link<'_> {
     }
 }
 
-fn read_later(root: &Path, relative: &Path) -> Load<String> {
+fn read_later(host: &HostLink, root: &Path, relative: &Path) -> Load<String> {
     let mut load = Load::Idle;
-    let (root, relative) = (root.to_path_buf(), relative.to_path_buf());
-    load.start(move || document::read(&root, &relative).map_err(|error| error.to_string()));
+    let (host, root, relative) = (host.clone(), root.to_path_buf(), relative.to_path_buf());
+    load.start(move || document::read(&host, &root, &relative).map_err(|error| error.to_string()));
     load
 }
 
@@ -97,7 +99,7 @@ pub(super) fn advance(
         Life::Closed | Life::Unreadable => match draft {
             Some(draft) => open_with(life, link, draft)?,
             None if matches!(life, Life::Closed) => {
-                *life = Life::Reading(read_later(link.root, link.relative));
+                *life = Life::Reading(read_later(link.host, link.root, link.relative));
             }
             None => {}
         },
@@ -123,7 +125,9 @@ pub(super) fn advance(
                     *held = Held::Draft(draft.revision);
                 }
             }
-            Step::Revert => *life = Life::Reverting(read_later(link.root, link.relative)),
+            Step::Revert => {
+                *life = Life::Reverting(read_later(link.host, link.root, link.relative));
+            }
         },
         Life::Reverting(load) => {
             load.poll(tx);
@@ -175,6 +179,8 @@ impl LanguageServers {
     }
 
     fn saved(&mut self, root: &Path, relative: &Path, text: String) -> bool {
+        let local = HostLink::Local;
+        let host = self.setup.as_ref().map_or(&local, |setup| &setup.link);
         let Some(document) = self.documents.get_mut(relative) else {
             return false;
         };
@@ -199,6 +205,7 @@ impl LanguageServers {
         };
         let link = Link {
             client: &server.client,
+            host,
             root,
             relative,
             language: &target.language,
@@ -227,6 +234,8 @@ impl LanguageServers {
         tx: &mut Tx,
         now: Instant,
     ) -> (bool, Option<Duration>) {
+        let local = HostLink::Local;
+        let host = self.setup.as_ref().map_or(&local, |setup| &setup.link);
         let mut failed = Vec::new();
         let mut wait: Option<Duration> = None;
         for (relative, document) in &mut self.documents {
@@ -244,6 +253,7 @@ impl LanguageServers {
             };
             let link = Link {
                 client: &server.client,
+                host,
                 root,
                 relative,
                 language: &target.language,

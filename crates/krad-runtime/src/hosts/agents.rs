@@ -1,16 +1,33 @@
 use krad_domain::{agent_programs, presets_found, AcpAgent, AgentPreset, EnvironmentName, Host};
 use krad_host::HostLink;
-use krad_protocol::EventKind;
+use krad_protocol::{EventKind, HarnessSpot};
 use krad_repo::host_programs;
 
 use super::Hosts;
 use crate::jobs::{JobDone, Jobs};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Detection {
+    OnConnect,
+    Again,
+    BeforeCheck(HarnessSpot),
+}
+
 #[derive(Debug)]
 pub(crate) struct AgentsFound {
+    pub(crate) detection: Detection,
     environment: EnvironmentName,
     host: Host,
     agents: Vec<AgentPreset>,
+}
+
+fn read_environment_again(link: &HostLink) {
+    let HostLink::Remote(remote) = link else {
+        return;
+    };
+    if let Err(error) = remote.refresh_environment() {
+        tracing::warn!(%error, "could not read the host's login environment again");
+    }
 }
 
 fn presets_on_host(link: &HostLink, acp_agents: &[AcpAgent]) -> Vec<AgentPreset> {
@@ -26,29 +43,35 @@ impl Hosts {
         &self,
         environment: &EnvironmentName,
         acp_agents: Vec<AcpAgent>,
+        detection: Detection,
         jobs: &Jobs,
-    ) {
+    ) -> bool {
         let Some(entry) = self
             .envs
             .get(environment)
             .filter(|entry| entry.tracked.state.is_connected())
         else {
-            return;
+            return false;
         };
         let host = entry.host.clone();
         let link = self.links.link(&host);
         let environment = environment.clone();
         let started = jobs.run(move || {
+            if detection != Detection::OnConnect {
+                read_environment_again(&link);
+            }
             let agents = presets_on_host(&link, &acp_agents);
             JobDone::HostAgentsFound(AgentsFound {
+                detection,
                 environment,
                 host,
                 agents,
             })
         });
-        if let Err(error) = started {
+        if let Err(error) = &started {
             tracing::warn!(%error, "could not start looking for agent CLIs on the host");
         }
+        started.is_ok()
     }
 
     pub(crate) fn agents(&self, environment: &EnvironmentName) -> Option<&[AgentPreset]> {
@@ -64,6 +87,7 @@ impl Hosts {
             environment,
             host,
             agents,
+            ..
         } = found;
         let Some(entry) = self
             .envs

@@ -313,10 +313,11 @@ fn archived_file_loads_on_selection_and_opens_in_the_editor() -> Result {
             .scope(Some(("office".to_owned(), root.clone())), true);
     });
     rt.frame(FRAME);
-    press(&mut rt, "Edit");
+    assert!(rt.find("Edit").is_none());
     let start = Instant::now();
     while rt.find("source-main.rs").is_none() {
         rt.update(|s, tx| {
+            s.home.session_file.sync_document(&mut s.home.drafts);
             s.home.drafts.poll(tx, |_, _| {});
         });
         rt.frame(FRAME);

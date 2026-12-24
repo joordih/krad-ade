@@ -123,6 +123,7 @@ pub(crate) struct Model {
     navigation: navigation::Navigation,
     restore: Option<(String, std::path::PathBuf)>,
     remote_files: ssh::Files,
+    shown_distro: Option<String>,
     notes: Load<live_notes::Model>,
     notes_owner: std::sync::Arc<()>,
     usage: usage::Panel,

@@ -53,7 +53,7 @@ pub use extension_secret::{
 pub use extension_settings::{read_extension_settings, write_extension_settings};
 pub use github_login::read_github_login;
 pub use gitlab_login::read_gitlab_login;
-pub use install_id::{existing_install_id, install_id};
+pub use install_id::{existing_install_id, install_id, install_id_in};
 pub use keymap::{keymap_path, read_keymap, KeymapReadError};
 pub use kraddies::{
     export_kraddie, import_kraddie, KraddieProfileFiles, KraddieRename, KraddieShelf,

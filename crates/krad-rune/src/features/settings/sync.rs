@@ -223,10 +223,10 @@ impl Model {
         }
     }
 
-    fn any_checking(&self) -> bool {
+    pub(super) fn any_checking(&self) -> bool {
         self.health
             .iter()
-            .any(|item| item.check == HarnessCheck::Checking)
+            .any(|item| item.check == HarnessCheck::Checking && self.is_shown(&item.place))
     }
 
     fn adopt(&mut self, settings: Settings, follow: bool) {
@@ -357,7 +357,7 @@ fn problem_line(m: &Model) -> Option<El> {
 mod tests {
     use super::{super::adapter::Loaded, *};
     use krad_domain::{AgentPreset, AppearanceMode, HarnessHealth};
-    use krad_protocol::{GatewayState, HarnessChecked, HealthPlace};
+    use krad_protocol::{GatewayState, HarnessChecked, HarnessSpot, HealthPlace};
 
     fn live(settings: Settings) -> Model {
         let mut model = Model::from_settings(Settings::default());
@@ -551,7 +551,10 @@ mod tests {
     fn failures_surface_and_clear_transient_states() {
         let mut model = live(Settings::default());
         model.request_health_check();
-        assert_eq!(model.take_action(), Some(Action::CheckHealth));
+        assert_eq!(
+            model.take_action(),
+            Some(Action::CheckHealth(HarnessSpot::default()))
+        );
         model.apply(Update::Health(HarnessChecked {
             place: HealthPlace::ThisComputer,
             harness: AgentPreset::Codex,

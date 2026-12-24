@@ -13,9 +13,11 @@ use super::{refused, Runtime};
 use crate::environments::UNKNOWN_ENVIRONMENT;
 use crate::harness_health::HarnessProbe;
 use crate::harness_sites::{launch_program, HarnessHere, NotHere, NO_PROGRAM_TEXT};
+use crate::hosts::Detection;
 use crate::opencode::{OpencodeInput, Reach};
 use crate::usage::{SourceState, UsagePlace, UsageSource};
 
+const HOST_NOT_CONNECTED: &str = "Connect to the host to check its agents";
 const OPENCODE_FAILED_TEXT: &str = "The opencode server did not start";
 
 type Sited = Result<(Runner, PathBuf), NotHere>;
@@ -69,6 +71,24 @@ impl Runtime {
         let Some(spotted) = self.spotted(&spot) else {
             return Some(refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT));
         };
+        let remote = spotted
+            .environment
+            .as_ref()
+            .filter(|_| !spotted.link.is_local());
+        let Some(environment) = remote else {
+            self.check_health(&spot);
+            return Some(Reply::Accepted);
+        };
+        if !self.detect_host_agents(environment, Detection::BeforeCheck(spot)) {
+            return Some(refused(ErrorCode::Unavailable, HOST_NOT_CONNECTED));
+        }
+        Some(Reply::Accepted)
+    }
+
+    pub(super) fn check_health(&mut self, spot: &HarnessSpot) {
+        let Some(spotted) = self.spotted(spot) else {
+            return;
+        };
         let place = spotted.health_place();
         let probes = CHECKED_HARNESSES
             .into_iter()
@@ -76,7 +96,6 @@ impl Runtime {
             .collect();
         self.health
             .check(&place, probes, &self.jobs, &mut self.outbox);
-        Some(Reply::Accepted)
     }
 
     pub(super) fn place_usage(&mut self, spot: Option<&HarnessSpot>) -> Reply {

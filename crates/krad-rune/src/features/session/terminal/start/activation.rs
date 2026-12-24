@@ -30,6 +30,7 @@ fn commands(setup: &LanguageSetup) -> Result<Vec<u8>, String> {
         tools: setup.load()?,
         config: setup.config_dir.clone(),
         timeout: setup.timeout,
+        link: setup.link.clone(),
     };
     let mut bytes = Vec::new();
     for family in search.tools.all_toolchain_families() {

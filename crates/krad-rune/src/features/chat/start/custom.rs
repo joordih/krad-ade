@@ -159,6 +159,7 @@ pub(super) fn view(model: &Model, gap: f32, available: f32) -> Option<El> {
                 rune::Align::Start,
                 gap,
             )
+            .anchored_in(crate::features::editor::CHAT_PANEL)
             .w(width)
             .h(EDITOR_HEIGHT)
             .padding(PADDING)

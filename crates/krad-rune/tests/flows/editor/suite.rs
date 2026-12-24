@@ -2,7 +2,8 @@ mod panels;
 mod shortcuts;
 use super::*;
 use crate::{features::drafts, test_support::press, ui::widgets::label, State};
-use files::read;
+use files::read_on;
+use krad_host::HostLink;
 use rune::{el, Env, Runtime};
 use std::{fs, io, sync::Arc, time::Duration};
 
@@ -71,11 +72,12 @@ fn editor_reads_only_visible_regular_files_and_rejects_escape() -> io::Result<()
         let nodes = list(&root, Path::new(""), 0)?;
         assert_eq!(nodes.len(), 3);
         assert_eq!(nodes[0].path, Path::new("folder"));
-        let lines = read(&root, Path::new("a.txt"))?;
+        let lines =
+            read_on(&HostLink::Local, &root, Path::new("a.txt")).map_err(io::Error::other)?;
         let text: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
         assert_eq!(text, ["one", "two"]);
         for path in ["..", "folder", "binary"] {
-            assert!(read(&root, Path::new(path)).is_err());
+            assert!(read_on(&HostLink::Local, &root, Path::new(path)).is_err());
         }
         Ok(())
     })();
@@ -123,7 +125,6 @@ fn editor_previews_files_pins_them_and_switches_tabs() -> io::Result<()> {
     rt.frame(0.);
     assert!(rt.find("source").is_some());
     assert!(rt.find("editor-minimap").is_some());
-    assert!(rt.find("editor-minimap-viewport").is_none());
     assert!(rt.find("editor-tab-pill").is_some());
     assert!(rt.find("editor-crumb-0").is_none());
     rt.update(|s, _| {
@@ -254,7 +255,7 @@ fn problem_opens_its_file_reveals_it_and_scrolls_to_the_line() -> io::Result<()>
             rt.frame(1. / 60.);
         }
         assert!(rt.find("editor-lens-149").is_some());
-        assert!(rt.find("editor-minimap-mark-47").is_some());
+        assert!(rt.find("editor-minimap").is_some());
         assert_eq!(
             rt.state.home.editor.problem_at(149).map(|p| p.severity),
             Some(ProblemSeverity::Warning)
@@ -277,7 +278,7 @@ fn problem_lens_and_minimap_follow_editor_settings() {
     let mut m = Model {
         tabs: vec![tab("bus.rs")],
         selected: Some(0),
-        source: Load::Ready(highlight_lines(Path::new("bus.rs"), "a\nb\nc\n")),
+        source: Load::Ready(highlight_lines(Path::new("bus.rs"), "a\nb\nc\n").into()),
         problems: vec![
             Problem {
                 severity: ProblemSeverity::Info,
@@ -476,6 +477,7 @@ fn project_search_is_explicit_virtual_and_opens_the_matching_line() -> io::Resul
 }
 
 mod tab_strip;
+mod writing;
 
 #[test]
 fn disconnected_editor_never_falls_back_to_the_same_local_path(

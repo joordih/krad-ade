@@ -1,4 +1,5 @@
-use crate::features::editor::files::{read_bounded, Bounded};
+use crate::features::editor::files::{read_bounded_on, Bounded};
+use krad_host::HostLink;
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
@@ -9,11 +10,11 @@ use std::{
 
 const NOT_TEXT: &str = "Only text files up to 1 MiB are checked";
 
-pub(super) fn read(root: &Path, relative: &Path) -> io::Result<String> {
+pub(super) fn read(link: &HostLink, root: &Path, relative: &Path) -> io::Result<String> {
     if relative.components().next().is_none() {
         return Err(io::Error::other("Outside this project"));
     }
-    let Bounded::Within(bytes) = read_bounded(root, relative)? else {
+    let Bounded::Within(bytes) = read_bounded_on(link, root, relative)? else {
         return Err(io::Error::other(NOT_TEXT));
     };
     if bytes.contains(&0) {
@@ -148,6 +149,7 @@ mod tests {
     use super::read;
     use crate::features::editor::files;
     use krad_domain::new_uuid;
+    use krad_host::HostLink;
     use std::{fs, io, path::Path, path::PathBuf};
 
     const LIMIT: usize = 1024 * 1024;
@@ -171,16 +173,30 @@ mod tests {
         fs::write(folder.0.join("over.txt"), "a".repeat(LIMIT + 1))?;
         #[cfg(unix)]
         std::os::unix::fs::symlink(outside.0.join("secret.txt"), folder.0.join("link.txt"))?;
-        assert_eq!(read(&folder.0, Path::new("full.txt"))?.len(), LIMIT);
-        assert_eq!(files::read(&folder.0, Path::new("full.txt"))?.len(), 1);
+        assert_eq!(
+            read(&HostLink::Local, &folder.0, Path::new("full.txt"))?.len(),
+            LIMIT
+        );
+        assert_eq!(
+            files::read_on(&HostLink::Local, &folder.0, Path::new("full.txt"))
+                .map_err(io::Error::other)?
+                .len(),
+            1
+        );
         let refused = ["", "over.txt", "link.txt", "../secret.txt"];
         for path in refused {
-            assert!(read(&folder.0, Path::new(path)).is_err(), "{path}");
+            assert!(
+                read(&HostLink::Local, &folder.0, Path::new(path)).is_err(),
+                "{path}"
+            );
         }
         for path in &refused[1..] {
-            assert!(files::read(&folder.0, Path::new(path)).is_err(), "{path}");
+            assert!(
+                files::read_on(&HostLink::Local, &folder.0, Path::new(path)).is_err(),
+                "{path}"
+            );
         }
-        assert!(read(&folder.0, &outside.0.join("secret.txt")).is_err());
+        assert!(read(&HostLink::Local, &folder.0, &outside.0.join("secret.txt")).is_err());
         Ok(())
     }
 }

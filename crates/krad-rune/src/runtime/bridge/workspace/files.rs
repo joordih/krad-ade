@@ -41,7 +41,7 @@ impl Bridge {
         let (reply, receiver) = channel();
         if self.connected()
             && !self.read_only()
-            && matches!(project.host, Host::Ssh { .. })
+            && project.host.is_remote_shell()
             && self.link.as_ref().is_some_and(|link| {
                 link.send
                     .send(Request::ProjectFiles(Box::new(Open { project, reply })))

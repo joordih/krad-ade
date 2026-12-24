@@ -134,12 +134,6 @@ pub(super) fn read_bounded(root: &Path, relative: &Path) -> io::Result<Bounded> 
     Ok(Bounded::Within(bytes))
 }
 
-pub(super) fn read(root: &Path, path: &Path) -> io::Result<Vec<SourceLine>> {
-    let Bounded::Within(bytes) = read_bounded(root, path)? else {
-        return Err(io::Error::other("File exceeds 1 MiB"));
-    };
-    decode(path, &bytes)
-}
 fn decode(path: &Path, bytes: &[u8]) -> io::Result<Vec<SourceLine>> {
     if bytes.contains(&0) {
         return Err(io::Error::other("Binary file"));
@@ -203,18 +197,32 @@ pub(super) fn read_on(
     root: &Path,
     path: &Path,
 ) -> Result<Vec<SourceLine>, String> {
+    let Bounded::Within(bytes) =
+        read_bounded_on(link, root, path).map_err(|error| error.to_string())?
+    else {
+        return Err("File exceeds 1 MiB".into());
+    };
+    decode(path, &bytes).map_err(|e| e.to_string())
+}
+
+pub(super) fn read_bounded_on(
+    link: &HostLink,
+    root: &Path,
+    relative: &Path,
+) -> io::Result<Bounded> {
     if link.is_local() {
-        return read(root, path).map_err(|e| e.to_string());
+        return read_bounded(root, relative);
     }
     if !link.is_ready() {
-        return Err("Remote project disconnected".into());
+        return Err(io::Error::other("Remote project disconnected"));
     }
-    let file = crate::runtime::files::checked_file(link, root, path)?;
+    let file =
+        crate::runtime::files::checked_file(link, root, relative).map_err(io::Error::other)?;
     let bytes = link
         .read_range(&file, 0, MAX_BYTES + 1)
-        .map_err(|e| e.to_string())?;
+        .map_err(io::Error::other)?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("File exceeds 1 MiB".into());
+        return Ok(Bounded::TooLarge);
     }
-    decode(path, &bytes).map_err(|e| e.to_string())
+    Ok(Bounded::Within(bytes))
 }

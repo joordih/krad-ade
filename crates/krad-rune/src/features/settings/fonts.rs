@@ -286,6 +286,7 @@ fn menu(m: &Model, zone: Zone) -> El {
     col()
         .key("font-picker")
         .anchored_fit(zone.key(), rune::Side::Bottom, rune::Align::End, 6.)
+        .raise()
         .w(PICKER_WIDTH)
         .padding(5.)
         .gap(4.)

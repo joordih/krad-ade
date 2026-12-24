@@ -3,7 +3,7 @@ mod channels;
 mod files;
 mod login_env;
 
-use krad_domain::{ExtensionMachine, InstallId};
+use krad_domain::{ExtensionMachine, Host, InstallId, WslDistro};
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -21,7 +21,15 @@ use crate::mux::{MuxCarrier, MuxTools};
 use crate::platform::{HostPlatform, UNAME_ARGS, UNAME_PROGRAM};
 use crate::run::output_within;
 use crate::ssh::{Interaction, SshArgs, Transport};
+use crate::wsl::wsl_channel;
 use channels::Carrier;
+
+#[derive(Debug)]
+enum Reach {
+    Ssh,
+    Machine(MachineReach),
+    Wsl(WslDistro),
+}
 
 pub struct RemoteLink {
     pub(crate) args: SshArgs,
@@ -35,7 +43,7 @@ pub struct RemoteLink {
     login_env: Mutex<Option<login_env::LoginEnv>>,
     tools: MuxTools,
     mux: Mutex<Option<Arc<MuxCarrier>>>,
-    machine: Option<MachineReach>,
+    reach: Reach,
 }
 
 impl fmt::Debug for RemoteLink {
@@ -70,7 +78,7 @@ impl RemoteLink {
             login_env: Mutex::new(None),
             tools: MuxTools::default(),
             mux: Mutex::new(None),
-            machine: None,
+            reach: Reach::Ssh,
         }
     }
 
@@ -81,24 +89,61 @@ impl RemoteLink {
         machine: ExtensionMachine,
     ) -> Self {
         Self {
-            machine: Some(MachineReach::new(machine)),
+            reach: Reach::Machine(MachineReach::new(machine)),
             ..Self::with_install_id(args, install_id)
         }
     }
 
     #[must_use]
     pub fn machine(&self) -> Option<&ExtensionMachine> {
-        self.machine.as_ref().map(|reach| &reach.machine)
+        match &self.reach {
+            Reach::Machine(reach) => Some(&reach.machine),
+            Reach::Ssh | Reach::Wsl(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn for_wsl(args: SshArgs, install_id: Option<InstallId>, distro: WslDistro) -> Self {
+        Self {
+            reach: Reach::Wsl(distro),
+            ..Self::with_install_id(args, install_id)
+        }
+    }
+
+    pub(crate) const fn distro(&self) -> Option<&WslDistro> {
+        match &self.reach {
+            Reach::Wsl(distro) => Some(distro),
+            Reach::Ssh | Reach::Machine(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_over_ssh(&self) -> bool {
+        matches!(self.reach, Reach::Ssh)
+    }
+
+    pub(crate) fn host(&self) -> Host {
+        match &self.reach {
+            Reach::Ssh => Host::Ssh {
+                destination: self.args.destination.clone(),
+            },
+            Reach::Machine(reach) => Host::Extension {
+                machine: reach.machine.clone(),
+            },
+            Reach::Wsl(distro) => Host::Wsl {
+                distro: distro.clone(),
+            },
+        }
     }
 
     pub fn set_machine_channel(&self, channel: MachineChannel) {
-        if let Some(reach) = &self.machine {
+        if let Reach::Machine(reach) = &self.reach {
             reach.set_channel(channel);
         }
     }
 
     pub(crate) fn refuse_ssh(&self) -> Result<(), HostError> {
-        if self.machine.is_some() {
+        if !self.is_over_ssh() {
             return Err(HostError::NotConnected);
         }
         Ok(())
@@ -155,7 +200,7 @@ impl RemoteLink {
             return Ok(platform);
         }
         let platform = match self.args.transport {
-            _ if self.machine.is_some() => self.start_multiplexed()?,
+            _ if !self.is_over_ssh() => self.start_multiplexed()?,
             Transport::ControlMaster => {
                 self.args.ensure_control_dir()?;
                 if !self.signed_in() {
@@ -183,12 +228,15 @@ impl RemoteLink {
         if let Some(previous) = lock(&self.mux).take() {
             previous.close();
         }
-        let (carrier, platform) = match &self.machine {
-            Some(reach) => {
+        let (carrier, platform) = match &self.reach {
+            Reach::Machine(reach) => {
                 let channel = reach.channel().ok_or(HostError::NoMachineChannel)?;
                 MuxCarrier::through(&channel, &self.args, &self.tools)?
             }
-            None => MuxCarrier::connect(&self.args, &self.tools)?,
+            Reach::Wsl(distro) => {
+                MuxCarrier::through(&wsl_channel(distro), &self.args, &self.tools)?
+            }
+            Reach::Ssh => MuxCarrier::connect(&self.args, &self.tools)?,
         };
         *lock(&self.mux) = Some(Arc::new(carrier));
         Ok(platform)
@@ -274,7 +322,7 @@ impl RemoteLink {
         if let Some(mux) = lock(&self.mux).take() {
             mux.close();
         }
-        if self.machine.is_none() {
+        if self.is_over_ssh() {
             self.exit_master();
         }
         tracing::info!(destination = %self.args.destination, "closed the host connection");

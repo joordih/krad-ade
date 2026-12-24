@@ -24,7 +24,18 @@ pub(super) fn has_draft(drafts: &drafts::Model, path: &Path) -> bool {
     drafts.has_draft(path)
 }
 
+#[derive(Default, PartialEq, Eq)]
+pub(super) enum OnDisk {
+    #[default]
+    Read,
+    Unread,
+}
+
 impl Model {
+    pub(crate) fn has_open_files(&self) -> bool {
+        !self.tabs.is_empty()
+    }
+
     pub(crate) fn into_open_files(self, root: &Path) -> Option<OpenFiles> {
         if self.root != root || root.as_os_str().is_empty() {
             return None;
@@ -52,6 +63,20 @@ impl Model {
         self.tree_width = files.tree_width;
         self.chat_width = files.chat_width;
         self.terminal_height = files.terminal_height;
+    }
+
+    pub(crate) fn sync_documents(&mut self, drafts: &mut drafts::Model) {
+        if !drafts.is_in(&self.root) {
+            return;
+        }
+        if let Some(tab) = self.selected.and_then(|index| self.tabs.get_mut(index)) {
+            drafts.show(&tab.path);
+            if std::mem::take(&mut self.on_disk) == OnDisk::Unread {
+                drafts.refresh(&tab.path);
+            }
+            tab.preview &= !has_draft(drafts, &tab.path);
+        }
+        drafts.keep(|path| self.tabs.iter().any(|tab| tab.path == path));
     }
 
     pub(super) fn resume_source(&mut self) {
@@ -219,6 +244,9 @@ impl Model {
         let root = self.root.clone();
         self.reveal_tab = true;
         let link = self.link();
-        self.source.start(move || read_on(&link, &root, &path));
+        self.on_disk = OnDisk::Unread;
+        self.viewed = std::rc::Rc::default();
+        self.source
+            .start(move || read_on(&link, &root, &path).map(Into::into));
     }
 }

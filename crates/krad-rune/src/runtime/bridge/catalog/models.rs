@@ -62,6 +62,14 @@ impl Listings {
             .is_some_and(|agents| agents.contains(&harness))
     }
 
+    pub(super) fn is_missing(&self, host: &Host, harness: AgentPreset) -> bool {
+        listed_by_runtime(harness)
+            && self
+                .found
+                .get(host)
+                .is_some_and(|agents| !agents.contains(&harness))
+    }
+
     pub(in crate::runtime::bridge) fn failure(&self, key: &Key) -> Option<&str> {
         self.failed.get(key).map(String::as_str)
     }

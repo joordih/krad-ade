@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use super::{refused, Runtime};
 use crate::cloud_runs::placement_of;
-use crate::hosts::{remote_caller_vars, Reach};
+use crate::hosts::{remote_caller_vars, Detection, Reach};
 use crate::jobs::JobDone;
 use crate::launches::{
     local_caller_vars, AgentLine, AgentRole, LaunchSite, LineContext, WaitingLaunch,
@@ -122,7 +122,7 @@ impl Runtime {
     pub(super) fn follow_connections(&mut self, connected: Vec<EnvironmentName>) {
         for environment in connected {
             self.forget_unshared_opencode(&environment);
-            self.detect_host_agents(&environment);
+            self.detect_host_agents(&environment, Detection::OnConnect);
             if !self.terminals_on_demand {
                 self.open_missing(&environment);
             }
