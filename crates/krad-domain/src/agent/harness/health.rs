@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use crate::agent::AgentPreset;
-use crate::NotAVersion;
+use crate::primitives::NotAVersion;
 
 const VERSION_SEPARATOR: char = '.';
 const VERSION_PREFIX: char = 'v';

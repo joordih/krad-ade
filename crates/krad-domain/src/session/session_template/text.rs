@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
 
-use super::branch::BranchName;
+use crate::git::BranchName;
 
 const OPEN: &str = "{{";
 const CLOSE: &str = "}}";
@@ -53,7 +53,7 @@ impl TemplateVariable {
             Self::IssueBody => issue.map(|issue| issue.body.clone()),
             Self::IssueNumber => issue.map(|issue| issue.number.to_string()),
             Self::IssueUrl => issue.map(|issue| issue.web_url.clone()),
-            Self::IssueSlug => issue.map(|issue| super::branch::words_slug(&issue.title)),
+            Self::IssueSlug => issue.map(|issue| crate::git::words_slug(&issue.title)),
             Self::Branch => values.branch.map(|branch| branch.as_str().to_owned()),
         }
         .unwrap_or_default()

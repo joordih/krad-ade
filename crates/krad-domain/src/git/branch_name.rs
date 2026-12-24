@@ -43,7 +43,7 @@ fn fold(character: char) -> Option<&'static str> {
         .map(|(_, ascii)| *ascii)
 }
 
-pub(super) fn words_slug(text: &str) -> String {
+pub(crate) fn words_slug(text: &str) -> String {
     let mut slug = String::with_capacity(text.len());
     for character in text.chars().flat_map(char::to_lowercase) {
         if let Some(ascii) = fold(character) {

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::group::FileOpening;
 use crate::ids::GroupId;
+use crate::primitives::FileOpening;
 
 const PATH_SEPARATOR: char = '/';
 

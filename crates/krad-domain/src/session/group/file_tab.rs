@@ -2,6 +2,7 @@ use super::DEFAULT_SESSION_NAME;
 use crate::agent::AgentState;
 use crate::environment::{EnvironmentData, NodeKind, TerminalNode};
 use crate::ids::{GroupId, SessionId, TerminalId};
+use crate::primitives::FileOpening;
 use crate::review::CommitSha;
 use crate::text_scale::TextScale;
 use crate::view::EnvironmentView;
@@ -31,14 +32,6 @@ pub struct OpenFile {
     pub pinned: bool,
     #[serde(default, skip_serializing_if = "FileView::is_edit")]
     pub view: FileView,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(rename_all = "snake_case")]
-pub enum FileOpening {
-    Preview,
-    Pinned,
 }
 
 const CHANGES_TITLE_SUFFIX: &str = " (changes)";

@@ -182,7 +182,8 @@ mod tests {
     use super::*;
     use crate::agent::AgentPreset;
     use crate::environment::TerminalMeta;
-    use crate::group::{FileOpening, WorkerSpawn};
+    use crate::group::WorkerSpawn;
+    use crate::primitives::FileOpening;
     use std::path::Path;
 
     #[test]

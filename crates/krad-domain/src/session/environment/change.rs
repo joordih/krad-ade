@@ -3,7 +3,7 @@ use crate::environment::{EnvironmentData, TerminalMeta, TerminalNode};
 use crate::group::{Session, TerminalGroup};
 use crate::host::Host;
 use crate::ids::{GroupId, SessionId, TerminalId};
-use crate::usage::RetiredSpend;
+use crate::spending::RetiredSpend;
 use crate::variants::VariantRuns;
 use serde::{Deserialize, Serialize};
 

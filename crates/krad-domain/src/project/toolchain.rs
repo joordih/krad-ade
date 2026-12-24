@@ -12,7 +12,7 @@ pub use choice::{
 pub use constraint::{NotAConstraint, VersionConstraint};
 pub use project_folder::{NotInsideTheGroup, ProjectFolder};
 pub use rank::{rank_toolchains, DeclaredToolchain, ProjectHints, RankContext};
-pub use version::{NotAVersion, ToolchainVersion, VersionRequirement};
+pub use version::{ToolchainVersion, VersionRequirement};
 
 use serde::{Deserialize, Serialize};
 use std::fmt;

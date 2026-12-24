@@ -1,8 +1,6 @@
-mod branch;
 mod launch;
 mod text;
 
-pub use branch::{branch_slug, BranchName};
 pub use launch::{issue_prompt, TemplateLaunch, TemplateLaunchError};
 pub use text::{TemplateText, TemplateTextError, TemplateValues, TemplateVariable};
 

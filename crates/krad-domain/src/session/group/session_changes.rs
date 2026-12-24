@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-use super::{HunkFingerprint, Session};
+use super::Session;
 use crate::environment::EnvironmentData;
+use crate::git::HunkFingerprint;
 use crate::git_object::GitObjectId;
 use crate::ids::SessionId;
 

@@ -50,8 +50,9 @@ impl EnvironmentData {
 #[cfg(test)]
 mod tests {
     use crate::environment::{EnvironmentData, NodeKind, TerminalNode};
-    use crate::group::{FileOpening, TerminalGroup};
+    use crate::group::TerminalGroup;
     use crate::ids::{EnvironmentName, GroupId, TerminalId};
+    use crate::primitives::FileOpening;
     use crate::{AgentState, TextScale};
     use std::path::{Path, PathBuf};
 

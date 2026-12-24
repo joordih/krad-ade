@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::CloudProcessId;
+use crate::cloud::CloudProcessId;
 use crate::event::{EventKind, Webhook, WebhookSecret};
 use crate::ids::{EnvironmentName, GroupId, TerminalId};
 use crate::{AgentPreset, AgentState};

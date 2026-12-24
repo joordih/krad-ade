@@ -1,3 +1,4 @@
+use crate::primitives::NotAVersion;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fmt;
@@ -18,17 +19,6 @@ pub struct ToolchainVersion {
     raw: String,
     parts: Vec<u64>,
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NotAVersion;
-
-impl fmt::Display for NotAVersion {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("The text holds no version number")
-    }
-}
-
-impl std::error::Error for NotAVersion {}
 
 impl ToolchainVersion {
     #[must_use]

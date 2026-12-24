@@ -4,9 +4,9 @@ use crate::model::ModelId;
 use crate::review::Issue;
 use std::fmt;
 
-use super::branch::{branch_slug, words_slug, BranchName};
 use super::text::TemplateValues;
 use super::SessionTemplate;
+use crate::git::{branch_slug, words_slug, BranchName};
 
 const ISSUE_BRANCH_PREFIX: &str = "issue";
 const SLUG_SEPARATOR: char = '-';

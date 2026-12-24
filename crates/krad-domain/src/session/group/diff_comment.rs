@@ -2,8 +2,9 @@ mod review_message;
 
 pub use review_message::review_message;
 
-use super::{HunkFingerprint, Session};
+use super::Session;
 use crate::environment::EnvironmentData;
+use crate::git::HunkFingerprint;
 use crate::ids::{SessionId, TerminalId};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
