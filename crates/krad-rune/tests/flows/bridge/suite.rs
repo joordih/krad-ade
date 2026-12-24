@@ -519,7 +519,7 @@ fn an_open_picture_keeps_the_wheel_from_scaling_the_interface() {
         source: Source::Bytes(Arc::default()),
     };
     let gallery = Provided::new(Gallery::new(Arc::new(|| {})));
-    state.home.viewer = Viewer::new(gallery, [photo].into(), 0, "opener".into()).map(Box::new);
+    state.home.viewer = Viewer::new(gallery, [photo].into(), 0, None).map(Box::new);
     assert!(state.home.viewer.is_some());
     let mut rt = rune::Runtime::new(
         state,

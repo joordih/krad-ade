@@ -304,6 +304,23 @@ impl Model {
         self.session = Some(0);
         self.collapsed = true;
     }
+    fn local_chat_folder(&self) -> Option<&std::path::Path> {
+        let (_, group) = self.local_project()?;
+        let session = group.sessions.get(self.selected()?)?;
+        let pane = self
+            .detail
+            .active(session)
+            .and_then(|at| session.panes.get(at));
+        (session.placement.is_none() && pane.is_none_or(|pane| !pane.cloud))
+            .then_some(group.root.as_path())
+    }
+    fn sync_chat_folder(&mut self) -> bool {
+        if self.local_chat_folder() == self.chat.folder.as_deref() {
+            return false;
+        }
+        self.chat.folder = self.local_chat_folder().map(std::path::Path::to_owned);
+        true
+    }
     pub(crate) fn selected_chat_key(&self) -> Option<krad_protocol::AgentRef> {
         let env = self.environment()?;
         let session = self.group()?.sessions.get(self.selected()?)?;

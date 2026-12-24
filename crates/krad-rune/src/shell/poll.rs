@@ -74,6 +74,7 @@ impl Model {
             | self.poll_mark(tx)
             | self.poll_sizes(tx)
             | self.poll_panes(tx)
+            | self.sync_chat_folder()
             | self.chat.advance_text(tx)
             | self.chat.expire_copy(std::time::Instant::now())
             | self.poll_voice(tx)

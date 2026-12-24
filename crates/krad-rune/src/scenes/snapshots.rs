@@ -32,6 +32,7 @@ pub(crate) const SCENES: &[Scene] = &[
         s.home.snapshot_browser();
     }),
     ("chat-images", chat_images),
+    ("answer-images", answer_images),
     ("side-menu", |s| side(s, SideTab::Changes, true)),
     ("chat-tools", chat_tools),
     ("subagents", |s| {
@@ -286,6 +287,25 @@ fn chat_images(s: &mut State) {
         &mut s.home.chat,
         vec![("image.png", banner), ("logo.png", logo)],
     );
+}
+
+fn answer_images(s: &mut State) {
+    show(s, false);
+    s.home.chat.folder = std::env::current_dir().ok();
+    if let Some(lead) = s.home.bridge.context_chat().cloned() {
+        let mut lead = SharedChat::clone(&lead);
+        lead.tail.messages = [
+            ChatMessage::new(Speaker::User, "Draw the logo".into()),
+            ChatMessage::new(
+                Speaker::Assistant,
+                "Both are ready:\n\n- **Banner:** `assets/banner.png`\n- **Logo:** `packaging/icon/krad-ade-logo.png`\n- **Wallpaper:** `/Library/Desktop Pictures/one two.jpeg`".into(),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        lead.tail.len = 2;
+        s.home.bridge.snapshot_chat(&mut s.home.chat, lead);
+    }
 }
 
 fn preferences(s: &mut State, page: SettingsPage) {

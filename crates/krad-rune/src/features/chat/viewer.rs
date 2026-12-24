@@ -47,7 +47,7 @@ enum Step {
 pub(crate) struct Viewer {
     photos: Rc<[Photo]>,
     at: usize,
-    opener: String,
+    opener: Option<String>,
     gallery: Provided<Gallery>,
     image: Image,
     lens: Lens,
@@ -68,7 +68,7 @@ impl Viewer {
         gallery: Provided<Gallery>,
         photos: Rc<[Photo]>,
         at: usize,
-        opener: String,
+        opener: Option<String>,
     ) -> Option<Self> {
         let image = load(&gallery, photos.get(at)?);
         Some(Self {
@@ -198,11 +198,17 @@ pub(crate) fn openable(
         .cursor(Cursor::ZoomIn)
         .on_press(move |s: &mut State, tx: &mut Tx| {
             let (photos, at) = photos(s);
-            open(s, photos, at, key.clone(), tx);
+            open(s, photos, at, Some(key.clone()), tx);
         })
 }
 
-fn open(s: &mut State, photos: Rc<[Photo]>, at: usize, opener: String, tx: &mut Tx) {
+pub(super) fn open(
+    s: &mut State,
+    photos: Rc<[Photo]>,
+    at: usize,
+    opener: Option<String>,
+    tx: &mut Tx,
+) {
     let Some(gallery) = s.gallery.clone() else {
         return;
     };
@@ -213,8 +219,8 @@ fn open(s: &mut State, photos: Rc<[Photo]>, at: usize, opener: String, tx: &mut 
 }
 
 fn close(s: &mut State, tx: &mut Tx) {
-    if let Some(viewer) = s.home.viewer.take() {
-        tx.focus(viewer.opener, false);
+    if let Some(opener) = s.home.viewer.take().and_then(|viewer| viewer.opener) {
+        tx.focus(opener, false);
     }
 }
 

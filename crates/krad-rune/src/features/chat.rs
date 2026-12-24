@@ -129,6 +129,7 @@ enum ReplyId {
 }
 
 pub(crate) struct Model {
+    pub(crate) folder: Option<std::path::PathBuf>,
     pub(crate) team: Option<krad_store::TeamProfile>,
     pub(crate) team_status: Option<TeamStatus>,
     pub(crate) voice: crate::shell::voice::Dictation,
@@ -159,6 +160,7 @@ impl Default for Model {
     fn default() -> Self {
         Self {
             selection: None,
+            folder: None,
             team: None,
             team_status: None,
             response: permission::Response::default(),

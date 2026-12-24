@@ -42,7 +42,7 @@ fn showing(photos: &[Photo]) -> Runtime<State> {
     let photos: Rc<[Photo]> = photos.into();
     rt.update(move |s, tx| {
         s.gallery = Some(Provided::new(Gallery::new(Arc::new(|| {}))));
-        open(s, photos, 0, "opener".into(), tx);
+        open(s, photos, 0, Some("opener".into()), tx);
     });
     rt.frame(FRAME);
     settle(&mut rt);

@@ -10,6 +10,7 @@ use std::{
 pub(crate) const TILE: f32 = 56.;
 pub(crate) const TRAY_HEIGHT: f32 = 68.;
 pub(crate) const GRID: f32 = 100.;
+pub(crate) const WIDE: [f32; 2] = [200., 125.];
 pub(crate) const PREVIEW: [f32; 2] = [432., 192.];
 const TILE_RADIUS: f32 = 8.;
 const REMOVE_SIZE: f32 = 18.;
@@ -25,6 +26,7 @@ const ANTIGRAVITY: &[u8] = include_bytes!("../../../../assets/icons/brand-antigr
 pub(crate) enum Crop {
     Tile,
     Grid,
+    Wide,
     Alone,
 }
 
@@ -33,6 +35,7 @@ impl Crop {
         match self {
             Self::Tile => ([TILE, TILE], SurfaceFit::Fill),
             Self::Grid => ([GRID, GRID], SurfaceFit::Fill),
+            Self::Wide => (WIDE, SurfaceFit::Fill),
             Self::Alone => (PREVIEW, SurfaceFit::Fit),
         }
     }

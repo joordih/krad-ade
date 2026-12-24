@@ -15,6 +15,7 @@ use std::{
 
 mod images;
 mod markdown;
+mod mentioned;
 mod references;
 mod tools;
 use super::{Messages, ReplyId};
@@ -259,6 +260,7 @@ fn answer(
             body = body.child(words(&message.text, message.parts.len()));
         }
         if !live {
+            body = body.children(images::mentioned(m, message, index));
             let reply = source.clone();
             body = body.child(copy_button(m, ReplyId::Live(index), move |tx| {
                 tx.copy(&reply.at(local).text);
