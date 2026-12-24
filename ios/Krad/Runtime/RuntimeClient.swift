@@ -36,8 +36,10 @@ final class RuntimeClient: RuntimeLink {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.waitsForConnectivity = false
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration, delegate: NamedTrust(computer), delegateQueue: nil)
     }
+
+    deinit { session.invalidateAndCancel() }
 
     func connect() {
         guard stopped || (socket == nil && retry != nil) else { return }

@@ -5,6 +5,7 @@ nonisolated struct PairingLink: Equatable, Sendable {
     var code: String
 
     private static let key = "pair"
+    private static let machineKey = "at"
     private static let scheme = "krad"
 
     init?(_ text: String) {
@@ -12,8 +13,9 @@ nonisolated struct PairingLink: Equatable, Sendable {
         let pairs = parts.fragment?.split(separator: "&").map { $0.split(separator: "=", maxSplits: 1) } ?? []
         guard let code = pairs.first(where: { $0.first == Self.key[...] && $0.count == 2 })?.last,
             let url = parts.string,
-            let computer = Computer(typed: parts.scheme == Self.scheme ? url.replacing("\(Self.scheme)://", with: "") : url)
+            var computer = Computer(typed: parts.scheme == Self.scheme ? url.replacing("\(Self.scheme)://", with: "") : url)
         else { return nil }
+        computer.machine = pairs.first { $0.first == Self.machineKey[...] && $0.count == 2 }.map { String($0[1]) }
         self.computer = computer
         self.code = String(code)
     }
@@ -25,12 +27,12 @@ nonisolated enum Pairing {
     private static let installBytes = 12
     private static let success = 200..<300
 
-    private static let session: URLSession = {
+    private static func session(for computer: Computer) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 15
-        return URLSession(configuration: configuration)
-    }()
+        return URLSession(configuration: configuration, delegate: NamedTrust(computer), delegateQueue: nil)
+    }
 
     private static func install() -> String {
         if let known = UserDefaults.standard.string(forKey: installKey) { return known }
@@ -49,7 +51,7 @@ nonisolated enum Pairing {
             "install": .string(install()), "device": .string(device),
         ]
         request.httpBody = try body.encoded()
-        let (_, response) = try await fetch(request)
+        let (_, response) = try await fetch(request, from: computer)
         guard let token = Computer.token(in: response) else {
             throw RuntimeError(code: "failed", message: "Your computer did not return a pairing.")
         }
@@ -59,16 +61,20 @@ nonisolated enum Pairing {
     }
 
     static func forget(_ computer: Computer) async {
-        _ = try? await fetch(computer.request("pairing", method: "DELETE"))
+        _ = try? await fetch(computer.request("pairing", method: "DELETE"), from: computer)
         Keychain.forget(computer.origin)
     }
 
     static func theme(of computer: Computer) async -> String? {
-        guard let (data, _) = try? await fetch(computer.request("theme.css")) else { return nil }
+        guard let (data, _) = try? await fetch(computer.request("theme.css"), from: computer) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
-    private static func fetch(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    private static func fetch(
+        _ request: URLRequest, from computer: Computer
+    ) async throws -> (Data, HTTPURLResponse) {
+        let session = session(for: computer)
+        defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(for: request)
         guard let response = response as? HTTPURLResponse else { throw RuntimeError.notConnected }
         guard success.contains(response.statusCode) else {

@@ -7,7 +7,7 @@ use krad_domain::{
 use krad_host::runner::ensure_private_dir;
 use krad_runner::{RuntimeHandle, RuntimeServer};
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -64,6 +64,14 @@ impl Connect {
         self.serving
             .as_ref()
             .map(|serving| serving.address.as_str())
+    }
+
+    #[must_use]
+    pub fn machine(&self) -> Option<IpAddr> {
+        self.serving
+            .as_ref()
+            .map(|serving| serving.served.address.ip())
+            .filter(|machine| !machine.is_loopback())
     }
 
     #[must_use]

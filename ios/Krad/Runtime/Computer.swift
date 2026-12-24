@@ -1,8 +1,10 @@
 import Foundation
+import Network
 
 nonisolated struct Computer: Codable, Sendable, Hashable, Identifiable {
     var address: URL
     var name: String
+    var machine: String?
 
     static let unauthorized = 401
     static let forbidden = 403
@@ -36,7 +38,17 @@ nonisolated extension Computer {
         self.init(address: address, name: isAddress ? host : host.split(separator: ".").first.map(String.init) ?? host)
     }
 
-    var origin: String {
+    var origin: String { Self.origin(of: address) }
+
+    var reach: URL {
+        guard let machine, IPv4Address(machine).map({ "\($0)" }) == machine, address.scheme == "https",
+            var parts = URLComponents(url: address, resolvingAgainstBaseURL: false)
+        else { return address }
+        parts.host = machine
+        return parts.url ?? address
+    }
+
+    private static func origin(of address: URL) -> String {
         var parts = URLComponents()
         parts.scheme = address.scheme
         parts.host = address.host()
@@ -47,12 +59,12 @@ nonisolated extension Computer {
     var token: String? { Keychain.read(origin) }
 
     func request(_ path: String, query: [URLQueryItem] = [], method: String = "GET") -> URLRequest {
-        var url = address.appending(path: path)
+        var url = reach.appending(path: path)
         if !query.isEmpty { url.append(queryItems: query) }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpShouldHandleCookies = false
-        request.setValue(origin, forHTTPHeaderField: "Origin")
+        request.setValue(Self.origin(of: reach), forHTTPHeaderField: "Origin")
         if let token { request.setValue("\(Self.cookieName)=\(token)", forHTTPHeaderField: "Cookie") }
         return request
     }

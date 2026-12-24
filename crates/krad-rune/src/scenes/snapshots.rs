@@ -111,6 +111,7 @@ fn connect(s: &mut State) {
     };
     let invite = Invite {
         address: address.into(),
+        machine: Some([100, 101, 102, 103].into()),
         code,
         expires: (now + CODE_LIFETIME).into(),
     };

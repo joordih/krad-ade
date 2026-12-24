@@ -6,8 +6,10 @@ mod serving;
 
 use krad_domain::{InstallId, PairedDevice, PairingCode, Timestamp};
 pub(crate) use serving::Host;
+use std::net::IpAddr;
 
 const PAIR_FRAGMENT: &str = "/#pair=";
+const MACHINE_FRAGMENT: &str = "&at=";
 const APP_SCHEME: &str = "krad://";
 const SCHEME_END: &str = "://";
 
@@ -48,6 +50,7 @@ pub(crate) struct Status {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Invite {
     pub(crate) address: String,
+    pub(crate) machine: Option<IpAddr>,
     pub(crate) code: PairingCode,
     pub(crate) expires: Timestamp,
 }
@@ -58,7 +61,13 @@ impl Invite {
             .address
             .split_once(SCHEME_END)
             .map_or(self.address.as_str(), |(_, host)| host);
-        format!("{APP_SCHEME}{host}{PAIR_FRAGMENT}{}", self.code.expose())
+        let machine = self.machine.map_or_else(String::new, |machine| {
+            format!("{MACHINE_FRAGMENT}{machine}")
+        });
+        format!(
+            "{APP_SCHEME}{host}{PAIR_FRAGMENT}{}{machine}",
+            self.code.expose()
+        )
     }
 }
 
