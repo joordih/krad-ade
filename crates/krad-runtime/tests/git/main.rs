@@ -1,12 +1,11 @@
 #![cfg(unix)]
 
-#[path = "support/repo.rs"]
+#[path = "../support/repo.rs"]
 mod repo;
 
-#[path = "support/feed.rs"]
+#[path = "../support/feed.rs"]
 mod feed;
 
-#[path = "git/bus.rs"]
 mod bus;
 
 use feed::TestFeed;

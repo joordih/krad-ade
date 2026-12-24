@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-#[path = "support/feed.rs"]
+#[path = "../support/feed.rs"]
 mod feed;
 
 use feed::TestFeed;
@@ -350,7 +350,6 @@ fn agents_on_this_computer_are_found_by_the_runtime_and_kept_in_its_snapshot() -
     Ok(())
 }
 
-#[path = "hosts/chat_wait.rs"]
 mod chat_wait;
 
 #[test]

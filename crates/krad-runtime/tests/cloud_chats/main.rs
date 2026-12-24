@@ -1,32 +1,24 @@
 #[cfg(unix)]
-#[path = "support/cloud.rs"]
+#[path = "../support/cloud.rs"]
 mod cloud;
 #[cfg(unix)]
-#[path = "cloud_chats/hosted.rs"]
 mod hosted;
 #[cfg(unix)]
-#[path = "cloud_chats/hosted_view.rs"]
 mod hosted_view;
 #[cfg(unix)]
-#[path = "cloud_chats/mirror.rs"]
 mod mirror;
 #[cfg(unix)]
-#[path = "cloud_chats/moved.rs"]
 mod moved;
 #[cfg(unix)]
-#[path = "cloud_chats/orchestrating.rs"]
 mod orchestrating;
 #[cfg(unix)]
-#[path = "support/repo.rs"]
+#[path = "../support/repo.rs"]
 mod repo;
 #[cfg(unix)]
-#[path = "cloud_chats/runner.rs"]
 mod runner;
 #[cfg(unix)]
-#[path = "cloud_chats/runner_sign_in.rs"]
 mod runner_sign_in;
 #[cfg(unix)]
-#[path = "cloud_chats/scenarios.rs"]
 mod scenarios;
 
 use std::io::Write as _;

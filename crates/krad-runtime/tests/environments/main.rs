@@ -458,12 +458,9 @@ fn an_archive_expires_on_a_tick_once_the_clock_passes_its_retention() -> TestRes
     Ok(())
 }
 
-#[path = "environments/answers.rs"]
 mod answers;
 
 #[cfg(unix)]
-#[path = "environments/client_saves.rs"]
 mod client_saves;
 
-#[path = "environments/linked_sessions.rs"]
 mod linked_sessions;

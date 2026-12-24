@@ -1,28 +1,17 @@
 #![cfg(unix)]
 
-#[path = "chats/acp_auth.rs"]
 mod acp_auth;
-#[path = "chats/acp_delete_races.rs"]
 mod acp_delete_races;
-#[path = "chats/acp_import.rs"]
 mod acp_import;
-#[path = "chats/acp_import_replay.rs"]
 mod acp_import_replay;
-#[path = "chats/acp_import_state.rs"]
 mod acp_import_state;
-#[path = "chats/acp_modes.rs"]
 mod acp_modes;
-#[path = "chats/acp_reopen.rs"]
 mod acp_reopen;
-#[path = "chats/acp_sessions.rs"]
 mod acp_sessions;
-#[path = "chats/acp_support.rs"]
 mod acp_support;
-#[path = "chats/ask_attention.rs"]
 mod ask_attention;
-#[path = "chats/briefed.rs"]
 mod briefed;
-#[path = "support/chats.rs"]
+#[path = "../support/chats.rs"]
 mod chat_support;
 
 use chat_support::{
