@@ -10,7 +10,8 @@ use crate::harness::engine::plan;
 use crate::harness::engine::policy::{verdict, Verdict};
 use crate::harness::engine::tools::{Action, Context, Ran, SideRequest};
 use crate::harness::engine::wire::{Call, Message, Outcome};
-use crate::live::control::{AskKind, LiveEvent, Question, Responder, ToolAsk};
+use crate::live::control::{AskKind, LiveEvent, Question, ToolAsk};
+use crate::live::responder::Responder;
 
 const DENIED_TEXT: &str = "The user denied this tool call.";
 const DENIED_REASON_LABEL: &str = "Reason:";

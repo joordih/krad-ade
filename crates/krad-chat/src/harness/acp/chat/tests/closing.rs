@@ -120,7 +120,8 @@ fn an_agent_that_already_left_is_not_sent_a_session_close() {
 #[test]
 fn dropping_a_chat_kills_an_agent_that_ignores_stdin_eof() {
     use crate::harness::acp::{AcpConfig, AcpWanted};
-    use crate::live::{new_session_id, start_chat, BusVars, ChatBackend, LiveSession};
+    use crate::live::{new_session_id, BusVars, LiveSession};
+    use crate::start::{start_chat, ChatBackend};
     use crate::transport::process::Runner;
     use krad_domain::{AcpAgent, AcpAgentStart};
     use std::collections::HashMap;

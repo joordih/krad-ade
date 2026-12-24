@@ -4,8 +4,6 @@ use serde::Serialize;
 use crate::content::mention::{read_prompt, shown_path, EncodedImage};
 use crate::live::control::json_line;
 
-pub use krad_domain::SlashCommand;
-
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum InputLine<'a> {
@@ -72,6 +70,7 @@ pub(crate) fn user_message_line(prompt: &Prompt, uuid: Option<&RewindId>) -> Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use krad_domain::SlashCommand;
     use krad_domain::{Effort, ModelId};
     use serde_json::{json, Value};
 

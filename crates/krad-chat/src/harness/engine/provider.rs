@@ -12,7 +12,8 @@ use std::time::Duration;
 use ureq::Agent;
 
 use super::wire::{Block, Delta, Protocol, Reply, Request};
-use crate::harness::engine::gateway::{GatewayError, AUTHORIZATION, BEARER};
+use crate::harness::engine::gateway::GatewayError;
+use crate::transport::auth::{AUTHORIZATION, BEARER};
 pub(crate) use sse::Events;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);

@@ -9,8 +9,9 @@ use crate::harness::acp::{
 };
 use crate::live::control::{LiveEvent, ModelOffer};
 use crate::live::error::ChatError;
-use crate::live::{new_session_id, start_chat, ChatBackend, LiveConfig};
+use crate::live::{new_session_id, LiveConfig};
 use crate::live::{BusVars, LiveSession};
+use crate::start::{start_chat, ChatBackend};
 use crate::transport::process::Runner;
 
 const CATALOG_WAIT: Duration = Duration::from_secs(30);

@@ -140,37 +140,6 @@ fn enabled_extra_usage_reads_as_a_monthly_window() {
 }
 
 #[test]
-fn an_error_reply_reads_as_signed_out_rate_limited_or_unreachable() {
-    assert_eq!(
-        usage_failure_of("Not logged in · Please run /login"),
-        UsageFailure::SignedOut
-    );
-    assert_eq!(
-        usage_failure_of("429 Rate limit exceeded"),
-        UsageFailure::RateLimited { retry_at: None }
-    );
-    assert_eq!(
-        usage_failure_of("socket hang up"),
-        UsageFailure::Unreachable
-    );
-    for signed_out in [
-        "Authentication required",
-        "401 Unauthorized",
-        "auth: token expired",
-    ] {
-        assert_eq!(
-            usage_failure_of(signed_out),
-            UsageFailure::SignedOut,
-            "{signed_out}"
-        );
-    }
-    assert_eq!(
-        usage_failure_of("the oauth apps endpoint timed out"),
-        UsageFailure::Unreachable
-    );
-}
-
-#[test]
 fn a_reset_time_with_decimals_keeps_its_window() {
     let usage = claude_plan_usage(&json!({
         "rate_limits_available": true,

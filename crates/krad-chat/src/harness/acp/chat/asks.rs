@@ -15,7 +15,8 @@ use crate::harness::acp::ids::{
     domain_permission_option_id, permission_kind, wire_permission_option_id,
 };
 use crate::harness::acp::rpc::RequestId;
-use crate::live::control::{AskAnswer, AskKind, Responder, ToolAsk};
+use crate::live::control::{AskAnswer, AskKind, ToolAsk};
+use crate::live::responder::Responder;
 pub(super) use elicitation::Form;
 use pick::{NotOffered, Pick};
 

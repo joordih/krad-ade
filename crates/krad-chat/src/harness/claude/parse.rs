@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::content::agent_call::agent_tool_summary;
 use crate::content::checklist::todos;
+use crate::content::tool_summary::tool_summary;
 use crate::harness::claude::edits::{file_edit, patched_edit};
 
 mod context;
@@ -16,18 +17,8 @@ pub(crate) use context::claude_context_sources;
 pub(crate) use partial::ClaudeStream;
 pub(crate) use plan::claude_limit_alert;
 pub(crate) use spend::claude_spend;
-pub(crate) use usage::{claude_plan_usage, usage_failure_of};
+pub(crate) use usage::claude_plan_usage;
 
-const SUMMARY_KEYS: &[&str] = &[
-    "file_path",
-    "filePath",
-    "path",
-    "command",
-    "pattern",
-    "query",
-    "url",
-    "description",
-];
 const UNKNOWN_TOOL: &str = "tool";
 const UNKNOWN_ERROR: &str = "the harness reported an error";
 const PARENT_TOOL_USE: &str = "/parent_tool_use_id";
@@ -41,17 +32,6 @@ const CONTEXT_TOKEN_KEYS: [&str; 3] = [
 
 fn str_at<'a>(value: &'a Value, pointer: &str) -> Option<&'a str> {
     value.pointer(pointer).and_then(Value::as_str)
-}
-
-pub(crate) fn tool_summary(input: Option<&Value>) -> String {
-    input
-        .and_then(|input| {
-            SUMMARY_KEYS
-                .iter()
-                .find_map(|key| input.get(key).and_then(Value::as_str))
-        })
-        .unwrap_or_default()
-        .to_owned()
 }
 
 fn error(message: Option<&str>) -> ChatEvent {

@@ -7,10 +7,9 @@ use ureq::Agent;
 
 use crate::harness::engine::Protocol;
 use crate::live::control::{ModelOffer, ModelSource};
+use crate::transport::auth::{AUTHORIZATION, BEARER};
 
 const MODELS_PATH: &str = "/v1/models";
-pub(crate) const AUTHORIZATION: &str = "Authorization";
-pub(crate) const BEARER: &str = "Bearer";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const UNAUTHORIZED: u16 = 401;
 const FORBIDDEN: u16 = 403;

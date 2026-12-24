@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::subagents::subagents_dir;
 use super::wire::Message;
-use crate::harness::claude::subagents::SUBAGENTS_DIR;
+use crate::content::subagent::SUBAGENTS_DIR;
 use crate::harness::engine::gateway::Vendor;
 use crate::live::refused::ResumeRefused;
 use crate::live::rewind::ResumeCut;

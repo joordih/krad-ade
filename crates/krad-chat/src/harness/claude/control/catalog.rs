@@ -1,7 +1,6 @@
-pub use krad_domain::CommandOffer;
 use krad_domain::{
-    claude_alias_name, humanize_model_id, split_context, Effort, ModelOffer, ModelSource,
-    CLAUDE_BRAND,
+    claude_alias_name, humanize_model_id, split_context, Catalog, CommandOffer, Effort, ModelOffer,
+    ModelSource, CLAUDE_BRAND,
 };
 use serde::Deserialize;
 
@@ -118,8 +117,6 @@ fn claude_offers(lines: Vec<ModelOfferLine>) -> Vec<ModelOffer> {
         })
         .collect()
 }
-
-pub use krad_domain::Catalog;
 
 #[derive(Deserialize)]
 pub(crate) struct CatalogLine {

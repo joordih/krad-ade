@@ -1,22 +1,13 @@
+use krad_domain::{SubagentMeta, TranscriptChunk};
 use krad_host::HostLink;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use crate::harness::claude::history::{read_lines, Sidechain, TranscriptChunk};
+use crate::content::subagent::{SubagentFiles, META_EXTENSION, RECORD_EXTENSION, SUBAGENTS_DIR};
+use crate::harness::claude::history::{read_lines, Sidechain};
 use crate::live::error::ChatError;
 
-pub(crate) const SUBAGENTS_DIR: &str = "subagents";
 const RECORD_PREFIX: &str = "agent-";
-pub(crate) const RECORD_EXTENSION: &str = "jsonl";
-pub(crate) const META_EXTENSION: &str = "meta.json";
-
-pub use krad_domain::SubagentMeta;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SubagentFiles {
-    pub record: PathBuf,
-    pub meta: PathBuf,
-}
 
 #[must_use]
 pub fn claude_subagents(host: &HostLink, conversation: &Path) -> Vec<SubagentFiles> {
@@ -67,6 +58,7 @@ mod tests {
     use krad_domain::ToolUseId;
     use krad_domain::{ChatEntry, ChatEvent};
     use std::fs;
+    use std::path::PathBuf;
 
     fn folder(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("krad-subagents-{name}-{}", std::process::id()))

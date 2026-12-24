@@ -1,5 +1,6 @@
 pub(crate) mod chat;
 pub(crate) mod command;
+pub(crate) mod control;
 pub(crate) mod conversation_copy;
 pub(crate) mod edits;
 pub(crate) mod history;

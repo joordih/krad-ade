@@ -1,5 +1,5 @@
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Write;
@@ -16,6 +16,7 @@ mod incoming;
 
 use crate::live::control::json_line;
 use crate::live::keep_stderr_tail;
+use crate::live::responder::RpcId;
 use crate::transport::process::{spawn_harness, Harness, Runner};
 use incoming::route;
 
@@ -40,13 +41,6 @@ pub enum CodexError {
     Gone,
     #[error("codex sent an answer the app cannot read: {0}")]
     Shape(#[from] serde_json::Error),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
-#[serde(untagged)]
-pub(crate) enum RpcId {
-    Number(i64),
-    Text(String),
 }
 
 #[derive(Debug)]

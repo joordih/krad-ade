@@ -4,8 +4,8 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 
 use super::events::{BASH_TOOL, EDIT_TOOL};
-use super::rpc::RpcId;
-use crate::live::control::{AskAnswer, AskKind, Question, QuestionOption, Responder, ToolAsk};
+use crate::live::control::{AskAnswer, AskKind, Question, QuestionOption, ToolAsk};
+use crate::live::responder::{CodexAsk, Responder, RpcId};
 
 const COMMAND_APPROVAL: &str = "item/commandExecution/requestApproval";
 const FILE_APPROVAL: &str = "item/fileChange/requestApproval";
@@ -19,22 +19,6 @@ const CANCEL: &str = "cancel";
 const TURN_SCOPE: &str = "turn";
 const SESSION_SCOPE: &str = "session";
 const PATH_SEPARATOR: &str = ", ";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum CodexAsk {
-    Command {
-        amendment: Option<Vec<String>>,
-        for_session: bool,
-        declinable: bool,
-    },
-    FileChange,
-    UserInput {
-        questions: Vec<String>,
-    },
-    Permissions {
-        requested: Value,
-    },
-}
 
 #[derive(Debug, Deserialize)]
 struct ActionCommand {
@@ -85,20 +69,6 @@ struct PermissionsRequest {
     reason: Option<String>,
     #[serde(default)]
     permissions: Value,
-}
-
-impl CodexAsk {
-    pub(crate) const fn can_allow_always(&self) -> bool {
-        match self {
-            Self::Command {
-                amendment,
-                for_session,
-                ..
-            } => *for_session || amendment.is_some(),
-            Self::FileChange | Self::Permissions { .. } => true,
-            Self::UserInput { .. } => false,
-        }
-    }
 }
 
 const fn ask(id: RpcId, kind: AskKind, codex: CodexAsk) -> ToolAsk {

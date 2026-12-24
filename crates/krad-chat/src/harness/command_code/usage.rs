@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 use ureq::Agent;
 
-use crate::harness::engine::gateway::{AUTHORIZATION, BEARER};
+use crate::transport::auth::{AUTHORIZATION, BEARER};
 
 const API_BASE_URL: &str = "https://api.commandcode.ai";
 const WHOAMI_PATH: &str = "/v1/whoami?limits=1";

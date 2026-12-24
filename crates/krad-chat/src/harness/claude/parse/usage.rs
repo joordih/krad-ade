@@ -10,10 +10,7 @@ const EXTRA_USAGE_SCOPE: &str = "Extra usage";
 const SESSION_KIND: &str = "session";
 const WEEKLY_KIND: &str = "weekly_all";
 const WEEKLY_SCOPED_KIND: &str = "weekly_scoped";
-const SIGNED_OUT_PHRASES: [&str; 1] = ["log in"];
-const SIGNED_OUT_WORD_STARTS: [&str; 4] = ["login", "logged", "auth", "unauthori"];
 const LARGEST_EPOCH: f64 = 1.0e18;
-const RATE_LIMITED_HINTS: [&str; 2] = ["rate limit", "429"];
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -254,25 +251,6 @@ pub(crate) fn claude_plan_usage(reply: &Value) -> Result<PlanUsage, UsageFailure
         return Err(UsageFailure::Unrecognised);
     }
     Ok(usage)
-}
-
-pub(crate) fn usage_failure_of(error: &str) -> UsageFailure {
-    let error = error.to_lowercase();
-    let mentions = |hints: &[&str]| hints.iter().any(|hint| error.contains(hint));
-    let signed_out_word = error
-        .split(|char: char| !char.is_alphanumeric())
-        .any(|word| {
-            SIGNED_OUT_WORD_STARTS
-                .iter()
-                .any(|start| word.starts_with(start))
-        });
-    if mentions(&RATE_LIMITED_HINTS) {
-        UsageFailure::RateLimited { retry_at: None }
-    } else if signed_out_word || mentions(&SIGNED_OUT_PHRASES) {
-        UsageFailure::SignedOut
-    } else {
-        UsageFailure::Unreachable
-    }
 }
 
 #[cfg(test)]

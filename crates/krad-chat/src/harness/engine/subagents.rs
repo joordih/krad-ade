@@ -6,10 +6,9 @@ use std::path::{Path, PathBuf};
 use super::history::transcript;
 use super::session::Record;
 use super::tools::Workspace;
-use crate::harness::claude::history::TranscriptChunk;
-use crate::harness::claude::subagents::{
-    SubagentFiles, SubagentMeta, META_EXTENSION, RECORD_EXTENSION, SUBAGENTS_DIR,
-};
+use crate::content::subagent::{SubagentFiles, META_EXTENSION, RECORD_EXTENSION, SUBAGENTS_DIR};
+use krad_domain::SubagentMeta;
+use krad_domain::TranscriptChunk;
 
 const LINE_END: u8 = b'\n';
 const UNSAFE_REPLACEMENT: char = '_';

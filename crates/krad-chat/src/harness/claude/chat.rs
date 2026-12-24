@@ -10,21 +10,24 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::harness::claude::command::live_chat_command;
+use crate::harness::claude::control::{
+    answer_line, context_usage_line, initialize_line, interrupt_line, rewind_files_line,
+    set_model_line, set_permission_mode_line, usage_line,
+};
 use crate::harness::claude::history::claude_conversation_file;
-use crate::harness::claude::message::{user_message_line, SlashCommand};
+use crate::harness::claude::message::user_message_line;
 use crate::harness::claude::parse::ClaudeStream;
 use crate::harness::claude::rewind::transcript_cut;
-use crate::live::control::{
-    answer_line, context_usage_line, initialize_line, interrupt_line, rewind_files_line,
-    set_model_line, set_permission_mode_line, usage_line, LiveEvent, Responder,
-};
+use crate::live::control::LiveEvent;
 use crate::live::error::ChatError;
 use crate::live::exit::closing_event;
 use crate::live::refused::ResumeRefused;
+use crate::live::responder::Responder;
 use crate::live::rewind::{RewindError, RewindRequest, Rewound};
 use crate::live::LiveSession;
 use crate::live::{keep_stderr_tail, new_uuid, LiveConfig, LiveHarness, Order};
 use crate::transport::process::{spawn_harness, Harness};
+use krad_domain::SlashCommand;
 
 mod routing;
 

@@ -4,8 +4,10 @@ mod health;
 mod live;
 mod models;
 mod skills;
+mod start;
 mod transport;
 
+pub use content::subagent::SubagentFiles;
 pub use harness::acp;
 pub use harness::acp::AcpAuthInfo;
 pub use harness::acp::{
@@ -24,12 +26,9 @@ pub use harness::claude::conversation_copy::{
 };
 pub use harness::claude::history::{
     claude_conversation_file, read_claude_transcript, read_claude_transcript_before,
-    read_claude_transcript_tail, transcript_started, TranscriptChunk, TranscriptMark,
+    read_claude_transcript_tail, transcript_started,
 };
-pub use harness::claude::message::SlashCommand;
-pub use harness::claude::subagents::{
-    claude_subagents, read_subagent_meta, read_subagent_record, SubagentFiles, SubagentMeta,
-};
+pub use harness::claude::subagents::{claude_subagents, read_subagent_meta, read_subagent_record};
 pub use harness::claude::usage::read_claude_usage;
 pub use harness::codex::{codex_models, read_codex_transcript, read_codex_usage, CodexError};
 pub use harness::command_code::read_command_code_usage;
@@ -46,8 +45,11 @@ pub use harness::opencode::{
 pub use health::{harness_health, harness_off_path};
 pub use krad_domain::shared_skill_message;
 pub use krad_domain::AcpOffered;
+pub use krad_domain::SlashCommand;
 pub use krad_domain::Speaker;
+pub use krad_domain::SubagentMeta;
 pub use krad_domain::{ChatEvent, Effort, RewindPoint, RewindScope, ToolCall, ToolUseId};
+pub use krad_domain::{TranscriptChunk, TranscriptMark};
 pub use live::control::{
     AcpEvent, AskAnswer, AskKind, Catalog, CommandOffer, LiveEvent, ModelOffer, ModelSource,
     PickedAnswer, Question, QuestionOption, SourceRank, ToolAsk,
@@ -55,9 +57,7 @@ pub use live::control::{
 pub use live::error::ChatError;
 pub use live::refused::ResumeRefused;
 pub use live::rewind::{RewindError, RewindRequest, Rewound};
-pub use live::{
-    new_session_id, start_chat, BusVars, ChatBackend, LiveChat, LiveConfig, LiveSession,
-};
+pub use live::{new_session_id, BusVars, LiveChat, LiveConfig, LiveSession};
 pub use models::{
     acp_auth_status, acp_delete_session, acp_list_sessions, acp_logout, acp_offers, claude_models,
 };
@@ -65,5 +65,6 @@ pub use skills::{
     claude_skills, enabled_count, search_skills, skill_library, LibraryFilter, LibrarySkill, Skill,
     SkillHarness, SkillPlace, SkillScope, SkillSource,
 };
+pub use start::{start_chat, ChatBackend};
 pub use transport::cloud::{stop_cloud_process, AttachRefusal, CloudRun};
 pub use transport::process::Runner;

@@ -5,7 +5,6 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread;
 
 use super::{Inbound, Phase, Setup, Start, Worker};
-use crate::harness::claude::subagents::SubagentMeta;
 use crate::harness::engine::agent::{self, Task, MAX_SUBAGENTS};
 use crate::harness::engine::call::EngineCall;
 use crate::harness::engine::policy::Allowed;
@@ -13,8 +12,10 @@ use crate::harness::engine::session::SessionFile;
 use crate::harness::engine::subagents::{subagent_files, write_meta};
 use crate::harness::engine::tools::Ran;
 use crate::harness::engine::wire::{answer_text, Message};
-use crate::live::control::{AskAnswer, AskKind, LiveEvent, Responder, ToolAsk};
+use crate::live::control::{AskAnswer, AskKind, LiveEvent, ToolAsk};
+use crate::live::responder::Responder;
 use crate::live::{new_session_id, Order};
+use krad_domain::SubagentMeta;
 
 const ASK_ID_SEPARATOR: char = '/';
 

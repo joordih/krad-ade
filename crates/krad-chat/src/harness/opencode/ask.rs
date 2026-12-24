@@ -4,10 +4,8 @@ use serde_json::{Map, Value};
 use super::chat::session_path;
 use super::events::PermissionAsked;
 use super::tools::harness_tool;
-use crate::live::control::{
-    AskAnswer, AskKind, FormSlot, FormValue, PickedAnswer, Question, QuestionOption, Responder,
-    ToolAsk,
-};
+use crate::live::control::{AskAnswer, AskKind, PickedAnswer, Question, QuestionOption, ToolAsk};
+use crate::live::responder::{FormSlot, FormValue, Responder};
 
 const RESOURCE_SEPARATOR: &str = ", ";
 const MULTISELECT: &str = "multiselect";
