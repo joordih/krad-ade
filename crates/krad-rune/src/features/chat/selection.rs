@@ -1,4 +1,5 @@
 use super::Model;
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::tokens::{button, icon, ink, label, DIM, FG, PANEL, RAISED},
     State,
@@ -6,8 +7,8 @@ use crate::{
 use rune::{row, Cx, El, TextEdit, Tx};
 use std::fmt::Write;
 
-const QUOTE: &str = "M2 3h5v6l-3 4H2l2-5H2ZM9 3h5v6l-3 4H9l2-5H9Z";
-const CHAT: &str = "M2 2h9v7H5l-3 2ZM13 6h1v8l-3-2H7v-1";
+const QUOTE: Mark = Mark::new(Glyph::Quote, "M2 3h5v6l-3 4H2l2-5H2ZM9 3h5v6l-3 4H9l2-5H9Z");
+const CHAT: Mark = Mark::new(Glyph::Chat, "M2 2h9v7H5l-3 2ZM13 6h1v8l-3-2H7v-1");
 
 pub(crate) fn append_quote(draft: &mut TextEdit, text: &str) {
     let mut next = String::new();
@@ -21,7 +22,7 @@ pub(crate) fn append_quote(draft: &mut TextEdit, text: &str) {
     super::pictures::append(draft, &next);
 }
 
-fn action(name: &'static str, path: &str) -> El {
+fn action(name: &'static str, path: Mark) -> El {
     button(name)
         .px(9.)
         .gap(6.)

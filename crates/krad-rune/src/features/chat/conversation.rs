@@ -1,4 +1,5 @@
 use super::{pictures, ring, Earlier, Model, COPY_FEEDBACK, ERROR, GREEN};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::subagents::{self, Subagent},
     ui::tokens::{icon, ink, DIM, FG, SOFT},
@@ -13,6 +14,7 @@ use std::{
     time::{Instant, SystemTime},
 };
 
+mod actions;
 mod images;
 mod markdown;
 mod mentioned;
@@ -24,7 +26,7 @@ use crate::ui::text_scale::chat as factor;
 pub(super) use tools::tool_group_summary;
 use tools::{flush_tools, tool_verb};
 
-const BUBBLE: u32 = 0x2e_2e2e;
+pub(super) const BUBBLE: u32 = 0x2e_2e2e;
 
 fn label(value: impl Into<String>, size: f32, color: u32) -> El {
     let scale = factor();
@@ -47,14 +49,14 @@ fn mono(value: impl Into<String>, size: f32, color: u32) -> El {
 const HISTORY: &str = "chat-history";
 const BODY_WIDTH: f32 = 620.;
 const BODY_GUTTER: f32 = 24.;
-const PROMPT_WIDTH: f32 = 460.;
+pub(super) const PROMPT_WIDTH: f32 = 460.;
 const WORKING_RING: f32 = 12.;
 const WORKING: &str = "Working…";
 const SHOW_EARLIER: &str = "Show earlier messages";
 const LOADING_EARLIER: &str = "Loading earlier messages…";
-const COPY: &str = "M7 5.5h5q1.5 0 1.5 1.5v5q0 1.5-1.5 1.5H7q-1.5 0-1.5-1.5V7q0-1.5 1.5-1.5ZM10.5 3.5v-.5a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h.5";
-const CHECK: &str = "m3.5 8.5 3 3 6-7";
-const CHEVRON_RIGHT: &str = "m4.5 3 3 3-3 3";
+const COPY: Mark = Mark::new(Glyph::Copy, "M7 5.5h5q1.5 0 1.5 1.5v5q0 1.5-1.5 1.5H7q-1.5 0-1.5-1.5V7q0-1.5 1.5-1.5ZM10.5 3.5v-.5a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h.5");
+const CHECK: Mark = Mark::new(Glyph::Check, "m3.5 8.5 3 3 6-7");
+const CHEVRON_RIGHT: Mark = Mark::new(Glyph::ChevronRight, "m4.5 3 3 3-3 3");
 const CHECK_SCALE: f32 = 0.7;
 const CHECK_GROW: rune::Curve = crate::ui::motion::critical(0.15);
 const CHECK_EXIT: rune::Curve = rune::Curve::tween(0., rune::Easing::LINEAR);
@@ -161,11 +163,27 @@ pub(crate) fn adjacent_message(model: &Model, scope: u64, messages: &Messages, l
     body
 }
 
-fn bubble(model: &Model, message: &ChatMessage, index: usize, at_start: bool) -> El {
+fn bubble(
+    model: &Model,
+    message: &ChatMessage,
+    index: usize,
+    at_start: bool,
+    editable: bool,
+) -> El {
     if let Some(reports) = crate::features::subagents::cards(model, &message.text, index) {
         return reports;
     }
-    let question = question(message, index);
+    let editing = model.editing.as_ref().filter(|edit| edit.is_at(message));
+    let question = match editing {
+        Some(editing) => super::editing::view(editing),
+        None if editable && message.rewind.is_some() => col()
+            .w_full()
+            .items_end()
+            .gap(4.)
+            .child(question(message, index).w_full())
+            .child(actions::edit(index)),
+        None => question(message, index),
+    };
     let history = crate::features::chat::start::split_history(&message.text);
     if let Some((quoted, _)) = history {
         return col()
@@ -199,6 +217,7 @@ fn answer(
     source: &Messages,
     local: usize,
     animate: bool,
+    forkable: bool,
 ) -> El {
     let message = source.at(local);
     let index = source.from() + local;
@@ -262,9 +281,15 @@ fn answer(
         if !live {
             body = body.children(images::mentioned(m, message, index));
             let reply = source.clone();
-            body = body.child(copy_button(m, ReplyId::Live(index), move |tx| {
-                tx.copy(&reply.at(local).text);
-            }));
+            let mut bar = row()
+                .gap(2.)
+                .child(copy_button(m, ReplyId::Live(index), move |tx| {
+                    tx.copy(&reply.at(local).text);
+                }));
+            if forkable {
+                bar = bar.child(actions::fork(index));
+            }
+            body = body.child(bar);
         }
     }
     body
@@ -351,13 +376,8 @@ fn copy_control(
         })
 }
 
-fn copy_icon(path: &str, size: f32, color: u32) -> El {
-    rune::canvas(
-        rune::Shape::new()
-            .view_box(COPY_VIEW, COPY_VIEW)
-            .stroke_svg(path, 1.2, rune::LineCap::Round, ink(color)),
-    )
-    .size(size, size)
+fn copy_icon(mark: Mark, size: f32, color: u32) -> El {
+    mark.view(COPY_VIEW, size, color)
 }
 
 fn active_tool_label(source: &super::Messages) -> String {

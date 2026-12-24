@@ -1,5 +1,6 @@
 use super::super::Problem;
 use krad_domain::ProblemSeverity;
+use krad_host::HostLink;
 use krad_lsp::lsp_types::{
     Diagnostic, DiagnosticSeverity, DocumentDiagnosticReport, DocumentDiagnosticReportResult, Uri,
 };
@@ -15,10 +16,10 @@ pub(super) struct Roots {
 }
 
 impl Roots {
-    pub(super) fn new(root: &Path) -> Self {
+    pub(super) fn new(link: &HostLink, root: &Path) -> Self {
         Self {
             root: root.to_path_buf(),
-            canonical: root.canonicalize().ok().filter(|path| path != root),
+            canonical: link.canonicalize(root).ok().filter(|path| path != root),
         }
     }
 

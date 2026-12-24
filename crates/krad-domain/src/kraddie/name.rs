@@ -1,4 +1,4 @@
-use crate::session_template::branch_slug;
+use crate::git::branch_slug;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 

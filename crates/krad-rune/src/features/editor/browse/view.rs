@@ -1,4 +1,5 @@
 use super::{Browser, Kind, Node};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::{
         editor::{code, filename, tree},
@@ -22,8 +23,8 @@ const INDENT: f32 = 12.;
 const ROW_PAD: f32 = 4.;
 const CHEVRON_SLOT: f32 = 14.;
 const CHEVRON_SIZE: f32 = 12.;
-const CHEVRON: &str = "M6 4l4 4-4 4";
-const BACK_ICON: &str = "M10 3L5 8l5 5";
+const CHEVRON: Mark = Mark::new(Glyph::ChevronRight, "M6 4l4 4-4 4");
+const BACK_ICON: Mark = Mark::new(Glyph::ChevronLeft, "M10 3L5 8l5 5");
 const DIVIDER: f32 = 1.;
 const LIST_KEY: &str = "project-file-rows";
 pub(super) const BACK: &str = "Browse project files";

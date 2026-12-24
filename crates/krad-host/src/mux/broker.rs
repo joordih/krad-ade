@@ -140,7 +140,7 @@ fn serve_connection(shared: &Shared, stream: TcpStream) -> Result<(), MuxError> 
     }
     match (words.next(), words.next()) {
         (Some(EXEC_KIND), None) => {
-            stream.set_read_timeout(None)?;
+            read_without_deadline(&reader)?;
             serve_exec(shared, reader, stream)
         }
         (Some(ASKPASS_KIND), Some(len)) => {
@@ -155,6 +155,10 @@ fn serve_connection(shared: &Shared, stream: TcpStream) -> Result<(), MuxError> 
         }
         _ => Err(MuxError::Protocol),
     }
+}
+
+fn read_without_deadline(reader: &BufReader<TcpStream>) -> std::io::Result<()> {
+    reader.get_ref().set_read_timeout(None)
 }
 
 fn serve_exec(
@@ -266,6 +270,27 @@ mod tests {
         stream.read_to_string(&mut answer)?;
         assert_eq!(answer, "ok 6\ns3cret");
         assert_eq!(answering.join().map_err(|_| "panicked")?, prompt);
+        Ok(())
+    }
+
+    #[test]
+    fn a_quiet_process_outlives_the_wait_for_its_request() -> Result<(), Box<dyn std::error::Error>>
+    {
+        const DEADLINE: Duration = Duration::from_millis(50);
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let mut peer = TcpStream::connect(listener.local_addr()?)?;
+        let (stream, _) = listener.accept()?;
+        stream.set_read_timeout(Some(DEADLINE))?;
+        let mut reader = BufReader::new(stream.try_clone()?);
+        read_without_deadline(&reader)?;
+        let speaking = thread::spawn(move || {
+            thread::sleep(DEADLINE * 6);
+            peer.write_all(b"late")
+        });
+        let mut said = [0; 4];
+        reader.read_exact(&mut said)?;
+        assert_eq!(&said, b"late");
+        speaking.join().map_err(|_| "panicked")??;
         Ok(())
     }
 

@@ -1,4 +1,5 @@
 use super::Model;
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     runtime::profile::{Environment, Group, Session},
     ui::tokens::{button, icon, ink, label, FG, RAISED, SOFT},
@@ -18,8 +19,10 @@ const LIST_GAP: f32 = 2.;
 const INSET: f32 = 4.;
 const RADIUS: f32 = 6.;
 const HOVER: f32 = 0.06;
-const FOLDER_PLUS: &str =
-    "M2 4a1 1 0 0 1 1-1h3l2 2h5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1ZM6 9h4M8 7v4";
+pub(super) const FOLDER_PLUS: Mark = Mark::new(
+    Glyph::FolderAdd,
+    "M2 4a1 1 0 0 1 1-1h3l2 2h5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1ZM6 9h4M8 7v4",
+);
 const ICON: f32 = 16.;
 const ACTION_TEXT: f32 = 14.;
 const ROW_TEXT: f32 = 13.;
@@ -108,7 +111,7 @@ fn ink_for(selected: bool) -> u32 {
     }
 }
 
-fn action(name: &'static str, path: &str, selected: bool) -> El {
+fn action(name: &'static str, path: Mark, selected: bool) -> El {
     let action = button(name)
         .px(GAP)
         .gap(ROW_GAP)

@@ -3,7 +3,7 @@ use crate::{
     runtime::profile::Environment,
 };
 use krad_client::{InProcess, RuntimeClient};
-use krad_domain::{EnvironmentName, Host};
+use krad_domain::EnvironmentName;
 use krad_protocol::{Command, HostCommand, HostState};
 
 impl Bridge {
@@ -16,7 +16,7 @@ impl Bridge {
             .hosts
             .iter()
             .find(|(name, _)| name.as_str() == env.id)?;
-        if !matches!(host, Host::Ssh { .. }) || host.to_string() != env.host {
+        if !host.is_remote_shell() || host.to_string() != env.host {
             return None;
         }
         Some(catalog.ssh.get(key).unwrap_or(&HostState::NotShown))

@@ -21,7 +21,7 @@ pub(crate) const REVIEW_CHANGES: &str = "Review session changes";
 pub(crate) fn supports_changes(group: &Group, session: &Session) -> bool {
     session.id.is_some()
         && session.placement.is_none()
-        && group.root.is_absolute()
+        && krad_domain::is_rooted(&group.root)
         && krad_domain::parse_wsl_path(&group.root).is_none()
         && !session.panes.iter().any(|pane| pane.cloud)
 }
@@ -200,10 +200,9 @@ impl Model {
         index: Option<usize>,
     ) -> Option<terminal::start::Target> {
         if env.local != host.is_local()
-            || (!env.local
-                && (!matches!(host, krad_domain::Host::Ssh { .. }) || host.to_string() != env.host))
+            || (!env.local && (!host.is_remote_shell() || host.to_string() != env.host))
             || session.placement.is_some()
-            || !group.root.is_absolute()
+            || !krad_domain::is_rooted(&group.root)
         {
             return None;
         }

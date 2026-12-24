@@ -18,7 +18,7 @@ pub use remote_bus::{
 };
 pub use tools::HostTools;
 
-pub(crate) use agents::AgentsFound;
+pub(crate) use agents::{AgentsFound, Detection};
 pub(crate) use bus_slot::Reach;
 pub(crate) use links::HostLinks;
 pub(crate) use local_agents::LocalFound;
@@ -116,6 +116,7 @@ impl Hosts {
             | HostCommand::RetryAcpAdapter { .. }
             | HostCommand::CloseAll
             | HostCommand::SshHosts
+            | HostCommand::WslDistros
             | HostCommand::AcpPackages { .. }
             | HostCommand::InstallAcpPackage { .. }
             | HostCommand::Unknown => return None,

@@ -45,7 +45,10 @@ impl Model {
         if self.creation.terminal.opening.is_some() {
             return changed;
         }
-        if empty && self.can_create() {
+        let on_distro = self
+            .environment()
+            .is_some_and(|env| self.distro_of(env).is_some());
+        if empty && (self.can_create() || on_distro) {
             self.first_editor_terminal();
         } else if self.can_open_editor_terminal() {
             self.open_editor_terminal(tx);

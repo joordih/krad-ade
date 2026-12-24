@@ -1,4 +1,4 @@
-use krad_chat::{new_session_id, LiveChat, LiveSession, ResumeRefused, SlashCommand, ToolAsk};
+use krad_chat::{LiveChat, LiveSession, RewindRequest, SlashCommand, ToolAsk};
 use krad_domain::{
     fold_entry, fold_prompt, AgentPreset, AskOutcome, AskVerdict, AttentionKind, ChatEntry,
     ChatLogChange, ChatMessage, ChatOrigin, CommandOffer, GitObjectId, Mention, Prompt, QuotaHold,
@@ -17,30 +17,21 @@ use super::brief::ChatBrief;
 use super::cloud::CloudChat;
 use super::mcp_prep::McpPrep;
 use super::{ChatPlace, Retired};
-use crate::launches::AgentRole;
+use crate::harnesses::launches::AgentRole;
 
 mod import;
 mod log;
+mod turns;
 
 pub(super) use import::{ImportRetry, ImportState};
+pub(crate) use turns::Batch;
 
 const CONNECTING_TEXT: &str = "Connecting to";
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Batch {
-    pub(super) commands: Vec<SlashCommand>,
-    pub(super) message: Option<Prompt>,
-}
-
-impl Batch {
-    fn results(&self) -> usize {
-        self.commands.len() + usize::from(self.message.is_some())
-    }
-}
 
 pub(super) struct Rewinding {
     pub(super) index: usize,
     pub(super) prompt: Prompt,
+    pub(super) order: Option<RewindRequest>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -338,127 +329,6 @@ impl Chat {
                 })
                 .collect(),
         }
-    }
-
-    pub(super) fn begin_work(&mut self) {
-        if !self.working {
-            self.working_since = Some(SystemTime::now());
-        }
-        self.working = true;
-    }
-
-    pub(super) fn end_work(&mut self) {
-        self.working = false;
-        self.working_since = None;
-    }
-
-    pub(super) fn is_free(&self) -> bool {
-        !self.working
-            && self.asks.is_empty()
-            && self.rewinding.is_none()
-            && self.checkpointing.is_none()
-    }
-
-    pub(super) fn sends_now(&self) -> bool {
-        self.harness.hears_mid_turn()
-            && self.working
-            && self.live().is_some()
-            && self.asks.is_empty()
-            && self.rewinding.is_none()
-            && self.checkpointing.is_none()
-    }
-
-    pub(super) fn has_work(&self) -> bool {
-        self.is_free() && (!self.commands.is_empty() || !self.outbox.is_empty())
-    }
-
-    pub(super) fn take_batch(&mut self) -> Batch {
-        Batch {
-            commands: std::mem::take(&mut self.commands),
-            message: self.outbox.pop_front(),
-        }
-    }
-
-    pub(super) fn handed_over(&mut self, batch: Batch) {
-        self.outstanding += batch.results();
-        if batch.message.is_some() {
-            self.participation = Participation::Prompted;
-            self.begin_work();
-        }
-        self.last_batch = Some(batch);
-    }
-
-    pub(super) fn prompted(&self) -> bool {
-        self.participation == Participation::Prompted
-    }
-
-    pub(super) fn session_reported(&mut self, resume: ResumeId) {
-        self.confirmed = true;
-        self.resume = Some(resume.clone());
-        self.session = LiveSession::Resume(resume);
-    }
-
-    pub(super) fn opens_turn(&mut self) -> bool {
-        if self.working || self.outstanding > 0 {
-            return false;
-        }
-        self.outstanding = 1;
-        self.begin_work();
-        true
-    }
-
-    pub(super) fn closes_turn(&mut self, ended: bool) -> bool {
-        self.outstanding = self.outstanding.saturating_sub(1);
-        if ended {
-            self.outstanding = 0;
-        }
-        if self.outstanding > 0 {
-            return false;
-        }
-        self.end_work();
-        true
-    }
-
-    pub(super) fn retries(
-        &mut self,
-        refused: &ResumeRefused,
-        outbox: &mut Vec<EventKind>,
-    ) -> Option<Batch> {
-        match refused {
-            ResumeRefused::MissingConversation(_) => {
-                let batch = self.falls_back(outbox)?;
-                if self.acp.is_some() {
-                    self.notices.push(refused.to_string());
-                }
-                Some(batch)
-            }
-            ResumeRefused::TurnNotDropped(_) => self.drops_turn_again(outbox),
-        }
-    }
-
-    fn falls_back(&mut self, outbox: &mut Vec<EventKind>) -> Option<Batch> {
-        let reported = self.confirmed || self.live().is_some();
-        if self.fell_back || reported || self.session.history().is_none() {
-            return None;
-        }
-        self.fell_back = true;
-        self.session = LiveSession::Start(new_session_id());
-        self.retire_live(outbox);
-        self.outstanding = 0;
-        Some(self.last_batch.take().unwrap_or_default())
-    }
-
-    fn drops_turn_again(&mut self, outbox: &mut Vec<EventKind>) -> Option<Batch> {
-        let LiveSession::Cut(cut) = &mut self.session else {
-            return None;
-        };
-        if self.confirmed {
-            return None;
-        }
-        cut.drops.take()?;
-        self.retire_live(outbox);
-        self.outstanding = 0;
-        Some(self.last_batch.take().unwrap_or_default())
     }
 
     pub(super) fn cancel_asks(

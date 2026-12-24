@@ -1,7 +1,8 @@
 use krad_domain::{ChatMessage, Effort, PermissionMode, Prompt, ResumeId, Speaker};
 use krad_protocol::{AgentRef, ChatLaunch, EventKind, Reply};
 
-use super::{asks_of, Chat, ChatWork, Chats};
+use super::summary::asks_of;
+use super::{Chat, ChatWork, Chats};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Launch {

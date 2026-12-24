@@ -123,6 +123,7 @@ pub(crate) fn messages() -> Vec<(&'static str, Value)> {
 
 pub(crate) fn commands() -> Vec<(&'static str, Value)> {
     let mut commands = state_commands();
+    commands.extend(host_commands());
     commands.extend(introspection_commands());
     commands.extend(conversation_commands());
     commands.extend(workspace_commands());
@@ -255,6 +256,11 @@ fn state_commands() -> Vec<(&'static str, Value)> {
             "terminal_seen",
             json!({ "area": "terminal", "verb": "seen", "terminal": chat() }),
         ),
+    ]
+}
+
+fn host_commands() -> Vec<(&'static str, Value)> {
+    vec![
         (
             "host_reconnect",
             json!({ "area": "host", "verb": "reconnect", "environment": ENVIRONMENT }),
@@ -266,6 +272,10 @@ fn state_commands() -> Vec<(&'static str, Value)> {
         (
             "host_ssh_hosts",
             json!({ "area": "host", "verb": "ssh_hosts" }),
+        ),
+        (
+            "host_wsl_distros",
+            json!({ "area": "host", "verb": "wsl_distros" }),
         ),
         (
             "host_cancel_prompt",

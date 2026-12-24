@@ -19,10 +19,7 @@ impl HostTools {
             config_dir: krad_store::config_dir(),
             install_id: krad_store::install_id(new_install_id),
             local_cli: local_cli(),
-            host_clis: HostPlatform::ALL
-                .into_iter()
-                .filter_map(|platform| Some((platform, bundled_cli(platform)?)))
-                .collect(),
+            host_clis: bundled_clis(),
         }
     }
 
@@ -30,9 +27,9 @@ impl HostTools {
     pub fn existing_profile(dir: &std::path::Path) -> Self {
         Self {
             config_dir: Some(dir.to_owned()),
-            install_id: krad_store::existing_install_id(dir),
+            install_id: krad_store::install_id_in(dir, new_install_id),
             local_cli: local_cli(),
-            ..Self::default()
+            host_clis: bundled_clis(),
         }
     }
 
@@ -47,6 +44,13 @@ impl HostTools {
             prompts: None,
         }
     }
+}
+
+fn bundled_clis() -> Vec<(HostPlatform, PathBuf)> {
+    HostPlatform::ALL
+        .into_iter()
+        .filter_map(|platform| Some((platform, bundled_cli(platform)?)))
+        .collect()
 }
 
 fn local_cli() -> Option<PathBuf> {

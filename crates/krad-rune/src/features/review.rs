@@ -203,7 +203,13 @@ fn remote_header(model: &Model, mr: &MergeRequest, commits_count: Option<usize>)
         .child(label(&format!("by {author}"), 13., MUTED))
         .child(label("·", 13., FAINT))
         .child(mono(&mr.source_branch, 13., SUB))
-        .child(rune::icon(&BRANCH_ARROW, 12.).color(c(MUTED)))
+        .child(
+            rune::icon(
+                crate::ui::glyphs::Glyph::ChevronRight.or(&BRANCH_ARROW),
+                12.,
+            )
+            .color(c(MUTED)),
+        )
         .child(mono(&mr.target_branch, 13., SUB))
         .child(label("·", 13., FAINT))
         .child(label(&commits_text, 13., MUTED));

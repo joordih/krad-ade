@@ -1,8 +1,13 @@
-mod claude;
+pub(crate) mod control;
+pub(crate) mod error;
+pub(crate) mod exit;
+pub(crate) mod refused;
+pub(crate) mod responder;
+pub(crate) mod rewind;
 
 use krad_domain::{
-    AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, Effort, GatewayAccess, ModelId,
-    PermissionMode, Prompt, UsageBudget,
+    AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, Effort, ModelId, PermissionMode,
+    Prompt, SlashCommand, UsageBudget,
 };
 use std::fmt;
 use std::io::{BufRead, BufReader, Read};
@@ -11,16 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::acp::{spawn_acp, AcpConfig};
-use crate::codex::spawn_codex;
-use crate::control::{AskAnswer, LiveEvent, ToolAsk};
-use crate::engine::{spawn_engine, EngineConfig};
-use crate::error::ChatError;
-use crate::message::SlashCommand;
-use crate::opencode::{spawn_opencode, OpencodeServer};
-use crate::process::Runner;
-use crate::rewind::RewindRequest;
-use claude::spawn_claude;
+use crate::live::control::{AskAnswer, ToolAsk};
+use crate::live::rewind::RewindRequest;
+use crate::transport::process::Runner;
 pub(crate) use krad_domain::new_uuid;
 pub use krad_domain::{new_session_id, LiveSession};
 
@@ -107,6 +105,13 @@ pub struct LiveChat {
 }
 
 impl LiveChat {
+    pub(crate) const fn new(harness: Box<dyn LiveHarness>) -> Self {
+        Self {
+            harness,
+            finished: AtomicBool::new(false),
+        }
+    }
+
     pub fn answer(&self, ask: &ToolAsk, answer: &AskAnswer) {
         self.harness
             .order(Order::Answer(Box::new(ask.clone()), answer.clone()));
@@ -200,40 +205,6 @@ impl Drop for LiveChat {
             self.harness.shutdown(Instant::now() + DROP_SHUTDOWN_WAIT);
         }
     }
-}
-
-#[derive(Clone)]
-pub enum ChatBackend {
-    Claude(LiveConfig),
-    Codex(LiveConfig),
-    Opencode(Arc<OpencodeServer>, LiveConfig),
-    Gateway(GatewayAccess, EngineConfig),
-    Acp(Box<AcpConfig>),
-}
-
-/// # Errors
-///
-/// Fails when the harness cannot be started.
-pub fn start_chat(
-    backend: ChatBackend,
-    session: &LiveSession,
-    sink: impl FnMut(LiveEvent) + Send + 'static,
-) -> Result<LiveChat, ChatError> {
-    let harness: Box<dyn LiveHarness> = match backend {
-        ChatBackend::Claude(config) => Box::new(spawn_claude(&config, session, sink)?),
-        ChatBackend::Codex(config) => Box::new(spawn_codex(config, session, sink)),
-        ChatBackend::Opencode(server, config) => {
-            Box::new(spawn_opencode(server, config, session, sink))
-        }
-        ChatBackend::Gateway(access, config) => {
-            Box::new(spawn_engine(access, config, session, sink))
-        }
-        ChatBackend::Acp(config) => Box::new(spawn_acp(*config, session, sink)),
-    };
-    Ok(LiveChat {
-        harness,
-        finished: AtomicBool::new(false),
-    })
 }
 
 pub(crate) fn keep_stderr_tail(stderr: impl Read, tail: &Mutex<String>) {

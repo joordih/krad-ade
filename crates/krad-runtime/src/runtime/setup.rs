@@ -4,10 +4,10 @@ use krad_store::{ChatImages, Secrets};
 use crate::app_events::EventsSetup;
 use crate::bus::BusSetup;
 use crate::clock::RuntimeClock;
+use crate::cloud::runners::OwnRunner;
 use crate::environments::EnvironmentsSetup;
 use crate::hosts::HostTools;
 use crate::kraddies::KraddiesSetup;
-use crate::runners::OwnRunner;
 use crate::settings::SettingsSetup;
 
 #[derive(Clone, Debug)]

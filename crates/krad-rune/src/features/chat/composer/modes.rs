@@ -1,5 +1,6 @@
 use super::picker::{highlight, option, popover_shell, SMALL_PICKER_WIDTH};
 use super::{picker_face, toolbar_button, Picker};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::chat::{ComposerAction, Meta, Model},
     ui::tokens::{icon, label, FG, SOFT},
@@ -42,11 +43,16 @@ const fn permission_label(mode: PermissionMode) -> &'static str {
     }
 }
 
-const fn mark(mode: Option<PermissionMode>) -> &'static str {
+const fn mark(mode: Option<PermissionMode>) -> Mark {
     match mode {
-        Some(PermissionMode::Plan) => "M4 3H12M4 8H12M4 13H9",
-        Some(PermissionMode::AcceptEdits) => "M10.5 3L13 5.5L6 12.5L3 13L3.5 10Z",
-        _ => "M8 2L13 4V8C13 11 11 13 8 14C5 13 3 11 3 8V4Z",
+        Some(PermissionMode::Plan) => Mark::new(Glyph::Plan, "M4 3H12M4 8H12M4 13H9"),
+        Some(PermissionMode::AcceptEdits) => {
+            Mark::new(Glyph::Edit, "M10.5 3L13 5.5L6 12.5L3 13L3.5 10Z")
+        }
+        _ => Mark::new(
+            Glyph::Shield,
+            "M8 2L13 4V8C13 11 11 13 8 14C5 13 3 11 3 8V4Z",
+        ),
     }
 }
 

@@ -1,4 +1,5 @@
 use super::{logo, tint, Subagent};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::chat::{ring, Messages, WorkerKind},
     ui::theme::wash,
@@ -12,7 +13,7 @@ use std::time::SystemTime;
 const HEIGHT: f32 = 40.;
 const NAME_MAX: f32 = 320.;
 const STATE_ICON: f32 = 12.;
-const CHECK: &str = "m2 6.5 2.8 2.8L10 3.2";
+const CHECK: Mark = Mark::new(Glyph::Check, "m2 6.5 2.8 2.8L10 3.2");
 
 fn is_spawn(call: &ToolCall) -> bool {
     AgentTool::called(&call.name) == Some(AgentTool::Spawn)

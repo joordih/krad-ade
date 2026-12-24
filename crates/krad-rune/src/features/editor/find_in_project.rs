@@ -1,4 +1,5 @@
 use super::Model;
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::widgets::{c, label, mono, ACTIVE, MUTED, SUB, WHITE},
     ui::Load,
@@ -55,7 +56,7 @@ impl Model {
         let Some(search) = self.search.as_mut() else {
             return;
         };
-        if !self.root.is_absolute() || search.query.text.is_empty() {
+        if !krad_domain::is_rooted(&self.root) || search.query.text.is_empty() {
             return;
         }
         if matches!(search.hits, Load::Pending(_)) {
@@ -282,7 +283,11 @@ pub(super) fn view(search: &Search) -> El {
                 .child(
                     crate::ui::tokens::button("Back to files")
                         .size(28., 28.)
-                        .child(crate::ui::tokens::icon("M9.5 3.5 5 8l4.5 4.5", 16., SUB))
+                        .child(crate::ui::tokens::icon(
+                            Mark::new(Glyph::ChevronLeft, "M9.5 3.5 5 8l4.5 4.5"),
+                            16.,
+                            SUB,
+                        ))
                         .on_press(|s: &mut State| s.home.editor.close_search()),
                 )
                 .child(label("Find in files", 13., WHITE).grow(1.)),

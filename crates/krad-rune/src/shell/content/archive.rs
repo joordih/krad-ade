@@ -1,5 +1,6 @@
 mod agent_sessions;
 use super::{caption, item, menu_surface, switcher, Model, INK, MUTED, SECONDARY};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     shell::archive::{Row, View, CANCEL, FIND},
     ui::tokens::icon,
@@ -13,8 +14,8 @@ const WIDTH: f32 = 480.;
 const HEIGHT: f32 = 440.;
 const ROW: f32 = 52.;
 const MARGIN: f32 = 12.;
-const CHAT: &str = "M2 2h12v9H7l-4 3v-3H2zM5 5h6M5 8h4";
-const SESSION: &str = "M2 3h12v10H2zM2 6h12M6 6v7";
+const CHAT: Mark = Mark::new(Glyph::Chat, "M2 2h12v9H7l-4 3v-3H2zM5 5h6M5 8h4");
+const SESSION: Mark = Mark::new(Glyph::Views, "M2 3h12v10H2zM2 6h12M6 6v7");
 const FIRST: &str = "archive-reopen-0";
 
 fn entry(
@@ -198,10 +199,13 @@ fn header(project: &str, status: &str) -> El {
         .child(spacer())
         .child(caption(status, MUTED))
         .child(
-            crate::ui::button("Close archive", &crate::ui::CLOSE)
-                .role("button")
-                .press_on_return()
-                .on_press(|s: &mut State, tx: &mut Tx| s.home.dismiss_archive(tx)),
+            crate::ui::button(
+                "Close archive",
+                crate::ui::glyphs::Glyph::Close.or(&crate::ui::CLOSE),
+            )
+            .role("button")
+            .press_on_return()
+            .on_press(|s: &mut State, tx: &mut Tx| s.home.dismiss_archive(tx)),
         )
 }
 

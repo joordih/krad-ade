@@ -11,7 +11,7 @@ mod custom;
 mod defaults;
 mod handoff;
 pub(crate) use defaults::Defaults;
-pub(crate) use handoff::{restored_turns, split_history};
+pub(crate) use handoff::{fork_from, restored_turns, split_history, Fork};
 mod model_list;
 mod models;
 mod picker;

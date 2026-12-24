@@ -9,6 +9,7 @@ mod ssh;
 pub(crate) mod voice;
 pub(crate) use arcade::Model as Arcade;
 mod browser;
+mod chat_edits;
 mod content;
 mod creation;
 mod editor;
@@ -127,14 +128,15 @@ pub(crate) struct Model {
     navigation: navigation::Navigation,
     restore: Option<(String, std::path::PathBuf)>,
     remote_files: ssh::Files,
+    shown_distro: Option<String>,
     notes: Load<live_notes::Model>,
     notes_owner: std::sync::Arc<()>,
     usage: usage::Panel,
     pub(crate) settings: Load<live_settings::Model>,
     settings_requested: Option<SettingsPage>,
     pub(crate) variants: live_variants::Model,
-    pub(crate) editor: live_editor::Model,
-    pub(crate) kraddies: live_kraddies::Model,
+    pub(crate) editor: Box<live_editor::Model>,
+    pub(crate) kraddies: Box<live_kraddies::Model>,
     pub(crate) start_chat: crate::features::chat::start::Model,
     creation: creation::State,
     editor_chat_filter: rune::TextEdit,
@@ -160,7 +162,7 @@ pub(crate) struct Model {
     recording: Option<voice::Active>,
     whisper: voice::Engine,
     pub(crate) chat: crate::features::chat::Model,
-    pub(crate) detail: live_session::Model,
+    pub(crate) detail: Box<live_session::Model>,
     pub(crate) session_file: live_editor::session_file::Preview,
     pub(crate) browser: Box<live_editor::browse::Browser>,
     pub(crate) review: live_review::Model,
@@ -199,7 +201,7 @@ impl Model {
         };
         p.environments.get(p.active)
     }
-    fn group(&self) -> Option<&Group> {
+    pub(crate) fn group(&self) -> Option<&Group> {
         self.environment()?.groups.get(self.group)
     }
     fn selected(&self) -> Option<usize> {

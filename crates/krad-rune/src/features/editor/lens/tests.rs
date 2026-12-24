@@ -43,10 +43,8 @@ fn read_only_editor_offers_no_agent_and_keeps_the_draft() {
         preview: false,
     }];
     editor.selected = Some(0);
-    editor.source = Load::Ready(highlight_lines(
-        Path::new("bus.rs"),
-        "fn a() {\n    b();\n}\n",
-    ));
+    editor.source =
+        Load::Ready(highlight_lines(Path::new("bus.rs"), "fn a() {\n    b();\n}\n").into());
     editor.problems = vec![warning(2)];
     let mut rt = Runtime::new(
         state,

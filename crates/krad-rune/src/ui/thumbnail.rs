@@ -1,3 +1,4 @@
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::ui::tokens::{icon, label, DIM, FG};
 use rune::{el, provided, row, Color, El, Image, ImageCache, SurfaceFit, Waker};
 use std::{
@@ -16,7 +17,7 @@ const TILE_RADIUS: f32 = 8.;
 const REMOVE_SIZE: f32 = 18.;
 const REMOVE_INSET: f32 = 4.;
 const REMOVE_VEIL: f32 = 0.65;
-const CROSS: &str = "M3 3l4 4M7 3l-4 4";
+const CROSS: Mark = Mark::new(Glyph::Close, "M3 3l4 4M7 3l-4 4");
 const PIXELS_PER_POINT: f32 = 2.;
 const WHOLE_VECTOR_SIZE: f32 = 1024.;
 const KEPT_FILES: usize = 64;

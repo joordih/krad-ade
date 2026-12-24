@@ -113,18 +113,16 @@ impl Model {
         if self.page != Page::Editor || !self.bridge.connected() {
             return None;
         }
-        let (env, group) = self.local_project()?;
+        let (project, link) = self.project_files()?;
         let dir = self
             .bridge
             .profile_dir
             .clone()
             .or_else(krad_store::config_dir)?;
-        Some(LanguageSetup::local(
-            &env.id,
-            &group.root,
-            &dir,
-            model.applied(),
-        ))
+        Some(
+            LanguageSetup::local(&project.environment, &project.root, &dir, model.applied())
+                .on(link),
+        )
     }
 
     pub(crate) fn reload_workspace(&mut self) {
@@ -189,6 +187,9 @@ impl Model {
             changed = true;
         }
         self.editor.chat_subtitle = subtitle;
+        let ask = live_editor::Ask::offered(self.can_ask_agent());
+        changed |= self.editor.ask != ask;
+        self.editor.ask = ask;
         let target = self.editor_chat_target();
         changed |= self.editor.chat_target != target;
         self.editor.chat_target = target;

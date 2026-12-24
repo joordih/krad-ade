@@ -5,12 +5,12 @@ use krad_protocol::{
     EventsCommand, HookOrigin, HostCommand, Reply, RequestId, RuntimeCommand, UsageCommand,
 };
 
-use super::hooking::{agent_of, hook_report};
 use super::{refused, AnswerSink, Runtime, NO_BUS, UNSUPPORTED_COMMAND};
 use crate::bus::{as_lead, closed_worker_answer, BusNotice};
 use crate::environments::UNKNOWN_ENVIRONMENT;
-use crate::git::answer_git;
 use crate::input::Input;
+use crate::repo::git::answer_git;
+use crate::runtime::terminals::hooking::{agent_of, hook_report};
 
 impl Runtime {
     pub(super) fn execute(&mut self, id: RequestId, command: Command, sink: AnswerSink) -> Reply {
@@ -70,6 +70,7 @@ impl Runtime {
             Command::Node(command) => self.execute_edit(id, command.into()),
             Command::Host(
                 ask @ (HostCommand::SshHosts
+                | HostCommand::WslDistros
                 | HostCommand::AcpPackages { .. }
                 | HostCommand::InstallAcpPackage { .. }),
             ) => self.execute_host_ask(ask, sink),
@@ -178,7 +179,7 @@ impl Runtime {
                 .into_iter()
                 .flat_map(|env| &env.nodes)
                 .filter(|node| node.group == Some(*group))
-                .map(|node| super::working::agent(&environment, node.id))
+                .map(|node| crate::runtime::workers::working::agent(&environment, node.id))
                 .collect();
             if workers
                 .iter()

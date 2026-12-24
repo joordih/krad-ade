@@ -1,4 +1,5 @@
 use super::{DRAFT, PERMISSIONS};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::chat::effort::slider::{Slide, Slider},
     ui::tokens::{icon, ink, label, DIM, FG, SOFT},
@@ -216,7 +217,11 @@ pub(super) fn trigger(
 }
 
 pub(super) fn chevron() -> El {
-    icon("m2.5 4 2.5 2.5L7.5 4", 10., DIM)
+    icon(
+        Mark::new(Glyph::ChevronDown, "m2.5 4 2.5 2.5L7.5 4"),
+        10.,
+        DIM,
+    )
 }
 
 pub(super) fn option(
@@ -274,6 +279,7 @@ pub(super) fn shell(kind: Kind, count: usize, items: El, available: f32) -> El {
     col()
         .key("start-chat-picker")
         .anchored_fit(kind.trigger(), rune::Side::Top, rune::Align::Start, GAP)
+        .anchored_in(crate::features::editor::CHAT_PANEL)
         .w(width)
         .padding(PADDING)
         .radius(8.)

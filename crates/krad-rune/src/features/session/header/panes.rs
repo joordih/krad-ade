@@ -1,3 +1,4 @@
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::session::{kind, title},
     shell::{OpenTab, TabItem},
@@ -12,9 +13,9 @@ const HEIGHT: f32 = 28.;
 const RADIUS: f32 = 6.;
 const GAP: f32 = 6.;
 const GRIP: f32 = 5.;
-const CHAT: &str = "M2 11 11 2l3 3-9 9H2zM9 14h5";
-const SHELL: &str = "M2 3l5 5-5 5M8 13h6";
-const FILE: &str = "M3 1h7l3 3v11H3z";
+const CHAT: Mark = Mark::new(Glyph::Chat, "M2 11 11 2l3 3-9 9H2zM9 14h5");
+const SHELL: Mark = Mark::new(Glyph::Terminal, "M2 3l5 5-5 5M8 13h6");
+const FILE: Mark = Mark::new(Glyph::File, "M3 1h7l3 3v11H3z");
 const MENU_KEY: rune::Key = rune::Key::Function(10);
 const HOVER: f32 = 0.06;
 

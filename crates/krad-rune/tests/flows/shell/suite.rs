@@ -645,6 +645,7 @@ fn general_opens_first_and_choosing_a_harness_only_edits_the_draft(
         .settings_mut()
         .ok_or("missing settings")?
         .apply(live_settings::adapter::Update::Agents(
+            krad_domain::Host::default(),
             krad_domain::AgentPreset::NATIVE.to_vec(),
         ));
     assert!(rt.find("settings-section-0").is_some());

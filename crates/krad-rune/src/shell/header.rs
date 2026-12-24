@@ -1,4 +1,5 @@
 use super::{content::caption, sidebar::marked, Menu, Model};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     runtime::profile::Environment,
     ui::tokens::icon,
@@ -21,7 +22,7 @@ const WORKSPACE_ROOM: f32 = 124.;
 const HOST_ROOM: f32 = 180.;
 const BAR_CHILDREN_GAPS: f32 = 7. * GAP;
 const CHANGE_VIEW: &str = "Change view";
-const VIEWS: &str = "M2 2.5h12v4H2zM2 9.5h5v4H2zM9 9.5h5v4H9z";
+const VIEWS: Mark = Mark::new(Glyph::Views, "M2 2.5h12v4H2zM2 9.5h5v4H2zM9 9.5h5v4H9z");
 const SWITCH_FILL: u32 = 0x12_1212;
 const SWITCH_ACTIVE: u32 = 0x2e_2e2e;
 const SWITCH_PADDING: f32 = 2.;
@@ -33,14 +34,17 @@ const SWITCH_ICON: f32 = 16.;
 const SWITCH_LABEL_MIN: f32 = COMPACT_ICONS + SWITCH_WIDTH + CONTROL + GAP * 2.;
 const SWITCH_ICONS_MIN: f32 = 396.;
 const SMALL_CONTROL: f32 = 22.;
-const CODE: &str = "M5 4 1 8l4 4M11 4l4 4-4 4M9 2 7 14";
+const CODE: Mark = Mark::new(Glyph::Code, "M5 4 1 8l4 4M11 4l4 4-4 4M9 2 7 14");
 const SWITCH_ITEM_RADIUS: f32 = 5.;
 const SWITCH_GAP: f32 = 8.;
 const BACK_ROOM: f32 = 84.;
 const ADE: &str = "ADE";
 const EDITOR: &str = "Editor";
-const EDITOR_PROJECT: &str = "Editor project";
-const WORKSPACES: &str = "M2 4.5 8 2l6 2.5L8 7zM2 8l6 2.5L14 8M2 11.5 8 14l6-2.5";
+const NO_FILES: &str = "editor-no-files";
+const WORKSPACES: Mark = Mark::new(
+    Glyph::Layers,
+    "M2 4.5 8 2l6 2.5L8 7zM2 8l6 2.5L14 8M2 11.5 8 14l6-2.5",
+);
 
 fn change_view(m: &Model, size: f32) -> El {
     let open = m.menu == Menu::Views;
@@ -80,7 +84,7 @@ fn switch_width(available: f32) -> f32 {
 
 fn mode_switch(editor: bool, available: f32) -> El {
     let width = switch_width(available);
-    let item = |name: &'static str, path: &'static str, active: bool, page: Page| {
+    let item = |name: &'static str, path: Mark, active: bool, page: Page| {
         let color = if active { INK } else { SECONDARY };
         let button = el()
             .key(name)
@@ -119,16 +123,17 @@ fn mode_switch(editor: bool, available: f32) -> El {
         .child(code.w(half))
 }
 
-fn project_name(m: &Model) -> Option<El> {
-    let group = m.group()?;
-    Some(
-        caption(&group.name, MUTED)
-            .key(EDITOR_PROJECT)
-            .label(group.name.clone())
+fn no_files(room: f32) -> Option<El> {
+    (room >= SWITCH_ITEM).then(|| {
+        el().key(NO_FILES)
+            .h(SWITCH_ITEM)
+            .w(0.)
+            .grow(1.)
             .min_w(0.)
-            .shrink()
-            .truncate_fade(),
-    )
+            .mx(SWITCH_GAP)
+            .radius(SWITCH_RADIUS)
+            .fill(ui::theme::color(SWITCH_FILL))
+    })
 }
 
 fn back_to_note() -> El {
@@ -163,7 +168,7 @@ fn workspace(m: &Model, env: &Environment, available: f32, size: f32) -> El {
         .radius(6.)
         .hover_fill(crate::ui::theme::color(SELECTED))
         .on_press(|s: &mut State| s.home.toggle(Menu::Workspaces));
-    let color = if env.local && !read_only {
+    let color = if !read_only && (env.local || m.ssh_ready(env)) {
         ui::ONLINE
     } else {
         MUTED
@@ -204,9 +209,9 @@ fn workspace(m: &Model, env: &Environment, available: f32, size: f32) -> El {
     }
     picker.child(icon(
         if open {
-            "M3 10l5-5 5 5"
+            Mark::new(Glyph::ChevronUp, "M3 10l5-5 5 5")
         } else {
-            "M3 6l5 5 5-5"
+            Mark::new(Glyph::ChevronDown, "M3 6l5 5 5-5")
         },
         16.,
         MUTED,
@@ -237,6 +242,10 @@ fn tab_strip(m: &Model, available: f32, size: f32) -> Option<El> {
         - usage_width(m, available, size)
         - switch_width(available)
         - GAP;
+    if m.page == Page::Editor {
+        return crate::features::editor::tab_strip::view(&m.editor, &m.drafts, room)
+            .or_else(|| no_files(room - 2. * SWITCH_GAP));
+    }
     chats::view(m, room).map(|strip| strip.key("session-tab-strip"))
 }
 
@@ -302,11 +311,14 @@ pub(super) fn view(m: &Model, chrome: ChromeInsets, width: f32) -> El {
     } else {
         m.menu == Menu::Projects
     };
-    let menu = ui::button("Toggle sidebar", &ui::MENU)
-        .expanded(sidebar_open)
-        .w(size)
-        .on_press(move |s: &mut State| s.home.toggle_projects(width));
-    let all = ui::button("All sessions", &ui::GRID)
+    let menu = ui::button(
+        "Toggle sidebar",
+        crate::ui::glyphs::Glyph::Menu.or(&ui::MENU),
+    )
+    .expanded(sidebar_open)
+    .w(size)
+    .on_press(move |s: &mut State| s.home.toggle_projects(width));
+    let all = ui::button("All sessions", crate::ui::glyphs::Glyph::Grid.or(&ui::GRID))
         .w(size)
         .expanded(m.menu == Menu::Sessions)
         .on_press(|s: &mut State, tx: &mut Tx| {
@@ -319,7 +331,7 @@ pub(super) fn view(m: &Model, chrome: ChromeInsets, width: f32) -> El {
                 tx.focus("switch-session-0", false);
             }
         });
-    let search = ui::button("Search", &ui::SEARCH)
+    let search = ui::button("Search", crate::ui::glyphs::Glyph::Search.or(&ui::SEARCH))
         .w(size)
         .mr(GAP)
         .frame_motion(crate::ui::motion::INSTANT)
@@ -335,11 +347,12 @@ pub(super) fn view(m: &Model, chrome: ChromeInsets, width: f32) -> El {
     if m.at_note_source() {
         bar = bar.child(back_to_note());
     }
-    let tabs = tab_strip(m, available, size)
-        .or_else(|| (m.page == Page::Editor).then(|| project_name(m)).flatten());
+    let tabs = tab_strip(m, available, size);
+    let empty = tabs.is_some() && m.page == Page::Editor && !m.editor.has_open_files();
+    let spacer = (!empty).then(|| el().grow(1.));
     finish(
         m,
-        bar.children(tabs).child(el().grow(1.)),
+        bar.children(tabs).children(spacer),
         chrome,
         available,
         size,
@@ -370,17 +383,20 @@ fn finish(
     }
     if show_settings(available) {
         bar = bar.child(
-            ui::button("Open settings", &ui::SETTINGS)
-                .role("button")
-                .w(size)
-                .help(format!(
-                    "Settings · {}",
-                    crate::features::palette::settings_hint(rune::KeyPlatform::current())
-                ))
-                .on_press(|s: &mut State| s.home.navigate(Page::Settings)),
+            ui::button(
+                "Open settings",
+                crate::ui::glyphs::Glyph::Settings.or(&ui::SETTINGS),
+            )
+            .role("button")
+            .w(size)
+            .help(format!(
+                "Settings · {}",
+                crate::features::palette::settings_hint(rune::KeyPlatform::current())
+            ))
+            .on_press(|s: &mut State| s.home.navigate(Page::Settings)),
         );
     }
-    let mut bell = ui::button("Attention", &ui::BELL)
+    let mut bell = ui::button("Attention", crate::ui::glyphs::Glyph::Bell.or(&ui::BELL))
         .w(size)
         .on_press(|s: &mut State| s.home.toggle(Menu::Attention));
     if m.needs_attention() {
@@ -532,13 +548,33 @@ mod tests {
     }
 
     #[test]
-    fn the_editor_names_the_project_without_open_tabs_and_ade_returns_to_sessions() {
+    fn the_editor_shows_its_open_files_instead_of_the_chats() {
+        let mut rt = editor(Some(0));
+        let file = std::path::PathBuf::from("src/main.rs");
+        rt.update(|s, _| {
+            let home = &mut s.home;
+            home.editor
+                .open_project_file(std::path::Path::new(""), file, &home.drafts);
+        });
+        rt.frame(0.1);
+        let (_, y) = rt.find("editor-tab-0").unwrap_or_default();
+        assert!(y > 0. && y < ui::BAR_HEIGHT);
+        for name in ["Chat tabs", "New chat tab", NO_FILES] {
+            assert!(rt.find(name).is_none(), "{name} beside the files");
+        }
+        press(&mut rt, "editor-tab-close-0");
+        assert!(rt.find("editor-tab-0").is_none());
+        assert!(rt.find(NO_FILES).is_some());
+    }
+
+    #[test]
+    fn the_editor_leaves_the_tab_space_empty_without_files_and_ade_returns_to_sessions() {
         let mut rt = editor(None);
         for name in [
             ADE,
             EDITOR,
             CHANGE_VIEW,
-            EDITOR_PROJECT,
+            NO_FILES,
             "Workspaces",
             "Attention",
             "Search",
@@ -550,9 +586,9 @@ mod tests {
         }
         let (ade, _) = rt.find(ADE).unwrap_or_default();
         let (editor, _) = rt.find(EDITOR).unwrap_or_default();
-        let (project, _) = rt.find(EDITOR_PROJECT).unwrap_or_default();
+        let (empty, _) = rt.find(NO_FILES).unwrap_or_default();
         let (workspaces, _) = rt.find("Workspaces").unwrap_or_default();
-        assert!(ade < editor && editor < project && project < workspaces);
+        assert!(ade < editor && editor < empty && empty < workspaces);
         press(&mut rt, ADE);
         assert_eq!(rt.state.home.page, Page::Session);
         assert!(rt.find(ADE).is_some());

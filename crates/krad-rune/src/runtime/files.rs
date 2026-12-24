@@ -25,10 +25,8 @@ pub(crate) fn check_project(
         .iter()
         .find(|g| g.root == root)
         .ok_or(UNAVAILABLE)?;
-    if !matches!(
-        env.host,
-        krad_domain::Host::Local | krad_domain::Host::Ssh { .. }
-    ) || !root.is_absolute()
+    if !(env.host.is_local() || env.host.is_remote_shell())
+        || !krad_domain::is_rooted(root)
         || root.components().any(|c| matches!(c, Component::ParentDir))
     {
         return Err(UNAVAILABLE.to_owned());
@@ -66,7 +64,8 @@ pub(crate) fn checked_path(
     root: &Path,
     relative: &Path,
 ) -> Result<PathBuf, String> {
-    if !root.is_absolute() || root.components().any(|c| matches!(c, Component::ParentDir)) {
+    if !krad_domain::is_rooted(root) || root.components().any(|c| matches!(c, Component::ParentDir))
+    {
         return Err(INVALID_PATH.to_owned());
     }
     let metadata = |path: &Path| link.symlink_metadata(path).map_err(|e| e.to_string());

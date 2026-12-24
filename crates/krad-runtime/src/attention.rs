@@ -1,3 +1,5 @@
+pub(crate) mod prompted;
+
 use krad_domain::{
     AttentionKind, AttentionLog, AttentionQueue, AttentionRecord, AttentionTarget, InboxFilter,
     StateChange, Timestamp,

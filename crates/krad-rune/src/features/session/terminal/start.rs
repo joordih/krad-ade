@@ -30,9 +30,11 @@ impl Target {
             || env.host != self.host
             || !matches!(
                 self.host,
-                krad_domain::Host::Local | krad_domain::Host::Ssh { .. }
+                krad_domain::Host::Local
+                    | krad_domain::Host::Ssh { .. }
+                    | krad_domain::Host::Wsl { .. }
             )
-            || !self.root.is_absolute()
+            || !krad_domain::is_rooted(&self.root)
         {
             return false;
         }

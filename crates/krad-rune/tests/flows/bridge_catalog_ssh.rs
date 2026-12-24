@@ -1,11 +1,11 @@
 use super::*;
 use crate::{
-    runtime::bridge::{composer::Fold, tests::setup, Update},
+    runtime::bridge::{composer::Fold, tests::setup, Bridge, Update},
     runtime::profile::Profile,
     test_support::press,
     Page, State, WINDOW,
 };
-use krad_domain::{EnvironmentData, HostPlatform, TerminalId};
+use krad_domain::{AgentPreset, EnvironmentData, Host, HostPlatform, TerminalId};
 use krad_protocol::{EventKind, LoginEnv};
 use rune::{Env, Runtime};
 
@@ -408,5 +408,103 @@ fn remote_changes_wait_for_panel_and_disconnect_discards_the_visible_diff() -> R
     assert_eq!(transition(&mut rt, connected()), 0);
     press(&mut rt, "Files changed");
     assert_eq!(transition(&mut rt, connected()), 1);
+    Ok(())
+}
+
+#[test]
+fn a_shown_wsl_workspace_connects_by_itself_once_and_offers_a_retry() -> Result {
+    rune::ensure_el_hooks();
+    let name = EnvironmentName::new("linux".into());
+    let mut data = EnvironmentData::empty(name.clone());
+    data.host = Host::Wsl {
+        distro: "Ubuntu".parse()?,
+    };
+    data.add_group("/home/dev/api".into(), None);
+    let mut fold = Fold::default();
+    fold.environments.push(data.clone());
+    let (mut bridge, requests, updates) = setup();
+    bridge.active = None;
+    bridge.summary = None;
+    bridge.composer.replace(fold.catalog(), None);
+    let mut state = State::default();
+    state.home.set_test_profile(Profile {
+        environments: vec![Environment::from(data)],
+        ..Profile::default()
+    });
+    state.home.navigate(Page::NewChat);
+    state.home.bridge = bridge;
+    let mut rt = Runtime::new(state, crate::view, WINDOW, Env::new(true, 1.));
+    rt.set_strict_keys(true);
+    let mut transition = |rt: &mut Runtime<State>, state| {
+        fold.event(EventKind::HostChanged {
+            environment: name.clone(),
+            state,
+        });
+        assert!(updates
+            .send(Update::Composer(Box::new(fold.catalog())))
+            .is_ok());
+        for _ in 0..2 {
+            rt.update(|s, tx| {
+                s.home.poll(tx);
+            });
+            rt.frame(0.02);
+        }
+    };
+    let connections = || {
+        requests
+            .try_iter()
+            .filter(|request| matches!(request, Request::Connect(_)))
+            .count()
+    };
+    transition(&mut rt, HostState::NotShown);
+    assert_eq!(connections(), 1);
+    transition(&mut rt, connected());
+    assert!(rt.find("session-ssh").is_none());
+    transition(&mut rt, HostState::Disconnected);
+    assert_eq!(connections(), 0);
+    assert!(rt.find("Reconnect via SSH").is_none());
+    press(&mut rt, "Reconnect to WSL");
+    assert_eq!(connections(), 1);
+    Ok(())
+}
+
+#[test]
+fn an_agent_installed_after_connecting_is_looked_for_once_and_then_lists_its_models() -> Result {
+    let name = EnvironmentName::new("linux".into());
+    let host = Host::Wsl {
+        distro: "Ubuntu".parse()?,
+    };
+    let mut data = EnvironmentData::empty(name.clone());
+    data.host = host.clone();
+    let mut fold = Fold::default();
+    fold.environments.push(data);
+    fold.event(EventKind::HostChanged {
+        environment: name.clone(),
+        state: connected(),
+    });
+    let (mut bridge, requests, _updates) = setup();
+    let mut show = |bridge: &mut Bridge, agents: Vec<AgentPreset>| {
+        fold.event(EventKind::HostAgentsFound {
+            environment: name.clone(),
+            host: host.clone(),
+            agents,
+        });
+        bridge.composer.replace(fold.catalog(), None);
+        for _ in 0..2 {
+            bridge.request_workspace_models("linux".into(), AgentPreset::Codex);
+        }
+        requests.try_iter().collect::<Vec<_>>()
+    };
+    let missing = show(&mut bridge, vec![AgentPreset::ClaudeCode]);
+    assert!(matches!(
+        missing.as_slice(),
+        [Request::Connect(HostCommand::DetectAgents { environment })]
+            if environment.as_str() == "linux"
+    ));
+    let installed = show(&mut bridge, vec![AgentPreset::Codex]);
+    assert!(matches!(
+        installed.as_slice(),
+        [Request::Models(_, (_, AgentPreset::Codex))]
+    ));
     Ok(())
 }

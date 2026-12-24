@@ -13,6 +13,7 @@ use rune::{col, El};
 
 const LOGOUT_WARNING: &str = "Running chats of this agent may stop working.";
 const ACP_EMPTY: &str = "No ACP agents configured.";
+const THIS_COMPUTER: &str = "Agent CLIs Krad finds on PATH and starts in chats and terminals";
 const SEPARATOR: &str = " · ";
 
 pub(super) struct HarnessStatus {
@@ -334,6 +335,10 @@ pub(super) fn harnesses_view(m: &Model) -> El {
         ("O", "opencode", cli_status(m, AgentPreset::Opencode), false),
         ("G", "Gateway", gateway_status(m), true),
     ];
+    let subtitle = m.remote.as_ref().map_or_else(
+        || THIS_COMPUTER.to_owned(),
+        |(_, host)| format!("Agent CLIs Krad finds on PATH in {host}"),
+    );
     let mut agents = card();
     for (index, (mark, title, status, is_gateway)) in entries.iter().enumerate() {
         if index > 0 {
@@ -361,10 +366,7 @@ pub(super) fn harnesses_view(m: &Model) -> El {
     col()
         .grow(1.)
         .min_w(0.)
-        .child(heading_block(
-            "Harnesses",
-            "Agent CLIs Krad finds on PATH and starts in chats and terminals",
-        ))
+        .child(heading_block("Harnesses", &subtitle))
         .child(
             col().gap(16.).child(agents).child(extras).child(
                 col()

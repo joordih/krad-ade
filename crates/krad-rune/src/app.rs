@@ -153,6 +153,10 @@ pub(crate) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if !s.preview {
         let searching = s.palette.wants_notes(tx);
         let changed = s.home.poll_with_search(tx, searching);
+        if let Some(path) = s.home.editor.take_mention_choice() {
+            home::commands::open_palette(s, tx);
+            s.palette.ask(&path);
+        }
         let changed = changed
             | s.alerts
                 .as_mut()
@@ -217,6 +221,7 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     s.page == Page::NewChat && new_chat::on_key(s, event, tx)
 }
 pub fn run() {
+    rune::ensure_el_hooks();
     let snapshot = std::env::args_os().any(|arg| arg == "--snap");
     let native_controls = !snapshot || std::env::args_os().any(|arg| arg == "--chrome");
     #[cfg(debug_assertions)]
@@ -238,7 +243,7 @@ pub fn run() {
     } else {
         scenes
     };
-    rune::App::new(AppSpec {
+    let app = rune::App::new(AppSpec {
         fonts: FONTS,
         families: FONT_FAMILIES,
         setup: Some(|s: &mut State, wake| {
@@ -265,6 +270,10 @@ pub fn run() {
         full_size_content: native_controls,
         traffic_lights: native_controls.then_some((12., (ui::BAR_HEIGHT - 14.) / 2.)),
         ..Default::default()
-    })
+    });
+    match ui::titlebar().filter(|_| native_controls) {
+        Some(titlebar) => app.titlebar(titlebar),
+        None => app,
+    }
     .run();
 }

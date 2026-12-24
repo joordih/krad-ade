@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_support::press;
+use krad_lsp::lsp_types::{Position, Range, TextEdit};
 use rune::{Env, KeyEvent, Runtime};
 
 fn fixture() -> (State, Key) {
@@ -330,4 +331,113 @@ fn find_in_file_selects_unsaved_unicode_matches_without_editing() -> Result<(), 
     assert_eq!(edit.text, text);
     assert_eq!(edit.selected(), "🦀");
     Ok(())
+}
+
+fn fix_for(key: &Key, base: &str, edits: Vec<TextEdit>) -> QuickFix {
+    QuickFix {
+        title: "Fix".into(),
+        root: key.root.clone(),
+        relative: key.relative.clone(),
+        line: Some(1),
+        base: crate::features::editor::Stamp::from(base),
+        edits,
+    }
+}
+
+#[test]
+fn a_fixed_file_stays_open_after_saving() -> Result<(), String> {
+    let (mut state, key) = fixture();
+    let drafts = &mut state.home.drafts;
+    drafts
+        .open
+        .insert(key.clone(), Load::Ready(Buffer::new("one\n".into())));
+    let fix = fix_for(
+        &key,
+        "one\n",
+        vec![TextEdit {
+            range: Range::new(Position::new(0, 0), Position::new(0, 3)),
+            new_text: "two".into(),
+        }],
+    );
+    assert_eq!(drafts.apply_fix(&fix), Ok(()));
+    let (reply, receiver) = channel();
+    let Some(Load::Ready(buffer)) = drafts.open.get_mut(&key) else {
+        return Err("missing buffer".into());
+    };
+    buffer.sent = buffer.text();
+    buffer.saving = Load::Pending(receiver);
+    buffer.edit.replace_text("three\n");
+    reply.send(Ok(())).map_err(|error| error.to_string())?;
+    drafts.poll(&mut Tx::default(), |_, _| {});
+    assert!(
+        matches!(drafts.open.get(&key), Some(Load::Ready(buffer)) if buffer.edit.text == "three\n")
+    );
+    assert!(drafts.has_draft(&key.relative));
+    Ok(())
+}
+
+#[test]
+fn keys_wait_while_a_note_is_being_saved() {
+    let (mut state, key) = fixture();
+    let drafts = &mut state.home.drafts;
+    let (_, receiver) = channel();
+    let mut buffer = Buffer::new("one\n".into());
+    buffer.saving = Load::Pending(receiver);
+    drafts.open.insert(key.clone(), Load::Ready(buffer));
+    let event = KeyEvent {
+        key: rune::Key::Tab,
+        mods: rune::Mods::default(),
+    };
+    assert!(!drafts.write_key(&key.relative, &event));
+    assert!(
+        matches!(drafts.open.get(&key), Some(Load::Ready(buffer)) if buffer.edit.text == "one\n")
+    );
+}
+
+#[test]
+fn a_reread_file_is_shared_as_saved() -> Result<(), String> {
+    let (mut state, key) = fixture();
+    let drafts = &mut state.home.drafts;
+    drafts
+        .open
+        .insert(key.clone(), Load::Ready(Buffer::new("one\n".into())));
+    drafts.documents.insert(key.clone());
+    let (sink, changes) = channel();
+    drafts.bind_editor(Some(sink));
+    let (reply, receiver) = channel();
+    let Some(Load::Ready(buffer)) = drafts.open.get_mut(&key) else {
+        return Err("missing buffer".into());
+    };
+    buffer.fresh = Load::Pending(receiver);
+    reply
+        .send(Ok("two\n".into()))
+        .map_err(|error| error.to_string())?;
+    drafts.poll(&mut Tx::default(), |_, _| {});
+    assert_eq!(
+        changes.try_recv().ok(),
+        Some(DraftChange::Saved {
+            root: key.root.clone(),
+            relative: key.relative.clone(),
+            text: "two\n".into(),
+        })
+    );
+    assert!(
+        matches!(drafts.open.get(&key), Some(Load::Ready(buffer)) if buffer.edit.text == "two\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn saving_forgets_a_pending_reread() {
+    let (mut state, key) = fixture();
+    state.home.drafts.documents.insert(key.clone());
+    let (_, receiver) = channel();
+    if let Some(Load::Ready(buffer)) = state.home.drafts.open.get_mut(&key) {
+        buffer.edit.replace_text("changed\n");
+        buffer.fresh = Load::Pending(receiver);
+    }
+    assert!(state.home.drafts.save(&key.relative, &state.home.bridge));
+    assert!(
+        matches!(state.home.drafts.open.get(&key), Some(Load::Ready(buffer)) if matches!(buffer.fresh, Load::Idle))
+    );
 }

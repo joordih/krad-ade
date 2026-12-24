@@ -14,7 +14,7 @@ const SSH_ENDED_SILENTLY: &str = "ssh ended without an exit code";
 impl RemoteLink {
     #[must_use]
     pub fn asks_to_sign_in(&self) -> bool {
-        self.machine.is_none()
+        self.is_over_ssh()
             && self.args.transport == Transport::ControlMaster
             && self.tools.local_cli.is_some()
             && self.tools.prompts.is_some()

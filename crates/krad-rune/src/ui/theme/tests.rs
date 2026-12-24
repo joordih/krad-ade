@@ -135,6 +135,28 @@ fn workspace_overrides_are_scoped_and_missing_themes_use_the_builtin() {
 }
 
 #[test]
+fn the_interface_draws_from_the_chosen_icon_library() {
+    let mut rt = Runtime::new(
+        State::default(),
+        |s: &State, cx| {
+            s.home
+                .display
+                .view(cx, |_| el().key(super::icon_set().label()).size(10., 10.))
+        },
+        WINDOW,
+        Env::new(true, 1.),
+    );
+    for icon_set in krad_domain::IconSet::ALL {
+        let settings = Settings {
+            icon_set,
+            ..Settings::default()
+        };
+        show(&mut rt, &settings, "work");
+        assert!(rt.find(icon_set.label()).is_some());
+    }
+}
+
+#[test]
 fn reduced_transparency_suppresses_materials() {
     let mut rt = runtime();
     rt.set_system_reduced_transparency(true);

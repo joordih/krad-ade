@@ -71,6 +71,10 @@ impl Chats {
         let Some(chat) = self.open.get_mut(id) else {
             return (refused(ErrorCode::NotFound, UNKNOWN_CHAT), false);
         };
+        if chat.drop_waiting_rewind() {
+            chat.tell_state(outbox);
+            return (Reply::Accepted, false);
+        }
         let acp = chat.harness.acp_agent().is_some();
         let Some(live) = chat.live() else {
             return (refused(ErrorCode::NotFound, NOT_RUNNING), false);
@@ -149,17 +153,18 @@ impl Chats {
         if !chat.is_free() {
             return refused(ErrorCode::Unsupported, BUSY);
         }
-        let Some(live) = chat.live() else {
-            return refused(ErrorCode::NotFound, NOT_RUNNING);
-        };
         let home = chat
             .harness
             .rewinds_from_home()
             .then(|| chat.home.clone())
             .flatten();
-        live.rewind(RewindRequest { point, scope, home });
+        chat.problem = None;
         chat.begin_work();
-        chat.rewinding = Some(Rewinding { index, prompt });
+        chat.rewinding = Some(Rewinding {
+            index,
+            prompt,
+            order: Some(RewindRequest { point, scope, home }),
+        });
         chat.tell_state(outbox);
         Reply::Accepted
     }

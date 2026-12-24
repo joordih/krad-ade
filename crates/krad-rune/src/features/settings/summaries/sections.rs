@@ -59,7 +59,7 @@ fn appearance(settings: &Settings) -> Section {
     Section {
         name: "Appearance",
         category: Category::App,
-        subtitle: "Theme, window material and fonts",
+        subtitle: "Theme, window material, icons and fonts",
         rows: vec![
             read_only(
                 "Appearance",
@@ -75,6 +75,11 @@ fn appearance(settings: &Settings) -> Section {
                 "Interface scale",
                 "Size of the whole interface, also with ⌘ or Ctrl and the mouse wheel",
                 format!("{}%", settings.theme_tuning.interface_scale.percent()),
+            ),
+            read_only(
+                "Icons",
+                "The library the interface draws its icons from",
+                settings.icon_set.label(),
             ),
             read_only(
                 "UI font",

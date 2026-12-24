@@ -58,7 +58,7 @@ fn snapshot(
     }
     match &data.host {
         krad_domain::Host::Local => {}
-        krad_domain::Host::Ssh { .. }
+        krad_domain::Host::Ssh { .. } | krad_domain::Host::Wsl { .. }
             if state
                 .hosts
                 .hosts
@@ -139,7 +139,7 @@ fn pane_node(
 
 fn local_root(environment: &str, root: &Path) -> Result<(), String> {
     if environment.trim().is_empty()
-        || !root.is_absolute()
+        || !krad_domain::is_rooted(root)
         || root
             .components()
             .any(|part| matches!(part, Component::ParentDir))

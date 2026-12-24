@@ -44,13 +44,13 @@ pub(crate) struct LocateContext<'a> {
 impl LocateContext<'_> {
     fn vars(&self, params: &BTreeMap<String, String>) -> Vars {
         let mut vars = Vars::default()
-            .with(GROUP_ROOT_VAR, self.group_root.to_string_lossy())
-            .with(PROJECT_FOLDER_VAR, self.project_folder.to_string_lossy());
+            .with(GROUP_ROOT_VAR, self.link.path_text(self.group_root))
+            .with(PROJECT_FOLDER_VAR, self.link.path_text(self.project_folder));
         if let Some(home) = self.home {
-            vars.set(HOME_VAR, home.to_string_lossy());
+            vars.set(HOME_VAR, self.link.path_text(home));
         }
         if let Some(entered) = self.entered {
-            vars.set(ENTERED_VAR, entered.to_string_lossy());
+            vars.set(ENTERED_VAR, self.link.path_text(entered));
         }
         for (key, value) in params {
             vars.set(key.clone(), value.clone());
@@ -251,7 +251,7 @@ fn glob(
         .filter(|matched| require_met(context, matched, &locator.require))
         .filter_map(|matched| {
             let found = Found {
-                value: matched.to_string_lossy().into_owned(),
+                value: context.link.path_text(&matched),
                 version: None,
                 name: None,
             };

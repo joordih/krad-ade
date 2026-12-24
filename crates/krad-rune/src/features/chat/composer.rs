@@ -3,6 +3,7 @@ use super::{
     WorkerKind, COMPOSER_HEIGHT, COMPOSER_WIDTH, DARK, DISABLED, ERROR, GREEN, LIGHT, PLAN_HEIGHT,
     SURFACE,
 };
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::tokens::{icon, ink, label, DIM, FG, RAISED, SOFT},
     State,
@@ -18,15 +19,15 @@ const CONTROL_HEIGHT: f32 = 32.;
 const INPUT_HEIGHT: f32 = 56.;
 const AMBER: u32 = 0xf2_cf76;
 const CONTROL_INK: u32 = 0xdb_dbdb;
-const WORKER_CHECK: &str = "m1.5 5.5 2.2 2.2L8.5 2.5";
+const WORKER_CHECK: Mark = Mark::new(Glyph::Check, "m1.5 5.5 2.2 2.2L8.5 2.5");
 const TIGHT_CONTROL: f32 = 24.;
 const EFFORT_MARK: f32 = 13.;
 const EFFORT_UNLIT: u32 = 0x6a_6a6a;
 const EFFORT_UNSET: &str = "Effort";
 const EFFORT_BARS: [f32; 4] = [4., 7., 10., 13.];
-const CARET_DOWN: &str = "m2.5 4 2.5 2.5L7.5 4";
-const PLUS: &str = "M8 3v10M3 8h10";
-const SEND_ARROW: &str = "M7 11.5v-9M3 6.5l4-4 4 4";
+const CARET_DOWN: Mark = Mark::new(Glyph::ChevronDown, "m2.5 4 2.5 2.5L7.5 4");
+const PLUS: Mark = Mark::new(Glyph::Add, "M8 3v10M3 8h10");
+const SEND_ARROW: Mark = Mark::new(Glyph::ArrowUp, "M7 11.5v-9M3 6.5l4-4 4 4");
 const PLACEHOLDER: &str = "Ask anything, / for commands, @ for context...";
 pub(crate) const DRAFT: &str = "chat-draft";
 #[derive(Clone, Copy, Debug)]
@@ -418,7 +419,10 @@ fn team_control(m: &Model, compact: bool, tight: bool) -> El {
         .help(name.to_owned())
         .press_on_return()
         .child(icon(
-            "M8 3v5M3 11V8h10v3M6 1h4v3H6zM1 11h4v3H1zM11 11h4v3h-4z",
+            Mark::new(
+                Glyph::Graph,
+                "M8 3v5M3 11V8h10v3M6 1h4v3H6zM1 11h4v3H1zM11 11h4v3h-4z",
+            ),
             16.,
             SOFT,
         ))

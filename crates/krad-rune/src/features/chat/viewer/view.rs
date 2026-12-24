@@ -2,6 +2,7 @@ use super::{close, copy, with, zoom, Source, Step, Viewer, KEY_ZOOM, STAGE};
 use crate::{
     ui::{
         self,
+        glyphs::{Glyph, Mark},
         tokens::{self, icon, label, WHITE},
     },
     State,
@@ -17,14 +18,16 @@ pub(super) const NEXT: &str = "Next image";
 pub(super) const OPEN: &str = "Open in default app";
 pub(super) const CLOSE: &str = "Close image";
 pub(super) const COPY: &str = "Copy image";
-const COPY_ICON: &str = "M7 5.5h5q1.5 0 1.5 1.5v5q0 1.5-1.5 1.5H7q-1.5 0-1.5-1.5V7q0-1.5 1.5-1.5ZM10.5 3.5v-.5a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h.5";
-const OPEN_ICON: &str =
-    "M9.5 2.5h4v4M13.5 2.5 7.5 8.5M7 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9";
-const ZOOM_IN_ICON: &str = "M8 3v10M3 8h10";
-const ZOOM_OUT_ICON: &str = "M3 8h10";
-const PREVIOUS_ICON: &str = "M10 3.5 5.5 8l4.5 4.5";
-const NEXT_ICON: &str = "M6 3.5 10.5 8 6 12.5";
-const CLOSE_ICON: &str = "M4 4l8 8M12 4l-8 8";
+const COPY_ICON: Mark = Mark::new(Glyph::Copy, "M7 5.5h5q1.5 0 1.5 1.5v5q0 1.5-1.5 1.5H7q-1.5 0-1.5-1.5V7q0-1.5 1.5-1.5ZM10.5 3.5v-.5a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h.5");
+const OPEN_ICON: Mark = Mark::new(
+    Glyph::External,
+    "M9.5 2.5h4v4M13.5 2.5 7.5 8.5M7 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9",
+);
+const ZOOM_IN_ICON: Mark = Mark::new(Glyph::Add, "M8 3v10M3 8h10");
+const ZOOM_OUT_ICON: Mark = Mark::new(Glyph::Remove, "M3 8h10");
+const PREVIOUS_ICON: Mark = Mark::new(Glyph::ChevronLeft, "M10 3.5 5.5 8l4.5 4.5");
+const NEXT_ICON: Mark = Mark::new(Glyph::ChevronRight, "M6 3.5 10.5 8 6 12.5");
+const CLOSE_ICON: Mark = Mark::new(Glyph::Close, "M4 4l8 8M12 4l-8 8");
 const ICON_SIZE: f32 = 16.;
 const BUTTON: f32 = 32.;
 const TEXT_SIZE: f32 = 13.;
@@ -36,12 +39,12 @@ const VEIL: f32 = 0.6;
 const UNDERLAY: f32 = 0.14;
 const NOT_OPENED: &str = "Could not open the image";
 
-fn control(name: &'static str, shape: &str) -> El {
+fn control(name: &'static str, mark: Mark) -> El {
     tokens::button(name)
         .help(name)
         .size(BUTTON, BUTTON)
         .hover_fill(Color::WHITE.alpha(HOVER))
-        .child(icon(shape, ICON_SIZE, WHITE).color(Color::WHITE))
+        .child(icon(mark, ICON_SIZE, WHITE).color(Color::WHITE))
 }
 
 fn text(value: impl Into<String>) -> El {
@@ -166,8 +169,8 @@ fn stage(viewer: &Viewer, size: [f32; 2]) -> El {
     stage
 }
 
-fn turn(name: &'static str, shape: &str, x: f32, y: f32, step: Step) -> El {
-    control(name, shape)
+fn turn(name: &'static str, mark: Mark, x: f32, y: f32, step: Step) -> El {
+    control(name, mark)
         .absolute(x, y)
         .fill(Color::BLACK.alpha(VEIL))
         .on_press(move |s: &mut State| with(s, |viewer| viewer.step(step)))

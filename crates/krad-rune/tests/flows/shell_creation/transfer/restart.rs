@@ -152,12 +152,13 @@ fn verify_restored_reply(rt: &mut Runtime<State>, root: &Path) -> Result<()> {
     assert!(rt.find("copied-restored-reply-1").is_some());
     press(rt, "restored-prompt-0");
     assert_eq!(rt.state.home.page, Page::Editor);
-    assert!(rt
-        .state
-        .home
-        .editor
-        .selected_path()
-        .is_some_and(|p| p.ends_with("original-question.txt")));
+    wait(rt, |rt| {
+        rt.state
+            .home
+            .editor
+            .selected_path()
+            .is_some_and(|p| p.ends_with("original-question.txt"))
+    })?;
     rt.update(|s, _| s.home.navigate(Page::Session));
     wait(rt, |rt| rt.find("chat-harness").is_some())?;
     switch_to(rt, AgentPreset::ClaudeCode);

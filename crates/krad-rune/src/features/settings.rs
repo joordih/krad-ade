@@ -4,6 +4,7 @@ mod context_windows;
 mod extensions;
 mod fonts;
 mod harnesses;
+mod icons;
 pub(crate) mod mcp;
 mod preferences;
 mod runners;
@@ -33,8 +34,13 @@ use defaults::{defaults_rows, Defaults};
 use krad_domain::HarnessHealth;
 #[cfg(test)]
 use krad_domain::SignIn;
-use krad_domain::{AcpAgentId, AgentPreset, FontSize, GatewayUrl, ScaleStep, Settings, TimeOfDay};
-use krad_protocol::{GatewayState, HarnessCheck, HarnessChecked, HealthPlace, RunnerCommand};
+use krad_domain::{
+    AcpAgentId, AgentPreset, EnvironmentName, FontSize, GatewayUrl, Host, ScaleStep, Settings,
+    TimeOfDay,
+};
+use krad_protocol::{
+    GatewayState, HarnessCheck, HarnessChecked, HarnessSpot, HealthPlace, RunnerCommand,
+};
 use rune::{col, el, icon, El, Icon, TextEdit};
 use std::{collections::VecDeque, io::ErrorKind};
 use summaries::{
@@ -79,15 +85,21 @@ static CHEVRON: Icon = Icon::svg(
 pub(crate) enum Action {
     Subscribe,
     Save(Box<Settings>),
-    CheckHealth,
+    CheckHealth(HarnessSpot),
     CheckGateway(Option<GatewayUrl>),
-    ListModels(AgentPreset),
+    ListModels(HarnessSpot, AgentPreset),
     IntegrationStatus,
     InstallIntegration,
     Runner(RunnerCommand),
     Connect(crate::runtime::connect::Order),
-    AcpAuthStatus { agent: AcpAgentId },
-    AcpLogout { agent: AcpAgentId },
+    AcpAuthStatus {
+        spot: HarnessSpot,
+        agent: AcpAgentId,
+    },
+    AcpLogout {
+        spot: HarnessSpot,
+        agent: AcpAgentId,
+    },
 }
 
 #[derive(PartialEq, Eq)]
@@ -110,6 +122,7 @@ pub(crate) struct Model {
     quiet_start: TextEdit,
     quiet_end: TextEdit,
     health: Vec<HarnessChecked>,
+    remote: Option<(EnvironmentName, Host)>,
     gateway: GatewayState,
     windows: windows::Windows,
     integration: IntegrationView,
@@ -117,6 +130,7 @@ pub(crate) struct Model {
     extensions: extensions::Browser,
     themes: themes::Browser,
     fonts: fonts::Picker,
+    icons: icons::Picker,
     library: Box<skills::Library>,
     mcp: Box<mcp::Servers>,
     runners: Box<runners::Runners>,
@@ -141,6 +155,7 @@ impl Model {
             quiet_start: TextEdit::new(""),
             quiet_end: TextEdit::new(""),
             health: Vec::new(),
+            remote: None,
             gateway: GatewayState::default(),
             windows: windows::Windows::default(),
             integration: IntegrationView::Unknown,
@@ -148,6 +163,7 @@ impl Model {
             extensions: extensions::Browser::default(),
             themes: themes::Browser::default(),
             fonts: fonts::Picker::default(),
+            icons: icons::Picker::default(),
             library: Box::default(),
             mcp: Box::default(),
             runners: Box::default(),
@@ -263,8 +279,50 @@ impl Model {
         });
     }
 
+    pub(crate) fn look_at(&mut self, remote: Option<(EnvironmentName, Host)>) {
+        if self.remote != remote {
+            self.remote = remote;
+            self.checking_health = self.any_checking();
+            self.pending.retain(|action| {
+                !matches!(
+                    action,
+                    Action::ListModels(..) | Action::AcpAuthStatus { .. }
+                )
+            });
+            self.defaults.asked.clear();
+            *self.accounts = accounts::Accounts::default();
+            self.ask_host();
+        }
+    }
+
+    fn host(&self) -> &Host {
+        self.remote.as_ref().map_or(&Host::Local, |(_, host)| host)
+    }
+
+    fn ask_host(&mut self) {
+        if self.current_section() == Some(HARNESSES) {
+            self.request_models();
+            self.request_acp_auth();
+        }
+    }
+
+    fn spot(&self) -> HarnessSpot {
+        HarnessSpot {
+            environment: self.remote.as_ref().map(|(name, _)| name.clone()),
+            root: None,
+        }
+    }
+
+    fn is_shown(&self, place: &HealthPlace) -> bool {
+        match (&self.remote, place) {
+            (Some((_, shown)), HealthPlace::Ssh { host }) => shown == host,
+            (None, HealthPlace::ThisComputer | HealthPlace::Wsl { .. }) => true,
+            _ => false,
+        }
+    }
+
     fn request_health_check(&mut self) {
-        if !self.checking_health && self.queue(Action::CheckHealth) {
+        if !self.checking_health && self.queue(Action::CheckHealth(self.spot())) {
             self.checking_health = true;
         }
     }
@@ -328,6 +386,7 @@ impl Model {
 
     fn section_changed(&mut self) {
         self.defaults.chooser = None;
+        self.icons = icons::Picker::Closed;
         let active = self.current_section();
         self.extensions = extensions::Browser::default();
         self.mcp.close_form();
@@ -347,8 +406,16 @@ impl Model {
     fn health_for(&self, preset: AgentPreset) -> Option<&HarnessCheck> {
         self.health
             .iter()
-            .find(|item| item.harness == preset && item.place == HealthPlace::ThisComputer)
-            .or_else(|| self.health.iter().find(|item| item.harness == preset))
+            .find(|item| {
+                item.harness == preset
+                    && self.remote.is_none()
+                    && item.place == HealthPlace::ThisComputer
+            })
+            .or_else(|| {
+                self.health
+                    .iter()
+                    .find(|item| item.harness == preset && self.is_shown(&item.place))
+            })
             .map(|item| &item.check)
     }
 }
@@ -386,7 +453,7 @@ fn divider() -> El {
     el().h(1.).fill(hair())
 }
 
-fn heading_block(title: &'static str, subtitle: &'static str) -> El {
+fn heading_block(title: &'static str, subtitle: &str) -> El {
     col()
         .child(label(title, 16., WHITE).font(font(16., 600.)))
         .child(label(subtitle, 14., SUB).mt(4.).mb(20.).wrap())
@@ -419,5 +486,5 @@ fn dropdown(key: &'static str, value: &str, on_press: impl Fn(&mut State) + 'sta
         .hover_fill(crate::ui::theme::overlay(HOVER))
         .on_press(on_press)
         .child(label(value, 14., WHITE))
-        .child(icon(&CHEVRON, 12.).color(c(MUTED)))
+        .child(icon(crate::ui::glyphs::Glyph::ChevronDown.or(&CHEVRON), 12.).color(c(MUTED)))
 }

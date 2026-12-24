@@ -2,6 +2,7 @@ use super::{
     attention::ago,
     chat::{self, Messages, WorkerInfo, WorkerKind, WorkerTarget},
 };
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::tokens::{button, icon, ink, label, DARK, DIM, FG, GOLD, GREEN, RAISED, RED, SOFT},
     ui::{motion, theme::wash},
@@ -29,9 +30,9 @@ const INPUT: f32 = 52.;
 const SEND: f32 = 32.;
 const STOP: f32 = 10.;
 const MESSAGE_ESTIMATE: f32 = 72.;
-const BACK_ICON: &str = "M10 3 5 8l5 5";
-const OPEN_ICON: &str = "M6 3h7v7M13 3 4 12";
-const SEND_ICON: &str = "M7 11.5v-9M3 6.5l4-4 4 4";
+const BACK_ICON: Mark = Mark::new(Glyph::ChevronLeft, "M10 3 5 8l5 5");
+const OPEN_ICON: Mark = Mark::new(Glyph::External, "M6 3h7v7M13 3 4 12");
+const SEND_ICON: Mark = Mark::new(Glyph::ArrowUp, "M7 11.5v-9M3 6.5l4-4 4 4");
 pub(crate) const DRAFT: &str = "subagent-draft";
 pub(crate) const BACK: &str = "Back to subagents";
 pub(crate) const FULL: &str = "Open in its own session";
@@ -259,7 +260,7 @@ pub(crate) struct Opened<'a> {
     pub(crate) now: SystemTime,
 }
 
-fn control(name: &'static str, path: &str) -> El {
+fn control(name: &'static str, path: Mark) -> El {
     button(name)
         .help(name)
         .press_on_return()

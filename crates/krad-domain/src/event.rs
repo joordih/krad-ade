@@ -1,7 +1,7 @@
 mod agent;
 mod code_host_watch;
 mod delivery;
-mod timestamp;
+mod runner_webhooks;
 mod webhook;
 
 pub use agent::{agent_event, hook_state};
@@ -10,13 +10,14 @@ pub use delivery::{
     backoff_after, next_delivery_step, DeliveryOutcome, DeliveryStep, WEBHOOK_FIRST_BACKOFF,
     WEBHOOK_MAX_ATTEMPTS, WEBHOOK_MAX_BACKOFF,
 };
-pub use timestamp::Timestamp;
+pub use runner_webhooks::{RunnerWebhooks, SyncedWebhook, WebhookTarget};
 pub use webhook::{
     Webhook, WebhookId, WebhookName, WebhookNameError, WebhookSecret, WebhookSettings,
     WebhookSigning, WebhookUrl,
 };
 
 use crate::ids::{EnvironmentName, GroupId, SessionId, TerminalId};
+use crate::primitives::Timestamp;
 use crate::review::{MergeRequestIid, PipelineId};
 use crate::variants::{VariantId, VariantRunId, WinnerOutcome};
 use crate::AgentPreset;

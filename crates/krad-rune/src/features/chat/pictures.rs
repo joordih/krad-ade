@@ -157,13 +157,13 @@ pub(crate) fn field(input: El) -> El {
         PillStyle::new()
             .bg(Color::TRANSPARENT)
             .fg(ink(FG))
-            .icon(&IMAGE)
+            .icon(crate::ui::glyphs::Glyph::Image.or(&IMAGE))
             .pad_x(1.)
     })
 }
 
 pub(super) fn glyph() -> InlineIcon {
-    InlineIcon::glyph(&IMAGE)
+    InlineIcon::glyph(crate::ui::glyphs::Glyph::Image.or(&IMAGE))
         .size(ICON_SIZE)
         .gap(ICON_GAP)
         .color(ink(FG))

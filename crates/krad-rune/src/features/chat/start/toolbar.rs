@@ -3,6 +3,7 @@ use super::{
     PermissionMode, State, DIM, FG, PERMISSIONS,
 };
 use crate::features::chat::composer::{effort_label, effort_mark, effort_position};
+use crate::ui::glyphs::{Glyph, Mark};
 
 const MODEL_NAME_WIDTH: f32 = 220.;
 const COMPACT: f32 = 640.;
@@ -117,7 +118,7 @@ fn send_button(enabled: bool) -> El {
         .radius(8.)
         .fill(ink(if enabled { LIGHT } else { DISABLED }))
         .child(icon(
-            "M7 11.5v-9M3 6.5l4-4 4 4",
+            Mark::new(Glyph::ArrowUp, "M7 11.5v-9M3 6.5l4-4 4 4"),
             14.,
             if enabled { DARK } else { DIM },
         ));

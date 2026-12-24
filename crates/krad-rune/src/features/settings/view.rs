@@ -27,7 +27,7 @@ fn search(m: &Model) -> El {
         .border(1., crate::ui::theme::overlay(INPUT_BORDER))
         .px(10.)
         .mb(12.)
-        .child(icon(&SEARCH, 14.).color(c(MUTED)))
+        .child(icon(crate::ui::glyphs::Glyph::Search.or(&SEARCH), 14.).color(c(MUTED)))
         .child(
             text_input(&m.query, font(14., 400.))
                 .key("settings-search")
@@ -82,7 +82,7 @@ fn sidebar(m: &Model, indices: &[usize], active: Option<usize>) -> El {
         .focusable(true)
         .hover_fill(crate::ui::theme::overlay(HOVER))
         .radius(6.)
-        .child(icon(&BACK, 16.).color(c(SUB)))
+        .child(icon(crate::ui::glyphs::Glyph::ArrowLeft.or(&BACK), 16.).color(c(SUB)))
         .child(label("Back to app", 14., SUB))
         .on_press(|s: &mut State, tx: &mut rune::Tx| s.home.leave_settings(tx));
     let mut top = 0.;
@@ -180,7 +180,9 @@ fn standard_section_view(m: &Model, section_index: usize) -> El {
                 .hover_fill(crate::ui::theme::overlay(HOVER))
                 .on_press(move |s: &mut State| edit_settings(s, |model| model.mutate(action)))
                 .child(label(&item.value, 14., WHITE))
-                .child(icon(&CHEVRON, 12.).color(c(MUTED))),
+                .child(
+                    icon(crate::ui::glyphs::Glyph::ChevronDown.or(&CHEVRON), 12.).color(c(MUTED)),
+                ),
             Control::DefaultHarness => {
                 group = group.child(super::defaults::harness_row(m, item.title, item.detail));
                 continue;

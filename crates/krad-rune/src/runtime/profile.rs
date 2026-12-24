@@ -88,7 +88,7 @@ pub(crate) struct Pane {
 
 pub(crate) fn project_file<'a>(root: &Path, file: &'a krad_domain::OpenFile) -> Option<&'a Path> {
     if matches!(&file.view,krad_domain::FileView::Commit(id) if id.0.parse::<krad_domain::GitObjectId>().is_err())
-        || !root.is_absolute()
+        || !krad_domain::is_rooted(root)
         || krad_domain::parse_wsl_path(root).is_some()
     {
         return None;

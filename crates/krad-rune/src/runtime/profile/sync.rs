@@ -6,7 +6,9 @@ impl Environment {
         self.id == data.name.as_str()
             && match &data.host {
                 krad_domain::Host::Local => self.local,
-                krad_domain::Host::Ssh { .. } => !self.local && self.host == data.host.to_string(),
+                krad_domain::Host::Ssh { .. } | krad_domain::Host::Wsl { .. } => {
+                    !self.local && self.host == data.host.to_string()
+                }
                 krad_domain::Host::Extension { .. } => false,
             }
     }
@@ -25,7 +27,8 @@ impl Environment {
         id: TerminalId,
         kind: NodeKind,
     ) -> Option<(usize, usize)> {
-        if !self.matches_workspace(data) || (!self.local && kind != NodeKind::Chat) {
+        let holds_kind = self.local || kind == NodeKind::Chat || data.host.distro().is_some();
+        if !self.matches_workspace(data) || !holds_kind {
             return None;
         }
         let chat = data.nodes.iter().find(|node| node.id == id)?;

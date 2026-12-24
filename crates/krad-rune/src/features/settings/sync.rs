@@ -50,16 +50,17 @@ impl Model {
                 self.checking_health = self.any_checking();
                 self.gateway = loaded.gateway;
                 self.runners.load(loaded.runners);
-                self.defaults.listed = loaded.models.into_iter().collect();
+                self.defaults.listed = loaded
+                    .models
+                    .into_iter()
+                    .map(|listed| ((listed.host, listed.harness), listed.models))
+                    .collect();
                 self.defaults.asked.clear();
-                if let Some(agents) = loaded.agents {
-                    self.defaults.agents = agents;
-                }
+                self.defaults.agents = loaded.agents.into_iter().collect();
                 self.adopt(loaded.settings, false);
                 if self.current_section() == Some(HARNESSES) {
                     self.request_integration_status();
-                    self.request_models();
-                    self.request_acp_auth();
+                    self.ask_host();
                 }
             }
             Update::Changed(settings) => {
@@ -107,12 +108,15 @@ impl Model {
             Update::RunnerGone(runner) => self.runners.forget(runner),
             Update::Gateway(state) => self.gateway = state,
             Update::Integration(state) => self.integration = IntegrationView::Known(state),
-            Update::Models(harness, models) => self.listed(harness, models),
-            Update::Agents(agents) => self.defaults.agents = agents,
-            Update::AcpAuth(agent, listing) => {
-                self.accounts.listed.insert(agent, listing);
+            Update::Models(listed) => self.listed(listed),
+            Update::Agents(host, agents) => self.agents_found(host, agents),
+            Update::AcpAuth(shown) => self.acp_auth_heard(shown),
+            Update::AcpAuthAnswered(spot, agent, listing) => {
+                self.acp_auth_answered(&spot, agent, listing);
             }
-            Update::AcpAuthAnswered(agent, listing) => self.acp_auth_answered(agent, listing),
+            Update::AcpLogoutFailed(spot, agent, error) => {
+                self.acp_logout_failed(&spot, agent, error);
+            }
         }
     }
 
@@ -126,6 +130,7 @@ impl Model {
         self.integration = IntegrationView::Unknown;
         *self.accounts = Accounts::default();
         self.defaults.chooser = None;
+        self.icons = super::icons::Picker::Closed;
         self.defaults.asked.clear();
         self.clear_confirmation();
         self.discard();
@@ -225,10 +230,10 @@ impl Model {
         }
     }
 
-    fn any_checking(&self) -> bool {
+    pub(super) fn any_checking(&self) -> bool {
         self.health
             .iter()
-            .any(|item| item.check == HarnessCheck::Checking)
+            .any(|item| item.check == HarnessCheck::Checking && self.is_shown(&item.place))
     }
 
     fn adopt(&mut self, settings: Settings, follow: bool) {
@@ -365,7 +370,7 @@ fn problem_line(m: &Model) -> Option<El> {
 mod tests {
     use super::{super::adapter::Loaded, *};
     use krad_domain::{AgentPreset, AppearanceMode, HarnessHealth};
-    use krad_protocol::{GatewayState, HarnessChecked, HealthPlace};
+    use krad_protocol::{GatewayState, HarnessChecked, HarnessSpot, HealthPlace};
 
     fn live(settings: Settings) -> Model {
         let mut model = Model::from_settings(Settings::default());
@@ -376,7 +381,7 @@ mod tests {
             health: Vec::new(),
             gateway: GatewayState::Unset,
             models: Vec::new(),
-            agents: None,
+            agents: Vec::new(),
         })));
         model
     }
@@ -576,7 +581,10 @@ mod tests {
     fn failures_surface_and_clear_transient_states() {
         let mut model = live(Settings::default());
         model.request_health_check();
-        assert_eq!(model.take_action(), Some(Action::CheckHealth));
+        assert_eq!(
+            model.take_action(),
+            Some(Action::CheckHealth(HarnessSpot::default()))
+        );
         model.apply(Update::Health(HarnessChecked {
             place: HealthPlace::ThisComputer,
             harness: AgentPreset::Codex,

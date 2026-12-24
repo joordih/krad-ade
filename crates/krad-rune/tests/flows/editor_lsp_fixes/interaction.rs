@@ -20,7 +20,7 @@ fn scene(root: &Path) -> Result<Runtime<State>, String> {
         preview: false,
     }];
     editor.selected = Some(0);
-    editor.source = Load::Ready(highlight_lines(Path::new(MAIN), SOURCE));
+    editor.source = Load::Ready(highlight_lines(Path::new(MAIN), SOURCE).into());
     editor.panel_hidden = true;
     let plan = rust_plan(root)?;
     let servers = &mut editor.language;

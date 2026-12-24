@@ -9,25 +9,25 @@ use std::path::PathBuf;
 use std::sync::mpsc::SyncSender;
 use std::thread;
 
-use crate::adapters::AdapterDone;
 use crate::chats::{
     AcpSecretsRead, ChatCheckpoint, ChatEarlier, ChatOpening, FilesIndexed, McpLaunched, McpRead,
 };
+use crate::cloud::runners::RunnerDone;
+use crate::cloud::runs::LivenessChecked;
 use crate::cloud::CloudDone;
-use crate::cloud_runs::LivenessChecked;
-use crate::code_hosts::Observed;
-use crate::gateway::{GatewayForgotten, GatewayRead};
-use crate::git::GitJob;
+use crate::harnesses::adapters::AdapterDone;
+use crate::harnesses::gateway::{GatewayForgotten, GatewayRead};
+use crate::harnesses::models::AcpOffersRead;
+use crate::harnesses::opencode::{CloudOpencodeStarted, OpencodeListed, OpencodeStarted};
+use crate::harnesses::usage::UsageKey;
 use crate::hosts::{AgentsFound, Attempt, LocalFound, RemoteBus};
 use crate::input::Input;
-use crate::models::AcpOffersRead;
-use crate::opencode::{CloudOpencodeStarted, OpencodeListed, OpencodeStarted};
-use crate::reviews::ReviewDone;
-use crate::runners::RunnerDone;
+use crate::repo::code_hosts::Observed;
+use crate::repo::git::GitJob;
+use crate::repo::reviews::ReviewDone;
 use crate::runtime::{
     AcpAuthDone, AnswerSink, AttachedLine, ChatImageDone, LinesCounted, SignInEnvRead,
 };
-use crate::usage::UsageKey;
 use crate::variants::VariantJob;
 
 const JOB_THREAD: &str = "krad-runtime-job";

@@ -76,6 +76,13 @@ impl RemoteLink {
             lock(&self.login_env).take();
             return Ok(());
         }
+        let read: HashMap<String, String> = vars.iter().cloned().collect();
+        if lock(&self.login_env)
+            .as_ref()
+            .is_some_and(|known| known.vars == read)
+        {
+            return Ok(());
+        }
         let layout = self.layout().ok_or(HostError::NotConnected)?;
         let file = layout.login_env_file()?;
         if let Some(dir) = file.parent() {
@@ -87,10 +94,7 @@ impl RemoteLink {
             FileMode::PRIVATE_FILE,
         )?;
         tracing::debug!(vars = vars.len(), "captured the host's login environment");
-        *lock(&self.login_env) = Some(LoginEnv {
-            file,
-            vars: vars.into_iter().collect(),
-        });
+        *lock(&self.login_env) = Some(LoginEnv { file, vars: read });
         Ok(())
     }
 }

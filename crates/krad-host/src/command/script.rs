@@ -62,9 +62,8 @@ impl HostCommand {
         match &self.program {
             Program::LoginShell if context.login_env.is_some() => INTERACTIVE_SHELL.to_owned(),
             Program::LoginShell => LOGIN_SHELL.to_owned(),
-            Program::Named(program) => std::iter::once(program)
-                .chain(&self.args)
-                .map(|word| quote(&word.to_string_lossy()))
+            Program::Named(program) => std::iter::once(quote(&remote_path(Path::new(program))))
+                .chain(self.args.iter().map(|word| quote(&word.to_string_lossy())))
                 .collect::<Vec<_>>()
                 .join(SPACE),
         }
@@ -165,6 +164,12 @@ mod tests {
             .env("PATH", "/usr/bin:/bin")
             .output()?;
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    #[test]
+    fn a_program_in_a_host_folder_is_named_with_the_host_separator() {
+        let command = HostCommand::new(Path::new("/home/me").join("bin").join("tool"));
+        assert_eq!(command.posix_script(), "exec '/home/me/bin/tool'");
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use super::{sessions, Menu, Model};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::session::{header::panes, in_side_panel},
     runtime::profile::Session,
@@ -11,8 +12,11 @@ use krad_domain::{NodeKind, SessionId, TerminalId};
 use rune::{row, El, Tx};
 use std::{collections::HashSet, ops::Range};
 
-const HISTORY: &str = "M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 1 1 0-13M8 4v4l3 2";
-const ADD: &str = "M2 8h12M8 2v12";
+const HISTORY: Mark = Mark::new(
+    Glyph::Clock,
+    "M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 1 1 0-13M8 4v4l3 2",
+);
+const ADD: Mark = Mark::new(Glyph::Add, "M2 8h12M8 2v12");
 const BUTTON: f32 = 28.;
 const GAP: f32 = 4.;
 const COMPACT_TAB: f32 = 72.;
@@ -419,7 +423,7 @@ fn window(count: usize, active: Option<usize>, capacity: usize) -> Range<usize> 
     start..(start + capacity).min(count)
 }
 
-fn button(key: &'static str, path: &'static str) -> El {
+fn button(key: &'static str, path: Mark) -> El {
     rune::el()
         .key(key)
         .label(key)
@@ -434,17 +438,11 @@ fn button(key: &'static str, path: &'static str) -> El {
 }
 
 fn add_button(m: &Model) -> Option<El> {
-    if m.can_add_chat_tab() {
-        return Some(
-            button("New chat tab", ADD)
-                .help("New chat tab · Right-click to compose in Home")
-                .on_press(|s: &mut State, tx: &mut Tx| s.home.new_chat_tab(tx))
-                .on_secondary_press(|s: &mut State, _, tx: &mut Tx| s.home.compose_tab(tx)),
-        );
-    }
-    m.editor_chat_target().map(|_| {
+    m.can_add_chat_tab().then(|| {
         button("New chat tab", ADD)
-            .on_press(|s: &mut State, tx: &mut Tx| s.home.add_editor_chat(None, tx))
+            .help("New chat tab · Right-click to compose in Home")
+            .on_press(|s: &mut State, tx: &mut Tx| s.home.new_chat_tab(tx))
+            .on_secondary_press(|s: &mut State, _, tx: &mut Tx| s.home.compose_tab(tx))
     })
 }
 

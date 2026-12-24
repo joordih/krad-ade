@@ -35,7 +35,9 @@ fn triggers_section(routine: &ShelvedAutomation) -> El {
                 .center_y()
                 .radius(6.)
                 .border(1., crate::ui::theme::wash().alpha(0.1))
-                .child(icon(&EVENT_ICON, 14.).color(c(MUTED)))
+                .child(
+                    icon(crate::ui::glyphs::Glyph::Automation.or(&EVENT_ICON), 14.).color(c(MUTED)),
+                )
                 .child(label("No triggers configured", 14., MUTED)),
         );
     }
@@ -51,7 +53,9 @@ fn triggers_section(routine: &ShelvedAutomation) -> El {
         match trigger {
             Trigger::Schedule { schedule } => {
                 box_row = box_row
-                    .child(icon(&DAILY_ICON, 14.).color(c(MUTED)))
+                    .child(
+                        icon(crate::ui::glyphs::Glyph::Clock.or(&DAILY_ICON), 14.).color(c(MUTED)),
+                    )
                     .child(
                         caption(trigger_label(trigger), 14., FG)
                             .grow(1.)
@@ -62,16 +66,24 @@ fn triggers_section(routine: &ShelvedAutomation) -> El {
             }
             Trigger::Manual => {
                 box_row = box_row
-                    .child(icon(&EVENT_ICON, 14.).color(c(MUTED)))
+                    .child(
+                        icon(crate::ui::glyphs::Glyph::Automation.or(&EVENT_ICON), 14.)
+                            .color(c(MUTED)),
+                    )
                     .child(caption(MANUAL_LABEL, 14., FG).truncate_fade());
             }
             Trigger::App { .. } | Trigger::CodeHost { .. } => {
-                box_row = box_row.child(icon(&EVENT_ICON, 14.).color(c(MUTED))).child(
-                    caption(trigger_label(trigger), 14., FG)
-                        .grow(1.)
-                        .min_w(0.)
-                        .truncate_fade(),
-                );
+                box_row = box_row
+                    .child(
+                        icon(crate::ui::glyphs::Glyph::Automation.or(&EVENT_ICON), 14.)
+                            .color(c(MUTED)),
+                    )
+                    .child(
+                        caption(trigger_label(trigger), 14., FG)
+                            .grow(1.)
+                            .min_w(0.)
+                            .truncate_fade(),
+                    );
             }
         }
         section = section.child(box_row);
@@ -256,7 +268,7 @@ pub(super) fn close_button() -> El {
         .role("button")
         .focusable(true)
         .on_press(close)
-        .child(icon(&CLOSE_ICON, 16.).color(c(SUB)))
+        .child(icon(crate::ui::glyphs::Glyph::Close.or(&CLOSE_ICON), 16.).color(c(SUB)))
 }
 
 pub(in crate::features::kraddies) fn sheet(

@@ -1,5 +1,5 @@
 use krad_domain::{ServerLaunch, Toolchain};
-use krad_host::HostLink;
+use krad_host::{remote_path, HostLink};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -39,10 +39,7 @@ fn joined_path(
             .map_or_else(Vec::new, |value| std::env::split_paths(value).collect());
         return std::env::join_paths(front.iter().cloned().chain(rest)).ok();
     }
-    let mut parts: Vec<String> = front
-        .iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect();
+    let mut parts: Vec<String> = front.iter().map(|path| remote_path(path)).collect();
     if let Some(existing) = existing.filter(|value| !value.is_empty()) {
         parts.push(existing.to_string_lossy().into_owned());
     }

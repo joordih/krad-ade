@@ -14,7 +14,7 @@ fn sign_in_launch(link: &HostLink) -> Option<TerminalLaunch> {
     let HostLink::Remote(remote) = link else {
         return None;
     };
-    if remote.machine().is_some() {
+    if !remote.is_over_ssh() {
         return None;
     }
     let (program, args) = remote.sign_in_terminal();

@@ -7,13 +7,13 @@ Read the closest precedent before designing:
 
 | The CLI offers | Copy the structure of | First commit |
 |---|---|---|
-| JSON-RPC over stdio | `crates/krad-chat/src/codex/` | `5855ea22` |
-| An HTTP server with an event stream | `crates/krad-chat/src/opencode/` | `09ee52c5` |
+| JSON-RPC over stdio | `crates/krad-chat/src/harness/codex/` | `5855ea22` |
+| An HTTP server with an event stream | `crates/krad-chat/src/harness/opencode/` | `09ee52c5` |
 | NDJSON with control requests | `crates/krad-chat/src/{live,process,parse,control}.rs` | |
 
 ## The chat
 
-1. A module `crates/krad-chat/src/<harness>/` whose chat implements `LiveHarness` (`live.rs`): it takes
+1. A module `crates/krad-chat/src/harness/<harness>/` whose chat implements `LiveHarness` (`live.rs`): it takes
    each `Order` and emits `LiveEvent`s. An `Order` the CLI cannot do has to surface, not vanish.
 2. Wire types as serde structs, tolerant of unknown fields and event kinds: the CLI updates by itself on
    the user's computer, ahead of Krad.
@@ -28,7 +28,7 @@ Read the closest precedent before designing:
   [acp-integration.md](acp-integration.md), here with a structured chat: `chat_preference` returns a
   place and `worker_surface` is `Chat`.
 - `ChatBackend`, `ChatLaunch` and `runs_in_runtime` in `crates/krad-runtime/src/chats/`, and the model
-  listing in `crates/krad-runtime/src/models.rs`.
+  listing in `crates/krad-runtime/src/harnesses/models.rs`.
 - The fixed lists of harnesses in `krad-rune`, which compile without the new one:
   `grep -rnE "AgentPreset; [0-9]+\]" crates`.
 - Whatever `grep -rln "AgentPreset::Codex" crates` shows and the compiler did not point at.

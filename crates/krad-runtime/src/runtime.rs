@@ -6,125 +6,70 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::adapters::AcpAdapters;
 use crate::app_events::AppEvents;
 use crate::attention::Attention;
 use crate::bus::Bus;
 use crate::chats::{Chats, EditorBuffers};
 use crate::clock::RuntimeClock;
+use crate::cloud::runners::Runners;
+use crate::cloud::runs::CloudRuns;
 use crate::cloud::CloudSessions;
-use crate::cloud_runs::CloudRuns;
-use crate::code_hosts::CodeHostWatch;
 use crate::environments::Environments;
-use crate::file_asks::Uploads;
-use crate::folder_watch::FolderWatches;
-use crate::gateway::Gateway;
-use crate::git::Git;
-use crate::harness_health::Health;
+use crate::files::asks::Uploads;
+use crate::files::watch::FolderWatches;
+use crate::harnesses::adapters::AcpAdapters;
+use crate::harnesses::gateway::Gateway;
+use crate::harnesses::health::Health;
+use crate::harnesses::launches::Launches;
+use crate::harnesses::models::Models;
+use crate::harnesses::opencode::OpencodeServers;
+use crate::harnesses::usage::Usage;
 use crate::hosts::Hosts;
 use crate::jobs::Jobs;
 use crate::kraddies::Kraddies;
-use crate::launches::Launches;
-use crate::models::Models;
-use crate::opencode::OpencodeServers;
-use crate::reviews::Reviews;
-use crate::runners::Runners;
+use crate::repo::code_hosts::CodeHostWatch;
+use crate::repo::git::Git;
+use crate::repo::reviews::Reviews;
 use crate::settings::AppSettings;
+use crate::terminals::typist::Typist;
 use crate::terminals::Terminals;
-use crate::typing::Typist;
-use crate::usage::Usage;
 use crate::workers::Workers;
 
-mod acp_auth;
-mod acp_listing;
-mod acp_sessions;
-mod agent_commands;
-mod agent_states;
-mod antigravity;
-mod archive_change;
-pub use archive_change::{ArchiveAction, ArchiveChange, CloseMode};
-mod archive_files;
+pub use crate::runtime::sessions::archive_change::{ArchiveAction, ArchiveChange, CloseMode};
 mod batches;
-mod bus_git;
-mod chat_images;
-mod chatting;
-mod ci_fixing;
-mod cloud_hosting;
-mod cloud_moving;
-mod cloud_nodes;
-mod cloud_results;
-mod clouding;
-mod code_host_watch;
+mod chats;
+mod cloud;
 mod commands;
-mod digesting;
 mod effects;
-mod elsewhere;
 mod file_asks;
 mod finished_jobs;
-mod following;
-mod git_acts;
-mod gitting;
-mod harness_spots;
-mod history_asks;
-mod hooking;
-mod host_asks;
-mod hosting;
+mod hosts;
 mod integrating;
-mod keystrokes;
-mod kraddie_bus;
-mod kraddie_chats;
-mod kraddie_commands;
-mod kraddie_following;
-mod kraddie_rounds;
-mod kraddie_runs;
-mod kraddie_worktrees;
-mod launching;
-mod move_proposals;
+mod kraddies;
 mod parts;
 mod performing;
-mod prompting;
-mod removing;
-mod replies;
-mod reporting;
-mod reviewing;
-mod runner_lines;
-mod runner_logins;
-mod runner_return;
-mod runner_ssh_sign_in;
-mod runner_webhooks;
-mod running;
-mod session_asks;
-mod session_changes;
-mod session_events;
+mod repo;
+mod sessions;
 mod settling;
 mod setup;
-mod sign_in_launches;
-mod signing_in;
 mod starting;
-mod target_asks;
-mod team;
-mod terminal_targets;
+mod terminals;
 mod ticking;
-mod variant_bus;
-mod variant_picks;
-mod variant_progress;
-mod variant_recovery;
-mod variant_runs;
+mod variants;
 mod waiting;
-mod worker_worktrees;
-mod working;
-pub use team::{TeamEvent, TeamRequest, TeamRole};
+mod workers;
+pub use crate::runtime::workers::team::{TeamEvent, TeamRequest, TeamRole};
 
-pub(crate) use self::acp_auth::AcpAuthDone;
-pub(crate) use self::chat_images::ChatImageDone;
-pub(crate) use self::ci_fixing::PendingFix;
-pub(crate) use self::kraddie_following::LinesCounted;
-pub(crate) use self::kraddie_runs::RunPlan;
-pub(crate) use self::launching::AttachedLine;
+pub(crate) use crate::runtime::chats::acp_auth::AcpAuthDone;
+pub(crate) use crate::runtime::chats::images::ChatImageDone;
+pub(crate) use crate::runtime::kraddies::following::LinesCounted;
+pub(crate) use crate::runtime::kraddies::runs::RunPlan;
+pub(crate) use crate::runtime::repo::ci_fixing::PendingFix;
+pub(crate) use crate::runtime::terminals::launching::AttachedLine;
 
-pub(crate) use self::replies::{answer_to, refused, AnswerSink};
 pub use self::setup::RuntimeSetup;
-pub(crate) use self::sign_in_launches::SignInEnvRead;
+pub(crate) use crate::replies::{answer_to, refused, AnswerSink};
+pub(crate) use crate::runtime::terminals::sign_in_launches::SignInEnvRead;
 
 const UNSUPPORTED_COMMAND: &str = "this runtime does not know the command";
 const NO_BUS: &str = "this runtime serves no agent bus";
@@ -138,7 +83,7 @@ pub struct Runtime {
     bus: Option<Bus>,
     events: AppEvents,
     attention: Attention,
-    antigravity: antigravity::Antigravity,
+    antigravity: chats::antigravity::Antigravity,
     jobs: Jobs,
     health: Health,
     usage: Usage,
@@ -161,12 +106,12 @@ pub struct Runtime {
     settings: AppSettings,
     terminals_on_demand: bool,
     launches: Launches,
-    teams: Vec<team::Run>,
+    teams: Vec<workers::team::Run>,
     workers: Workers,
-    sessions_seen: session_events::SessionsSeen,
-    agent_states: agent_states::AgentStates,
-    prompted: crate::prompted::Prompted,
-    moves: move_proposals::MoveProposals,
+    sessions_seen: sessions::events::SessionsSeen,
+    agent_states: terminals::agent_states::AgentStates,
+    prompted: crate::attention::prompted::Prompted,
+    moves: cloud::move_proposals::MoveProposals,
     performing: performing::Performing,
     git: Git,
     kraddies: Kraddies,

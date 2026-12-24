@@ -2,8 +2,8 @@ use krad_agents::{Caller, ErrorCode, Incoming, Request, Response, TerminalState}
 use krad_domain::{EnvironmentName, NodeKind, TerminalId};
 use krad_protocol::AgentRef;
 
-use super::working::reply_with;
 use super::Runtime;
+use crate::runtime::workers::working::reply_with;
 
 const NO_SUCH_TERMINAL: &str = "No terminal with that id in your environment";
 

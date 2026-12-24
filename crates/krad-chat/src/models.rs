@@ -4,12 +4,15 @@ use std::sync::mpsc::channel;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::acp::{delete_with, list_with, logout_with, offers_with, status_with, with_agent};
-use crate::control::{LiveEvent, ModelOffer};
-use crate::error::ChatError;
-use crate::live::{new_session_id, start_chat, ChatBackend, LiveConfig};
+use crate::harness::acp::{
+    delete_with, list_with, logout_with, offers_with, status_with, with_agent,
+};
+use crate::live::control::{LiveEvent, ModelOffer};
+use crate::live::error::ChatError;
+use crate::live::{new_session_id, LiveConfig};
 use crate::live::{BusVars, LiveSession};
-use crate::process::Runner;
+use crate::start::{start_chat, ChatBackend};
+use crate::transport::process::Runner;
 
 const CATALOG_WAIT: Duration = Duration::from_secs(30);
 const ACP_SIGN_IN_TEXT: &str = "sign in to the agent in a chat first, then its models show here";
@@ -98,7 +101,7 @@ pub fn acp_auth_status(
     runner: &Runner,
     cwd: &Path,
     agent: AcpAgentStart,
-) -> Result<crate::acp::AcpAuthInfo, ChatError> {
+) -> Result<crate::harness::acp::AcpAuthInfo, ChatError> {
     with_agent(
         runner,
         cwd,
@@ -117,7 +120,7 @@ pub fn acp_logout(
     runner: &Runner,
     cwd: &Path,
     agent: AcpAgentStart,
-) -> Result<crate::acp::AcpAuthInfo, ChatError> {
+) -> Result<crate::harness::acp::AcpAuthInfo, ChatError> {
     with_agent(
         runner,
         cwd,
@@ -127,7 +130,7 @@ pub fn acp_logout(
             let status = status_with(connection, &capabilities, deadline)
                 .ok()
                 .and_then(|info| info.status);
-            Ok(crate::acp::AcpAuthInfo {
+            Ok(crate::harness::acp::AcpAuthInfo {
                 status,
                 can_logout: capabilities.auth.logout.is_offered(),
             })

@@ -1,6 +1,6 @@
 use super::mentioned::spaced_path;
 use crate::{
-    features::chat::viewer,
+    features::{chat::viewer, editor::mention::Target},
     ui::markdown::{self, Inline},
     Page, State,
 };
@@ -82,14 +82,19 @@ fn folder(path: &str) -> bool {
             ))
 }
 
-fn open(s: &mut State, id: &str) {
-    let Some((project, _)) = s.home.project_files() else {
+fn open(s: &mut State, id: &str, tx: &mut Tx) {
+    let Some(root) = s
+        .home
+        .group()
+        .map(|group| group.root.clone())
+        .filter(|root| krad_domain::is_rooted(root))
+    else {
         return;
     };
     let (path, line) = location(id);
     let absolute = Path::new(path);
-    let relative = if absolute.is_absolute() {
-        let Ok(inner) = absolute.strip_prefix(&project.root) else {
+    let relative = if krad_domain::is_rooted(absolute) {
+        let Ok(inner) = absolute.strip_prefix(&root) else {
             return;
         };
         inner
@@ -104,20 +109,22 @@ fn open(s: &mut State, id: &str) {
         return;
     }
     s.home.navigate(Page::Editor);
-    if folder(path) {
-        s.home.editor.open_project_folder(&project.root, relative);
+    let target = if folder(path) {
+        Target::Folder
     } else {
-        s.home
-            .editor
-            .open_project_line(&project.root, relative.to_owned(), line, &s.home.drafts);
-    }
+        Target::File { line }
+    };
+    s.home
+        .editor
+        .open_mention(&root, relative.to_owned(), target);
+    tx.request_poll();
 }
 
 fn glyph(value: &str) -> InlineIcon {
     let shape = if folder(location(value).0) {
-        &FOLDER
+        crate::ui::glyphs::Glyph::Folder.or(&FOLDER)
     } else {
-        &FILE
+        crate::ui::glyphs::Glyph::File.or(&FILE)
     };
     InlineIcon::glyph(shape)
         .size(14.)
@@ -132,7 +139,7 @@ fn follow(s: &mut State, target: &str, tx: &mut Tx) {
         let opener = tx.focused().map(str::to_owned);
         viewer::open(s, [photo].into(), 0, opener, tx);
     } else {
-        open(s, target);
+        open(s, target, tx);
     }
 }
 

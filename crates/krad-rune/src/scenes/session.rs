@@ -216,7 +216,11 @@ pub(crate) fn titlebar(m: &Model, new_chat: bool, chrome: rune::ChromeInsets) ->
         bar = bar.child(
             button("New session")
                 .w(32.)
-                .child(icon("M8 3v10M3 8h10", 16., DIM))
+                .child(icon(
+                    crate::ui::glyphs::Mark::new(crate::ui::glyphs::Glyph::Add, "M8 3v10M3 8h10"),
+                    16.,
+                    DIM,
+                ))
                 .on_press(|s: &mut State| s.open(Page::NewChat)),
         );
     }

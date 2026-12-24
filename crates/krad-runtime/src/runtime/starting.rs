@@ -5,41 +5,42 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Arc;
 use std::thread;
 
-use crate::adapters::AcpAdapters;
 use crate::app_events::AppEvents;
 use crate::attention::Attention;
 use crate::bus::{open, Bus, BusAccess};
 use crate::chats::{Chats, EditorBuffers};
 use crate::clock::RuntimeClock;
+use crate::cloud::runners::Runners;
+use crate::cloud::runs::CloudRuns;
 use crate::cloud::CloudSessions;
-use crate::cloud_runs::CloudRuns;
-use crate::code_hosts::CodeHostWatch;
 use crate::environments::Environments;
-use crate::file_asks::Uploads;
-use crate::folder_watch::FolderWatches;
-use crate::gateway::Gateway;
-use crate::git::Git;
+use crate::files::asks::Uploads;
+use crate::files::watch::FolderWatches;
 use crate::handle::{RuntimeHandle, StopGuard};
-use crate::harness_health::Health;
+use crate::harnesses::adapters::AcpAdapters;
+use crate::harnesses::gateway::Gateway;
+use crate::harnesses::health::Health;
+use crate::harnesses::launches::{LaunchedViews, Launches};
+use crate::harnesses::models::Models;
+use crate::harnesses::opencode::{OpencodeDirectory, OpencodeServers};
+use crate::harnesses::usage::Usage;
 use crate::hosts::Hosts;
 use crate::input::Input;
 use crate::jobs::Jobs;
 use crate::kraddies::{Kraddies, KraddiesSetup};
-use crate::launches::{LaunchedViews, Launches};
-use crate::models::Models;
-use crate::opencode::{OpencodeDirectory, OpencodeServers};
-use crate::reviews::Reviews;
-use crate::runners::Runners;
+use crate::repo::code_hosts::CodeHostWatch;
+use crate::repo::git::Git;
+use crate::repo::reviews::Reviews;
 use crate::settings::AppSettings;
+use crate::terminals::typist::Typist;
 use crate::terminals::Terminals;
-use crate::typing::Typist;
-use crate::usage::Usage;
 use crate::workers::Workers;
 use krad_protocol::{Problem, Seq};
 use krad_store::{ChatImages, Secrets};
 
-use super::session_events::SessionsSeen;
-use super::{antigravity, Runtime, RuntimeSetup};
+use super::{Runtime, RuntimeSetup};
+use crate::runtime::chats::antigravity;
+use crate::runtime::sessions::events::SessionsSeen;
 
 const THREAD_NAME: &str = "krad-runtime";
 const INPUT_CAPACITY: usize = 1024;
@@ -162,9 +163,9 @@ impl Runtime {
             teams: Vec::new(),
             workers: Workers::default(),
             sessions_seen,
-            agent_states: super::agent_states::AgentStates::default(),
-            prompted: crate::prompted::Prompted::default(),
-            moves: super::move_proposals::MoveProposals::default(),
+            agent_states: super::terminals::agent_states::AgentStates::default(),
+            prompted: crate::attention::prompted::Prompted::default(),
+            moves: super::cloud::move_proposals::MoveProposals::default(),
             performing: super::performing::Performing::default(),
             git: Git::default(),
             kraddies: Kraddies::start(owned.kraddies, inbox.clone()),

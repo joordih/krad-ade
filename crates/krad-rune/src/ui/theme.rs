@@ -3,14 +3,14 @@ mod material;
 
 use crate::{ui::Load, State};
 use krad_domain::{
-    AppearanceMode, EnvironmentName, EnvironmentThemes, InterfaceScale, Settings, Theme,
+    AppearanceMode, EnvironmentName, EnvironmentThemes, IconSet, InterfaceScale, Settings, Theme,
     ThemeAppearance, ThemeSelection, ThemeTuning, WindowMaterial,
 };
 use krad_palette::{krad_palette, krad_theme, settled_palette, theme_library, Palette};
 use rune::{ColorScheme, Cx, El, Provided, Tx};
 use std::sync::Arc;
 
-pub(crate) use colors::{color, is_light, overlay, syntax, wash};
+pub(crate) use colors::{color, icon_set, is_light, overlay, syntax, wash};
 pub(crate) use material::background;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +18,7 @@ pub(crate) struct Source {
     mode: AppearanceMode,
     arcade: krad_domain::Visibility,
     material: WindowMaterial,
+    icons: IconSet,
     selection: ThemeSelection,
     overrides: EnvironmentThemes,
     tuning: ThemeTuning,
@@ -50,6 +51,7 @@ impl Source {
             mode: settings.appearance,
             arcade: settings.arcade,
             material: settings.window_material,
+            icons: settings.icon_set,
             tuning: settings.theme_tuning,
             selection,
             overrides,
@@ -61,6 +63,7 @@ impl Source {
         self.mode == settings.appearance
             && self.arcade == settings.arcade
             && self.material == settings.window_material
+            && self.icons == settings.icon_set
             && self.tuning == settings.theme_tuning
             && self.overrides == settings.environment_themes
             && self.selection == settings.theme_selection(None)
@@ -170,6 +173,7 @@ impl Display {
             Provided::new(colors::Paint::new(
                 source.palette(&selection, slot),
                 source.material,
+                source.icons,
                 slot == ThemeAppearance::Light,
             ))
         };

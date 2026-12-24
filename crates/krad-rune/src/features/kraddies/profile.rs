@@ -204,7 +204,10 @@ pub(super) fn keepsakes(record: &KraddieRecord, m: &Model) -> El {
                                     forget_text.clone(),
                                 );
                             })
-                            .child(icon(&FORGET_ICON, 14.).color(c(SUB))),
+                            .child(
+                                icon(crate::ui::glyphs::Glyph::Close.or(&FORGET_ICON), 14.)
+                                    .color(c(SUB)),
+                            ),
                     ),
             )
             .child(separator());

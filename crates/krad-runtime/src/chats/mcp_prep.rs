@@ -7,9 +7,11 @@ use super::brief::ChatRole;
 use super::chat::Chat;
 use super::resolve::{chat_folder, in_wsl};
 use super::{ChatEffect, ChatWork, Chats};
+use crate::harnesses::mcp::{
+    code_tools_server, mcp_servers, read_project_mcp, trust_of, trusted_servers,
+};
+use crate::harnesses::mcp::{with_secrets, McpLaunch, McpTrust};
 use crate::jobs::JobDone;
-use crate::mcp::{code_tools_server, mcp_servers, read_project_mcp, trust_of, trusted_servers};
-use crate::mcp::{with_secrets, McpLaunch, McpTrust};
 use crate::runtime::refused;
 
 const READ_FAILED_LEAD: &str = "The project's MCP file could not be read: ";
