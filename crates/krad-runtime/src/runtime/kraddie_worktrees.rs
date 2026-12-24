@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use super::kraddie_runs::RunPlan;
 use super::Runtime;
-use crate::git::{Act, ActOrder, Acted, Asker, AskpassPlan};
+use crate::repo::git::{Act, ActOrder, Acted, Asker, AskpassPlan};
 
 const NO_WORKTREE_GROUP: &str = "The worktree was made but no group opened for it";
 

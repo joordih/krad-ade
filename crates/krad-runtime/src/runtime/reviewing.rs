@@ -10,9 +10,9 @@ use std::io;
 use std::sync::Arc;
 
 use super::{refused, Runtime, UNSUPPORTED_COMMAND};
-use crate::code_hosts::HostClient;
 use crate::environments::UNKNOWN_ENVIRONMENT;
-use crate::reviews::{
+use crate::repo::code_hosts::HostClient;
+use crate::repo::reviews::{
     connect, detail, facts, issues, list, probe, read_fix, write, ReviewDone, ReviewReply,
 };
 

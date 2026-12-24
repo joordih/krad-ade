@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::Reach;
-use crate::cloud_runs::CloudSite;
+use crate::cloud::runs::CloudSite;
 use crate::jobs::{JobDone, Jobs};
 
 const NO_HOME: &str = "The cloud runner's home folder is not known yet";

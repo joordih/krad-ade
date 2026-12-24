@@ -2,8 +2,8 @@ use krad_protocol::{ErrorCode, FileAsk, FileCommand, Reply, RequestId};
 
 use super::{refused, AnswerSink, Runtime};
 use crate::environments::UNKNOWN_ENVIRONMENT;
-use crate::file_asks::{self, upload};
-use crate::folder_watch::Folder;
+use crate::files::asks::{self, upload};
+use crate::files::watch::Folder;
 use crate::jobs::JobDone;
 
 const UNKNOWN_UPLOAD: &str = "no upload is running with this request";
@@ -42,7 +42,7 @@ impl Runtime {
         } = command.ask
         else {
             let ask = command.ask;
-            return self.answer_in_job(sink, move || file_asks::answer(&link, ask));
+            return self.answer_in_job(sink, move || asks::answer(&link, ask));
         };
         let progress = self.uploads.start(id);
         let started = self.jobs.run(move || JobDone::Uploaded {

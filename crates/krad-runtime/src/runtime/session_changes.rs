@@ -10,11 +10,11 @@ use std::path::PathBuf;
 
 use super::{refused, Runtime, UNSUPPORTED_COMMAND};
 use crate::environments::UNKNOWN_ENVIRONMENT;
-use crate::git::{
+use crate::jobs::JobDone;
+use crate::repo::git::{
     capture_baseline, read_session, Act, ActOrder, Asker, AskpassPlan, ChangesDone, GitJob,
     SessionRead,
 };
-use crate::jobs::JobDone;
 
 const UNKNOWN_SESSION: &str = "this environment has no session of that id";
 const NOT_A_REPO: &str = "The session's group is not inside a git repository";

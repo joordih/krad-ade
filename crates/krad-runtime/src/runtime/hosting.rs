@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::{refused, Runtime};
-use crate::gateway::Gateway;
+use crate::harnesses::gateway::Gateway;
 use crate::hosts::{Detection, HostWork, Hosts};
 use crate::jobs::JobDone;
 use crate::terminals::Shared;

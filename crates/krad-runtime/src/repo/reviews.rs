@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::code_hosts::HostClient;
+use crate::repo::code_hosts::HostClient;
 
 mod fix;
 mod logins;

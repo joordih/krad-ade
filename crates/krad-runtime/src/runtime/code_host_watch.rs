@@ -2,8 +2,8 @@ use krad_domain::{AutomationEvent, CodeHostTrigger, CodeHostWake};
 use krad_gitlab::GitlabConfig;
 
 use super::Runtime;
-use crate::code_hosts::{observe, Observed, WatchTarget};
 use crate::jobs::JobDone;
+use crate::repo::code_hosts::{observe, Observed, WatchTarget};
 
 impl Runtime {
     pub(super) fn tick_code_hosts(&mut self) {

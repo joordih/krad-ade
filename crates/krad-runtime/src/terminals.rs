@@ -5,6 +5,7 @@ mod pump;
 mod remote_pty;
 mod terminal;
 mod typed;
+pub(crate) mod typist;
 mod view;
 mod watch;
 

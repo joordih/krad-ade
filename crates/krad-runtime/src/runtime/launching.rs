@@ -15,12 +15,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::{refused, Runtime};
-use crate::cloud_runs::placement_of;
-use crate::hosts::{remote_caller_vars, Detection, Reach};
-use crate::jobs::JobDone;
-use crate::launches::{
+use crate::cloud::runs::placement_of;
+use crate::harnesses::launches::{
     local_caller_vars, AgentLine, AgentRole, LaunchSite, LineContext, WaitingLaunch,
 };
+use crate::hosts::{remote_caller_vars, Detection, Reach};
+use crate::jobs::JobDone;
 use crate::terminals::{HostShell, TerminalLaunch, TerminalPlace};
 
 const UNKNOWN_ENVIRONMENT: &str = "this runtime has no environment of that name";

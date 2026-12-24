@@ -16,7 +16,7 @@ use super::{refused, AnswerSink, Runtime, UNSUPPORTED_COMMAND};
 use crate::chats::{read_subagents, read_tail};
 use crate::environments::UNKNOWN_ENVIRONMENT;
 use crate::jobs::JobDone;
-use crate::repo_asks;
+use crate::repo::asks as repo_asks;
 
 const NPM_PROGRAM: &str = "npm";
 const NO_NPM_TEXT: &str = "npm was not found; install Node.js to install this agent";

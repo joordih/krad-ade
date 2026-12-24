@@ -7,8 +7,8 @@ use krad_protocol::{LoginState, SignInWith};
 use krad_store::Secrets;
 
 use super::ReviewDone;
-use crate::code_hosts::gitlab_token_saver;
 use crate::jobs::{JobDone, Steps};
+use crate::repo::code_hosts::gitlab_token_saver;
 
 #[derive(Debug)]
 pub(crate) enum LoginTokens {

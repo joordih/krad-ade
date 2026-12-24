@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use super::working::reply_with;
 use super::Runtime;
 use crate::cloud::{prepare_worker_worktree, CloudDone, WorkspaceError};
-use crate::git::{Act, ActOrder, Acted, Asker, AskpassPlan};
+use crate::repo::git::{Act, ActOrder, Acted, Asker, AskpassPlan};
 use crate::workers::PendingWorker;
 
 pub(super) const RUNNER_AWAY: &str = "The cloud runner is not connected; try again when it is";

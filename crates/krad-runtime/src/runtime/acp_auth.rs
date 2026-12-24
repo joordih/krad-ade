@@ -9,9 +9,9 @@ use std::path::PathBuf;
 
 use super::harness_spots::Spotted;
 use super::{refused, AnswerSink, Runtime};
-use crate::adapters::{installed_program, kept_package};
 use crate::environments::UNKNOWN_ENVIRONMENT;
-use crate::harness_sites::HarnessHere;
+use crate::harnesses::adapters::{installed_program, kept_package};
+use crate::harnesses::sites::HarnessHere;
 use crate::jobs::JobDone;
 
 const CLOUD_ENVIRONMENT_TEXT: &str = "this command is not available for a cloud environment";

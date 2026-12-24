@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use super::working::agent;
 use super::Runtime;
 use crate::chats::{ChatBrief, ChatRole, ChatStart};
-use crate::git::{Act, ActOrder, Acted, Asker, AskpassPlan};
-use crate::reviews::{
+use crate::repo::git::{Act, ActOrder, Acted, Asker, AskpassPlan};
+use crate::repo::reviews::{
     branch_owner, pick_branch, shares_repository, ChatSeat, FixOwner, FixRead, ReviewReply,
 };
 use crate::workers::worker_node;

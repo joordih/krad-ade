@@ -6,11 +6,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::Runtime;
-use crate::input::RunnerInput;
-use crate::runners::{
+use crate::cloud::runners::{
     forward_failure, git_program, login_args, login_script, probe_login, LoopbackCallback,
     RunnerDone, SignInWatch,
 };
+use crate::input::RunnerInput;
 use crate::terminals::{HostShell, Shared, TerminalLaunch, TerminalPlace, Terminals};
 
 const SHELL_PROGRAM: &str = "sh";

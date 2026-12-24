@@ -5,7 +5,7 @@ use krad_domain::{
 use krad_protocol::{AttentionCommand, PromptCommand, Reply};
 
 use super::{refused, AnswerSink, Runtime, UNSUPPORTED_COMMAND};
-use crate::prompted::{Channel, Destination};
+use crate::attention::prompted::{Channel, Destination};
 use krad_protocol::ErrorCode;
 
 const NO_TERMINAL: &str = "only an agent in a terminal or chat of the app may ask the user";

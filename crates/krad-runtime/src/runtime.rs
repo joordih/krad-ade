@@ -6,33 +6,33 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::adapters::AcpAdapters;
 use crate::app_events::AppEvents;
 use crate::attention::Attention;
 use crate::bus::Bus;
 use crate::chats::{Chats, EditorBuffers};
 use crate::clock::RuntimeClock;
+use crate::cloud::runners::Runners;
+use crate::cloud::runs::CloudRuns;
 use crate::cloud::CloudSessions;
-use crate::cloud_runs::CloudRuns;
-use crate::code_hosts::CodeHostWatch;
 use crate::environments::Environments;
-use crate::file_asks::Uploads;
-use crate::folder_watch::FolderWatches;
-use crate::gateway::Gateway;
-use crate::git::Git;
-use crate::harness_health::Health;
+use crate::files::asks::Uploads;
+use crate::files::watch::FolderWatches;
+use crate::harnesses::adapters::AcpAdapters;
+use crate::harnesses::gateway::Gateway;
+use crate::harnesses::health::Health;
+use crate::harnesses::launches::Launches;
+use crate::harnesses::models::Models;
+use crate::harnesses::opencode::OpencodeServers;
+use crate::harnesses::usage::Usage;
 use crate::hosts::Hosts;
 use crate::jobs::Jobs;
 use crate::kraddies::Kraddies;
-use crate::launches::Launches;
-use crate::models::Models;
-use crate::opencode::OpencodeServers;
-use crate::reviews::Reviews;
-use crate::runners::Runners;
+use crate::repo::code_hosts::CodeHostWatch;
+use crate::repo::git::Git;
+use crate::repo::reviews::Reviews;
 use crate::settings::AppSettings;
+use crate::terminals::typist::Typist;
 use crate::terminals::Terminals;
-use crate::typing::Typist;
-use crate::usage::Usage;
 use crate::workers::Workers;
 
 mod acp_auth;
@@ -165,7 +165,7 @@ pub struct Runtime {
     workers: Workers,
     sessions_seen: session_events::SessionsSeen,
     agent_states: agent_states::AgentStates,
-    prompted: crate::prompted::Prompted,
+    prompted: crate::attention::prompted::Prompted,
     moves: move_proposals::MoveProposals,
     performing: performing::Performing,
     git: Git,

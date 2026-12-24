@@ -15,8 +15,8 @@ use crate::chats::{
 };
 use crate::chats::{MentionQuery, UNKNOWN_CHAT};
 use crate::environments::{UsageRecord, UNKNOWN_ENVIRONMENT};
+use crate::harnesses::opencode::{OpencodeListed, OpencodeStarted};
 use crate::input::Input;
-use crate::opencode::{OpencodeListed, OpencodeStarted};
 use krad_protocol::{AcpAuthListing, AcpAuthShown};
 
 impl Runtime {

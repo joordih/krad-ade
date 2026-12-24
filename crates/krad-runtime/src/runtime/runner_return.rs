@@ -10,8 +10,8 @@ use std::time::Instant;
 
 use super::hooking::hook_report;
 use super::Runtime;
+use crate::cloud::runners::{RunnerDone, RunnerReturn};
 use crate::hosts::RemoteBusPlan;
-use crate::runners::{RunnerDone, RunnerReturn};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Replay {

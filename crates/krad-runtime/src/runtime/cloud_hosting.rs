@@ -10,11 +10,11 @@ use std::path::Path;
 use super::working::agent;
 use super::{refused, Runtime};
 use crate::chats::{ChatBrief, ChatRole, ChatStart};
+use crate::cloud::runners::{OwnRunner, ReadyRunner, OWN_RUNNER};
 use crate::cloud::{
     fresh_start, hand_over, placement_on, CloudDone, CloudDraft, HandOver, HandOverError,
     WorkspaceRequest,
 };
-use crate::runners::{OwnRunner, ReadyRunner, OWN_RUNNER};
 
 const BUILD: &str = env!("CARGO_PKG_VERSION");
 const NO_OWN_RUNNER: &str = "this runtime runs no cloud sessions of its own";

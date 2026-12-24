@@ -13,11 +13,11 @@ use super::mcp_prep::{ready_mcp, McpPrep};
 use super::queue::ChatQueue;
 use super::resolve::resolve_acp;
 use super::ChatWork;
-use crate::cloud_runs::CloudSite;
-use crate::gateway::GatewayReached;
-use crate::launches::AgentRole;
-use crate::mcp::McpLaunch;
-use crate::opencode::Reach;
+use crate::cloud::runs::CloudSite;
+use crate::harnesses::gateway::GatewayReached;
+use crate::harnesses::launches::AgentRole;
+use crate::harnesses::mcp::McpLaunch;
+use crate::harnesses::opencode::Reach;
 
 #[must_use]
 pub const fn runs_in_runtime(harness: AgentPreset) -> bool {

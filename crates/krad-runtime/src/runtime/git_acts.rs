@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use super::working::agent;
 use super::{refused, Runtime, UNSUPPORTED_COMMAND};
 use crate::environments::UNKNOWN_ENVIRONMENT;
-use crate::git::{run_act, Act, ActDone, ActOrder, Acted, Asker, AskpassPlan, GitJob};
 use crate::jobs::JobDone;
+use crate::repo::git::{run_act, Act, ActDone, ActOrder, Acted, Asker, AskpassPlan, GitJob};
 
 const UNKNOWN_GROUP: &str = "this environment has no group of that id";
 const NOT_A_REPO: &str = "The group is not inside a git repository";

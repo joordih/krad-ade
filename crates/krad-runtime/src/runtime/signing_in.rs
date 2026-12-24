@@ -7,7 +7,7 @@ use std::io;
 
 use super::{refused, Runtime, UNSUPPORTED_COMMAND};
 use crate::jobs::JobDone;
-use crate::reviews::{check_login, gitlab_config, keep_login, sign_in, sign_out, LoginDone};
+use crate::repo::reviews::{check_login, gitlab_config, keep_login, sign_in, sign_out, LoginDone};
 
 const NOT_STARTED: &str = "the sign-in could not start";
 

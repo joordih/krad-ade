@@ -15,8 +15,8 @@ use std::sync::Arc;
 use std::thread;
 
 use super::{ReviewDone, ReviewReply};
-use crate::code_hosts::{origin_repo, HostClient, HostError, HostLogin};
 use crate::jobs::{JobDone, Steps};
+use crate::repo::code_hosts::{origin_repo, HostClient, HostError, HostLogin};
 
 pub(crate) const NOT_A_PROJECT: &str =
     "The group's origin remote does not point at a GitLab or GitHub project";

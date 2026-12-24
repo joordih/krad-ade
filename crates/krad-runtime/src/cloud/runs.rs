@@ -9,10 +9,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::cloud::runners::{ReadyRunner, Runners};
 use crate::cloud::{new_nonce, node_process_id};
 use crate::environments::Environments;
 use crate::jobs::Jobs;
-use crate::runners::{ReadyRunner, Runners};
 
 mod liveness;
 mod pty;

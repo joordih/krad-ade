@@ -5,8 +5,8 @@ use krad_domain::AgentPreset;
 use krad_protocol::RequestRef;
 
 use super::{ReviewDone, ReviewReply};
-use crate::code_hosts::{HostClient, HostError};
 use crate::jobs::JobDone;
+use crate::repo::code_hosts::{HostClient, HostError};
 
 const NO_PIPELINE: &str = "The merge request has no pipeline to read the job from";
 const NO_JOB: &str = "The failed job is no longer part of the merge request's pipeline";

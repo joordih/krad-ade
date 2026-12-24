@@ -3,8 +3,8 @@ use krad_protocol::{AgentRef, ErrorCode, Reply, Typing};
 use std::time::Instant;
 
 use super::{refused, Runtime, UNSUPPORTED_COMMAND};
+use crate::terminals::typist::{paste_bytes, Stroke, ENTER};
 use crate::terminals::Typed;
-use crate::typing::{paste_bytes, Stroke, ENTER};
 
 const UNKNOWN_TERMINAL: &str = "this runtime runs no terminal of that name";
 

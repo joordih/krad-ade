@@ -9,8 +9,8 @@ use super::hooking::{agent_of, hook_report};
 use super::{refused, AnswerSink, Runtime, NO_BUS, UNSUPPORTED_COMMAND};
 use crate::bus::{as_lead, closed_worker_answer, BusNotice};
 use crate::environments::UNKNOWN_ENVIRONMENT;
-use crate::git::answer_git;
 use crate::input::Input;
+use crate::repo::git::answer_git;
 
 impl Runtime {
     pub(super) fn execute(&mut self, id: RequestId, command: Command, sink: AnswerSink) -> Reply {

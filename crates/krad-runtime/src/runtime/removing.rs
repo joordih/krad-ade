@@ -5,8 +5,8 @@ use krad_domain::{AppEvent, ClosePlan, ClosingCloud, EnvironmentData, Environmen
 use super::worker_worktrees::RUNNER_AWAY;
 use super::working::reply_with;
 use super::Runtime;
-use crate::git::GitJob;
 use crate::jobs::JobDone;
+use crate::repo::git::GitJob;
 use crate::workers::{
     removal_outcome, remove_settled, LeadRemovals, Removal, RemovalPlace, WORKTREE_IN_USE,
 };

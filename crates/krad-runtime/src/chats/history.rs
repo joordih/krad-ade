@@ -13,9 +13,9 @@ use super::backend::{reach_server, HistorySource, Unready};
 use super::chat::{Chat, Earlier, HistoryWait, Shown};
 use super::cloud::{cloud_place, runner_wait};
 use super::{ChatWork, Chats, LaunchFacts, UNKNOWN_CHAT};
-use crate::cloud_runs::{site_of, CloudSite, NodeSite};
+use crate::cloud::runs::{site_of, CloudSite, NodeSite};
+use crate::harnesses::opencode::Reach;
 use crate::jobs::{JobDone, Jobs};
-use crate::opencode::Reach;
 use crate::runtime::refused;
 
 const FIRST_LOOK_BYTES: u64 = 2 * 1024 * 1024;

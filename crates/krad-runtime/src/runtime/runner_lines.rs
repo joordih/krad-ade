@@ -3,7 +3,7 @@ use krad_domain::CloudRunnerId;
 use krad_protocol::Hello;
 
 use super::Runtime;
-use crate::runners::{open_runner_line, RunnerLine, RunnerLineError};
+use crate::cloud::runners::{open_runner_line, RunnerLine, RunnerLineError};
 
 const BUILD: &str = env!("CARGO_PKG_VERSION");
 

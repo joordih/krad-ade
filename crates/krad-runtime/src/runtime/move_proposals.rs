@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use super::working::{agent, reply_with};
 use super::Runtime;
-use crate::prompted::{Channel, Destination};
+use crate::attention::prompted::{Channel, Destination};
 
 const MOVE: &str = "move";
 const MOVE_COMMITTED: &str = "move-committed";

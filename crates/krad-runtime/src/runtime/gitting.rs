@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 
 use super::working::reply_with;
 use super::Runtime;
-use crate::git::{
+use crate::hosts::{remote_askpass, Reach};
+use crate::jobs::JobDone;
+use crate::repo::git::{
     check_candidates, read_roots, remove_candidates, AskpassPlan, BusAnswer, Candidate, GitJob,
     GitKey, ReadDone, SweepDone,
 };
-use crate::hosts::{remote_askpass, Reach};
-use crate::jobs::JobDone;
 
 impl Runtime {
     pub(super) fn tick_git(&mut self) {

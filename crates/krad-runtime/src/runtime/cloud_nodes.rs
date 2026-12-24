@@ -4,10 +4,10 @@ use krad_protocol::AgentRef;
 use std::time::{Duration, Instant};
 
 use super::Runtime;
-use crate::cloud_runs::{
+use crate::cloud::runs::{
     placement_of, saved_process, site_of, LivenessChecked, NodeSite, ProcessWrite, REMOVED_RUNNER,
 };
-use crate::opencode::CloudOpencodeStarted;
+use crate::harnesses::opencode::CloudOpencodeStarted;
 
 mod carried;
 mod launching;

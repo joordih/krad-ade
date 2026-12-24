@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use super::working::reply_with;
 use super::Runtime;
-use crate::git::{Act, ActOrder, Acted, Asker, AskpassPlan, BusAnswer, GitJob};
 use crate::jobs::JobDone;
+use crate::repo::git::{Act, ActOrder, Acted, Asker, AskpassPlan, BusAnswer, GitJob};
 
 const NO_ENVIRONMENT: &str = "No environment of that name in this app";
 const NO_CALLER_GROUP: &str = "The caller belongs to no group; name one with --group";

@@ -5,12 +5,12 @@ use krad_protocol::{ErrorCode, EventKind, Reply, RunnerCommand, RunnerRemoved, R
 use krad_store::Secrets;
 
 use super::{refused, Runtime, UNSUPPORTED_COMMAND};
-use crate::hosts::Attempt;
-use crate::jobs::JobDone;
-use crate::runners::{
+use crate::cloud::runners::{
     explain, prepare_runner, retire_runner, PreparedRunner, ReadyRunner, RunnerDone,
     RunnerSetupError,
 };
+use crate::hosts::Attempt;
+use crate::jobs::JobDone;
 
 const UNKNOWN_RUNNER: &str = "no cloud runner with this id in the settings";
 const NOT_STARTED: &str = "could not start reaching the cloud runner";

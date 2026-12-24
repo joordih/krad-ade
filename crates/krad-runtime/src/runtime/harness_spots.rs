@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 
 use super::{refused, Runtime};
 use crate::environments::UNKNOWN_ENVIRONMENT;
-use crate::harness_health::HarnessProbe;
-use crate::harness_sites::{launch_program, HarnessHere, NotHere, NO_PROGRAM_TEXT};
+use crate::harnesses::health::HarnessProbe;
+use crate::harnesses::opencode::{OpencodeInput, Reach};
+use crate::harnesses::sites::{launch_program, HarnessHere, NotHere, NO_PROGRAM_TEXT};
+use crate::harnesses::usage::{SourceState, UsagePlace, UsageSource};
 use crate::hosts::Detection;
-use crate::opencode::{OpencodeInput, Reach};
-use crate::usage::{SourceState, UsagePlace, UsageSource};
 
 const HOST_NOT_CONNECTED: &str = "Connect to the host to check its agents";
 const OPENCODE_FAILED_TEXT: &str = "The opencode server did not start";

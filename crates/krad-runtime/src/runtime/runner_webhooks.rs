@@ -3,7 +3,7 @@ use krad_protocol::EventsCommand;
 use std::time::Instant;
 
 use super::Runtime;
-use crate::runners::runner_webhooks_plan;
+use crate::cloud::runners::runner_webhooks_plan;
 
 impl Runtime {
     pub(super) fn sync_runner_webhooks(&mut self, now: Instant) {

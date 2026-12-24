@@ -8,7 +8,7 @@ use krad_domain::{
 use krad_protocol::AgentRef;
 
 use super::runs_as_worker;
-use crate::launches::cli_name;
+use crate::harnesses::launches::cli_name;
 
 const NOT_A_LEAD_ANYMORE: &str = "This chat is no longer its session's lead";
 const NO_LEAD_GROUP: &str = "The lead's session belongs to no group, so it cannot start workers";

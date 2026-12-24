@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use super::harness_spots::Spotted;
 use super::Runtime;
-use crate::adapters::kept_package;
-use crate::harness_sites::{HarnessHere, NotHere, NO_PROGRAM_TEXT};
-use crate::models::AcpListingJob;
+use crate::harnesses::adapters::kept_package;
+use crate::harnesses::models::AcpListingJob;
+use crate::harnesses::sites::{HarnessHere, NotHere, NO_PROGRAM_TEXT};
 
 const NO_NODE_TEXT: &str =
     "needs Node.js to install itself. Install Node.js (with npm), then send the message again.";

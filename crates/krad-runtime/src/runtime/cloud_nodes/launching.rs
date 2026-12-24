@@ -5,12 +5,12 @@ use krad_session::{default_shell, PtyError};
 use std::io;
 
 use super::super::Runtime;
-use crate::cloud_runs::{
+use crate::cloud::runs::{
     saved_process, site_of, CloudProgram, CloudSite, CloudTerminal, NodeSite, ProcessStart,
     StartWait, REMOVED_RUNNER,
 };
+use crate::harnesses::launches::{AgentLine, AgentRole, LaunchSite, LineContext, WaitingLaunch};
 use crate::hosts::remote_detached_caller_vars;
-use crate::launches::{AgentLine, AgentRole, LaunchSite, LineContext, WaitingLaunch};
 use crate::terminals::{TerminalLaunch, TerminalPlace};
 
 const SHELL_SUBMIT: &str = "\r";
@@ -57,7 +57,7 @@ impl Runtime {
                         .any(|node| node.id == waiting.terminal.terminal)
                 })
                 .and_then(|_| {
-                    crate::cloud_runs::placement_of(&self.environments, &waiting.terminal)
+                    crate::cloud::runs::placement_of(&self.environments, &waiting.terminal)
                 });
             if let Some(placement) = placement {
                 self.launch_in_cloud(waiting, placement);

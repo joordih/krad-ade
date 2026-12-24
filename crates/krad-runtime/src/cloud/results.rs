@@ -12,8 +12,8 @@ use krad_store::Secrets;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use crate::code_hosts::{repo_of_remote, HostError as CodeHostError};
-use crate::git::AskpassPlan;
+use crate::repo::code_hosts::{repo_of_remote, HostError as CodeHostError};
+use crate::repo::git::AskpassPlan;
 use request::{commit_subjects, default_branch, new_request};
 
 const PUSH_FAILED: &str = "The runner could not push the branch";

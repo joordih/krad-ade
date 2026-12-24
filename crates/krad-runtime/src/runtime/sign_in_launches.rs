@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use super::launching::Resolved;
 use super::Runtime;
+use crate::harnesses::launches::WaitingLaunch;
 use crate::hosts::Reach;
 use crate::jobs::JobDone;
-use crate::launches::WaitingLaunch;
 use crate::terminals::{HostShell, TerminalLaunch, TerminalPlace};
 
 const NO_AGENT_TEXT: &str = "That ACP agent is no longer in Settings";

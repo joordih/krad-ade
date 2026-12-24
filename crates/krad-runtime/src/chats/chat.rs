@@ -19,7 +19,7 @@ use super::brief::ChatBrief;
 use super::cloud::CloudChat;
 use super::mcp_prep::McpPrep;
 use super::{ChatPlace, Retired};
-use crate::launches::AgentRole;
+use crate::harnesses::launches::AgentRole;
 
 mod import;
 mod log;

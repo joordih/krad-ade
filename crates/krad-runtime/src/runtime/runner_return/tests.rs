@@ -120,7 +120,7 @@ fn the_runner_maps_queued_hooks_to_the_events_the_app_publishes() -> TestResult 
     let node = node(2, Some("api-2-a1b2c3"))?;
     let webhooks = krad_domain::RunnerWebhooks {
         hooks: Vec::new(),
-        targets: vec![crate::runners::webhook_target(&env, &node).ok_or("no target")?],
+        targets: vec![crate::cloud::runners::webhook_target(&env, &node).ok_or("no target")?],
     };
     let runner: Vec<AppEvent> = (0..events.len())
         .filter_map(|at| krad_agents::runner_record(&webhooks, &events[..at], &events[at]))

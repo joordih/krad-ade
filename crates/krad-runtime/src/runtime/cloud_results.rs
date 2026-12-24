@@ -7,7 +7,7 @@ use crate::cloud::{
     bring_home, open_request, push_branch, upstream_branch, upstream_remote, CloudDone, CloudWork,
     LocalRepo,
 };
-use crate::reviews::gitlab_config;
+use crate::repo::reviews::gitlab_config;
 
 impl Runtime {
     fn cloud_work(

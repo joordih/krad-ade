@@ -11,8 +11,8 @@ use super::super::{ChatPlace, ChatWork};
 use super::{
     local_home, problem, LaunchFacts, Offered, Resolved, NO_CONFIG_FOLDER_TEXT, NO_PROGRAM_TEXT,
 };
-use crate::adapters::{kept_package, AdapterLaunch};
-use crate::launches::{trusted_cli_names, BusReach};
+use crate::harnesses::adapters::{kept_package, AdapterLaunch};
+use crate::harnesses::launches::{trusted_cli_names, BusReach};
 
 const INSTALLING_TEXT: &str = "Installing";
 const INSTALLING_TAIL: &str = "for its first chat…";

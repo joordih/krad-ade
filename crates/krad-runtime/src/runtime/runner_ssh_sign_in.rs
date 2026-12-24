@@ -2,8 +2,8 @@ use krad_domain::{CloudRunnerId, PromptAsker, RunnerState};
 use krad_host::{HostError, HostLink};
 
 use super::Runtime;
+use crate::cloud::runners::{RunnerDone, SignInRun};
 use crate::hosts::{Attempt, SIGN_IN_NOT_KEPT};
-use crate::runners::{RunnerDone, SignInRun};
 
 const SIGN_IN_CANCELLED: &str = "Sign-in cancelled";
 const SIGN_IN_NOT_STARTED: &str = "Could not start signing in to the cloud runner";
