@@ -1,9 +1,7 @@
 use krad_domain::UsageFailure;
 
 const SIGNED_OUT_PHRASES: [&str; 1] = ["log in"];
-
 const SIGNED_OUT_WORD_STARTS: [&str; 4] = ["login", "logged", "auth", "unauthori"];
-
 const RATE_LIMITED_HINTS: [&str; 2] = ["rate limit", "429"];
 
 pub(crate) fn usage_failure_of(error: &str) -> UsageFailure {

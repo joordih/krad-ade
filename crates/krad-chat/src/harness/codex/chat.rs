@@ -1,7 +1,6 @@
 use krad_domain::{krad_tools_overrides, ChatEvent, Effort, PermissionMode, Prompt, ResumeId};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -19,6 +18,10 @@ use crate::live::responder::Responder;
 use crate::live::rewind::ResumeCut;
 use crate::live::LiveConfig;
 use crate::live::{LiveHarness, LiveSession, Order};
+use wire::{
+    inputs, policy, Collaboration, CollaborationSettings, ThreadOpen, ThreadOpened, TurnInterrupt,
+    TurnStart, TurnSteer,
+};
 
 const THREAD_START: &str = "thread/start";
 const THREAD_RESUME: &str = "thread/resume";
@@ -26,8 +29,6 @@ const THREAD_FORK: &str = "thread/fork";
 const TURN_START: &str = "turn/start";
 const TURN_STEER: &str = "turn/steer";
 const TURN_INTERRUPT: &str = "turn/interrupt";
-const SKILL_MARK: char = '/';
-const SKILL_SIGIL: char = '$';
 const MISSING_THREAD_HINTS: [&str; 3] = ["not found", "no rollout", "does not exist"];
 const BUS_NETWORK: &str = "sandbox_workspace_write.network_access=true";
 const STOPPED_TEXT: &str = "codex stopped";
@@ -36,210 +37,6 @@ enum Inbound {
     Order(Order),
     Pushed(Pushed),
     Stop,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-enum Sandbox {
-    #[serde(rename_all = "camelCase")]
-    WorkspaceWrite {
-        network_access: bool,
-    },
-    #[serde(rename_all = "camelCase")]
-    ReadOnly {
-        network_access: bool,
-    },
-    DangerFullAccess,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-enum SandboxMode {
-    WorkspaceWrite,
-    ReadOnly,
-    DangerFullAccess,
-}
-
-impl From<Sandbox> for SandboxMode {
-    fn from(sandbox: Sandbox) -> Self {
-        match sandbox {
-            Sandbox::WorkspaceWrite { .. } => Self::WorkspaceWrite,
-            Sandbox::ReadOnly { .. } => Self::ReadOnly,
-            Sandbox::DangerFullAccess => Self::DangerFullAccess,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-enum Approval {
-    Untrusted,
-    OnRequest,
-    Never,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-enum Mode {
-    Default,
-    Plan,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct Policy {
-    approval: Approval,
-    sandbox: Sandbox,
-    mode: Mode,
-}
-
-fn policy(mode: PermissionMode, network: bool) -> Policy {
-    let write = Sandbox::WorkspaceWrite {
-        network_access: network,
-    };
-    let (approval, sandbox, mode) = match mode {
-        PermissionMode::Manual => (Approval::Untrusted, write, Mode::Default),
-        PermissionMode::AcceptEdits => (Approval::OnRequest, write, Mode::Default),
-        PermissionMode::Plan => (
-            Approval::OnRequest,
-            Sandbox::ReadOnly {
-                network_access: network,
-            },
-            Mode::Plan,
-        ),
-        PermissionMode::Auto | PermissionMode::DontAsk => (Approval::Never, write, Mode::Default),
-        PermissionMode::BypassPermissions => {
-            (Approval::Never, Sandbox::DangerFullAccess, Mode::Default)
-        }
-    };
-    Policy {
-        approval,
-        sandbox,
-        mode,
-    }
-}
-
-#[derive(Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-enum Input<'a> {
-    Text {
-        text: Cow<'a, str>,
-        text_elements: [(); 0],
-    },
-    Skill {
-        name: &'a str,
-        path: &'a str,
-    },
-    LocalImage {
-        path: &'a str,
-    },
-}
-
-fn inputs<'a>(
-    text: &'a str,
-    skills: &'a HashMap<String, String>,
-    images: &'a [String],
-) -> Vec<Input<'a>> {
-    let mut input = typed_inputs(text, skills);
-    if !images.is_empty() {
-        input.retain(|input| !matches!(input, Input::Text { text, .. } if text.is_empty()));
-    }
-    input.extend(images.iter().map(|path| Input::LocalImage { path }));
-    input
-}
-
-fn typed_inputs<'a>(text: &'a str, skills: &'a HashMap<String, String>) -> Vec<Input<'a>> {
-    let text = text.trim();
-    let called = text.strip_prefix(SKILL_MARK).and_then(|call| {
-        let (name, rest) = call
-            .split_once(char::is_whitespace)
-            .map_or((call, ""), |(name, rest)| (name, rest.trim()));
-        skills
-            .get_key_value(name)
-            .map(|(name, path)| (name.as_str(), path.as_str(), rest))
-    });
-    match called {
-        Some((name, path, rest)) => vec![
-            Input::Text {
-                text: Cow::Owned(format!("{SKILL_SIGIL}{name} {rest}").trim_end().to_owned()),
-                text_elements: [],
-            },
-            Input::Skill { name, path },
-        ],
-        None => vec![Input::Text {
-            text: Cow::Borrowed(text),
-            text_elements: [],
-        }],
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ThreadOpen<'a> {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    thread_id: Option<&'a str>,
-    cwd: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    model: Option<&'a str>,
-    approval_policy: Approval,
-    sandbox: SandboxMode,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    developer_instructions: Option<&'a str>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    exclude_turns: bool,
-}
-
-#[derive(Deserialize)]
-struct ThreadInfo {
-    id: String,
-}
-
-#[derive(Deserialize)]
-struct ThreadOpened {
-    thread: ThreadInfo,
-    model: Option<String>,
-}
-
-#[derive(Serialize)]
-struct CollaborationSettings<'a> {
-    model: &'a str,
-    reasoning_effort: Option<String>,
-    developer_instructions: Option<&'a str>,
-}
-
-#[derive(Serialize)]
-struct Collaboration<'a> {
-    mode: Mode,
-    settings: CollaborationSettings<'a>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TurnStart<'a> {
-    thread_id: &'a str,
-    input: Vec<Input<'a>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    model: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    effort: Option<String>,
-    approval_policy: Approval,
-    sandbox_policy: Sandbox,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    collaboration_mode: Option<Collaboration<'a>>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TurnSteer<'a> {
-    thread_id: &'a str,
-    expected_turn_id: &'a str,
-    input: Vec<Input<'a>>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TurnInterrupt<'a> {
-    thread_id: &'a str,
-    turn_id: &'a str,
 }
 
 fn missing_thread(error: &CodexError) -> bool {
@@ -543,3 +340,4 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
 mod rewind;
 #[cfg(test)]
 mod tests;
+mod wire;
