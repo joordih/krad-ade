@@ -1,7 +1,9 @@
 pub(super) mod agent_commands;
+pub(super) mod closing;
 pub(super) mod elsewhere;
 pub(super) mod following;
 pub(super) mod reporting;
+pub(super) mod spawning;
 pub(super) mod target_asks;
 pub(super) mod team;
 pub(super) mod working;

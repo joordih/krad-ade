@@ -28,7 +28,7 @@ Read the closest precedent before designing:
   [acp-integration.md](acp-integration.md), here with a structured chat: `chat_preference` returns a
   place and `worker_surface` is `Chat`.
 - `ChatBackend`, `ChatLaunch` and `runs_in_runtime` in `crates/krad-runtime/src/chats/`, and the model
-  listing in `crates/krad-runtime/src/models.rs`.
+  listing in `crates/krad-runtime/src/harnesses/models.rs`.
 - The fixed lists of harnesses in `krad-rune`, which compile without the new one:
   `grep -rnE "AgentPreset; [0-9]+\]" crates`.
 - Whatever `grep -rln "AgentPreset::Codex" crates` shows and the compiler did not point at.

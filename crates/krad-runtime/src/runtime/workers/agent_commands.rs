@@ -3,7 +3,7 @@ use krad_agents::{CloseOrder, CloseTarget, LeadHandle};
 use krad_domain::CloseRefusal;
 use krad_protocol::{AgentAct, AgentCommand, ErrorCode, Reply};
 
-use super::working::LeadClose;
+use super::closing::LeadClose;
 use crate::environments::UNKNOWN_ENVIRONMENT;
 use crate::runtime::{refused, Runtime, UNSUPPORTED_COMMAND};
 use crate::workers::WorkerWish;

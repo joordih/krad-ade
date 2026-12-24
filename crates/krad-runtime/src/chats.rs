@@ -9,6 +9,8 @@ mod cloud;
 mod digest_source;
 mod handoff;
 mod heard;
+mod retiring;
+mod start;
 pub use handoff::ChatHandoff;
 mod history;
 mod mcp_prep;
@@ -25,16 +27,14 @@ mod workers;
 use krad_chat::{LiveChat, LiveSession};
 use krad_domain::{
     AcpAgentId, AcpAuthMethodId, AcpAuthStatus, AcpModeId, AgentPreset, AttentionKind,
-    AttentionTarget, ChatMessage, CloudPlacement, CloudRunnerId, GitObjectId, Host,
-    McpProjectTrust, ModelOffer, Prompt, RewindPoint, UsageReport,
+    AttentionTarget, ChatMessage, CloudRunnerId, GitObjectId, Host, McpProjectTrust, ModelOffer,
+    RewindPoint, UsageReport,
 };
-use krad_host::HostLink;
 use krad_protocol::{AgentRef, ChatAskId, ChatCommand, ErrorCode, EventKind, Reply, UsageNews};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
+use std::sync::Arc;
 
 use crate::cloud::runs::CloudRuns;
 use crate::environments::Environments;
@@ -62,8 +62,9 @@ use mentions::MentionIndexes;
 pub(crate) use mentions::{FilesIndexed, MentionQuery};
 use queue::{ChatQueue, Heard};
 pub(crate) use resolve::LaunchFacts;
+pub(crate) use retiring::{Retired, Shutdown};
+pub use start::{ChatPlace, ChatStart};
 pub(crate) use subagents_read::read_subagents;
-use summary::asks_of;
 pub(crate) use transcript_tail::read_tail;
 pub(crate) use workers::Launch;
 
@@ -71,34 +72,6 @@ const CHAT_PAGE: usize = 64;
 pub(crate) const UNKNOWN_CHAT: &str = "no chat with this id";
 const NOT_ACP: &str = "only an ACP agent's chat takes this command";
 const NOT_STARTED: &str = "the agent has not started yet";
-
-#[derive(Clone, Debug)]
-pub struct ChatPlace {
-    pub host: Host,
-    pub link: HostLink,
-    pub root: Option<PathBuf>,
-    pub cloud: Option<CloudPlacement>,
-}
-
-pub struct ChatStart {
-    pub harness: AgentPreset,
-    pub brief: ChatBrief,
-    pub prepared: Option<PreparedLaunch>,
-    pub session: LiveSession,
-    pub messages: Vec<ChatMessage>,
-    pub queued: Vec<Prompt>,
-    pub notices: Vec<String>,
-}
-
-impl std::fmt::Debug for ChatStart {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ChatStart")
-            .field("harness", &self.harness)
-            .field("brief", &self.brief)
-            .finish_non_exhaustive()
-    }
-}
 
 #[derive(Debug)]
 pub(crate) enum ChatEffect {
@@ -152,55 +125,6 @@ pub(crate) enum ChatEffect {
         status: AcpAuthStatus,
         can_logout: bool,
     },
-}
-
-#[derive(Default)]
-pub(crate) struct Retired {
-    lives: Mutex<Vec<LiveChat>>,
-}
-
-impl Retired {
-    pub(super) fn add(&self, live: LiveChat) {
-        let Some(live) = live.retire() else {
-            return;
-        };
-        let mut lives = self.lives.lock().unwrap_or_else(PoisonError::into_inner);
-        lives.retain(LiveChat::is_alive);
-        lives.push(live);
-    }
-
-    fn take(&self) -> Vec<LiveChat> {
-        std::mem::take(&mut *self.lives.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-}
-
-pub(crate) struct Shutdown {
-    deadline: Instant,
-    lives: Vec<LiveChat>,
-}
-
-impl Shutdown {
-    pub(crate) const fn new(deadline: Instant) -> Self {
-        Self {
-            deadline,
-            lives: Vec::new(),
-        }
-    }
-
-    pub(crate) fn retire(&mut self, live: LiveChat) {
-        if let Some(live) = live.retire() {
-            self.lives.push(live);
-        }
-    }
-
-    pub(crate) fn finish(self) {
-        for live in &self.lives {
-            live.wait_stopped(self.deadline);
-        }
-        for live in &self.lives {
-            live.kill();
-        }
-    }
 }
 
 pub(crate) struct Chats {
