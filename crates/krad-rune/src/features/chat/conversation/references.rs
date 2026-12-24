@@ -82,13 +82,18 @@ fn folder(path: &str) -> bool {
 }
 
 fn open(s: &mut State, id: &str, tx: &mut Tx) {
-    let Some((project, host)) = s.home.project_files() else {
+    let Some(root) = s
+        .home
+        .group()
+        .map(|group| group.root.clone())
+        .filter(|root| krad_domain::is_rooted(root))
+    else {
         return;
     };
     let (path, line) = location(id);
     let absolute = Path::new(path);
     let relative = if krad_domain::is_rooted(absolute) {
-        let Ok(inner) = absolute.strip_prefix(&project.root) else {
+        let Ok(inner) = absolute.strip_prefix(&root) else {
             return;
         };
         inner
@@ -110,15 +115,15 @@ fn open(s: &mut State, id: &str, tx: &mut Tx) {
     };
     s.home
         .editor
-        .open_mention(host, &project.root, relative.to_owned(), target);
+        .open_mention(&root, relative.to_owned(), target);
     tx.request_poll();
 }
 
 fn glyph(value: &str) -> InlineIcon {
     let shape = if folder(location(value).0) {
-        &FOLDER
+        crate::ui::glyphs::Glyph::Folder.or(&FOLDER)
     } else {
-        &FILE
+        crate::ui::glyphs::Glyph::File.or(&FILE)
     };
     InlineIcon::glyph(shape)
         .size(14.)

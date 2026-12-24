@@ -1,4 +1,5 @@
 use super::{Load, Model};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::tokens::{button, icon, SOFT},
     Page, State,
@@ -15,8 +16,11 @@ use std::sync::{
 #[derive(Default, Clone)]
 pub(super) struct Engine(Arc<Mutex<Option<(krad_domain::VoiceModel, Transcriber)>>>);
 
-const MIC: &str = "M5 4a3 3 0 0 1 6 0v3a3 3 0 0 1-6 0ZM2.5 7a5.5 5.5 0 0 0 11 0M8 12.5V15M5 15h6";
-const STOP: &str = "M4 4h8v8H4Z";
+const MIC: Mark = Mark::new(
+    Glyph::Mic,
+    "M5 4a3 3 0 0 1 6 0v3a3 3 0 0 1-6 0ZM2.5 7a5.5 5.5 0 0 0 11 0M8 12.5V15M5 15h6",
+);
+const STOP: Mark = Mark::new(Glyph::Stop, "M4 4h8v8H4Z");
 
 #[derive(Default)]
 pub(crate) struct Dictation {

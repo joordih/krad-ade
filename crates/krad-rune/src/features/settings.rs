@@ -3,6 +3,7 @@ mod context_windows;
 mod extensions;
 mod fonts;
 mod harnesses;
+mod icons;
 pub(crate) mod mcp;
 mod preferences;
 mod runners;
@@ -83,12 +84,18 @@ pub(crate) enum Action {
     Save(Box<Settings>),
     CheckHealth(HarnessSpot),
     CheckGateway(Option<GatewayUrl>),
-    ListModels(AgentPreset),
+    ListModels(HarnessSpot, AgentPreset),
     IntegrationStatus,
     InstallIntegration,
     Runner(RunnerCommand),
-    AcpAuthStatus { agent: AcpAgentId },
-    AcpLogout { agent: AcpAgentId },
+    AcpAuthStatus {
+        spot: HarnessSpot,
+        agent: AcpAgentId,
+    },
+    AcpLogout {
+        spot: HarnessSpot,
+        agent: AcpAgentId,
+    },
 }
 
 #[derive(PartialEq, Eq)]
@@ -119,6 +126,7 @@ pub(crate) struct Model {
     extensions: extensions::Browser,
     themes: themes::Browser,
     fonts: fonts::Picker,
+    icons: icons::Picker,
     library: Box<skills::Library>,
     mcp: Box<mcp::Servers>,
     runners: Box<runners::Runners>,
@@ -150,6 +158,7 @@ impl Model {
             extensions: extensions::Browser::default(),
             themes: themes::Browser::default(),
             fonts: fonts::Picker::default(),
+            icons: icons::Picker::default(),
             library: Box::default(),
             mcp: Box::default(),
             runners: Box::default(),
@@ -256,6 +265,26 @@ impl Model {
         if self.remote != remote {
             self.remote = remote;
             self.checking_health = self.any_checking();
+            self.pending.retain(|action| {
+                !matches!(
+                    action,
+                    Action::ListModels(..) | Action::AcpAuthStatus { .. }
+                )
+            });
+            self.defaults.asked.clear();
+            *self.accounts = accounts::Accounts::default();
+            self.ask_host();
+        }
+    }
+
+    fn host(&self) -> &Host {
+        self.remote.as_ref().map_or(&Host::Local, |(_, host)| host)
+    }
+
+    fn ask_host(&mut self) {
+        if self.current_section() == Some(HARNESSES) {
+            self.request_models();
+            self.request_acp_auth();
         }
     }
 
@@ -338,6 +367,7 @@ impl Model {
 
     fn section_changed(&mut self) {
         self.defaults.chooser = None;
+        self.icons = icons::Picker::Closed;
         let active = self.current_section();
         self.extensions = extensions::Browser::default();
         self.mcp.close_form();
@@ -437,5 +467,5 @@ fn dropdown(key: &'static str, value: &str, on_press: impl Fn(&mut State) + 'sta
         .hover_fill(crate::ui::theme::overlay(HOVER))
         .on_press(on_press)
         .child(label(value, 14., WHITE))
-        .child(icon(&CHEVRON, 12.).color(c(MUTED)))
+        .child(icon(crate::ui::glyphs::Glyph::ChevronDown.or(&CHEVRON), 12.).color(c(MUTED)))
 }

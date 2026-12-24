@@ -9,6 +9,7 @@ mod ssh;
 pub(crate) mod voice;
 pub(crate) use arcade::Model as Arcade;
 mod browser;
+mod chat_edits;
 mod content;
 mod creation;
 mod editor;
@@ -196,7 +197,7 @@ impl Model {
         };
         p.environments.get(p.active)
     }
-    fn group(&self) -> Option<&Group> {
+    pub(crate) fn group(&self) -> Option<&Group> {
         self.environment()?.groups.get(self.group)
     }
     fn selected(&self) -> Option<usize> {

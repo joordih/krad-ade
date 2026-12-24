@@ -41,6 +41,8 @@ pub(super) struct State {
     editor_request: Load<Created>,
     editor_source: Option<(SessionId, Option<krad_protocol::AgentRef>)>,
     request: Load<Created>,
+    pub(super) fork: Load<Created>,
+    pub(super) fork_source: Option<krad_protocol::AgentRef>,
     first: Option<(String, Vec<crate::features::chat::Offer>)>,
     terminal: terminal::Terminal,
     viewed_terminal: Option<(Project, Option<SessionId>)>,
@@ -60,6 +62,10 @@ impl State {
     ) {
         self.temporary.push((project, session));
     }
+    pub(super) fn switching(&self) -> bool {
+        self.switch.is_some()
+    }
+
     pub(super) fn inline(&self) -> bool {
         self.tab.as_ref().is_some_and(|tab| tab.inline)
     }
@@ -67,6 +73,7 @@ impl State {
     pub(super) fn pending(&self) -> bool {
         matches!(self.editor_request, Load::Pending(_))
             || matches!(self.request, Load::Pending(_))
+            || matches!(self.fork, Load::Pending(_))
             || matches!(self.terminal.request, Load::Pending(_))
     }
     pub(super) fn problem(&self) -> Option<&str> {
@@ -346,7 +353,11 @@ impl Model {
             tx.focus("chat-draft", false);
         }
     }
-    fn insert_tab(&mut self, created: &Created, session: SessionId) -> Option<(Project, usize)> {
+    pub(super) fn insert_tab(
+        &mut self,
+        created: &Created,
+        session: SessionId,
+    ) -> Option<(Project, usize)> {
         let data = &created.data;
         let Load::Ready(profile) = &mut self.profile else {
             return None;

@@ -1,4 +1,5 @@
 use super::{super::INPUT_BORDER, reveal, set_all, Model, Plugin};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::settings::{card, divider, edit_settings, heading_block, HOVER},
     ui::{
@@ -26,15 +27,21 @@ const UNMATCHED: &str = "Nothing matches these filters.";
 const NO_PLACE: &str = "Open a workspace to read its library.";
 const CLASH: &str = "Same name, other content";
 const REVEAL: &str = "Reveal the file";
-const FOLDER: &str = "M2 4h4l2 2h6v7H2z";
-const PLUGIN: &str = "M6 2v3M10 2v3M4 5h8v3a4 4 0 0 1-8 0zM8 12v2.5";
-const SHARED: &str = "M2 5.5 8 3l6 2.5L8 8zM2 9.5 8 12l6-2.5";
+const FOLDER: Mark = Mark::new(Glyph::Folder, "M2 4h4l2 2h6v7H2z");
+const PLUGIN: Mark = Mark::new(Glyph::Plug, "M6 2v3M10 2v3M4 5h8v3a4 4 0 0 1-8 0zM8 12v2.5");
+const SHARED: Mark = Mark::new(Glyph::Layers, "M2 5.5 8 3l6 2.5L8 8zM2 9.5 8 12l6-2.5");
 
-pub(super) const fn mark(kind: SkillKind) -> &'static str {
+pub(super) const fn mark(kind: SkillKind) -> Mark {
     match kind {
-        SkillKind::Skill => "M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5z",
-        SkillKind::Agent => "M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M3 13.5a5 5 0 0 1 10 0",
-        SkillKind::Command => "M2 3h12v10H2zM5 6l2 2-2 2M8.5 10H11",
+        SkillKind::Skill => Mark::new(
+            Glyph::Sparkle,
+            "M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5z",
+        ),
+        SkillKind::Agent => Mark::new(
+            Glyph::Agent,
+            "M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M3 13.5a5 5 0 0 1 10 0",
+        ),
+        SkillKind::Command => Mark::new(Glyph::Command, "M2 3h12v10H2zM5 6l2 2-2 2M8.5 10H11"),
     }
 }
 
@@ -130,7 +137,7 @@ fn search(m: &Model) -> El {
         .radius(6.)
         .border(1., crate::ui::theme::overlay(INPUT_BORDER))
         .px(10.)
-        .child(icon(&SEARCH, 14.).color(c(MUTED)))
+        .child(icon(crate::ui::glyphs::Glyph::Search.or(&SEARCH), 14.).color(c(MUTED)))
         .child(
             text_input(&m.library.query, font(14., 400.))
                 .key("skills-search")

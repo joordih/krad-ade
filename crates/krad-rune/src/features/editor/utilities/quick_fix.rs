@@ -1,4 +1,5 @@
 use super::super::{language::FixState, Model, Problem};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::widgets::{hair, heading, label, strip, BODY, MUTED, SUB},
     State,
@@ -100,7 +101,11 @@ pub(super) fn panel(m: &Model) -> Option<El> {
         .radius(6.)
         .hover_fill(hair())
         .help(CLOSE)
-        .child(crate::ui::tokens::icon("M9.5 3.5 5 8l4.5 4.5", 16., SUB))
+        .child(crate::ui::tokens::icon(
+            Mark::new(Glyph::ChevronLeft, "M9.5 3.5 5 8l4.5 4.5"),
+            16.,
+            SUB,
+        ))
         .on_press(|s: &mut State| s.home.editor.dismiss_fix());
     let header = strip(8.)
         .h(ROW_HEIGHT)

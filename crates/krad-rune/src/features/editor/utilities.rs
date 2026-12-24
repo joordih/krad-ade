@@ -1,4 +1,5 @@
 use super::{lens, Model, Problem, UtilityTab};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::widgets::{
         c, clipped_panel as panel, dot, hair, heading, label, mono, strip, ACTIVE, BODY, GOLD,
@@ -86,9 +87,9 @@ fn tab_button(m: &Model, target: UtilityTab, compact: bool) -> El {
     let tone = if active { WHITE } else { SUB };
     let mut content = strip(5.).px(6.).h(TAB_HEIGHT).child(if compact {
         let path = match target {
-            UtilityTab::Terminal => "M2 3H14V13H2ZM5 6L7 8L5 10M9 10H11",
-            UtilityTab::Problems => "M8 2L15 14H1ZM8 6V9M8 11V11.5",
-            UtilityTab::Activity => "M1 8H5L7 3L10 13L12 8H15",
+            UtilityTab::Terminal => Mark::new(Glyph::Command, "M2 3H14V13H2ZM5 6L7 8L5 10M9 10H11"),
+            UtilityTab::Problems => Mark::new(Glyph::Warning, "M8 2L15 14H1ZM8 6V9M8 11V11.5"),
+            UtilityTab::Activity => Mark::new(Glyph::Pulse, "M1 8H5L7 3L10 13L12 8H15"),
         };
         crate::ui::tokens::icon(path, 16., tone)
     } else {
@@ -313,7 +314,11 @@ pub(crate) fn open_terminal_button() -> El {
         .help("Open terminal")
         .press_on_return()
         .size(26., 26.)
-        .child(crate::ui::tokens::icon("M8 2V14M2 8H14", 16., SUB))
+        .child(crate::ui::tokens::icon(
+            Mark::new(Glyph::Add, "M8 2V14M2 8H14"),
+            16.,
+            SUB,
+        ))
         .on_press(|s: &mut State, tx: &mut rune::Tx| {
             s.home.editor.set_utility_tab(UtilityTab::Terminal);
             s.home.new_editor_terminal(tx);
@@ -373,7 +378,11 @@ pub(super) fn chat_panel(m: &Model, chat: El, width: f32) -> El {
                 .truncate(),
         );
     }
-    header = header.child(crate::ui::tokens::icon("M4 6l4 4 4-4", 14., MUTED));
+    header = header.child(crate::ui::tokens::icon(
+        Mark::new(Glyph::ChevronDown, "M4 6l4 4 4-4"),
+        14.,
+        MUTED,
+    ));
     let mut bar = strip(2.).h(CHAT_HEADER).px(8.).child(header);
     if m.chat_target.is_some() {
         bar = bar
@@ -383,7 +392,11 @@ pub(super) fn chat_panel(m: &Model, chat: El, width: f32) -> El {
                     .help("New chat in this session")
                     .size(28., 28.)
                     .press_on_return()
-                    .child(crate::ui::tokens::icon("M8 2V14M2 8H14", 16., SUB))
+                    .child(crate::ui::tokens::icon(
+                        Mark::new(Glyph::Add, "M8 2V14M2 8H14"),
+                        16.,
+                        SUB,
+                    ))
                     .on_press(|s: &mut State, tx: &mut rune::Tx| s.home.add_editor_chat(None, tx)),
             )
             .child(
@@ -392,7 +405,11 @@ pub(super) fn chat_panel(m: &Model, chat: El, width: f32) -> El {
                     .size(20., 28.)
                     .help("New chat with agent")
                     .press_on_return()
-                    .child(crate::ui::tokens::icon("M4 6l4 4 4-4", 14., SUB))
+                    .child(crate::ui::tokens::icon(
+                        Mark::new(Glyph::ChevronDown, "M4 6l4 4 4-4"),
+                        14.,
+                        SUB,
+                    ))
                     .on_press(|s: &mut State, tx: &mut rune::Tx| s.home.choose_editor_agent(tx)),
             );
     }

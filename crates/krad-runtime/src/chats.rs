@@ -546,11 +546,15 @@ impl Chats {
         };
         let wants_import = chat.can_start_import();
         let has_work = chat.has_work();
-        if (has_work || wants_import) && ensure_live(chat, &self.queue, generation, work) {
+        let rewinds = chat.waits_to_rewind();
+        if (has_work || wants_import || rewinds) && ensure_live(chat, &self.queue, generation, work)
+        {
             if chat.generation == generation {
                 self.next_generation = generation;
             }
-            if !chat.holds_prompts() {
+            if rewinds {
+                chat.start_rewind();
+            } else if !chat.holds_prompts() {
                 let batch = chat.take_batch();
                 if let Some(prompt) = &batch.message {
                     chat.fold_sent(prompt, work.outbox);
@@ -559,6 +563,8 @@ impl Chats {
                     hand_over(chat, batch);
                 }
             }
+        } else if chat.problem.is_some() {
+            chat.drop_waiting_rewind();
         }
         chat.tell_state(work.outbox);
     }

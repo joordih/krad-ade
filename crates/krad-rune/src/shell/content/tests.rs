@@ -168,7 +168,7 @@ fn gateway_mounts_visible_choices_and_discards_edits() -> Result<(), &'static st
         runners: krad_protocol::RunnersSnapshot::default(),
         settings: krad_domain::Settings::default(),
         health: Vec::new(),
-        agents: None,
+        agents: Vec::new(),
         models: Vec::new(),
         gateway: krad_protocol::GatewayState::Ready {
             place: LoginPlace::Keyring,

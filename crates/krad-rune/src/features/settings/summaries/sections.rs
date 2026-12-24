@@ -56,7 +56,7 @@ fn appearance(settings: &Settings) -> Section {
         .map_or(13, krad_domain::FontSize::points);
     Section {
         name: "Appearance",
-        subtitle: "Theme, window material and fonts",
+        subtitle: "Theme, window material, icons and fonts",
         rows: vec![
             read_only(
                 "Appearance",
@@ -67,6 +67,11 @@ fn appearance(settings: &Settings) -> Section {
                 "Window material",
                 "Liquid Glass on macOS, Mica on Windows",
                 material_label(settings.window_material),
+            ),
+            read_only(
+                "Icons",
+                "The library the interface draws its icons from",
+                settings.icon_set.label(),
             ),
             read_only(
                 "UI font",

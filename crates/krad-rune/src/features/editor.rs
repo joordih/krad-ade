@@ -166,6 +166,7 @@ impl Model {
         if self.remote.as_ref() != remote {
             *self = Self {
                 remote: remote.cloned(),
+                mentions: std::mem::take(&mut self.mentions),
                 ..Self::default()
             };
         }

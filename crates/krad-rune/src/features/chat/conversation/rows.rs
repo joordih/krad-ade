@@ -1,7 +1,7 @@
 use super::{answer, bubble, is_writing, label, El, Model, Speaker, State, Tx, ERROR};
 use crate::ui::motion;
 use crate::{
-    features::chat::{Messages, PAGE_SIZE},
+    features::chat::{editing::allows_edits, Messages, PAGE_SIZE},
     runtime::chat::feed::SharedChat,
 };
 use rune::col;
@@ -32,15 +32,28 @@ pub(super) fn list(source: Messages, first: usize, reduced: bool) -> El {
             move |_: &State, row| message_key(start + row).into(),
             move |s: &State, row| {
                 let message = source.at(first + row);
+                let live = match &source {
+                    Messages::Live(chat) => Some(chat),
+                    Messages::Saved(..) => None,
+                };
                 let item = match message.speaker {
                     Speaker::User => {
-                        bubble(&s.home.chat, message, start + row, at_start && row == 0)
+                        let editable =
+                            live.is_some_and(|chat| allows_edits(chat)) && s.home.can_edit_chat();
+                        bubble(
+                            &s.home.chat,
+                            message,
+                            start + row,
+                            at_start && row == 0,
+                            editable,
+                        )
                     }
                     Speaker::Assistant => answer(
                         (&s.home.chat, s.home.bridge.subagents()),
                         &source,
                         first + row,
                         animate_tail && row + 1 == count,
+                        live.is_some() && s.home.can_fork_chat(),
                     ),
                 };
                 let is_growing =

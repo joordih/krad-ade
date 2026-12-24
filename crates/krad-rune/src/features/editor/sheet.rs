@@ -3,12 +3,37 @@ use rune::{LiveRev, ScrollPos, Span, TextEdit};
 use std::{cell::Cell, ops::Range, path::Path, rc::Rc};
 
 const BLOCK: usize = 64;
+const CHUNK: usize = 4096;
 const UNMEASURED_LINES: usize = 128;
 
 #[derive(PartialEq, Eq)]
 struct Version {
     model: u64,
     revision: u64,
+}
+
+impl Version {
+    fn of(edit: &TextEdit) -> Self {
+        Self {
+            model: edit.model_id(),
+            revision: edit.content_revision(),
+        }
+    }
+}
+
+fn common<'a>(
+    old: impl Iterator<Item = &'a [u8]>,
+    new: impl Iterator<Item = &'a [u8]>,
+    within: impl Fn(&[u8], &[u8]) -> usize,
+) -> usize {
+    let mut same = 0;
+    for (old, new) in old.zip(new) {
+        if old != new {
+            return same + within(old, new);
+        }
+        same += old.len();
+    }
+    same
 }
 
 pub(crate) struct Sheet {
@@ -21,38 +46,80 @@ pub(crate) struct Sheet {
 
 impl Sheet {
     fn new(path: &Path, edit: &TextEdit) -> Self {
-        let language = Language::from_path(path);
-        let text = edit.text.clone();
-        let mut starts = Vec::new();
-        let mut in_comment = Vec::new();
-        let mut offset = 0;
-        let mut open = false;
-        for line in text.split('\n') {
-            starts.push(offset);
-            in_comment.push(open);
-            offset += line.len() + 1;
-            if language.uses_slash_comment() && (open || line.contains("/*")) {
-                code_spans(line, language, &mut open);
+        let mut sheet = Self {
+            version: Version::of(edit),
+            language: Language::from_path(path),
+            text: edit.text.clone(),
+            starts: Vec::new(),
+            in_comment: Vec::new(),
+        };
+        sheet.scan(0, false, |_, _| false);
+        sheet
+    }
+
+    fn scan(
+        &mut self,
+        mut offset: usize,
+        mut open: bool,
+        mut is_known: impl FnMut(usize, bool) -> bool,
+    ) {
+        for line in self.text[offset..].split('\n') {
+            if is_known(offset, open) {
+                return;
             }
-        }
-        Self {
-            version: Version {
-                model: edit.model_id(),
-                revision: edit.content_revision(),
-            },
-            language,
-            text,
-            starts,
-            in_comment,
+            self.starts.push(offset);
+            self.in_comment.push(open);
+            offset += line.len() + 1;
+            if self.language.uses_slash_comment() && (open || line.contains("/*")) {
+                code_spans(line, self.language, &mut open);
+            }
         }
     }
 
-    fn is_current(&self, edit: &TextEdit) -> bool {
-        self.version
-            == Version {
-                model: edit.model_id(),
-                revision: edit.content_revision(),
+    fn edited(&self, edit: &TextEdit) -> Self {
+        let (old, new) = (self.text.as_bytes(), edit.text.as_bytes());
+        let same = common(old.chunks(CHUNK), new.chunks(CHUNK), |a, b| {
+            a.iter().zip(b).take_while(|(a, b)| a == b).count()
+        });
+        let shortest = old.len().min(new.len());
+        let tail = common(old.rchunks(CHUNK), new.rchunks(CHUNK), |a, b| {
+            let pairs = a.iter().rev().zip(b.iter().rev());
+            pairs.take_while(|(a, b)| a == b).count()
+        })
+        .min(shortest - same);
+        let first = self.line_at(same);
+        let (kept_from, moved_from) = (old.len() - tail, new.len() - tail);
+        let mut sheet = Self {
+            version: Version::of(edit),
+            language: self.language,
+            text: edit.text.clone(),
+            starts: self.starts[..first].to_vec(),
+            in_comment: self.in_comment[..first].to_vec(),
+        };
+        let mut rest = None;
+        sheet.scan(self.starts[first], self.in_comment[first], |at, open| {
+            if at <= moved_from {
+                return false;
             }
+            let before = at - moved_from + kept_from;
+            let line = self.starts.partition_point(|&start| start < before);
+            let is_known =
+                self.starts.get(line) == Some(&before) && self.in_comment.get(line) == Some(&open);
+            rest = is_known.then_some(line);
+            is_known
+        });
+        if let Some(line) = rest {
+            let moved = self.starts[line..].iter();
+            sheet
+                .starts
+                .extend(moved.map(|start| start - kept_from + moved_from));
+            sheet.in_comment.extend_from_slice(&self.in_comment[line..]);
+        }
+        sheet
+    }
+
+    fn is_current(&self, edit: &TextEdit) -> bool {
+        self.version == Version::of(edit)
     }
 
     pub(super) fn count(&self) -> usize {
@@ -154,7 +221,11 @@ impl Shown {
 
     pub(crate) fn follow(&mut self, path: &Path, edit: &TextEdit) {
         if !self.sheet.is_current(edit) {
-            self.sheet = Rc::new(Sheet::new(path, edit));
+            self.sheet = Rc::new(if self.sheet.language == Language::from_path(path) {
+                self.sheet.edited(edit)
+            } else {
+                Sheet::new(path, edit)
+            });
         }
     }
 }
@@ -203,6 +274,42 @@ mod tests {
         assert_eq!(shown.sheet.line_at(0), 0);
         assert_eq!(shown.sheet.line_at(1), 1);
         assert_eq!(shown.sheet.line_at(edit.text.len()), 4);
+    }
+
+    #[test]
+    fn an_edited_sheet_matches_one_read_from_scratch() {
+        let path = PathBuf::from("a.rs");
+        let start = "fn a() {}\n/* open\nstill */ let b;\n\nlet é = \"x\";\nlast";
+        let len = start.len();
+        let changes = [
+            (0, 0, "x"),
+            (0, 0, "\n\n"),
+            (0, 9, ""),
+            (9, 10, ""),
+            (10, 12, ""),
+            (12, 12, "\n"),
+            (17, 17, "*/ /*"),
+            (23, 25, ""),
+            (len, len, "\n"),
+            (len - 4, len, "/*"),
+            (0, len, ""),
+            (0, len, "one\ntwo"),
+            (5, 5, ""),
+        ];
+        for (from, to, text) in changes {
+            let mut edit = TextEdit::new(start);
+            let mut shown = Shown::new(&path, &edit);
+            edit.set_selection(from, to);
+            edit.insert(text);
+            shown.follow(&path, &edit);
+            let fresh = Sheet::new(&path, &edit);
+            assert_eq!(shown.sheet.text, fresh.text);
+            assert_eq!(shown.sheet.starts, fresh.starts, "{from}..{to} {text:?}");
+            assert_eq!(
+                shown.sheet.in_comment, fresh.in_comment,
+                "{from}..{to} {text:?}"
+            );
+        }
     }
 
     #[test]

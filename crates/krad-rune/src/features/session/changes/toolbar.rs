@@ -1,4 +1,5 @@
 use super::{active_mut, Model, SortMenu, FG, SOFT};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::theme::wash,
     ui::tokens::{button, icon, ink, label},
@@ -17,12 +18,18 @@ pub(super) const AS_TREE: &str = "Show as tree";
 pub(super) const FOLD_ALL: &str = "Collapse all folders";
 pub(super) const UNFOLD_ALL: &str = "Expand all folders";
 pub(super) const SORT: &str = "Sort files";
-const LIST_ICON: &str = "M5.5 4H14M5.5 8H14M5.5 12H14M2 4h.5M2 8h.5M2 12h.5";
-const TREE_ICON: &str = "M2 3h5M5 3v9.5h3M5 7.75h3M10 7.75h4M10 12.5h4";
-const FOLD_ICON: &str = "M5 2l3 3 3-3M5 14l3-3 3 3M2.5 8h11";
-const UNFOLD_ICON: &str = "M5 5l3-3 3 3M5 11l3 3 3-3M2.5 8h11";
-const SORT_ICON: &str = "M5 3v10M2.5 10.5 5 13l2.5-2.5M11 13V3M8.5 5.5 11 3l2.5 2.5";
-const CHECK: &str = "m4 8.5 2.5 2.5L12 5.5";
+const LIST_ICON: Mark = Mark::new(
+    Glyph::List,
+    "M5.5 4H14M5.5 8H14M5.5 12H14M2 4h.5M2 8h.5M2 12h.5",
+);
+const TREE_ICON: Mark = Mark::new(Glyph::Tree, "M2 3h5M5 3v9.5h3M5 7.75h3M10 7.75h4M10 12.5h4");
+const FOLD_ICON: Mark = Mark::new(Glyph::Collapse, "M5 2l3 3 3-3M5 14l3-3 3 3M2.5 8h11");
+const UNFOLD_ICON: Mark = Mark::new(Glyph::Expand, "M5 5l3-3 3 3M5 11l3 3 3-3M2.5 8h11");
+const SORT_ICON: Mark = Mark::new(
+    Glyph::Sort,
+    "M5 3v10M2.5 10.5 5 13l2.5-2.5M11 13V3M8.5 5.5 11 3l2.5 2.5",
+);
+const CHECK: Mark = Mark::new(Glyph::Check, "m4 8.5 2.5 2.5L12 5.5");
 const SORTS: [FileSort; 4] = [
     FileSort::Name,
     FileSort::NameReversed,
@@ -39,7 +46,7 @@ pub(super) const fn title(sort: FileSort) -> &'static str {
     }
 }
 
-fn control(name: &'static str, path: &'static str) -> El {
+fn control(name: &'static str, path: Mark) -> El {
     button(name)
         .press_on_return()
         .help(name)

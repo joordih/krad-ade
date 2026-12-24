@@ -63,7 +63,7 @@ fn close_button(index: usize, active: bool, dirty: bool) -> El {
         .center()
         .radius(4.)
         .hover_fill(hair())
-        .child(icon(&CLOSE, CLOSE_ICON).color(c(MUTED)))
+        .child(icon(crate::ui::glyphs::Glyph::Close.or(&CLOSE), CLOSE_ICON).color(c(MUTED)))
         .on_press(move |s: &mut State, tx: &mut Tx| {
             s.home.editor.close_tab(index);
             if active {

@@ -1,5 +1,5 @@
 use krad_domain::AcpAgentId;
-use krad_protocol::AcpAuthListing;
+use krad_protocol::{AcpAuthListing, AcpAuthShown, HarnessSpot};
 use std::collections::{HashMap, VecDeque};
 
 use super::{Action, Model};
@@ -53,14 +53,44 @@ impl Model {
         let Some(agent) = self.accounts.waiting.pop_front() else {
             return;
         };
-        if self.queue(Action::AcpAuthStatus { agent }) {
+        if self.queue(Action::AcpAuthStatus {
+            spot: self.spot(),
+            agent,
+        }) {
             self.accounts.in_flight = Some(agent);
         } else {
             self.accounts.waiting.push_front(agent);
         }
     }
 
-    pub(super) fn acp_auth_answered(&mut self, agent: AcpAgentId, listing: Option<AcpAuthListing>) {
+    pub(super) fn acp_auth_heard(&mut self, shown: AcpAuthShown) {
+        if shown.host == *self.host() {
+            self.accounts.listed.insert(shown.agent, shown.auth);
+        }
+    }
+
+    pub(super) fn acp_logout_failed(
+        &mut self,
+        spot: &HarnessSpot,
+        agent: AcpAgentId,
+        error: String,
+    ) {
+        if *spot == self.spot() {
+            self.accounts
+                .listed
+                .insert(agent, AcpAuthListing::Failed { error });
+        }
+    }
+
+    pub(super) fn acp_auth_answered(
+        &mut self,
+        spot: &HarnessSpot,
+        agent: AcpAgentId,
+        listing: Option<AcpAuthListing>,
+    ) {
+        if *spot != self.spot() {
+            return;
+        }
         if let Some(listing) = listing {
             self.accounts.listed.entry(agent).or_insert(listing);
         }
@@ -71,7 +101,10 @@ impl Model {
     }
 
     pub(super) fn confirm_logout(&mut self, agent: AcpAgentId) {
-        if self.queue(Action::AcpLogout { agent }) {
+        if self.queue(Action::AcpLogout {
+            spot: self.spot(),
+            agent,
+        }) {
             self.accounts.confirming = None;
         }
     }

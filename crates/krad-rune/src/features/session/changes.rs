@@ -1,5 +1,6 @@
 mod diff;
 mod files;
+use crate::ui::glyphs::{Glyph, Mark};
 pub(crate) use files::list_width;
 mod listing;
 mod toolbar;
@@ -45,7 +46,7 @@ const LIST_ROW_HEIGHT: f32 = 28.;
 
 const DIFF_LIST_KEY: &str = "session-diff-line-rows";
 pub(super) const OPEN_FILE: &str = "Open changed file in editor";
-const OPEN_ICON: &str = "M9 2h5v5M14 2 7 9M6 3H3v10h10v-3";
+const OPEN_ICON: Mark = Mark::new(Glyph::External, "M9 2h5v5M14 2 7 9M6 3H3v10h10v-3");
 #[cfg(debug_assertions)]
 const SAMPLE: &str = include_str!("changes/sample.patch");
 const FOLD: &str = "session-diff-fold";

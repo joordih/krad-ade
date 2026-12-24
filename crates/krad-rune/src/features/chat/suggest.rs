@@ -1,4 +1,5 @@
 use super::{label, mono, SURFACE};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     runtime::bridge::Bridge,
     ui::tokens::{icon, ink, DIM, FG, SOFT},
@@ -21,9 +22,9 @@ const VISIBLE_ROWS: f32 = 8.;
 const PADDING: f32 = 5.;
 const GAP: f32 = 8.;
 const MENU: &str = "chat-suggestions";
-const FILE: &str = "M4 2H9L12 5V14H4ZM9 2V5H12";
-const FOLDER: &str = "M2 4H6L8 6H14V13H2Z";
-const SLASH: &str = "M10 3L6 13";
+const FILE: Mark = Mark::new(Glyph::File, "M4 2H9L12 5V14H4ZM9 2V5H12");
+const FOLDER: Mark = Mark::new(Glyph::Folder, "M2 4H6L8 6H14V13H2Z");
+const SLASH: Mark = Mark::new(Glyph::Slash, "M10 3L6 13");
 const NO_FILES: &str = "No files match";
 const NO_COMMANDS: &str = "No commands or skills match";
 const LOADING: &str = "Searching…";

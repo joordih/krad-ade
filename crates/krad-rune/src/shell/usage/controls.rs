@@ -104,7 +104,10 @@ pub(super) fn header(m: &Model, width: f32) -> El {
     let mut actions = row()
         .items_center()
         .gap(5.)
-        .child(rune::icon(&super::ICON, 19.).color(color(ui::ONLINE)))
+        .child(
+            rune::icon(crate::ui::glyphs::Glyph::Chart.or(&super::ICON), 19.)
+                .color(color(ui::ONLINE)),
+        )
         .child(
             rune::text(TITLE)
                 .font(rune::TextStyle::new(17., 600.))
@@ -117,7 +120,7 @@ pub(super) fn header(m: &Model, width: f32) -> El {
             .is_some()
     {
         actions = actions.child(
-            ui::button(REFRESH, &REFRESH_ICON)
+            ui::button(REFRESH, crate::ui::glyphs::Glyph::Refresh.or(&REFRESH_ICON))
                 .role("button")
                 .help(REFRESH)
                 .press_on_return()
@@ -131,10 +134,13 @@ pub(super) fn header(m: &Model, width: f32) -> El {
         );
     }
     actions = actions.child(
-        ui::button("Close usage", &ui::CLOSE)
-            .role("button")
-            .press_on_return()
-            .on_press(|s: &mut State| s.home.menu = Menu::Closed),
+        ui::button(
+            "Close usage",
+            crate::ui::glyphs::Glyph::Close.or(&ui::CLOSE),
+        )
+        .role("button")
+        .press_on_return()
+        .on_press(|s: &mut State| s.home.menu = Menu::Closed),
     );
     let mut tools = if width < 620. {
         col().gap(8.)

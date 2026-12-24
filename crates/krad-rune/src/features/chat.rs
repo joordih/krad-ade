@@ -132,6 +132,7 @@ pub(crate) struct Model {
     selection: Option<std::rc::Rc<str>>,
     response: permission::Response,
     draft: TextEdit,
+    pub(crate) editing: Option<editing::Editing>,
     suggest: suggest::Suggest,
     pending: bool,
     expanded: HashSet<(usize, usize)>,
@@ -159,6 +160,7 @@ impl Default for Model {
             team_status: None,
             response: permission::Response::default(),
             draft: TextEdit::new(""),
+            editing: None,
             suggest: suggest::Suggest::default(),
             voice: crate::shell::voice::Dictation::default(),
             pending: false,
@@ -362,6 +364,7 @@ pub(crate) fn ring(size: f32, running: bool) -> El {
 
 mod composer;
 mod conversation;
+pub(crate) mod editing;
 pub(crate) mod pictures;
 mod selection;
 pub(crate) use selection::{append_quote, selection_menu};

@@ -1,4 +1,5 @@
 use super::{changes, Model, GAP};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     runtime::profile::{Group, Session},
     ui::tokens::{button, icon, ink, DIM, SOFT},
@@ -23,9 +24,9 @@ const GRIP_ALPHA: f32 = 0.5;
 pub(crate) const OPEN: &str = "Show side panel";
 pub(crate) const CLOSE: &str = "Hide side panel";
 pub(crate) const RESIZE: &str = "Resize side panel";
-const OPEN_ICON: &str = "M2 2h12v12H2zM10 2v12";
-const CLOSE_ICON: &str = "M6 3l5 5-5 5";
-const REFRESH_ICON: &str = "M3 8a5 5 0 1 0 1.5-3.5M3 2.5v2.5h2.5";
+const OPEN_ICON: Mark = Mark::new(Glyph::Panel, "M2 2h12v12H2zM10 2v12");
+const CLOSE_ICON: Mark = Mark::new(Glyph::ChevronRight, "M6 3l5 5-5 5");
+const REFRESH_ICON: Mark = Mark::new(Glyph::Refresh, "M3 8a5 5 0 1 0 1.5-3.5M3 2.5v2.5h2.5");
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Layout {

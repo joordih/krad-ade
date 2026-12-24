@@ -2,6 +2,7 @@ use super::{
     content::{caption, item, menu_surface},
     Menu, Model,
 };
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::{editor, session::terminal},
     runtime::profile::Session,
@@ -67,7 +68,11 @@ pub(super) fn actions(m: &Model, session: &Session) -> Option<El> {
                 .size(22., 26.)
                 .help("Terminal options")
                 .expanded(m.menu == Menu::EditorTerminals)
-                .child(icon("M4 6L8 10L12 6", 15., SUB))
+                .child(icon(
+                    Mark::new(Glyph::ChevronDown, "M4 6L8 10L12 6"),
+                    15.,
+                    SUB,
+                ))
                 .on_press(|s: &mut State, tx: &mut Tx| {
                     s.home.toggle(Menu::EditorTerminals);
                     if s.home.can_open_editor_terminal() {
@@ -118,7 +123,7 @@ pub(super) fn popup(m: &Model, height: f32) -> El {
     if m.can_open_editor_terminal() {
         menu = menu.child(
             action(NEW, "New Terminal")
-                .child(icon("M8 2V14M2 8H14", 15., SUB))
+                .child(icon(Mark::new(Glyph::Add, "M8 2V14M2 8H14"), 15., SUB))
                 .on_press(|s: &mut State, tx: &mut Tx| {
                     s.home.menu = Menu::Closed;
                     s.home.editor.set_utility_tab(editor::UtilityTab::Terminal);
@@ -137,7 +142,11 @@ pub(super) fn popup(m: &Model, height: f32) -> El {
                             "Split Terminal"
                         },
                     )
-                    .child(icon("M2 2H14V14H2ZM8 2V14", 15., SUB))
+                    .child(icon(
+                        Mark::new(Glyph::Split, "M2 2H14V14H2ZM8 2V14"),
+                        15.,
+                        SUB,
+                    ))
                     .on_press(move |s: &mut State, tx: &mut Tx| {
                         s.home.menu = Menu::Closed;
                         if split {

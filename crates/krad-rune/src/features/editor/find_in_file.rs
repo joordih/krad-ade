@@ -302,12 +302,15 @@ impl Model {
 }
 
 pub(super) fn trigger() -> El {
-    crate::ui::button(OPEN, &crate::ui::SEARCH)
-        .role("button")
-        .help(OPEN)
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            s.home.editor.find_in_file(&s.home.drafts, tx);
-        })
+    crate::ui::button(
+        OPEN,
+        crate::ui::glyphs::Glyph::Search.or(&crate::ui::SEARCH),
+    )
+    .role("button")
+    .help(OPEN)
+    .on_press(|s: &mut State, tx: &mut Tx| {
+        s.home.editor.find_in_file(&s.home.drafts, tx);
+    })
 }
 
 fn step(s: &mut State, back: bool, tx: &mut Tx) {

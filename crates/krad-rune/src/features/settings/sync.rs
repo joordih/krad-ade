@@ -50,16 +50,17 @@ impl Model {
                 self.checking_health = self.any_checking();
                 self.gateway = loaded.gateway;
                 self.runners.load(loaded.runners);
-                self.defaults.listed = loaded.models.into_iter().collect();
+                self.defaults.listed = loaded
+                    .models
+                    .into_iter()
+                    .map(|listed| ((listed.host, listed.harness), listed.models))
+                    .collect();
                 self.defaults.asked.clear();
-                if let Some(agents) = loaded.agents {
-                    self.defaults.agents = agents;
-                }
+                self.defaults.agents = loaded.agents.into_iter().collect();
                 self.adopt(loaded.settings, false);
                 if self.current_section() == Some(HARNESSES) {
                     self.request_integration_status();
-                    self.request_models();
-                    self.request_acp_auth();
+                    self.ask_host();
                 }
             }
             Update::Changed(settings) => {
@@ -106,12 +107,15 @@ impl Model {
             Update::RunnerGone(runner) => self.runners.forget(runner),
             Update::Gateway(state) => self.gateway = state,
             Update::Integration(state) => self.integration = IntegrationView::Known(state),
-            Update::Models(harness, models) => self.listed(harness, models),
-            Update::Agents(agents) => self.defaults.agents = agents,
-            Update::AcpAuth(agent, listing) => {
-                self.accounts.listed.insert(agent, listing);
+            Update::Models(listed) => self.listed(listed),
+            Update::Agents(host, agents) => self.agents_found(host, agents),
+            Update::AcpAuth(shown) => self.acp_auth_heard(shown),
+            Update::AcpAuthAnswered(spot, agent, listing) => {
+                self.acp_auth_answered(&spot, agent, listing);
             }
-            Update::AcpAuthAnswered(agent, listing) => self.acp_auth_answered(agent, listing),
+            Update::AcpLogoutFailed(spot, agent, error) => {
+                self.acp_logout_failed(&spot, agent, error);
+            }
         }
     }
 
@@ -124,6 +128,7 @@ impl Model {
         self.integration = IntegrationView::Unknown;
         *self.accounts = Accounts::default();
         self.defaults.chooser = None;
+        self.icons = super::icons::Picker::Closed;
         self.defaults.asked.clear();
         self.clear_confirmation();
         self.discard();
@@ -368,7 +373,7 @@ mod tests {
             health: Vec::new(),
             gateway: GatewayState::Unset,
             models: Vec::new(),
-            agents: None,
+            agents: Vec::new(),
         })));
         model
     }

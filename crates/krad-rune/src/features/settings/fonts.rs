@@ -1,11 +1,12 @@
 use super::{edit_settings, Model, APPEARANCE, INPUT_BORDER, TERMINAL};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::tokens::{icon, ink, label, DIM, FG, SOFT},
     ui::Load,
     State,
 };
 use krad_domain::{FontChoice, Settings};
-use rune::{col, row, text_input, Color, El, Family, ScrollSpec, TextEdit, TextStyle, Tx};
+use rune::{col, el, row, text_input, Color, El, Family, ScrollSpec, TextEdit, TextStyle, Tx};
 
 pub(super) const OPEN_MONO: &str = "OpenMono";
 const BUNDLED_MONO: [&str; 3] = [OPEN_MONO, "JetBrains Mono", crate::FONT_FAMILIES.1];
@@ -17,8 +18,9 @@ const LOADING: &str = "Reading installed fonts…";
 const PICKER_WIDTH: f32 = 262.;
 const ROW_HEIGHT: f32 = 30.;
 const LIST_HEIGHT: f32 = 300.;
-const CHEVRON: &str = "m2.5 4 2.5 2.5L7.5 4";
-const CHECK: &str = "M2 5.5L4.2 7.7L8.5 3";
+const CHEVRON: Mark = Mark::new(Glyph::ChevronDown, "m2.5 4 2.5 2.5L7.5 4");
+const CHECK: Mark = Mark::new(Glyph::Check, "M2 5.5L4.2 7.7L8.5 3");
+const CHECK_SIZE: f32 = 10.;
 const MENU_FILL: u32 = 0x1c_1c1c;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,45 +160,104 @@ fn face(name: &str) -> TextStyle {
     Family::try_intern(name).map_or(style, |family| style.family(family))
 }
 
-pub(super) fn control(m: &Model, zone: Zone) -> El {
-    let shown = zone
-        .choice(&m.settings)
-        .family
-        .as_deref()
-        .unwrap_or(zone.fallback());
-    let trigger = row()
-        .key(zone.key())
-        .label(format!("{}: {shown}", zone.title()))
+pub(super) fn picker_button(
+    m: &Model,
+    key: &'static str,
+    title: &str,
+    shown: &str,
+    value: El,
+    open: bool,
+) -> El {
+    let button = row()
+        .key(key)
+        .label(format!("{title}: {shown}"))
         .role("button")
-        .expanded(m.fonts.open == Some(zone))
+        .expanded(open)
         .size(PICKER_WIDTH, 36.)
         .px(11.)
         .gap(8.)
         .center_y()
         .radius(6.)
         .border(1., crate::ui::theme::overlay(INPUT_BORDER))
-        .child(
-            label(shown, 13., FG)
-                .font(face(shown))
-                .grow(1.)
-                .min_w(0.)
-                .truncate(),
-        )
+        .child(value.grow(1.).min_w(0.).truncate())
         .child(icon(CHEVRON, 10., DIM));
-    if !m.editable() {
-        return trigger.aria_disabled(true);
+    if m.editable() {
+        button
+            .focusable(true)
+            .press_on_return()
+            .hover_fill(crate::ui::theme::wash().alpha(0.06))
+    } else {
+        button.aria_disabled(true)
     }
-    let trigger = trigger
+}
+
+pub(super) fn popover(key: &'static str, anchor: &'static str) -> El {
+    col()
+        .key(key)
+        .anchored_fit(anchor, rune::Side::Bottom, rune::Align::End, 6.)
+        .raise()
+        .w(PICKER_WIDTH)
+        .padding(5.)
+        .gap(4.)
+        .radius(8.)
+        .fill(ink(MENU_FILL))
+        .border(1., crate::ui::theme::wash().alpha(0.1))
+        .hit()
+        .box_shadow(rune::Shadow {
+            y: 16.,
+            blur: 48.,
+            spread: -6.,
+            color: Color::BLACK.alpha(0.60),
+            ..rune::Shadow::default()
+        })
+}
+
+pub(super) fn picker_option(key: String, name: &str, selected: bool, value: El) -> El {
+    let item = row()
+        .key(key)
+        .label(name)
+        .role("option")
+        .checked(selected)
         .focusable(true)
         .press_on_return()
+        .h(ROW_HEIGHT)
+        .px(8.)
+        .gap(8.)
+        .center_y()
+        .radius(6.)
         .hover_fill(crate::ui::theme::wash().alpha(0.06))
-        .on_press(move |s: &mut State, tx: &mut Tx| {
-            edit_settings(s, |model| {
-                model.fonts.open = Some(zone);
-                model.fonts.query = TextEdit::default();
-            });
-            tx.focus(SEARCH, false);
+        .child(value.grow(1.).min_w(0.));
+    item.child(if selected {
+        icon(CHECK, CHECK_SIZE, FG)
+    } else {
+        el().size(CHECK_SIZE, CHECK_SIZE)
+    })
+}
+
+pub(super) fn control(m: &Model, zone: Zone) -> El {
+    let shown = zone
+        .choice(&m.settings)
+        .family
+        .as_deref()
+        .unwrap_or(zone.fallback());
+    let trigger = picker_button(
+        m,
+        zone.key(),
+        zone.title(),
+        shown,
+        label(shown, 13., FG).font(face(shown)),
+        m.fonts.open == Some(zone),
+    );
+    if !m.editable() {
+        return trigger;
+    }
+    let trigger = trigger.on_press(move |s: &mut State, tx: &mut Tx| {
+        edit_settings(s, |model| {
+            model.fonts.open = Some(zone);
+            model.fonts.query = TextEdit::default();
         });
+        tx.focus(SEARCH, false);
+    });
     if m.fonts.open != Some(zone) {
         return trigger;
     }
@@ -215,27 +276,12 @@ fn choice(zone: Zone, key: String, name: &str, selected: bool, family: Option<St
     if is_drawn_in_its_face {
         text = text.font(face(shown));
     }
-    let mut item = row()
-        .key(key)
-        .label(name)
-        .role("option")
-        .checked(selected)
-        .focusable(true)
-        .press_on_return()
-        .h(ROW_HEIGHT)
-        .px(8.)
-        .gap(8.)
-        .center_y()
-        .radius(6.)
-        .hover_fill(crate::ui::theme::wash().alpha(0.06))
-        .child(text.grow(1.).min_w(0.).truncate());
-    if selected {
-        item = item.child(icon(CHECK, 10., FG));
-    }
-    item.on_press(move |s: &mut State, tx: &mut Tx| {
-        edit_settings(s, |model| model.choose_font(zone, family.clone()));
-        tx.focus(zone.key(), false);
-    })
+    picker_option(key, name, selected, text.truncate()).on_press(
+        move |s: &mut State, tx: &mut Tx| {
+            edit_settings(s, |model| model.choose_font(zone, family.clone()));
+            tx.focus(zone.key(), false);
+        },
+    )
 }
 
 fn menu(m: &Model, zone: Zone) -> El {
@@ -283,24 +329,7 @@ fn menu(m: &Model, zone: Zone) -> El {
                 .child(label(LOADING, 12., DIM)),
         );
     }
-    col()
-        .key("font-picker")
-        .anchored_fit(zone.key(), rune::Side::Bottom, rune::Align::End, 6.)
-        .raise()
-        .w(PICKER_WIDTH)
-        .padding(5.)
-        .gap(4.)
-        .radius(8.)
-        .fill(ink(MENU_FILL))
-        .border(1., crate::ui::theme::wash().alpha(0.1))
-        .hit()
-        .box_shadow(rune::Shadow {
-            y: 16.,
-            blur: 48.,
-            spread: -6.,
-            color: Color::BLACK.alpha(0.60),
-            ..rune::Shadow::default()
-        })
+    popover("font-picker", zone.key())
         .child(
             row().h(ROW_HEIGHT).px(8.).center_y().child(
                 text_input(&m.fonts.query, TextStyle::new(13., 400.))

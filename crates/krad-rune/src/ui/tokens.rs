@@ -1,4 +1,5 @@
-use rune::{canvas, row, text, Color, El, LineCap, Shape, Span, TextStyle};
+use super::glyphs::{Glyph, Mark};
+use rune::{row, text, Color, El, LineCap, Span, TextStyle};
 use std::ops::Range;
 pub(crate) const BG: u32 = 0x0008_0808;
 pub(crate) const PANEL: u32 = 0x0016_1616;
@@ -51,22 +52,11 @@ pub(crate) fn keys(value: &str, size: f32, color: u32) -> El {
         .collect();
     label(value, size, color).spans(spans)
 }
-pub(crate) fn icon(path: &str, size: f32, color: u32) -> El {
-    canvas(
-        Shape::new()
-            .view_box(size, size)
-            .stroke_svg(path, 1.2, LineCap::Round, ink(color)),
-    )
-    .size(size, size)
+pub(crate) fn icon(mark: Mark, size: f32, color: u32) -> El {
+    mark.view(size, size, color)
 }
 pub(crate) fn close_icon(size: f32, color: u32) -> El {
-    canvas(Shape::new().view_box(16., 16.).stroke_svg(
-        "M4 4l8 8M12 4l-8 8",
-        1.2,
-        LineCap::Butt,
-        ink(color),
-    ))
-    .size(size, size)
+    CLOSE.view_capped(CLOSE_GRID, size, color, LineCap::Butt)
 }
 pub(crate) fn button(name: &'static str) -> El {
     row()
@@ -79,9 +69,14 @@ pub(crate) fn button(name: &'static str) -> El {
         .h(32.)
         .radius(6.)
 }
-pub(crate) const HOME: &str = "M3.5 2.5H6a1 1 0 0 1 1 1V6a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1ZM10 2.5h2.5a1 1 0 0 1 1 1V6a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1ZM3.5 9H6a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1Z";
-pub(crate) const NEW_SESSION: &str = "M9.5 3H3.5v9.5H13V6.5M8 8l5-5";
-pub(crate) const SEARCH: &str = "M11.5 7a4.5 4.5 0 1 1-9 0a4.5 4.5 0 1 1 9 0M10.5 10.5 14 14";
+const CLOSE_GRID: f32 = 16.;
+const CLOSE: Mark = Mark::new(Glyph::Close, "M4 4l8 8M12 4l-8 8");
+pub(crate) const HOME: Mark = Mark::new(Glyph::Grid, "M3.5 2.5H6a1 1 0 0 1 1 1V6a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1ZM10 2.5h2.5a1 1 0 0 1 1 1V6a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1ZM3.5 9H6a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1Z");
+pub(crate) const NEW_SESSION: Mark = Mark::new(Glyph::NewSession, "M9.5 3H3.5v9.5H13V6.5M8 8l5-5");
+pub(crate) const SEARCH: Mark = Mark::new(
+    Glyph::Search,
+    "M11.5 7a4.5 4.5 0 1 1-9 0a4.5 4.5 0 1 1 9 0M10.5 10.5 14 14",
+);
 
 #[cfg(test)]
 mod tests {

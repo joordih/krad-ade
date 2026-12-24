@@ -302,7 +302,10 @@ fn input(query: &SessionSearch, overview: &Overview) -> El {
         .h(48.)
         .px(12.)
         .gap(10.)
-        .child(rune::icon(&ui::SEARCH, 18.).color(color(SECONDARY)))
+        .child(
+            rune::icon(crate::ui::glyphs::Glyph::Search.or(&ui::SEARCH), 18.)
+                .color(color(SECONDARY)),
+        )
         .child(field)
         .child(
             caption("Esc", SECONDARY)

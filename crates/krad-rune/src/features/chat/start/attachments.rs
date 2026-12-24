@@ -1,4 +1,5 @@
 use super::{icon, row, El, Model, State, Tx, COMPOSER_HEIGHT, DIM};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::chat::{
         format_label, pasted, pick_images, pictures, Offer, ATTACH_HELP, ATTACH_LABEL,
@@ -11,7 +12,7 @@ use krad_domain::ImageFormat;
 use rune::{ClipboardContent, Image};
 use std::{cell::OnceCell, path::PathBuf, sync::Arc};
 
-const ADD: &str = "M8 3v10M3 8h10";
+const ADD: Mark = Mark::new(Glyph::Add, "M8 3v10M3 8h10");
 
 struct Held {
     id: String,

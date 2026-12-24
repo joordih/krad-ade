@@ -1,4 +1,5 @@
 use super::{content::caption, sidebar::marked, Menu, Model};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     runtime::profile::Environment,
     ui::tokens::icon,
@@ -21,7 +22,7 @@ const WORKSPACE_ROOM: f32 = 124.;
 const HOST_ROOM: f32 = 180.;
 const BAR_CHILDREN_GAPS: f32 = 7. * GAP;
 const CHANGE_VIEW: &str = "Change view";
-const VIEWS: &str = "M2 2.5h12v4H2zM2 9.5h5v4H2zM9 9.5h5v4H9z";
+const VIEWS: Mark = Mark::new(Glyph::Views, "M2 2.5h12v4H2zM2 9.5h5v4H2zM9 9.5h5v4H9z");
 const SWITCH_FILL: u32 = 0x12_1212;
 const SWITCH_ACTIVE: u32 = 0x2e_2e2e;
 const SWITCH_PADDING: f32 = 2.;
@@ -33,14 +34,17 @@ const SWITCH_ICON: f32 = 16.;
 const SWITCH_LABEL_MIN: f32 = COMPACT_ICONS + SWITCH_WIDTH + CONTROL + GAP * 2.;
 const SWITCH_ICONS_MIN: f32 = 396.;
 const SMALL_CONTROL: f32 = 22.;
-const CODE: &str = "M5 4 1 8l4 4M11 4l4 4-4 4M9 2 7 14";
+const CODE: Mark = Mark::new(Glyph::Code, "M5 4 1 8l4 4M11 4l4 4-4 4M9 2 7 14");
 const SWITCH_ITEM_RADIUS: f32 = 5.;
 const SWITCH_GAP: f32 = 8.;
 const BACK_ROOM: f32 = 84.;
 const ADE: &str = "ADE";
 const EDITOR: &str = "Editor";
 const NO_FILES: &str = "editor-no-files";
-const WORKSPACES: &str = "M2 4.5 8 2l6 2.5L8 7zM2 8l6 2.5L14 8M2 11.5 8 14l6-2.5";
+const WORKSPACES: Mark = Mark::new(
+    Glyph::Layers,
+    "M2 4.5 8 2l6 2.5L8 7zM2 8l6 2.5L14 8M2 11.5 8 14l6-2.5",
+);
 
 fn change_view(m: &Model, size: f32) -> El {
     let open = m.menu == Menu::Views;
@@ -80,7 +84,7 @@ fn switch_width(available: f32) -> f32 {
 
 fn mode_switch(editor: bool, available: f32) -> El {
     let width = switch_width(available);
-    let item = |name: &'static str, path: &'static str, active: bool, page: Page| {
+    let item = |name: &'static str, path: Mark, active: bool, page: Page| {
         let color = if active { INK } else { SECONDARY };
         let button = el()
             .key(name)
@@ -205,9 +209,9 @@ fn workspace(m: &Model, env: &Environment, available: f32, size: f32) -> El {
     }
     picker.child(icon(
         if open {
-            "M3 10l5-5 5 5"
+            Mark::new(Glyph::ChevronUp, "M3 10l5-5 5 5")
         } else {
-            "M3 6l5 5 5-5"
+            Mark::new(Glyph::ChevronDown, "M3 6l5 5 5-5")
         },
         16.,
         MUTED,
@@ -307,11 +311,14 @@ pub(super) fn view(m: &Model, chrome: ChromeInsets, width: f32) -> El {
     } else {
         m.menu == Menu::Projects
     };
-    let menu = ui::button("Toggle sidebar", &ui::MENU)
-        .expanded(sidebar_open)
-        .w(size)
-        .on_press(move |s: &mut State| s.home.toggle_projects(width));
-    let all = ui::button("All sessions", &ui::GRID)
+    let menu = ui::button(
+        "Toggle sidebar",
+        crate::ui::glyphs::Glyph::Menu.or(&ui::MENU),
+    )
+    .expanded(sidebar_open)
+    .w(size)
+    .on_press(move |s: &mut State| s.home.toggle_projects(width));
+    let all = ui::button("All sessions", crate::ui::glyphs::Glyph::Grid.or(&ui::GRID))
         .w(size)
         .expanded(m.menu == Menu::Sessions)
         .on_press(|s: &mut State, tx: &mut Tx| {
@@ -324,7 +331,7 @@ pub(super) fn view(m: &Model, chrome: ChromeInsets, width: f32) -> El {
                 tx.focus("switch-session-0", false);
             }
         });
-    let search = ui::button("Search", &ui::SEARCH)
+    let search = ui::button("Search", crate::ui::glyphs::Glyph::Search.or(&ui::SEARCH))
         .w(size)
         .mr(GAP)
         .frame_motion(crate::ui::motion::INSTANT)
@@ -376,17 +383,20 @@ fn finish(
     }
     if show_settings(available) {
         bar = bar.child(
-            ui::button("Open settings", &ui::SETTINGS)
-                .role("button")
-                .w(size)
-                .help(format!(
-                    "Settings · {}",
-                    crate::features::palette::settings_hint(rune::KeyPlatform::current())
-                ))
-                .on_press(|s: &mut State| s.home.navigate(Page::Settings)),
+            ui::button(
+                "Open settings",
+                crate::ui::glyphs::Glyph::Settings.or(&ui::SETTINGS),
+            )
+            .role("button")
+            .w(size)
+            .help(format!(
+                "Settings · {}",
+                crate::features::palette::settings_hint(rune::KeyPlatform::current())
+            ))
+            .on_press(|s: &mut State| s.home.navigate(Page::Settings)),
         );
     }
-    let mut bell = ui::button("Attention", &ui::BELL)
+    let mut bell = ui::button("Attention", crate::ui::glyphs::Glyph::Bell.or(&ui::BELL))
         .w(size)
         .on_press(|s: &mut State| s.home.toggle(Menu::Attention));
     if m.needs_attention() {

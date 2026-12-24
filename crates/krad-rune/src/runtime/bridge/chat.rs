@@ -1,5 +1,6 @@
 pub(super) mod close_terminal;
 pub(super) mod creation;
+mod edits;
 pub(super) mod history;
 pub(super) mod images;
 pub(super) mod neighbors;

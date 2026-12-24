@@ -4,6 +4,7 @@ pub(crate) mod charts;
 pub(crate) mod chrome;
 pub(crate) mod drift;
 pub(crate) mod fps;
+pub(crate) mod glyphs;
 pub(crate) mod graph;
 pub(crate) mod load;
 pub(crate) mod markdown;

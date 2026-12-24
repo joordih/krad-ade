@@ -81,6 +81,8 @@ impl Model {
             | self.poll_voice(tx)
             | self.poll_suggest(tx)
             | self.poll_subagents(tx)
+            | self.poll_message_edit()
+            | self.poll_fork(tx)
             || live_changed;
         let appearance_changed = self.sync_appearance(tx);
         let preferences_changed = self.poll_switch() | self.sync_new_chat();
@@ -152,17 +154,20 @@ impl Model {
                 .map(|g| g.root.clone())
                 .filter(|path| krad_domain::is_rooted(path));
             let session = self.session.and_then(|i| self.group()?.sessions.get(i)?.id);
+            let link = self.project_files().map(|(_, link)| link);
             root.is_some_and(|path| {
                 let moved = self
                     .editor
                     .track_location(&path, session, &mut self.drafts, tx);
                 self.editor.poll(&path, tx)
                     | self.editor.finish_fix(&mut self.drafts)
-                    | self.editor.finish_mention(&self.drafts, tx)
+                    | self.editor.poll_mention(link, &self.drafts, tx)
                     | moved
             })
         } else {
-            self.editor.forget_mention();
+            if self.page != Page::Editor {
+                self.editor.forget_mention();
+            }
             false
         }
     }

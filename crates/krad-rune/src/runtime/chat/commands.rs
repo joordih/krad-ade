@@ -79,11 +79,11 @@ fn current_node<'a>(
 fn opening(
     node: &TerminalNode,
     defaults: Option<&ChatChoice>,
-    conversation: Conversation,
+    conversation: Conversation<'_>,
 ) -> ChatOpen {
     let choice = match (conversation, defaults) {
         (Conversation::Existing, Some(remembered)) => node.choice.clone().or(remembered),
-        (Conversation::New, Some(remembered)) => ChatChoice {
+        (Conversation::New | Conversation::Fork(_), Some(remembered)) => ChatChoice {
             effort: node.choice.effort.or(remembered.effort),
             ..node.choice.clone()
         },
@@ -100,10 +100,11 @@ fn opening(
             effort: choice.effort,
             ..AcpWanted::default()
         },
-        session: node
-            .resume
-            .clone()
-            .map_or_else(|| LiveSession::Start(new_session_id()), LiveSession::Resume),
+        session: match (conversation, &node.resume) {
+            (Conversation::Fork(from), _) => LiveSession::Fork(from.clone()),
+            (_, Some(resume)) => LiveSession::Resume(resume.clone()),
+            (_, None) => LiveSession::Start(new_session_id()),
+        },
         messages: Vec::new(),
         notices: Vec::new(),
     }
@@ -210,16 +211,17 @@ pub(crate) fn submit(client: &InProcess, command: ChatCommand) -> Result<(), Str
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Conversation {
+pub(crate) enum Conversation<'a> {
     New,
     Existing,
+    Fork(&'a krad_domain::ResumeId),
 }
 
 fn ensure_open(
     client: &InProcess,
     env: &EnvironmentData,
     id: TerminalId,
-    conversation: Conversation,
+    conversation: Conversation<'_>,
 ) -> Result<AgentRef, String> {
     open_with_servers(client, env, id, conversation, None)
 }
@@ -228,7 +230,7 @@ fn open_with_servers(
     client: &InProcess,
     env: &EnvironmentData,
     id: TerminalId,
-    conversation: Conversation,
+    conversation: Conversation<'_>,
     servers: Option<Vec<krad_domain::McpServerName>>,
 ) -> Result<AgentRef, String> {
     let snapshot = client
@@ -286,6 +288,15 @@ pub(crate) fn open(
     ensure_open(client, env, id, Conversation::Existing).map(drop)
 }
 
+pub(crate) fn fork(
+    client: &InProcess,
+    env: &EnvironmentData,
+    id: TerminalId,
+    from: &krad_domain::ResumeId,
+) -> Result<(), String> {
+    ensure_open(client, env, id, Conversation::Fork(from)).map(drop)
+}
+
 fn message(text: &str) -> Result<Prompt, String> {
     let prompt = Prompt::new(text, Vec::new());
     if prompt.is_empty() {
@@ -324,7 +335,7 @@ pub(crate) fn send(
     env: &EnvironmentData,
     id: TerminalId,
     text: &str,
-    conversation: Conversation,
+    conversation: Conversation<'_>,
 ) -> Result<(), String> {
     let prompt = message(text)?;
     let chat = ensure_open(client, env, id, conversation)?;

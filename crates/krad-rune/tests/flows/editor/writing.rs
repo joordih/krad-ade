@@ -17,7 +17,8 @@ fn step(rt: &mut Runtime<State>, root: &Path) {
         home.editor
             .track_location(&root, None, &mut home.drafts, tx);
         home.editor.poll(&root, tx);
-        home.editor.finish_mention(&home.drafts, tx);
+        home.editor
+            .poll_mention(Some(krad_host::HostLink::Local), &home.drafts, tx);
     });
     rt.frame(1. / 60.);
 }
@@ -252,12 +253,9 @@ fn a_chat_path_without_its_first_folders_opens_the_file_or_asks_which() -> Resul
     let mention = |rt: &mut Runtime<State>, path: &str| {
         let (root, path) = (dir.0.clone(), path.into());
         rt.update(move |s, _| {
-            s.home.editor.open_mention(
-                krad_host::HostLink::Local,
-                &root,
-                path,
-                mention::Target::File { line: Some(1) },
-            );
+            s.home
+                .editor
+                .open_mention(&root, path, mention::Target::File { line: Some(1) });
         });
     };
     mention(&mut rt, SHORT);
@@ -293,5 +291,25 @@ fn discarding_a_refused_save_shows_the_disk() -> Result<(), Box<dyn Error>> {
     step(&mut rt, &root);
     press(&mut rt, "Discard");
     wait_for(&mut rt, &root, |rt| text(rt) == "three\n")?;
+    Ok(())
+}
+
+#[test]
+fn a_file_named_in_a_chat_opens_on_the_first_visit_to_a_host() -> Result<(), Box<dyn Error>> {
+    let dir = TestProject::new("first-visit", &[FILE])?;
+    let link = krad_host::HostLink::Local;
+    let mut rt = runtime(State::default());
+    let root = dir.0.clone();
+    rt.update(move |s, _| {
+        let editor = &mut s.home.editor;
+        editor.open_mention(&root, FILE.into(), mention::Target::File { line: None });
+        let mut tx = Tx::default();
+        let drafts = drafts::Model::default();
+        assert!(!editor.poll_mention(None, &drafts, &mut tx));
+        editor.set_remote(Some(&link));
+    });
+    wait_for(&mut rt, &dir.0, |rt| {
+        rt.state.home.editor.selected_path() == Some(Path::new(FILE))
+    })?;
     Ok(())
 }

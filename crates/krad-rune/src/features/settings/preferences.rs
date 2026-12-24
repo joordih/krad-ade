@@ -2,8 +2,9 @@ use super::{
     appearance_label, card, cycle_finished, cycle_permissions, divider, dropdown, edit_settings,
     finished_label,
     fonts::{self, Zone},
-    heading_block, material_label, next_appearance, next_material, next_sound, permissions_label,
-    setting_row, sound_label, themes, Model, DEFAULT_CODE_FONT_SIZE, HOVER, INPUT_BORDER,
+    heading_block, icons, material_label, next_appearance, next_material, next_sound,
+    permissions_label, setting_row, sound_label, themes, Model, DEFAULT_CODE_FONT_SIZE, HOVER,
+    INPUT_BORDER,
 };
 use crate::{
     ui::widgets::{c, font, label, mono, strip, WHITE},
@@ -216,6 +217,12 @@ pub(super) fn appearance_view(m: &Model) -> El {
         ))
         .child(divider())
         .child(setting_row(
+            "Icons",
+            "The library the interface draws its icons from",
+            icons::control(m),
+        ))
+        .child(divider())
+        .child(setting_row(
             "UI font",
             "Used throughout the interface",
             fonts::control(m, Zone::Interface),
@@ -237,7 +244,7 @@ pub(super) fn appearance_view(m: &Model) -> El {
         .min_w(0.)
         .child(heading_block(
             "Appearance",
-            "Theme, window material and fonts",
+            "Theme, window material, icons and fonts",
         ))
         .child(themes::view(m))
         .child(list)

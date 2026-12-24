@@ -1,4 +1,6 @@
-use krad_chat::{new_session_id, LiveChat, LiveSession, ResumeRefused, SlashCommand, ToolAsk};
+use krad_chat::{
+    new_session_id, LiveChat, LiveSession, ResumeRefused, RewindRequest, SlashCommand, ToolAsk,
+};
 use krad_domain::{
     fold_entry, fold_prompt, AgentPreset, AskOutcome, AskVerdict, AttentionKind, ChatEntry,
     ChatLogChange, ChatMessage, ChatOrigin, CommandOffer, GitObjectId, Mention, Prompt, QuotaHold,
@@ -41,6 +43,7 @@ impl Batch {
 pub(super) struct Rewinding {
     pub(super) index: usize,
     pub(super) prompt: Prompt,
+    pub(super) order: Option<RewindRequest>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -366,6 +369,33 @@ impl Chat {
             && self.asks.is_empty()
             && self.rewinding.is_none()
             && self.checkpointing.is_none()
+    }
+
+    pub(super) fn waits_to_rewind(&self) -> bool {
+        self.rewinding
+            .as_ref()
+            .is_some_and(|rewinding| rewinding.order.is_some())
+    }
+
+    pub(super) fn start_rewind(&mut self) {
+        let order = self
+            .rewinding
+            .as_mut()
+            .and_then(|rewinding| rewinding.order.take());
+        if let (Some(order), Some(live)) = (order, self.live()) {
+            live.rewind(order);
+        }
+    }
+
+    pub(super) fn drop_waiting_rewind(&mut self) -> bool {
+        let waiting = self
+            .rewinding
+            .take_if(|rewinding| rewinding.order.is_some())
+            .is_some();
+        if waiting {
+            self.end_work();
+        }
+        waiting
     }
 
     pub(super) fn has_work(&self) -> bool {

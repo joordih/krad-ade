@@ -75,24 +75,32 @@ fn shown(path: &Path) -> String {
 }
 
 impl Model {
-    pub(crate) fn open_mention(
-        &mut self,
-        link: HostLink,
-        root: &Path,
-        path: PathBuf,
-        target: Target,
-    ) {
-        let mention = Mention {
-            root: root.to_owned(),
-            path: path.clone(),
-            target,
+    pub(crate) fn open_mention(&mut self, root: &Path, path: PathBuf, target: Target) {
+        self.mentions = Mentions {
+            asked: Some(Mention {
+                root: root.to_owned(),
+                path,
+                target,
+            }),
+            ..Mentions::default()
         };
-        let root = root.to_owned();
-        self.mentions.choice = None;
-        self.mentions.asked = Some(mention);
-        self.mentions
-            .search
-            .start(move || find(&link, &root, &path, target));
+    }
+
+    pub(crate) fn poll_mention(
+        &mut self,
+        link: Option<HostLink>,
+        drafts: &drafts::Model,
+        tx: &mut rune::Tx,
+    ) -> bool {
+        if matches!(self.mentions.search, Load::Idle) {
+            if let (Some(link), Some(asked)) = (link, &self.mentions.asked) {
+                let (root, path, target) = (asked.root.clone(), asked.path.clone(), asked.target);
+                self.mentions
+                    .search
+                    .start(move || find(&link, &root, &path, target));
+            }
+        }
+        self.finish_mention(drafts, tx)
     }
 
     pub(crate) fn forget_mention(&mut self) {
@@ -103,8 +111,9 @@ impl Model {
         self.mentions.choice.take()
     }
 
-    pub(crate) fn finish_mention(&mut self, drafts: &drafts::Model, tx: &mut rune::Tx) -> bool {
-        if !self.mentions.search.poll(tx) {
+    fn finish_mention(&mut self, drafts: &drafts::Model, tx: &mut rune::Tx) -> bool {
+        self.mentions.search.poll(tx);
+        if matches!(self.mentions.search, Load::Idle | Load::Pending(_)) {
             return false;
         }
         let found = std::mem::take(&mut self.mentions.search);

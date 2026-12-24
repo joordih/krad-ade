@@ -4,7 +4,7 @@ use super::{
 };
 use adapter::{Loaded, Update};
 use krad_domain::{
-    AppearanceMode, AttentionSound, HarnessVersion, Switch, ThemeAppearance, ThemeId,
+    AppearanceMode, AttentionSound, HarnessVersion, IconSet, Switch, ThemeAppearance, ThemeId,
     WindowMaterial,
 };
 use rune::{Env, Runtime};
@@ -18,7 +18,7 @@ fn live(settings: Settings) -> Model {
         health: Vec::new(),
         gateway: GatewayState::Unset,
         models: Vec::new(),
-        agents: None,
+        agents: Vec::new(),
     })));
     model
 }
@@ -41,6 +41,14 @@ fn minimap_command_never_submits_unrelated_drafts_or_repeats_a_pending_save() {
     model.set_read_only("offline");
     model.toggle_minimap();
     assert_eq!(model.take_action(), None);
+}
+
+fn auth_shown(agent: AcpAgentId, auth: krad_protocol::AcpAuthListing) -> Update {
+    Update::AcpAuth(krad_protocol::AcpAuthShown {
+        host: Host::Local,
+        agent,
+        auth,
+    })
 }
 
 fn checked(harness: AgentPreset, check: HarnessCheck) -> Update {
@@ -377,27 +385,37 @@ fn loading_with_a_filtered_section_requests_only_its_catalog() {
             health: Vec::new(),
             gateway: GatewayState::Unset,
             models: Vec::new(),
-            agents: None,
+            agents: Vec::new(),
         }))
     };
     model.apply(loaded());
     assert_eq!(model.take_action(), Some(Action::IntegrationStatus));
     assert_eq!(
         model.take_action(),
-        Some(Action::ListModels(AgentPreset::ClaudeCode))
+        Some(Action::ListModels(
+            HarnessSpot::default(),
+            AgentPreset::ClaudeCode
+        ))
     );
     for agent in settings.acp.all_agents() {
         assert_eq!(
             model.take_action(),
-            Some(Action::AcpAuthStatus { agent: agent.id })
+            Some(Action::AcpAuthStatus {
+                spot: HarnessSpot::default(),
+                agent: agent.id
+            })
         );
         assert_eq!(model.take_action(), None);
-        model.apply(Update::AcpAuth(
+        model.apply(auth_shown(
             agent.id,
             krad_protocol::AcpAuthListing::NotInstalled,
         ));
         assert_eq!(model.take_action(), None);
-        model.apply(Update::AcpAuthAnswered(agent.id, None));
+        model.apply(Update::AcpAuthAnswered(
+            HarnessSpot::default(),
+            agent.id,
+            None,
+        ));
     }
     assert_eq!(model.take_action(), None);
     model.selected = HARNESSES;
@@ -419,15 +437,15 @@ fn acp_agents_load_status_only_when_their_page_is_open_and_sign_out_asks_first(
     loop {
         let mut advanced = false;
         while let Some(action) = model.take_action() {
-            if let Action::AcpAuthStatus { agent } = action {
+            if let Action::AcpAuthStatus { agent, .. } = action {
                 asked.push(agent);
                 assert_eq!(model.take_action(), None);
-                model.apply(Update::AcpAuth(
+                model.apply(auth_shown(
                     agent,
                     krad_protocol::AcpAuthListing::NotInstalled,
                 ));
                 assert_eq!(model.take_action(), None);
-                model.apply(Update::AcpAuthAnswered(agent, None));
+                model.apply(Update::AcpAuthAnswered(HarnessSpot::default(), agent, None));
                 advanced = true;
                 break;
             }
@@ -448,7 +466,7 @@ fn acp_agents_load_status_only_when_their_page_is_open_and_sign_out_asks_first(
     assert_eq!(model.take_action(), None);
 
     let id: krad_domain::AcpAgentId = "claude-code-acp".parse()?;
-    model.apply(Update::AcpAuth(
+    model.apply(auth_shown(
         id,
         AcpAuthListing::Read {
             status: Some(AcpAuthStatus {
@@ -502,7 +520,7 @@ fn acp_agents_load_status_only_when_their_page_is_open_and_sign_out_asks_first(
     rt.update(|s, _| {
         edit_settings(s, |m| {
             while let Some(action) = m.take_action() {
-                if let Action::AcpLogout { agent } = action {
+                if let Action::AcpLogout { agent, .. } = action {
                     logout = Some(agent);
                 }
             }
@@ -590,6 +608,40 @@ fn a_font_is_picked_from_the_bundled_and_installed_families() -> Result<(), &'st
 }
 
 #[test]
+fn the_icons_are_picked_from_every_library() -> Result<(), &'static str> {
+    let mut model = live(Settings::default());
+    model.selected = APPEARANCE;
+    let mut state = crate::State::default();
+    state.home.settings = crate::ui::Load::Ready(model);
+    let mut rt = rune::Runtime::new(
+        state,
+        |s, _| match &s.home.settings {
+            crate::ui::Load::Ready(model) => view(model),
+            _ => el(),
+        },
+        (1200., 1400.),
+        rune::Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    for set in IconSet::ALL.into_iter().rev() {
+        crate::test_support::press(&mut rt, "pref-icon-set");
+        for offered in IconSet::ALL {
+            assert!(rt.find(&format!("icon-set-{}", offered.label())).is_some());
+        }
+        crate::test_support::press(&mut rt, &format!("icon-set-{}", set.label()));
+        assert!(rt.find("icon-set-picker").is_none());
+        let crate::ui::Load::Ready(model) = &rt.state.home.settings else {
+            return Err("settings were dropped");
+        };
+        assert_eq!(model.settings.icon_set, set);
+    }
+    Ok(())
+}
+
+#[test]
 fn an_open_font_picker_covers_the_rows_below_it() -> Result<(), &'static str> {
     rune::ensure_el_hooks();
     let mut model = live(Settings::default());
@@ -629,9 +681,10 @@ fn the_answer_fills_in_a_status_whose_event_was_missed_but_never_replaces_a_newe
         status: None,
         can_logout: true,
     };
-    model.apply(Update::AcpAuth(heard, newer.clone()));
+    model.apply(auth_shown(heard, newer.clone()));
     for agent in [missed, heard] {
         model.apply(Update::AcpAuthAnswered(
+            HarnessSpot::default(),
             agent,
             Some(AcpAuthListing::NotInstalled),
         ));

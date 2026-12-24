@@ -1,4 +1,5 @@
 use super::{DRAFT, PERMISSIONS};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::tokens::{icon, ink, label, DIM, FG, SOFT},
     State,
@@ -203,7 +204,11 @@ pub(super) fn trigger(
 }
 
 pub(super) fn chevron() -> El {
-    icon("m2.5 4 2.5 2.5L7.5 4", 10., DIM)
+    icon(
+        Mark::new(Glyph::ChevronDown, "m2.5 4 2.5 2.5L7.5 4"),
+        10.,
+        DIM,
+    )
 }
 
 pub(super) fn option(

@@ -1,4 +1,5 @@
 use super::{show, CLOSE, CLOSE_ICON, CONTROL, REFRESH_ICON};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::session::{context, in_side_panel, title as pane_title, Frame, Model},
     runtime::profile::Session,
@@ -22,7 +23,7 @@ const MENU_WIDTH: f32 = 232.;
 const MENU_ROW: f32 = 34.;
 const MENU_FILL: u32 = 0x1c_1c1c;
 pub(super) const ADD: &str = "Add to side panel";
-const ADD_ICON: &str = "M8 3v10M3 8h10";
+const ADD_ICON: Mark = Mark::new(Glyph::Add, "M8 3v10M3 8h10");
 const NEW_SHELL: &str = "New terminal";
 const EMPTY: &str = "Choose what to keep here";
 
@@ -52,13 +53,16 @@ const fn short(tab: SideTab) -> &'static str {
     }
 }
 
-const fn mark(tab: SideTab) -> &'static str {
+const fn mark(tab: SideTab) -> Mark {
     match tab {
-        SideTab::Changes => "M8 2.5v7M3 6h10M3 13.5h10",
-        SideTab::Files => "M2 3.5h4l2 2h6v7H2z",
-        SideTab::Terminal => "M2 3h12v10H2zM5 6l2 2-2 2M8.5 10H11",
-        SideTab::Agents => "M8 5v3M3.5 11V8h9v3M6 1.5h4V5H6zM1.5 11h4v3.5h-4zM10.5 11h4v3.5h-4z",
-        SideTab::Context => "M8 2a6 6 0 1 0 6 6M8 2v6h6",
+        SideTab::Changes => Mark::new(Glyph::Diff, "M8 2.5v7M3 6h10M3 13.5h10"),
+        SideTab::Files => Mark::new(Glyph::Folder, "M2 3.5h4l2 2h6v7H2z"),
+        SideTab::Terminal => Mark::new(Glyph::Command, "M2 3h12v10H2zM5 6l2 2-2 2M8.5 10H11"),
+        SideTab::Agents => Mark::new(
+            Glyph::Graph,
+            "M8 5v3M3.5 11V8h9v3M6 1.5h4V5H6zM1.5 11h4v3.5h-4zM10.5 11h4v3.5h-4z",
+        ),
+        SideTab::Context => Mark::new(Glyph::Context, "M8 2a6 6 0 1 0 6 6M8 2v6h6"),
     }
 }
 
@@ -127,7 +131,7 @@ fn chip(tab: SideTab, count: Option<usize>, width: f32, selected: bool) -> El {
     )
 }
 
-fn control(key: &'static str, path: &'static str) -> El {
+fn control(key: &'static str, path: Mark) -> El {
     button(key)
         .press_on_return()
         .size(CONTROL, CONTROL)

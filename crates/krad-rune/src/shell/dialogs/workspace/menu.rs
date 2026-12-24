@@ -1,4 +1,5 @@
 use super::{FolderAction, Model, NEW, NEW_WSL};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     runtime::profile::{Environment, Profile},
     shell::{
@@ -16,21 +17,26 @@ use crate::{
 };
 use rune::{el, row, spacer, Current, El, Tx};
 
-const LOCAL: &str = "M2 2.5h12v8H2zM8 11v2.5M5 13.5h6";
-const REMOTE: &str = "M2 2h12v5H2zM2 9h12v5H2zM4 4.5h1M4 11.5h1";
-const PLUS: &str = "M3 8h10M8 3v10";
-const CHECK: &str = "M3 8l3 3 7-7";
-const FOLDER: &str = "M1.5 3h5l2 2h6v8h-13zM6 9h4M8 7v4";
-const BRANCH: &str =
-    "M4 2v9M4 11Q12 11 12 6M2 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0";
-const BOX: &str = "M1.5 2h13v3h-13zM3 5v8h10V5M6 8h4";
-const TOOL: &str = "M2 5h12M2 11h12M5 3v4M10 9v4";
-const EDIT: &str = "M2 11l9-9 3 3-9 9H2zM9 4l3 3M8 14h6";
-const REMOVE: &str = "M2 8h12";
-const CLOSE: &str = "M3 3l10 10M13 3 3 13";
-const CHAT: &str = "M2 2h12v9H7l-4 3v-3H2zM5 5h6M5 8h4";
-const TEMPLATE: &str = "M2 2h12v12H2zM2 6h12M6 6v8";
-const ISSUE: &str = "M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 5v3M8 11v-.5";
+const LOCAL: Mark = Mark::new(Glyph::Monitor, "M2 2.5h12v8H2zM8 11v2.5M5 13.5h6");
+const REMOTE: Mark = Mark::new(Glyph::Server, "M2 2h12v5H2zM2 9h12v5H2zM4 4.5h1M4 11.5h1");
+const PLUS: Mark = Mark::new(Glyph::Add, "M3 8h10M8 3v10");
+const CHECK: Mark = Mark::new(Glyph::Check, "M3 8l3 3 7-7");
+const FOLDER: Mark = Mark::new(Glyph::FolderAdd, "M1.5 3h5l2 2h6v8h-13zM6 9h4M8 7v4");
+const BRANCH: Mark = Mark::new(
+    Glyph::Branch,
+    "M4 2v9M4 11Q12 11 12 6M2 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+);
+const BOX: Mark = Mark::new(Glyph::Box, "M1.5 2h13v3h-13zM3 5v8h10V5M6 8h4");
+const TOOL: Mark = Mark::new(Glyph::Sliders, "M2 5h12M2 11h12M5 3v4M10 9v4");
+const EDIT: Mark = Mark::new(Glyph::Edit, "M2 11l9-9 3 3-9 9H2zM9 4l3 3M8 14h6");
+const REMOVE: Mark = Mark::new(Glyph::Remove, "M2 8h12");
+const CLOSE: Mark = Mark::new(Glyph::Close, "M3 3l10 10M13 3 3 13");
+const CHAT: Mark = Mark::new(Glyph::Chat, "M2 2h12v9H7l-4 3v-3H2zM5 5h6M5 8h4");
+const TEMPLATE: Mark = Mark::new(Glyph::Template, "M2 2h12v12H2zM2 6h12M6 6v8");
+const ISSUE: Mark = Mark::new(
+    Glyph::Issue,
+    "M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 5v3M8 11v-.5",
+);
 
 fn header(m: &Model) -> El {
     let title = row()
@@ -78,7 +84,7 @@ fn choice(index: usize, env: &Environment, active: bool) -> El {
     })
 }
 
-fn command(name: &'static str, path: &str) -> El {
+fn command(name: &'static str, path: Mark) -> El {
     item(false)
         .key(name)
         .role("menuitem")

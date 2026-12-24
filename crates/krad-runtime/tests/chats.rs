@@ -44,6 +44,7 @@ use std::sync::{Arc, PoisonError};
 
 const ASK_HARNESS: &str = "tests/fixtures/fake-harness/claude-ask";
 const PROMPT: &str = "Why does it race?";
+const EDITED_PROMPT: &str = "Why does it stop?";
 const RECORDED_ANSWER: &str = "Two tabs rotate at once.";
 const RECORDED_SESSION: &str = "0b7c3a52-9f1e-4d2a-8c6b-1f2e3d4c5b6a";
 const ASKED_ANSWER: &str = "Listed the folder.";
@@ -268,7 +269,7 @@ fn a_chat_resumed_after_a_restart_shows_its_history_and_answers_again() -> TestR
         .join(PROJECTS)
         .join(resume.as_str())
         .with_extension(CONVERSATION_EXTENSION);
-    std::fs::copy(transcript, conversation)?;
+    std::fs::copy(transcript, &conversation)?;
 
     let runtime = start_runtime()?;
     let mut feed = ChatFeed::follow(&runtime)?;
@@ -297,8 +298,36 @@ fn a_chat_resumed_after_a_restart_shows_its_history_and_answers_again() -> TestR
     })?;
     let mirror = feed.mirror(&id)?;
     assert_eq!(mirror.messages[3].text, RECORDED_ANSWER);
-    assert_eq!(mirror.state.resume, Some(resume));
+    assert_eq!(mirror.state.resume.as_ref(), Some(&resume));
     assert_eq!(ChatMirror::from(runtime.chat_snapshot(&id)?), mirror);
+    drop((feed, runtime));
+
+    let recorded = std::fs::read_to_string(&conversation)?;
+    std::fs::write(
+        &conversation,
+        recorded.replace(
+            r#"{"type":"user","#,
+            r#"{"type":"user","uuid":"u1","parentUuid":null,"#,
+        ),
+    )?;
+    let runtime = start_runtime()?;
+    let mut feed = ChatFeed::follow(&runtime)?;
+    runtime.open_chat(
+        id.clone(),
+        claude_start(fake_runner(CLAUDE_HARNESS), LiveSession::Resume(resume)),
+    );
+    feed.until_chat(&id, |mirror| mirror.messages.len() == 2)?;
+    let edited = runtime.send_now(Command::Chat(ChatCommand::Rewind {
+        chat: id.clone(),
+        index: 0,
+        prompt: Prompt::from(EDITED_PROMPT),
+        scope: krad_domain::RewindScope::Conversation,
+    }))?;
+    assert_eq!(edited, Reply::Accepted);
+    feed.until_chat(&id, |mirror| {
+        answered(mirror, RECORDED_ANSWER) && mirror.messages[0].text == EDITED_PROMPT
+    })?;
+    assert_eq!(feed.mirror(&id)?.messages.len(), 2);
     Ok(())
 }
 

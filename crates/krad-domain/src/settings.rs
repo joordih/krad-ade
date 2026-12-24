@@ -15,6 +15,7 @@ use crate::gitlab::GitlabSettings;
 use crate::harness::OfferedTwin;
 use crate::host_timeouts::HostTimeouts;
 use crate::hue::Hue;
+use crate::icon_set::IconSet;
 use crate::ids::EnvironmentName;
 use crate::java_engine::JavaEngine;
 use crate::mcp::McpSettings;
@@ -278,6 +279,8 @@ pub struct Settings {
     pub offered_twin: OfferedTwin,
     #[serde(default)]
     pub window_material: WindowMaterial,
+    #[serde(default, skip_serializing_if = "IconSet::is_default")]
+    pub icon_set: IconSet,
     #[serde(default, skip_serializing_if = "WindowTint::is_default")]
     pub window_tint: WindowTint,
     #[serde(default, skip_serializing)]
@@ -503,6 +506,16 @@ mod tests {
         assert_eq!(read.window_material, WindowMaterial::Glass);
         let saved: Settings = serde_json::from_str(r#"{"window_material":"Opaque"}"#)?;
         assert_eq!(saved.window_material, WindowMaterial::Opaque);
+        assert_eq!(saved.icon_set, IconSet::Krad);
+        for icon_set in IconSet::ALL {
+            let kept = Settings {
+                icon_set,
+                ..Settings::default()
+            };
+            let text = serde_json::to_string(&kept)?;
+            assert_eq!(text.contains("icon_set"), icon_set != IconSet::Krad);
+            assert_eq!(serde_json::from_str::<Settings>(&text)?, kept);
+        }
         Ok(())
     }
 

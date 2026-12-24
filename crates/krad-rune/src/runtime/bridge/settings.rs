@@ -25,13 +25,17 @@ impl Settings {
                 self.auth = None;
                 None
             }
-            Action::AcpAuthStatus { agent } => match adapter::AuthAsk::send(client, agent) {
-                Ok(ask) => {
-                    self.auth = Some(ask);
-                    None
+            Action::AcpAuthStatus { spot, agent } => {
+                match adapter::AuthAsk::send(client, spot.clone(), agent) {
+                    Ok(ask) => {
+                        self.auth = Some(ask);
+                        None
+                    }
+                    Err(refused) => {
+                        Some(adapter::Update::AcpAuthAnswered(spot, agent, Some(refused)))
+                    }
                 }
-                Err(refused) => Some(adapter::Update::AcpAuthAnswered(agent, Some(refused))),
-            },
+            }
             Action::IntegrationStatus | Action::InstallIntegration => {
                 if self.integration.is_some() {
                     return Some(adapter::Update::Refused(

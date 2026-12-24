@@ -2,6 +2,7 @@ use super::{
     action, name, scroll, status, toolbar, ListRow, Model, DIM, FG, GREEN, LIST_ROW_HEIGHT, RAISED,
     RED, SOFT,
 };
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::motion,
     ui::theme::wash,
@@ -23,14 +24,14 @@ const DIVIDER: f32 = 1.;
 const MIN_CODE: f32 = 320.;
 const FILES_LIST_KEY: &str = "session-diff-file-rows";
 pub(super) const BROWSE: &str = "Browse changed files";
-const OPEN: &str = "M3 10l5-5 5 5";
-const CLOSED: &str = "M3 6l5 5 5-5";
+const OPEN: Mark = Mark::new(Glyph::ChevronUp, "M3 10l5-5 5 5");
+const CLOSED: Mark = Mark::new(Glyph::ChevronDown, "M3 6l5 5 5-5");
 const ROWS: usize = 8;
 const ROW_PAD: f32 = 4.;
 const INDENT: f32 = 12.;
 const CHEVRON_SLOT: f32 = 18.;
 const CHEVRON_SIZE: f32 = 12.;
-const CHEVRON: &str = "M6 4l4 4-4 4";
+const CHEVRON: Mark = Mark::new(Glyph::ChevronRight, "M6 4l4 4-4 4");
 
 const FOLDER_SHRINK: f32 = 1000.;
 
@@ -284,7 +285,11 @@ fn compact(model: &Model, code: El) -> El {
             .px(6.)
             .gap(6.)
             .radius(6.)
-            .child(icon("M1 4h5l2 2h7v7H1Z", 16., SOFT))
+            .child(icon(
+                Mark::new(Glyph::Folder, "M1 4h5l2 2h7v7H1Z"),
+                16.,
+                SOFT,
+            ))
             .child(label("Browse files", 13., SOFT))
             .child(spacer())
             .child(icon(arrow, 14., SOFT))

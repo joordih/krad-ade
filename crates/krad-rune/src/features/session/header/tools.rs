@@ -1,4 +1,5 @@
 use super::{HOVER, MENU_BORDER, MENU_FILL, OVERFLOW_RADIUS, OVERFLOW_SIZE};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::settings::{
         mcp::toggle_server,
@@ -23,11 +24,14 @@ use std::{
 };
 
 pub(in crate::features::session) const TOOLS: &str = "Chat tools";
-const ICON: &str = "M6 2v3M10 2v3M4 5h8v3a4 4 0 0 1-8 0zM8 12v2.5";
-const CHEVRON: &str = "M6 4l4 4-4 4";
-const PLUS: &str = "M8 3v10M3 8h10";
-const FILE: &str = "M4 2H9L12 5V14H4ZM9 2V5H12";
-const GEAR: &str = "M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6M10 3.5v3M6 9.5v3";
+const ICON: Mark = Mark::new(Glyph::Plug, "M6 2v3M10 2v3M4 5h8v3a4 4 0 0 1-8 0zM8 12v2.5");
+const CHEVRON: Mark = Mark::new(Glyph::ChevronRight, "M6 4l4 4-4 4");
+const PLUS: Mark = Mark::new(Glyph::Add, "M8 3v10M3 8h10");
+const FILE: Mark = Mark::new(Glyph::File, "M4 2H9L12 5V14H4ZM9 2V5H12");
+const GEAR: Mark = Mark::new(
+    Glyph::Sliders,
+    "M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6M10 3.5v3M6 9.5v3",
+);
 const WIDTH: f32 = 212.;
 const SUBMENU_WIDTH: f32 = 300.;
 const ROW: f32 = 32.;
@@ -182,7 +186,7 @@ fn note(text: &str) -> El {
 fn command(
     key: &'static str,
     name: &'static str,
-    mark: &'static str,
+    mark: Mark,
     press: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
     line(key)

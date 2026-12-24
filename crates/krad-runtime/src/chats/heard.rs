@@ -190,6 +190,14 @@ fn withdrawn(chat: &mut Chat, ask: &ToolAsk, outbox: &mut Vec<EventKind>) -> boo
     true
 }
 
+fn drop_rewind(chat: &mut Chat, event: &ChatEvent) {
+    if let ChatEvent::Error(error) = event {
+        if chat.rewinding.take().is_some() {
+            chat.problem = Some(error.clone());
+        }
+    }
+}
+
 fn hear_chat(
     chat: &mut Chat,
     event: ChatEvent,
@@ -221,6 +229,9 @@ fn hear_chat(
             let failed = matches!(&event, ChatEvent::Error(_));
             let ended = chat.live().is_none();
             if chat.closes_turn(ended) {
+                if ended {
+                    drop_rewind(chat, &event);
+                }
                 if ended {
                     chat.resolve_pending_answers(work.outbox);
                 }

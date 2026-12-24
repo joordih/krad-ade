@@ -1,4 +1,5 @@
 use super::{Environment, Model, State, SURFACE};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     shell::{sidebar::FOLDER_PLUS, workspace::FolderAction},
     ui::{
@@ -8,7 +9,7 @@ use crate::{
 };
 use rune::{col, row, text, El, ScrollSpec, TextStyle, Tx};
 
-const TERMINAL: &str = "M2.5 3h11v10h-11zM5 6l2 2-2 2M8.5 10h2.5";
+const TERMINAL: Mark = Mark::new(Glyph::Command, "M2.5 3h11v10h-11zM5 6l2 2-2 2M8.5 10h2.5");
 const WIDTH: f32 = 440.;
 const PADDING: f32 = 16.;
 const SECTION_GAP: f32 = 24.;
