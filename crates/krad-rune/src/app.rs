@@ -160,7 +160,8 @@ pub(crate) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         if changed && s.palette.open {
             s.palette.invalidate_sessions();
         }
-        return s.fps.poll(tx) | home::commands::poll(s, tx) | changed;
+        let decoded = s.gallery.as_ref().is_some_and(|gallery| gallery.poll());
+        return s.fps.poll(tx) | home::commands::poll(s, tx) | decoded | changed;
     }
     let dt = s
         .last_frame

@@ -1,6 +1,7 @@
 pub(crate) mod effort;
 pub(crate) mod start;
 pub(crate) mod suggest;
+pub(crate) mod viewer;
 use crate::{
     ui::tokens::{ink, label, mono, DIM, FG, RAISED, SOFT},
     State,

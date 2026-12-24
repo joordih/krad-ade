@@ -500,3 +500,52 @@ fn the_wheel_scales_the_interface_only_with_the_command_key() {
         }))
     ));
 }
+
+#[test]
+fn an_open_picture_keeps_the_wheel_from_scaling_the_interface() {
+    use crate::{
+        features::chat::viewer::{self, Photo, Source, Viewer},
+        ui::thumbnail::Gallery,
+    };
+    use rune::{MagnifyEvent, Mods, Provided, WheelEvent};
+    use std::sync::Arc;
+
+    const WINDOW: (f32, f32) = (800., 600.);
+    let (bridge, input, _output) = setup();
+    let mut state = crate::State::default();
+    state.home.bridge = bridge;
+    let photo = Photo {
+        name: "shot.png".into(),
+        source: Source::Bytes(Arc::default()),
+    };
+    let gallery = Provided::new(Gallery::new(Arc::new(|| {})));
+    state.home.viewer = Viewer::new(gallery, [photo].into(), 0, "opener".into()).map(Box::new);
+    assert!(state.home.viewer.is_some());
+    let mut rt = rune::Runtime::new(
+        state,
+        |s: &crate::State, cx| {
+            let shown = s
+                .home
+                .viewer
+                .as_ref()
+                .map(|open| viewer::view(open, cx.window_size()));
+            crate::shell::zoom::watched(rune::el().w_full().h_full().children(shown))
+        },
+        WINDOW,
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(1. / 60.);
+    let bar = crate::ui::BAR_HEIGHT + 10.;
+    for y in [10., bar, WINDOW.1 / 2.] {
+        let mut turned = WheelEvent::new(0., 40.).at(200., y);
+        turned.mods = Mods {
+            cmd: true,
+            ..Mods::default()
+        };
+        rt.wheel_event(turned);
+        rt.frame(1. / 60.);
+        rt.magnify_event(MagnifyEvent::new(0.5).at(200., y).wheel(true));
+        rt.frame(1. / 60.);
+        assert!(input.try_recv().is_err(), "scaled from {y}");
+    }
+}

@@ -114,6 +114,7 @@ pub(crate) struct Model {
     update_button: updates::Button,
     pub(crate) display: crate::ui::theme::Display,
     wheel: zoom::Wheel,
+    pub(crate) viewer: Option<Box<crate::features::chat::viewer::Viewer>>,
     profile: Load<Profile>,
     templates: templates::Picker,
     cloud: cloud::Panel,

@@ -1,7 +1,10 @@
 use super::{ComposerAction, Meta, Model, CONTROL_HEIGHT, PLUS};
 use crate::{
-    features::chat::pictures,
-    ui::thumbnail,
+    features::chat::{
+        pictures,
+        viewer::{self, Photo, Source},
+    },
+    ui::thumbnail::{self, Crop},
     ui::tokens::{icon, label, DIM},
     State,
 };
@@ -9,6 +12,7 @@ use krad_domain::{ChatImage, ImageFormat};
 use krad_protocol::PastedImage;
 use rune::{row, ClipboardContent, El, Tx};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 pub(crate) const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
@@ -207,16 +211,22 @@ pub(super) fn attach_button(m: &Model) -> El {
         })
 }
 
-fn chip(m: &Model, index: usize, image: &ChatImage) -> El {
+fn image_name(m: &Model, index: usize, image: &ChatImage) -> String {
+    pictures::name(&m.draft, &image.path.to_string_lossy())
+        .map_or_else(|| format!("{IMAGE} {}", index + 1), str::to_owned)
+}
+
+fn chip(m: &Model, index: usize, image: &ChatImage, photos: &Rc<[Photo]>) -> El {
     let id = image.path.to_string_lossy().into_owned();
-    let name = pictures::name(&m.draft, &id)
-        .map_or_else(|| format!("{IMAGE} {}", index + 1), str::to_owned);
+    let key = format!("chat-image-{index}");
     let tile = thumbnail::tile(
-        format!("chat-image-{index}"),
-        &name,
+        key.clone(),
+        &photos[index].name,
         format_label(image.format),
-        thumbnail::of_file(&image.path).as_ref(),
+        thumbnail::of_file(&image.path, Crop::Tile).as_ref(),
     );
+    let photos = Rc::clone(photos);
+    let tile = viewer::openable(tile, key, move |_| (Rc::clone(&photos), index));
     if m.pending {
         return tile;
     }
@@ -233,9 +243,18 @@ pub(super) fn tray(m: &Model, meta: &Meta<'_>) -> Option<El> {
     if !has_tray(meta) {
         return None;
     }
+    let photos: Rc<[Photo]> = meta
+        .images
+        .iter()
+        .enumerate()
+        .map(|(index, image)| Photo {
+            name: image_name(m, index, image),
+            source: Source::File(image.path.clone()),
+        })
+        .collect();
     let mut tray = thumbnail::tray("chat-images");
     for (index, image) in meta.images.iter().enumerate() {
-        tray = tray.child(chip(m, index, image));
+        tray = tray.child(chip(m, index, image, &photos));
     }
     if meta.attaching > 0 {
         tray = tray.child(label(ATTACHING, 12., DIM).key("chat-image-attaching"));
@@ -411,7 +430,15 @@ mod tests {
         assert!(rt.find("chat-images").is_some());
         assert!(rt.find("chat-image-1").is_some());
         rt.update(|s, _| s.home.chat.place_picture(None, "1.png", "shot.png"));
+        rt.update(|s, _| {
+            s.gallery = Some(rune::Provided::new(thumbnail::Gallery::new(Arc::new(
+                || {},
+            ))));
+        });
+        press(&mut rt, "chat-image-1");
+        assert!(rt.state.home.viewer.take().is_some());
         press(&mut rt, "chat-image-remove-0");
+        assert!(rt.state.home.viewer.is_none());
         assert_eq!(rt.state.home.chat.draft_text(), "");
         assert!(rt.state.home.chat.can_submit(Readiness {
             busy: false,

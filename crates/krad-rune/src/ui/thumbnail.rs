@@ -4,22 +4,44 @@ use std::{
     cell::{OnceCell, RefCell},
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 pub(crate) const TILE: f32 = 56.;
 pub(crate) const TRAY_HEIGHT: f32 = 68.;
+pub(crate) const GRID: f32 = 100.;
+pub(crate) const PREVIEW: [f32; 2] = [432., 192.];
 const TILE_RADIUS: f32 = 8.;
 const REMOVE_SIZE: f32 = 18.;
 const REMOVE_INSET: f32 = 4.;
 const REMOVE_VEIL: f32 = 0.65;
 const CROSS: &str = "M3 3l4 4M7 3l-4 4";
 const PIXELS_PER_POINT: f32 = 2.;
+const WHOLE_VECTOR_SIZE: f32 = 1024.;
 const KEPT_FILES: usize = 64;
 const ANTIGRAVITY: &[u8] = include_bytes!("../../../../assets/icons/brand-antigravity-color.svg");
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Crop {
+    Tile,
+    Grid,
+    Alone,
+}
+
+impl Crop {
+    const fn frame(self) -> ([f32; 2], SurfaceFit) {
+        match self {
+            Self::Tile => ([TILE, TILE], SurfaceFit::Fill),
+            Self::Grid => ([GRID, GRID], SurfaceFit::Fill),
+            Self::Alone => (PREVIEW, SurfaceFit::Fit),
+        }
+    }
+}
+
 pub(crate) struct Gallery {
     cache: ImageCache,
-    files: RefCell<HashMap<PathBuf, Image>>,
+    files: RefCell<HashMap<Crop, HashMap<PathBuf, Image>>>,
+    awaited: RefCell<Vec<Image>>,
     antigravity: OnceCell<Image>,
 }
 
@@ -28,28 +50,55 @@ impl Gallery {
         Self {
             cache: ImageCache::new(waker),
             files: RefCell::default(),
+            awaited: RefCell::default(),
             antigravity: OnceCell::new(),
         }
     }
 
-    fn file(&self, path: &Path) -> Image {
+    fn awaiting(&self, image: Image) -> Image {
+        if !is_settled(&image) {
+            self.awaited.borrow_mut().push(image.clone());
+        }
+        image
+    }
+
+    pub(crate) fn poll(&self) -> bool {
+        let mut awaited = self.awaited.borrow_mut();
+        let before = awaited.len();
+        awaited.retain(|image| !is_settled(image));
+        awaited.len() < before
+    }
+
+    fn file(&self, path: &Path, crop: Crop) -> Image {
         let mut files = self.files.borrow_mut();
-        if let Some(image) = files.get(path) {
+        let images = files.entry(crop).or_default();
+        if let Some(image) = images.get(path) {
             return image.clone();
         }
-        if files.len() >= KEPT_FILES {
-            files.clear();
+        if images.len() >= KEPT_FILES {
+            images.clear();
         }
-        let image = self
-            .cache
-            .file_resized(path, [TILE, TILE], PIXELS_PER_POINT, SurfaceFit::Fill);
-        files.insert(path.to_owned(), image.clone());
+        let (size, fit) = crop.frame();
+        let image = self.awaiting(self.cache.file_resized(path, size, PIXELS_PER_POINT, fit));
+        images.insert(path.to_owned(), image.clone());
         image
+    }
+
+    pub(crate) fn whole_file(&self, path: &Path) -> Image {
+        self.awaiting(self.cache.file(path, WHOLE_VECTOR_SIZE, PIXELS_PER_POINT))
+    }
+
+    pub(crate) fn whole_bytes(&self, bytes: &Arc<[u8]>) -> Image {
+        self.awaiting(self.cache.load(Arc::clone(bytes)))
     }
 }
 
-pub(crate) fn of_file(path: &Path) -> Option<Image> {
-    provided::<Gallery>().map(|gallery| gallery.file(path))
+fn is_settled(image: &Image) -> bool {
+    image.is_ready() || image.error().is_some()
+}
+
+pub(crate) fn of_file(path: &Path, crop: Crop) -> Option<Image> {
+    provided::<Gallery>().map(|gallery| gallery.file(path, crop))
 }
 
 pub(crate) fn antigravity(size: f32) -> Option<Image> {
@@ -63,9 +112,12 @@ pub(crate) fn antigravity(size: f32) -> Option<Image> {
 
 pub(crate) fn of_bytes(bytes: &[u8]) -> Option<Image> {
     provided::<Gallery>().map(|gallery| {
-        gallery
-            .cache
-            .load_resized(bytes, [TILE, TILE], PIXELS_PER_POINT, SurfaceFit::Fill)
+        gallery.awaiting(gallery.cache.load_resized(
+            bytes,
+            [TILE, TILE],
+            PIXELS_PER_POINT,
+            SurfaceFit::Fill,
+        ))
     })
 }
 
@@ -80,11 +132,22 @@ pub(crate) fn tray(key: &'static str) -> El {
 }
 
 pub(crate) fn tile(key: String, name: &str, format: &str, image: Option<&Image>) -> El {
+    tile_of([TILE, TILE], Crop::Tile, key, name, format, image)
+}
+
+pub(crate) fn tile_of(
+    size: [f32; 2],
+    crop: Crop,
+    key: String,
+    name: &str,
+    format: &str,
+    image: Option<&Image>,
+) -> El {
     let mut tile = row()
         .key(key)
         .label(name)
         .help(name)
-        .size(TILE, TILE)
+        .size(size[0], size[1])
         .min_w(TILE)
         .radius(TILE_RADIUS)
         .center()
@@ -95,9 +158,10 @@ pub(crate) fn tile(key: String, name: &str, format: &str, image: Option<&Image>)
     if let Some(image) = image {
         tile = tile.child(
             el().absolute(0., 0.)
-                .size(TILE, TILE)
+                .w_full()
+                .h_full()
                 .radius(TILE_RADIUS)
-                .pixels_fit(image.pixels(), SurfaceFit::Fill),
+                .pixels_fit(image.pixels(), crop.frame().1),
         );
     }
     tile.border(1., crate::ui::theme::wash().alpha(0.12))
@@ -122,7 +186,6 @@ pub(crate) fn remove(key: String, name: &str) -> El {
 mod tests {
     use super::*;
     use std::{
-        sync::Arc,
         thread,
         time::{Duration, Instant},
     };
@@ -140,5 +203,18 @@ mod tests {
         }
         assert!(image.error().is_none());
         assert!(image.is_ready());
+    }
+
+    #[test]
+    fn a_decoded_picture_asks_for_one_more_view() {
+        let gallery = Gallery::new(Arc::new(|| {}));
+        assert!(!gallery.poll());
+        gallery.file(Path::new("/missing/krad/shot.png"), Crop::Tile);
+        let started = Instant::now();
+        while !gallery.poll() {
+            assert!(started.elapsed() < DEADLINE);
+            thread::sleep(POLL);
+        }
+        assert!(!gallery.poll());
     }
 }
