@@ -47,7 +47,7 @@ Answer each one from the assessment's evidence. These do **not** fail to compile
   `KRAD_WRITE_TS=1 cargo test -p krad-protocol --features ts --test typescript`.
 - `CHECKED_HARNESSES` and the setup in `harness/health.rs`, with the sign-in probe in
   `crates/krad-chat/src/health.rs`. Take the minimum version from the one you tested.
-- `PLAN_USAGE_HARNESSES` in `plan_usage.rs`, with a reader beside `krad-chat/src/command_code/usage.rs`.
+- `PLAN_USAGE_HARNESSES` in `plan_usage.rs`, with a reader beside `krad-chat/src/harness/command_code/usage.rs`.
 - The stored names in `agent/stored.rs`. They are persisted, so they are permanent.
 - Comparisons with one harness, such as `hears_mid_turn` (`agent.rs`), `rewind.rs` and `checkpoint.rs`:
   find them with `grep -rnE '(==|matches!\().*(Antigravity|Opencode)|"antigravity"' crates`.
@@ -59,7 +59,7 @@ Answer each one from the assessment's evidence. These do **not** fail to compile
 Each of these broke a real chat. Check them with the agent, not with its docs:
 
 - **Questions sent as permissions.** Command Code asks its questions through
-  `session/request_permission`, every option being `allow_once`. `krad-chat/src/acp` tells them apart in
+  `session/request_permission`, every option being `allow_once`. `krad-chat/src/harness/acp` tells them apart in
   `asks/pick.rs`.
 - **Repeated option kinds.** Two options may share a kind, so they are shown by the agent's own names.
 - **Plans.** Agents hand over a plan as a mode change, a permission or a file. agy writes a file whose
@@ -88,6 +88,6 @@ benefits too. Branch on a name only for a vendor extension.
    ```
 
 3. For anything vendor specific, add an `#[ignore]` test next to it in
-   `crates/krad-chat/src/acp/chat/tests/live.rs`.
+   `crates/krad-chat/src/harness/acp/chat/tests/live.rs`.
 4. Ask the user to try in the app: a turn that writes a file, a question, plan mode with its approval,
    changing mode and model, and reopening the app to resume.
