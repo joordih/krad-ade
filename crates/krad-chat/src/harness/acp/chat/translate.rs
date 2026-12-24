@@ -21,7 +21,7 @@ use super::output::shown_text_output;
 use crate::agent_call::{agent_tool_kind, agent_tool_summary, agent_tool_titled};
 use crate::control::{Catalog, CommandOffer, LiveEvent};
 use crate::harness::acp::paths::AgentPaths;
-use crate::parse::tool_summary;
+use crate::harness::claude::parse::tool_summary;
 
 pub(super) const RESERVED_ROW_PREFIX: &str = "krad-acp-";
 const ESCAPED_AGENT_PREFIX: &str = "krad-acp-agent-";

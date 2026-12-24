@@ -1,37 +1,26 @@
 mod agent_call;
 mod checklist;
 mod cloud;
-mod command;
 mod control;
-mod conversation_copy;
-mod edits;
 mod error;
 mod exit;
 mod harness;
 mod health;
-mod history;
 mod instructions;
 mod live;
 mod mention;
-mod message;
 mod models;
-mod parse;
 mod process;
 mod prompt;
 mod refused;
 mod rewind;
 mod skills;
 mod streamed;
-mod subagents;
-mod usage;
 
 pub use cloud::{stop_cloud_process, AttachRefusal, CloudRun};
 pub use control::{
     AcpEvent, AskAnswer, AskKind, Catalog, CommandOffer, LiveEvent, ModelOffer, ModelSource,
     PickedAnswer, Question, QuestionOption, SourceRank, ToolAsk,
-};
-pub use conversation_copy::{
-    claude_project_dir, copy_claude_conversation, ConversationCopyError, ConversationMove,
 };
 pub use error::ChatError;
 pub use harness::acp;
@@ -47,6 +36,18 @@ pub use harness::antigravity::{
     antigravity_turn_state, read_antigravity_subagent, read_antigravity_transcript,
     read_antigravity_usage, AntigravityError, AntigravitySubagent,
 };
+pub use harness::claude::conversation_copy::{
+    claude_project_dir, copy_claude_conversation, ConversationCopyError, ConversationMove,
+};
+pub use harness::claude::history::{
+    claude_conversation_file, read_claude_transcript, read_claude_transcript_before,
+    read_claude_transcript_tail, transcript_started, TranscriptChunk, TranscriptMark,
+};
+pub use harness::claude::message::SlashCommand;
+pub use harness::claude::subagents::{
+    claude_subagents, read_subagent_meta, read_subagent_record, SubagentFiles, SubagentMeta,
+};
+pub use harness::claude::usage::read_claude_usage;
 pub use harness::codex::{codex_models, read_codex_transcript, read_codex_usage, CodexError};
 pub use harness::command_code::read_command_code_usage;
 pub use harness::engine::gateway::{gateway_models, GatewayError, GatewayModel, Vendor};
@@ -60,17 +61,12 @@ pub use harness::opencode::{
     watch_opencode_session, OpencodeError, OpencodeServer,
 };
 pub use health::{harness_health, harness_off_path};
-pub use history::{
-    claude_conversation_file, read_claude_transcript, read_claude_transcript_before,
-    read_claude_transcript_tail, transcript_started, TranscriptChunk, TranscriptMark,
-};
 pub use krad_domain::AcpOffered;
 pub use krad_domain::Speaker;
 pub use krad_domain::{ChatEvent, Effort, RewindPoint, RewindScope, ToolCall, ToolUseId};
 pub use live::{
     new_session_id, start_chat, BusVars, ChatBackend, LiveChat, LiveConfig, LiveSession,
 };
-pub use message::SlashCommand;
 pub use models::{
     acp_auth_status, acp_delete_session, acp_list_sessions, acp_logout, acp_offers, claude_models,
 };
@@ -82,7 +78,3 @@ pub use skills::{
     claude_skills, enabled_count, search_skills, skill_library, LibraryFilter, LibrarySkill, Skill,
     SkillHarness, SkillPlace, SkillScope, SkillSource,
 };
-pub use subagents::{
-    claude_subagents, read_subagent_meta, read_subagent_record, SubagentFiles, SubagentMeta,
-};
-pub use usage::read_claude_usage;

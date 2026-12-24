@@ -1,5 +1,3 @@
-mod claude;
-
 use krad_domain::{
     AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, Effort, GatewayAccess, ModelId,
     PermissionMode, Prompt, UsageBudget,
@@ -14,13 +12,13 @@ use std::time::{Duration, Instant};
 use crate::control::{AskAnswer, LiveEvent, ToolAsk};
 use crate::error::ChatError;
 use crate::harness::acp::{spawn_acp, AcpConfig};
+use crate::harness::claude::chat::spawn_claude;
+use crate::harness::claude::message::SlashCommand;
 use crate::harness::codex::spawn_codex;
 use crate::harness::engine::{spawn_engine, EngineConfig};
 use crate::harness::opencode::{spawn_opencode, OpencodeServer};
-use crate::message::SlashCommand;
 use crate::process::Runner;
 use crate::rewind::RewindRequest;
-use claude::spawn_claude;
 pub(crate) use krad_domain::new_uuid;
 pub use krad_domain::{new_session_id, LiveSession};
 

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use super::history::{antigravity_transcript_file, transcript_entries};
 use super::steps::tool_id;
-use crate::history::TranscriptChunk;
-use crate::subagents::SubagentMeta;
+use crate::harness::claude::history::TranscriptChunk;
+use crate::harness::claude::subagents::SubagentMeta;
 
 const SUBAGENT_TOOL: &str = "invoke_subagent";
 const ROLE_ARG: &str = "Role";

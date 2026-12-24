@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::parse::{claude, permission_mode};
+use crate::harness::claude::parse::{claude, permission_mode};
 use crate::skills::CLAUDE_DIR;
 
 pub(crate) const PROJECTS_DIR: &str = "projects";
@@ -387,7 +387,7 @@ not json"#;
     #[test]
     fn a_plan_answered_in_the_terminal_leaves_its_result_and_the_interrupt() {
         let chunk = chunk_of_bytes(
-            include_bytes!("../tests/fixtures/claude-plan-answered-in-terminal.jsonl"),
+            include_bytes!("../../../tests/fixtures/claude-plan-answered-in-terminal.jsonl"),
             Sidechain::Skipped,
         );
         assert_eq!(

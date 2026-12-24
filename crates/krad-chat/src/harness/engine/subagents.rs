@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use super::history::transcript;
 use super::session::Record;
 use super::tools::Workspace;
-use crate::history::TranscriptChunk;
-use crate::subagents::{
+use crate::harness::claude::history::TranscriptChunk;
+use crate::harness::claude::subagents::{
     SubagentFiles, SubagentMeta, META_EXTENSION, RECORD_EXTENSION, SUBAGENTS_DIR,
 };
 

@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn a_result_reports_the_running_total_of_the_conversation() {
-        let recorded = include_str!("../../tests/fixtures/claude-recorded.jsonl");
+        let recorded = include_str!("../../../../tests/fixtures/claude-recorded.jsonl");
         let reports: Vec<_> = recorded.lines().filter_map(spend).collect();
         assert_eq!(
             reports,

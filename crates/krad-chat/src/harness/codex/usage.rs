@@ -4,7 +4,7 @@ use std::sync::mpsc::channel;
 
 use super::limits::{LimitBook, LimitsRead, ReadParams, RATE_LIMITS_READ};
 use super::rpc::{AppServer, CodexError};
-use crate::parse::usage_failure_of;
+use crate::harness::claude::parse::usage_failure_of;
 use crate::process::Runner;
 
 fn codex_failure(error: CodexError) -> UsageFailure {

@@ -6,6 +6,7 @@ use std::thread;
 
 use super::{Inbound, Phase, Setup, Start, Worker};
 use crate::control::{AskAnswer, AskKind, LiveEvent, Responder, ToolAsk};
+use crate::harness::claude::subagents::SubagentMeta;
 use crate::harness::engine::agent::{self, Task, MAX_SUBAGENTS};
 use crate::harness::engine::call::EngineCall;
 use crate::harness::engine::policy::Allowed;
@@ -14,7 +15,6 @@ use crate::harness::engine::subagents::{subagent_files, write_meta};
 use crate::harness::engine::tools::Ran;
 use crate::harness::engine::wire::{answer_text, Message};
 use crate::live::{new_session_id, Order};
-use crate::subagents::SubagentMeta;
 
 const ASK_ID_SEPARATOR: char = '/';
 

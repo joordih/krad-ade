@@ -3,7 +3,7 @@ use super::{
     session::{session_path, Record},
     tools::Workspace,
 };
-use crate::history::{chunk_of_bytes, Sidechain};
+use crate::harness::claude::history::{chunk_of_bytes, Sidechain};
 use krad_domain::{fold_entry, ChatEntry, ChatMessage, ResumeId};
 use std::{
     fs::File,

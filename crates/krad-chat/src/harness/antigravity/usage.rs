@@ -4,7 +4,7 @@ use serde::Deserialize;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::parse::usage_failure_of;
+use crate::harness::claude::parse::usage_failure_of;
 use crate::process::{harness_command, Runner};
 
 const USAGE_ARGS: [&str; 2] = ["usage", "--json"];

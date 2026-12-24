@@ -2,10 +2,10 @@ use krad_domain::{ResumeId, RewindId};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{ResumeCut, RewindError};
-use crate::history::is_prompt;
+use crate::harness::claude::history::is_prompt;
 use crate::live::new_session_id;
 use crate::live::LiveSession;
+use crate::rewind::{ResumeCut, RewindError};
 
 const UUID_KEY: &str = "uuid";
 const PARENT_KEY: &str = "parentUuid";

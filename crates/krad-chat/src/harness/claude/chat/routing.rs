@@ -6,15 +6,16 @@ use std::time::SystemTime;
 use super::{live_event, Awaited, AwaitedReply, ContextAsk, KnownSession, UsageAsk};
 use crate::cloud::LineOrigin;
 use crate::control::{route, LiveEvent, Routed};
-use crate::parse::{
+use crate::harness::claude::parse::{
     claude_context_sources, claude_limit_alert, claude_plan_usage, claude_spend, usage_failure_of,
     ClaudeStream,
 };
-use crate::rewind::{files_reply, RewindError};
+use crate::harness::claude::rewind::files_reply;
+use crate::rewind::RewindError;
 
-pub(in crate::live) struct Routing {
-    pub(in crate::live) init_id: String,
-    pub(in crate::live) pending: Arc<AtomicUsize>,
+pub(super) struct Routing {
+    pub(super) init_id: String,
+    pub(super) pending: Arc<AtomicUsize>,
     pub(super) awaited: AwaitedReply,
     pub(super) session: KnownSession,
     pub(super) usage: UsageAsk,
@@ -24,7 +25,7 @@ pub(in crate::live) struct Routing {
 
 impl Routing {
     #[cfg(test)]
-    pub(in crate::live) fn new(init_id: &str, pending: usize) -> Self {
+    pub(super) fn new(init_id: &str, pending: usize) -> Self {
         Self {
             init_id: init_id.to_owned(),
             pending: Arc::new(AtomicUsize::new(pending)),
@@ -55,7 +56,7 @@ impl Routing {
         }
     }
 
-    pub(in crate::live) fn route_line(
+    pub(super) fn route_line(
         &mut self,
         line: &str,
         origin: LineOrigin,
@@ -131,3 +132,6 @@ impl Routing {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

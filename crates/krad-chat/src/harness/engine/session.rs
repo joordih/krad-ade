@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 
 use super::subagents::subagents_dir;
 use super::wire::Message;
+use crate::harness::claude::subagents::SUBAGENTS_DIR;
 use crate::harness::engine::gateway::Vendor;
 use crate::live::{new_session_id, LiveSession};
 use crate::refused::ResumeRefused;
 use crate::rewind::ResumeCut;
-use crate::subagents::SUBAGENTS_DIR;
 
 const SESSION_EXTENSION: &str = "jsonl";
 const SNAPSHOTS_DIR: &str = "snapshots";

@@ -9,8 +9,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::control::{initialize_line, route, usage_line, Routed};
+use crate::harness::claude::parse::{claude_plan_usage, usage_failure_of};
 use crate::live::keep_stderr_tail;
-use crate::parse::{claude_plan_usage, usage_failure_of};
 use crate::process::{harness_command, Runner};
 
 const CLAUDE_USAGE_ARGS: &[&str] = &[

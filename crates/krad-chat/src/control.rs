@@ -8,9 +8,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use std::borrow::Cow;
 
-use crate::edits::file_edit;
+use crate::harness::claude::edits::file_edit;
+use crate::harness::claude::parse::tool_summary;
 use crate::harness::codex::{CodexAsk, RpcId};
-use crate::parse::tool_summary;
 use crate::refused::ResumeRefused;
 use crate::rewind::{RewindError, Rewound};
 

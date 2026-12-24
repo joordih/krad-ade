@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::error::ChatError;
-use crate::history::{read_lines, Sidechain, TranscriptChunk};
+use crate::harness::claude::history::{read_lines, Sidechain, TranscriptChunk};
 
 pub(crate) const SUBAGENTS_DIR: &str = "subagents";
 const RECORD_PREFIX: &str = "agent-";

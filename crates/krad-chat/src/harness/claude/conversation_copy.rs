@@ -2,7 +2,9 @@ use krad_domain::ResumeId;
 use krad_host::{HostError, HostLink};
 use std::path::{Path, PathBuf};
 
-use crate::history::{claude_conversation_file, CONVERSATION_EXTENSION, PROJECTS_DIR};
+use crate::harness::claude::history::{
+    claude_conversation_file, CONVERSATION_EXTENSION, PROJECTS_DIR,
+};
 use crate::skills::CLAUDE_DIR;
 
 const FOLDER_SEPARATOR: char = '-';

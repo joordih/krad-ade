@@ -1,13 +1,9 @@
-mod claude;
-
 pub use krad_domain::ResumeCut;
 use krad_domain::{RewindPoint, RewindScope};
 use std::path::PathBuf;
 use thiserror::Error;
 
 use crate::live::LiveSession;
-
-pub(crate) use claude::{files_reply, transcript_cut};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RewindRequest {

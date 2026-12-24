@@ -9,25 +9,26 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{keep_stderr_tail, new_uuid, LiveConfig, LiveHarness, Order};
-use crate::command::live_chat_command;
 use crate::control::{
     answer_line, context_usage_line, initialize_line, interrupt_line, rewind_files_line,
     set_model_line, set_permission_mode_line, usage_line, LiveEvent, Responder,
 };
 use crate::error::ChatError;
 use crate::exit::closing_event;
-use crate::history::claude_conversation_file;
+use crate::harness::claude::command::live_chat_command;
+use crate::harness::claude::history::claude_conversation_file;
+use crate::harness::claude::message::{user_message_line, SlashCommand};
+use crate::harness::claude::parse::ClaudeStream;
+use crate::harness::claude::rewind::transcript_cut;
 use crate::live::LiveSession;
-use crate::message::{user_message_line, SlashCommand};
-use crate::parse::ClaudeStream;
+use crate::live::{keep_stderr_tail, new_uuid, LiveConfig, LiveHarness, Order};
 use crate::process::{spawn_harness, Harness};
 use crate::refused::ResumeRefused;
-use crate::rewind::{transcript_cut, RewindError, RewindRequest, Rewound};
+use crate::rewind::{RewindError, RewindRequest, Rewound};
 
 mod routing;
 
-pub(super) use routing::Routing;
+use routing::Routing;
 
 const REQUEST_ID_PREFIX: &str = "krad_";
 const USAGE_REQUEST_PREFIX: &str = "krad_usage_";
@@ -123,7 +124,7 @@ struct Awaited {
 type AwaitedReply = Arc<Mutex<Option<Awaited>>>;
 type KnownSession = Arc<Mutex<Option<ResumeId>>>;
 
-pub(super) struct ClaudeProcess {
+pub(crate) struct ClaudeProcess {
     outbox: Sender<Outbound>,
     events: Sender<LiveEvent>,
     child: Arc<Mutex<Option<Child>>>,
@@ -264,7 +265,7 @@ impl RewindJob {
     }
 }
 
-pub(super) fn live_event(event: ChatEvent) -> LiveEvent {
+fn live_event(event: ChatEvent) -> LiveEvent {
     let ChatEvent::Error(error) = event else {
         return LiveEvent::Chat(event);
     };
@@ -284,7 +285,7 @@ const fn known_session(session: &LiveSession) -> Option<&ResumeId> {
     }
 }
 
-pub(super) fn spawn_claude(
+pub(crate) fn spawn_claude(
     config: &LiveConfig,
     session: &LiveSession,
     mut sink: impl FnMut(LiveEvent) + Send + 'static,

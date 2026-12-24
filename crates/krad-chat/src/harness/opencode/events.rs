@@ -11,7 +11,7 @@ use super::ask::{form_ask, permission_ask, FormInfo};
 use super::tools::{harness_tool, PLAN_AGENT};
 use crate::checklist::todos;
 use crate::control::LiveEvent;
-use crate::parse::tool_summary;
+use crate::harness::claude::parse::tool_summary;
 use crate::streamed::StreamedText;
 
 const EDIT_TOOL: &str = "edit";

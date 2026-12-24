@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::agent_call::agent_tool_summary;
 use crate::checklist::todos;
-use crate::edits::{file_edit, patched_edit};
+use crate::harness::claude::edits::{file_edit, patched_edit};
 
 mod context;
 mod partial;
@@ -250,7 +250,9 @@ mod tests {
     #[test]
     fn a_recorded_claude_turn_parses_to_its_answer() {
         assert_eq!(
-            events(include_str!("../tests/fixtures/claude-recorded.jsonl")),
+            events(include_str!(
+                "../../../tests/fixtures/claude-recorded.jsonl"
+            )),
             [
                 ChatEvent::Text("pong".to_owned()),
                 ChatEvent::ContextTokens(33_694),
@@ -265,7 +267,7 @@ mod tests {
     fn a_live_claude_conversation_reports_its_session_and_closes_each_answer() {
         let id = "0b7c3a52-9f1e-4d2a-8c6b-1f2e3d4c5b6a";
         assert_eq!(
-            events(include_str!("../tests/fixtures/claude-live.jsonl")),
+            events(include_str!("../../../tests/fixtures/claude-live.jsonl")),
             [
                 ChatEvent::TurnStarted,
                 session(id),
