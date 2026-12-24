@@ -596,3 +596,27 @@ fn home_controls_stay_apart_with_an_effort_at_every_width() -> Result<(), &'stat
     }
     Ok(())
 }
+
+#[test]
+fn the_palette_button_fits_beside_the_templates_on_every_platform() {
+    for platform in [
+        rune::KeyPlatform::Mac,
+        rune::KeyPlatform::Windows,
+        rune::KeyPlatform::Linux,
+    ] {
+        for width in [388_u16, 480, 508, 559, 560, 705, 706, 720] {
+            let width = f32::from(width);
+            let mut rt = Runtime::new(
+                (width, platform),
+                |&(width, platform), _| rune::col().w(width).child(templates(width, platform)),
+                (width, 200.),
+                Env::new(true, 1.),
+            );
+            rt.frame(0.);
+            let right = rt
+                .presented("Command palette")
+                .map_or(f32::INFINITY, |(bounds, _)| bounds[0] + bounds[2]);
+            assert!(right <= width, "{platform:?} at {width}: {right}");
+        }
+    }
+}
