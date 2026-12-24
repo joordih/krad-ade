@@ -38,8 +38,9 @@ use crate::workers::Workers;
 use krad_protocol::{Problem, Seq};
 use krad_store::{ChatImages, Secrets};
 
-use super::session_events::SessionsSeen;
-use super::{antigravity, Runtime, RuntimeSetup};
+use super::{Runtime, RuntimeSetup};
+use crate::runtime::chats::antigravity;
+use crate::runtime::sessions::events::SessionsSeen;
 
 const THREAD_NAME: &str = "krad-runtime";
 const INPUT_CAPACITY: usize = 1024;
@@ -162,9 +163,9 @@ impl Runtime {
             teams: Vec::new(),
             workers: Workers::default(),
             sessions_seen,
-            agent_states: super::agent_states::AgentStates::default(),
+            agent_states: super::terminals::agent_states::AgentStates::default(),
             prompted: crate::attention::prompted::Prompted::default(),
-            moves: super::move_proposals::MoveProposals::default(),
+            moves: super::cloud::move_proposals::MoveProposals::default(),
             performing: super::performing::Performing::default(),
             git: Git::default(),
             kraddies: Kraddies::start(owned.kraddies, inbox.clone()),
