@@ -48,7 +48,6 @@ mod integrating;
 mod kraddies;
 mod parts;
 mod performing;
-mod replies;
 mod repo;
 mod sessions;
 mod settling;
@@ -68,8 +67,8 @@ pub(crate) use crate::runtime::kraddies::runs::RunPlan;
 pub(crate) use crate::runtime::repo::ci_fixing::PendingFix;
 pub(crate) use crate::runtime::terminals::launching::AttachedLine;
 
-pub(crate) use self::replies::{answer_to, refused, AnswerSink};
 pub use self::setup::RuntimeSetup;
+pub(crate) use crate::replies::{answer_to, refused, AnswerSink};
 pub(crate) use crate::runtime::terminals::sign_in_launches::SignInEnvRead;
 
 const UNSUPPORTED_COMMAND: &str = "this runtime does not know the command";

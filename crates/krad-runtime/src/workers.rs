@@ -11,13 +11,14 @@ use crate::chats::{runs_in_runtime, Launch};
 
 mod closing;
 mod naming;
-mod removal;
 mod spawning;
 
+pub use crate::repo::removal::removal_outcome;
+pub(crate) use crate::repo::removal::{
+    remove_settled, LeadRemovals, Removal, RemovalPlace, WORKTREE_IN_USE,
+};
 pub use closing::{closed_target, refusal_error};
 pub(crate) use naming::{harness_offering, named_model};
-pub use removal::removal_outcome;
-pub(crate) use removal::{remove_settled, LeadRemovals, Removal, RemovalPlace, WORKTREE_IN_USE};
 pub(crate) use spawning::{
     can_work, lead_terminal, plan_worker, PendingWorker, SpawnPlan, WorkerAsker, WorkerOrder,
     WorkerWish,
