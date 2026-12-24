@@ -44,7 +44,8 @@ pub use harness::opencode::{
 };
 pub use health::{harness_health, harness_off_path};
 pub use krad_domain::{
-    shared_skill_message, SlashCommand, SubagentMeta, TranscriptChunk, TranscriptMark,
+    shared_skill_message, AcpOffered, ChatEvent, Effort, RewindPoint, RewindScope, SlashCommand,
+    Speaker, SubagentMeta, ToolCall, ToolUseId, TranscriptChunk, TranscriptMark,
 };
 pub use live::control::{
     AcpEvent, AskAnswer, AskKind, Catalog, CommandOffer, LiveEvent, ModelOffer, ModelSource,
