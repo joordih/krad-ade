@@ -84,7 +84,7 @@ enum Request {
     RefreshGit(krad_protocol::GitCommand),
     Activation(Box<activation::Job>),
     Toolchain(Box<toolchain::Job>),
-    ToggleAppearance(bool),
+    Appearance(krad_protocol::SettingsCommand),
     Mark(Box<marks::Job>),
     Rename(rename::Job),
     RemoveProject(Box<remove_project::Job>),

@@ -1,5 +1,6 @@
 use super::{composer, notices, Bridge, Phase, Request, Update};
 use crate::features::chat as chat_view;
+use krad_domain::{EffortSnap, ModelId};
 use krad_protocol::{AgentRef, ChatCommand};
 use rune::El;
 use std::sync::mpsc::TryRecvError;
@@ -223,8 +224,14 @@ impl Bridge {
         use chat_view::ComposerAction;
         let chat = key.clone();
         let command = match action {
-            ComposerAction::SetModel(model) => ChatCommand::SetModel { chat, model },
-            ComposerAction::SetEffort(effort) => ChatCommand::SetEffort { chat, effort },
+            ComposerAction::SetModel(model) => {
+                self.fit_effort(&key, &model);
+                ChatCommand::SetModel { chat, model }
+            }
+            ComposerAction::SetEffort(effort) => ChatCommand::SetEffort {
+                chat,
+                effort: Some(effort),
+            },
             ComposerAction::SetPermissionMode(mode) => {
                 ChatCommand::SetPermissionMode { chat, mode }
             }
@@ -234,6 +241,23 @@ impl Bridge {
                 return;
             }
         };
+        self.send_choice(key, command);
+    }
+
+    fn fit_effort(&mut self, key: &AgentRef, model: &ModelId) {
+        let Some(chat) = self.summary.as_ref().filter(|chat| chat.tail.chat == *key) else {
+            return;
+        };
+        let effort = match self.composer.effort_for(chat, model) {
+            EffortSnap::Kept => return,
+            EffortSnap::Moved { to, .. } => Some(to),
+            EffortSnap::Dropped(_) => None,
+        };
+        let chat = key.clone();
+        self.send_choice(key.clone(), ChatCommand::SetEffort { chat, effort });
+    }
+
+    fn send_choice(&mut self, key: AgentRef, command: ChatCommand) {
         if !self.link.as_ref().is_some_and(|link| {
             link.send
                 .send(Request::Configure(key.clone(), Box::new(command)))
@@ -286,6 +310,7 @@ impl Bridge {
             .map(String::as_str);
         let images = self.shown_images(key, &model.pictures());
         let acp = chat.state.acp.as_ref();
+        let (effort, efforts) = self.composer.effort(chat);
         (
             "Live",
             Some(chat_view::live_view(
@@ -300,7 +325,8 @@ impl Bridge {
                     harness: Some(chat.state.harness),
                     model_id: chat.state.chosen_model.as_ref(),
                     model_label: chat.state.model.as_deref().unwrap_or_default(),
-                    effort: chat.state.effort,
+                    effort,
+                    efforts: &efforts,
                     permission_mode: chat
                         .state
                         .permission_mode

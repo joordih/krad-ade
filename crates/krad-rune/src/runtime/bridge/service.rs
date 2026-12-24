@@ -247,7 +247,7 @@ fn dispatch(
             Ok(request @ (Request::Seek(..) | Request::Window(..))) => {
                 earlier::read(client, &mut watch, request);
             }
-            Ok(Request::ToggleAppearance(dark)) => emit(settings::toggle(client, dark)),
+            Ok(Request::Appearance(command)) => emit(settings::appearance(client, command)),
             Ok(Request::Mark(job)) => job.run(client),
             Ok(Request::Panes(job)) => job.run(client, &mut environments),
             Ok(Request::Scale(job)) => job.run(client, &mut environments),

@@ -234,7 +234,7 @@ impl<S: FnMut(LiveEvent)> Worker<S> {
                 self.emit(ChatEvent::ContextWindow(window.tokens()));
                 self.model = Some(chosen);
             }
-            Order::Effort(effort) => self.effort = Some(effort),
+            Order::Effort(effort) => self.effort = effort,
             Order::Mode(mode) => {
                 self.mode = mode;
                 self.tell_subagents(mode);

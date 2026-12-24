@@ -23,8 +23,30 @@ pub(super) struct Row {
     pub(super) control: Control,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Category {
+    App,
+    Agents,
+    Development,
+    Integrations,
+    System,
+}
+
+impl Category {
+    pub(super) const fn label(self) -> &'static str {
+        match self {
+            Self::App => "App",
+            Self::Agents => "Agents",
+            Self::Development => "Development",
+            Self::Integrations => "Integrations",
+            Self::System => "System",
+        }
+    }
+}
+
 pub(super) struct Section {
     pub(super) name: &'static str,
+    pub(super) category: Category,
     pub(super) subtitle: &'static str,
     pub(super) rows: Vec<Row>,
 }

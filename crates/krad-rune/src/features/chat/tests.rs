@@ -628,6 +628,7 @@ fn workers_strip_and_composer_pickers_record_actions() {
                 model_label: "Claude Opus",
                 models: &models,
                 effort: Some(Effort::High),
+                efforts: &Effort::ALL,
                 permission_mode: Some(PermissionMode::AcceptEdits),
                 workers: &workers,
                 can_attach: true,
@@ -678,6 +679,9 @@ fn workers_strip_and_composer_pickers_record_actions() {
         rt.state.home.chat.take_action(),
         Some(ComposerAction::SetEffort(Effort::Low))
     );
+    assert!(rt.find("chat-effort-picker").is_some());
+    rt.update(|s, _| assert!(s.home.chat.close_popovers()));
+    rt.frame(0.);
 
     press(&mut rt, "chat-mode");
     assert!(rt.find("chat-mode-picker").is_some());

@@ -306,6 +306,7 @@ fn editor_chat_keeps_send_and_all_three_pickers_inside_the_panel() -> Result<(),
                 models: &models,
                 can_attach: true,
                 effort: Some(krad_domain::Effort::High),
+                efforts: &krad_domain::Effort::ALL,
                 permission_mode: Some(krad_domain::PermissionMode::AcceptEdits),
                 ..Meta::default()
             };
@@ -341,6 +342,10 @@ fn editor_chat_keeps_send_and_all_three_pickers_inside_the_panel() -> Result<(),
         assert!((0. ..348.).contains(&x) && y < upper);
         press(&mut rt, option);
         assert!(rt.state.home.chat.take_action().is_some());
+        rt.update(|s, _| {
+            s.home.chat.close_popovers();
+        });
+        rt.frame(0.);
     }
     Ok(())
 }
@@ -426,6 +431,11 @@ fn editor_toolbar(s: &State, cx: &mut Cx<State>, mode: Option<krad_domain::Permi
         model_label: &s.home.chat.custom_id.text,
         permission_mode: mode,
         effort: mode.is_none().then_some(krad_domain::Effort::Medium),
+        efforts: if mode.is_none() {
+            &krad_domain::Effort::ALL
+        } else {
+            &[]
+        },
         can_attach: true,
         ..Meta::default()
     };
@@ -508,4 +518,76 @@ fn editor_toolbar_adapts_to_the_panel_and_model_name() -> Result<(), &'static st
         }
     }
     Ok(())
+}
+
+#[test]
+fn the_effort_slider_sends_only_the_level_it_is_released_on() -> Result<(), &'static str> {
+    let mut rt = picker_runtime(|s, _| {
+        let meta = Meta {
+            harness: Some(krad_domain::AgentPreset::ClaudeCode),
+            effort: Some(krad_domain::Effort::Low),
+            efforts: &krad_domain::Effort::ALL,
+            ..Meta::default()
+        };
+        view_with_meta(&s.home.chat, &[], false, None, &[], &meta)
+    });
+    let last = krad_domain::Effort::ALL.len() - 1;
+    press(&mut rt, "chat-effort");
+    rt.settle_all();
+    rt.frame(0.);
+    let (from, y) = rt.find("chat-effort-option-0").ok_or("first level")?;
+    let (to, _) = rt
+        .find(&format!("chat-effort-option-{last}"))
+        .ok_or("last level")?;
+    rt.pointer_down(from, y);
+    rt.frame(0.);
+    rt.pointer_move(to, y);
+    rt.frame(0.);
+    assert_eq!(rt.state.home.chat.take_action(), None);
+    rt.pointer_up(to, y);
+    rt.frame(0.);
+    let highest = krad_domain::Effort::ALL[last];
+    assert_eq!(
+        rt.state.home.chat.take_action(),
+        Some(ComposerAction::SetEffort(highest))
+    );
+    assert!(rt.find("chat-effort-picker").is_some());
+    rt.key(KeyEvent {
+        key: Key::Left,
+        mods: Mods::default(),
+    });
+    rt.frame(0.);
+    assert_eq!(
+        rt.state.home.chat.take_action(),
+        Some(ComposerAction::SetEffort(
+            krad_domain::Effort::ALL[last - 1]
+        ))
+    );
+    rt.pointer_down(from, y);
+    rt.pointer_up(from, y);
+    rt.frame(0.);
+    assert_eq!(
+        rt.state.home.chat.take_action(),
+        Some(ComposerAction::SetEffort(krad_domain::Effort::Low))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_chat_without_an_effort_still_offers_the_levels_of_its_model() {
+    let mut rt = picker_runtime(|s, _| {
+        let meta = Meta {
+            harness: Some(krad_domain::AgentPreset::ClaudeCode),
+            efforts: &[krad_domain::Effort::Low, krad_domain::Effort::High],
+            ..Meta::default()
+        };
+        view_with_meta(&s.home.chat, &[], false, None, &[], &meta)
+    });
+    press(&mut rt, "chat-effort");
+    assert!(rt.find("chat-effort-option-2").is_none());
+    press(&mut rt, "chat-effort-option-1");
+    assert_eq!(
+        rt.state.home.chat.take_action(),
+        Some(ComposerAction::SetEffort(krad_domain::Effort::High))
+    );
 }

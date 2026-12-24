@@ -148,7 +148,16 @@ fn dock_badge(enabled: bool) -> El {
     )
 }
 
-fn stepper(size: u8, prefix: &'static str, step: fn(&mut Model, i16)) -> El {
+fn font_stepper(size: u8, prefix: &'static str, step: fn(&mut Model, i16)) -> El {
+    stepper(
+        &format!("{size} pt"),
+        &format!("{prefix}-font"),
+        &format!("{prefix} font size"),
+        step,
+    )
+}
+
+fn stepper(value: &str, prefix: &str, name: &str, step: fn(&mut Model, i16)) -> El {
     let step_btn = |key: &str, glyph: &'static str, title: &str, delta: i16| {
         row()
             .size(30., 30.)
@@ -156,8 +165,8 @@ fn stepper(size: u8, prefix: &'static str, step: fn(&mut Model, i16)) -> El {
             .radius(6.)
             .border(1., crate::ui::theme::overlay(INPUT_BORDER))
             .hover_fill(crate::ui::theme::overlay(HOVER))
-            .key(format!("{prefix}-font-{key}"))
-            .label(format!("{title} {prefix} font size"))
+            .key(format!("{prefix}-{key}"))
+            .label(format!("{title} {name}"))
             .role("button")
             .focusable(true)
             .on_press(move |s: &mut State| {
@@ -167,12 +176,7 @@ fn stepper(size: u8, prefix: &'static str, step: fn(&mut Model, i16)) -> El {
     };
     strip(10.)
         .child(step_btn("dec", "−", "Decrease", -1))
-        .child(
-            row()
-                .min_w(48.)
-                .center()
-                .child(mono(&format!("{size} pt"), 13., WHITE)),
-        )
+        .child(row().min_w(48.).center().child(mono(value, 13., WHITE)))
         .child(step_btn("inc", "+", "Increase", 1))
 }
 
@@ -216,6 +220,17 @@ pub(super) fn appearance_view(m: &Model) -> El {
         ))
         .child(divider())
         .child(setting_row(
+            "Interface scale",
+            "Size of the whole interface, also with ⌘ or Ctrl and the mouse wheel",
+            stepper(
+                &format!("{}%", m.settings.theme_tuning.interface_scale.percent()),
+                "interface-scale",
+                "interface scale",
+                Model::step_interface_scale,
+            ),
+        ))
+        .child(divider())
+        .child(setting_row(
             "UI font",
             "Used throughout the interface",
             fonts::control(m, Zone::Interface),
@@ -230,7 +245,7 @@ pub(super) fn appearance_view(m: &Model) -> El {
         .child(setting_row(
             "Code font size",
             "Font size in file tabs and diffs",
-            stepper(code_size, "code", Model::step_code_font_size),
+            font_stepper(code_size, "code", Model::step_code_font_size),
         ));
     col()
         .grow(1.)
@@ -301,7 +316,7 @@ pub(super) fn terminal_view(m: &Model) -> El {
         .child(setting_row(
             "Terminal font size",
             "Base size before tab zoom",
-            stepper(size, "terminal", Model::step_terminal_font_size),
+            font_stepper(size, "terminal", Model::step_terminal_font_size),
         ));
     col()
         .grow(1.)

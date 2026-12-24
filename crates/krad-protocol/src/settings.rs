@@ -1,4 +1,4 @@
-use krad_domain::{McpProjectTrust, Settings};
+use krad_domain::{McpProjectTrust, ScaleStep, Settings};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -11,6 +11,9 @@ pub enum SettingsCommand {
     },
     ToggleAppearance {
         system_dark: bool,
+    },
+    StepInterfaceScale {
+        step: ScaleStep,
     },
     SetMcpProjectTrust {
         folder: PathBuf,
