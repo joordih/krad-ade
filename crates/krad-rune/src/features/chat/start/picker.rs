@@ -1,9 +1,10 @@
 use super::{DRAFT, PERMISSIONS};
 use crate::{
+    features::chat::effort::slider::{Slide, Slider},
     ui::tokens::{icon, ink, label, DIM, FG, SOFT},
     State,
 };
-use krad_domain::{AgentPreset, ModelId, PermissionMode};
+use krad_domain::{AgentPreset, Effort, ModelId, PermissionMode};
 use rune::{col, row, spacer, Color, El, FocusGroupMove, HasPopup, Key, KeyEvent, ScrollSpec, Tx};
 
 const SURFACE: u32 = 0x1c_1c1c;
@@ -12,6 +13,7 @@ const ROW_HEIGHT: f32 = 32.;
 const PADDING: f32 = 5.;
 const MAX_VISIBLE: usize = 8;
 const GAP: f32 = 6.;
+const EFFORT_TRACK: &str = "start-effort-track";
 const CHECK: &str = "✓";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +21,7 @@ pub(super) enum Kind {
     Harness,
     Model,
     CustomModel,
+    Effort,
     Permission,
 }
 
@@ -32,7 +35,7 @@ impl Kind {
     pub(super) const fn owner(self) -> Self {
         match self {
             Self::CustomModel => Self::Model,
-            Self::Harness | Self::Model | Self::Permission => self,
+            Self::Harness | Self::Model | Self::Effort | Self::Permission => self,
         }
     }
 
@@ -40,6 +43,7 @@ impl Kind {
         match self {
             Self::Harness => "Choose harness",
             Self::Model | Self::CustomModel => "Choose model",
+            Self::Effort => "Choose effort",
             Self::Permission => "Choose permission",
         }
     }
@@ -49,6 +53,7 @@ impl Kind {
             Self::Harness => "Harnesses",
             Self::Model => "Models",
             Self::CustomModel => "Custom model ID",
+            Self::Effort => "Effort",
             Self::Permission => "Permissions",
         }
     }
@@ -58,6 +63,7 @@ impl Kind {
             Self::Harness => "harness",
             Self::Model => "model",
             Self::CustomModel => "custom-model",
+            Self::Effort => "effort",
             Self::Permission => "permission",
         }
     }
@@ -66,6 +72,7 @@ impl Kind {
         available.min(match self {
             Self::Harness => 220.,
             Self::Model | Self::CustomModel => 340.,
+            Self::Effort => 180.,
             Self::Permission => 250.,
         })
     }
@@ -97,7 +104,12 @@ impl super::Model {
             kind,
             active: selected,
         });
-        tx.focus(kind.option_key(selected), false);
+        self.slide = Slide::default();
+        if kind == Kind::Effort {
+            tx.focus(EFFORT_TRACK, false);
+        } else {
+            tx.focus(kind.option_key(selected), false);
+        }
     }
 
     pub(crate) fn close_picker(&mut self, tx: &mut Tx) -> bool {
@@ -128,6 +140,7 @@ impl super::Model {
         if self.harness != harness {
             self.selection = super::defaults::Selection::Harness;
             self.harness = harness;
+            self.effort = None;
             self.choice = None;
         } else if self.selection == super::defaults::Selection::Automatic {
             self.selection = super::defaults::Selection::Harness;
@@ -301,6 +314,29 @@ fn harness_list(model: &super::Model, active: usize, width: f32) -> El {
     shell(kind, count, items, width)
 }
 
+fn effort_slider(model: &super::Model, levels: &[Effort], width: f32) -> El {
+    let kind = Kind::Effort;
+    Slider {
+        track: EFFORT_TRACK,
+        stop: "start-effort",
+        levels,
+        effort: model.active_effort(levels),
+        slide: model.slide,
+        act: |s, change, _| {
+            let start = &mut s.home.start_chat;
+            if let Some(effort) = start.slide.apply(change) {
+                start.effort = Some(effort);
+            }
+        },
+    }
+    .view(width)
+    .key("start-chat-picker")
+    .anchored_fit(kind.trigger(), rune::Side::Top, rune::Align::Start, GAP)
+    .on_escape(|s: &mut State, tx: &mut Tx| {
+        s.home.start_chat.close_picker(tx);
+    })
+}
+
 fn permission_list(model: &super::Model, active: usize, width: f32) -> El {
     let kind = Kind::Permission;
     let mut items = col();
@@ -340,6 +376,13 @@ pub(super) fn view(
             super::model_list::view(model, &options, picker.active, width)
         }
         Kind::CustomModel => return super::custom::view(model, GAP, width),
+        Kind::Effort => {
+            let levels = model.effort_levels(offers);
+            if levels.is_empty() {
+                return None;
+            }
+            effort_slider(model, &levels, width)
+        }
         Kind::Permission => permission_list(model, picker.active, width),
     })
 }

@@ -1,6 +1,7 @@
 use super::{Bridge, Request, Update};
 use crate::features::settings::{adapter, Action};
 use krad_client::InProcess;
+use krad_domain::ScaleStep;
 use krad_protocol::{Command, SettingsCommand};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
@@ -85,20 +86,23 @@ impl Settings {
     }
 }
 
-pub(super) fn toggle(client: &InProcess, system_dark: bool) -> Update {
-    let command = SettingsCommand::ToggleAppearance { system_dark };
+pub(super) fn appearance(client: &InProcess, command: SettingsCommand) -> Update {
     Update::AppearanceResult(adapter::send(client, Command::Settings(command)))
 }
 
 impl Bridge {
     pub(crate) fn toggle_appearance(&mut self, system_dark: bool) {
+        self.change_appearance(SettingsCommand::ToggleAppearance { system_dark });
+    }
+
+    pub(crate) fn step_interface_scale(&mut self, step: ScaleStep) {
+        self.change_appearance(SettingsCommand::StepInterfaceScale { step });
+    }
+
+    fn change_appearance(&mut self, command: SettingsCommand) {
         if self.connected() && !self.read_only() {
             if let Some(link) = &self.link {
-                if link
-                    .send
-                    .send(Request::ToggleAppearance(system_dark))
-                    .is_err()
-                {
+                if link.send.send(Request::Appearance(command)).is_err() {
                     self.appearance_error = Some("Could not change appearance".into());
                 }
             }

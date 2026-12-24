@@ -1,11 +1,11 @@
-use crate::features::chat::{ModelChoice, WorkerInfo};
+use crate::features::chat::{effort, ModelChoice, WorkerInfo};
 use crate::features::subagents::Subagent;
 use crate::runtime::chat::feed::SharedChat;
 use futures::{FutureExt, StreamExt as _};
 use krad_client::{Feeds, InProcess, RuntimeClient};
 use krad_domain::{
-    AcpAgentId, AgentPreset, EnvironmentData, EnvironmentName, GroupGit, Host, ModelId, ModelOffer,
-    ModelSource, ResumeId,
+    snap_effort, AcpAgentId, AcpEffort, AgentPreset, Effort, EffortSnap, EnvironmentData,
+    EnvironmentName, GroupGit, Host, ModelId, ModelOffer, ModelSource, ResumeId,
 };
 use krad_protocol::{
     AgentRef, ChatAskId, ChatState, Command, EventKind, Feed, HarnessSpot, ListedModels,
@@ -342,6 +342,46 @@ impl Shown {
             key,
             self.catalog.is_listed(host, *harness),
         )
+    }
+
+    pub(super) fn effort(&self, chat: &SharedChat) -> (Option<Effort>, Vec<Effort>) {
+        let state = &chat.state;
+        let options = state.acp.as_ref().map(|acp| acp.options.as_slice());
+        if let Some(reported) = options.and_then(AcpEffort::of) {
+            return (reported.current.or(state.effort), reported.levels);
+        }
+        let model = state
+            .chosen_model
+            .as_ref()
+            .map(ModelId::as_str)
+            .or(state.model.as_deref());
+        (
+            state.effort,
+            effort::offered(state.harness, model, self.offers(chat)),
+        )
+    }
+
+    pub(super) fn effort_for(&self, chat: &SharedChat, model: &ModelId) -> EffortSnap {
+        let harness = chat.state.harness;
+        let model = model.as_str();
+        let offers = self.offers(chat);
+        let listed = offers.iter().any(|offer| offer.answers_to(model));
+        if harness.acp_agent().is_some() || !listed {
+            return EffortSnap::Kept;
+        }
+        snap_effort(
+            chat.state.effort,
+            &effort::offered(harness, Some(model), offers),
+        )
+    }
+
+    fn offers(&self, chat: &SharedChat) -> &[ModelOffer] {
+        self.catalog
+            .hosts
+            .get(&chat.tail.chat.environment)
+            .map_or(&[][..], |host| {
+                self.catalog.offers(host, chat.state.harness)
+            })
     }
 
     pub(super) fn show(&mut self, chat: Option<&SharedChat>) {

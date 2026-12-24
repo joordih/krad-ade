@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 pub use diff::{DiffColorSlot, DiffColors, DiffPreset, DiffTriple};
-pub use scale::InterfaceScale;
+pub use scale::{InterfaceScale, ScaleStep};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

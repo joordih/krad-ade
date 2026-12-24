@@ -3,8 +3,8 @@ mod material;
 
 use crate::{ui::Load, State};
 use krad_domain::{
-    AppearanceMode, EnvironmentName, EnvironmentThemes, Settings, Theme, ThemeAppearance,
-    ThemeSelection, ThemeTuning, WindowMaterial,
+    AppearanceMode, EnvironmentName, EnvironmentThemes, InterfaceScale, Settings, Theme,
+    ThemeAppearance, ThemeSelection, ThemeTuning, WindowMaterial,
 };
 use krad_palette::{krad_palette, krad_theme, settled_palette, theme_library, Palette};
 use rune::{ColorScheme, Cx, El, Provided, Tx};
@@ -117,6 +117,15 @@ impl Display {
 
     pub(crate) fn system_dark(&self) -> bool {
         self.system_dark.get()
+    }
+
+    pub(crate) fn scale(&self) -> f32 {
+        self.applied
+            .as_ref()
+            .map_or_else(InterfaceScale::default, |active| {
+                active.source.tuning.interface_scale
+            })
+            .factor()
     }
 
     pub(crate) fn reload(&mut self) {

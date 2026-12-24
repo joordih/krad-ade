@@ -1,6 +1,6 @@
 use super::Menu;
 use crate::{
-    features::chat::start::Intent,
+    features::chat::{start::Intent, viewer},
     features::palette::{self, Handlers, KeyAction, Outcome},
     Page, State,
 };
@@ -181,6 +181,9 @@ pub(crate) fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if let Some(handled) = s.home.question_key(&event.key) {
         return handled;
     }
+    if let Some(handled) = viewer::key(s, event, tx) {
+        return handled;
+    }
 
     if super::shortcuts::primary('f')
         .with(rune::ChordMod::Alt)
@@ -303,6 +306,9 @@ pub(crate) fn view(s: &State, cx: &Cx<State>) -> El {
     }
     if let Some(dialog) = super::question::view(&s.home, cx.window_size()) {
         return root.child(dialog);
+    }
+    if let Some(viewer) = &s.home.viewer {
+        return root.child(viewer::view(viewer, cx.window_size()));
     }
     if !s.palette.open {
         return root;

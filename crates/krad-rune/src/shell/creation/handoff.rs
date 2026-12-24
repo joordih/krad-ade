@@ -109,7 +109,7 @@ impl Model {
             source: chat.state.harness,
             expected_len: chat.tail.len,
             target: self.start_chat.harness,
-            choice: self.start_chat.chat_choice(),
+            choice: self.start_chat.chat_choice(offers),
             prompt: krad_domain::Prompt::new(&self.start_chat.transfer_message(offers), Vec::new()),
         };
         if self.bridge.handoff(change) {

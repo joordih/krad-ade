@@ -1,5 +1,6 @@
 use super::{Model, HARNESSES};
-use krad_domain::{AgentPreset, ModelId, ModelOffer, Settings, DEFAULT_CHAT_HARNESS};
+use crate::features::chat::effort;
+use krad_domain::{AgentPreset, Effort, ModelId, ModelOffer, Settings, DEFAULT_CHAT_HARNESS};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -19,6 +20,7 @@ pub(crate) struct Defaults {
     agents: Arc<[(AgentPreset, String)]>,
     preferred: krad_domain::ModelPreferences,
     recent: HashMap<AgentPreset, ModelId>,
+    efforts: HashMap<AgentPreset, Effort>,
 }
 
 impl From<&Settings> for Defaults {
@@ -37,6 +39,11 @@ impl From<&Settings> for Defaults {
                 .chat_defaults
                 .iter()
                 .filter_map(|(agent, choice)| Some((*agent, choice.model.clone()?)))
+                .collect(),
+            efforts: settings
+                .chat_defaults
+                .iter()
+                .filter_map(|(agent, choice)| Some((*agent, choice.effort?)))
                 .collect(),
         }
     }
@@ -73,9 +80,19 @@ pub(super) struct Applied {
 }
 
 impl Model {
-    pub(crate) fn chat_choice(&self) -> krad_domain::ChatChoice {
+    pub(super) fn effort_levels(&self, offers: &[ModelOffer]) -> Vec<Effort> {
+        let model = self.choice.as_ref().map(ModelId::as_str);
+        effort::offered(self.harness, model, offers)
+    }
+
+    pub(super) fn active_effort(&self, levels: &[Effort]) -> Option<Effort> {
+        effort::fitted(self.effort.or(self.remembered_effort), levels)
+    }
+
+    pub(crate) fn chat_choice(&self, offers: &[ModelOffer]) -> krad_domain::ChatChoice {
         krad_domain::ChatChoice {
             model: self.choice.clone(),
+            effort: self.active_effort(&self.effort_levels(offers)),
             mode: Some(self.permission_mode),
             ..Default::default()
         }
@@ -83,6 +100,7 @@ impl Model {
 
     pub(crate) fn follow_chat(&mut self, agent: AgentPreset, model: Option<ModelId>) {
         self.harness = agent;
+        self.effort = None;
         self.choice = model;
         self.selection = if self.choice.is_some() {
             Selection::Explicit
@@ -132,7 +150,10 @@ impl Model {
         {
             return false;
         }
-        let changed = self.apply_defaults(defaults, available, &offers);
+        let mut changed = self.apply_defaults(defaults, available, &offers);
+        let remembered = defaults.efforts.get(&self.harness).copied();
+        changed |= self.remembered_effort != remembered;
+        self.remembered_effort = remembered;
         let active =
             super::models::active(self.harness, self.choice.as_ref(), offers(self.harness));
         let updated = self

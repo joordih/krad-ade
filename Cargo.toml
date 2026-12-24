@@ -94,5 +94,10 @@ whisper-rs-sys = { git = "https://github.com/raloonsoc/whisper-rs", rev = "00e0c
 
 [profile.dev.package]
 harfrust = { opt-level = 3 }
+rune-codecs = { opt-level = 3 }
+rune-deflate = { opt-level = 3 }
+rune-image = { opt-level = 3 }
+rune-jpeg = { opt-level = 3 }
+rune-webp = { opt-level = 3 }
 taffy = { opt-level = 3 }
 whisper-rs-sys = { opt-level = 3 }

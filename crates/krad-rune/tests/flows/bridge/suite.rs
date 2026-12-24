@@ -182,7 +182,7 @@ fn composer_changes_follow_only_the_current_chat() {
     bridge.poll(&mut model, Some(key("a")), true);
     assert!(
         matches!(input.try_recv(), Ok(Request::Configure(target, command))
-        if target == key("a") && matches!(command.as_ref(), ChatCommand::SetEffort { chat, effort: Effort::High } if chat == &target))
+        if target == key("a") && matches!(command.as_ref(), ChatCommand::SetEffort { chat, effort: Some(Effort::High) } if chat == &target))
     );
     model.pending_action = Some(ComposerAction::SetEffort(Effort::Low));
     bridge.poll(&mut model, Some(key("b")), true);
@@ -442,4 +442,110 @@ fn context_readings_belong_to_the_chat_that_reported_them() {
     assert_eq!(bridge.chat_metrics(Some(&key("b"))).tokens, None);
     bridge.poll(&mut model, Some(key("a")), true);
     assert_eq!(model.context.samples(), [16_000]);
+}
+
+#[test]
+fn the_wheel_scales_the_interface_only_with_the_command_key() {
+    use krad_domain::ScaleStep;
+    use krad_protocol::SettingsCommand;
+    use rune::{MagnifyEvent, Mods, WheelEvent};
+
+    const NOTCH: f32 = 40.;
+    let (bridge, input, _output) = setup();
+    let mut state = crate::State::default();
+    state.home.bridge = bridge;
+    let mut rt = rune::Runtime::new(
+        state,
+        |_: &crate::State, _| crate::shell::zoom::watched(rune::el().w_full().h_full()),
+        (200., 100.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(1. / 60.);
+    let turned = |cmd, dy| {
+        let mut event = WheelEvent::new(0., dy).at(50., 50.);
+        event.mods = Mods {
+            cmd,
+            ..Mods::default()
+        };
+        event
+    };
+    rt.wheel_event(turned(false, NOTCH));
+    rt.frame(1. / 60.);
+    assert!(input.try_recv().is_err());
+    rt.wheel_event(turned(true, NOTCH));
+    rt.frame(1. / 60.);
+    assert!(matches!(
+        input.try_recv(),
+        Ok(Request::Appearance(SettingsCommand::StepInterfaceScale {
+            step: ScaleStep::Bigger
+        }))
+    ));
+    rt.wheel_event(turned(true, -NOTCH));
+    rt.frame(1. / 60.);
+    assert!(matches!(
+        input.try_recv(),
+        Ok(Request::Appearance(SettingsCommand::StepInterfaceScale {
+            step: ScaleStep::Smaller
+        }))
+    ));
+    rt.magnify_event(MagnifyEvent::new(0.5).at(50., 50.));
+    rt.frame(1. / 60.);
+    assert!(input.try_recv().is_err());
+    rt.magnify_event(MagnifyEvent::new(0.5).at(50., 50.).wheel(true));
+    rt.frame(1. / 60.);
+    assert!(matches!(
+        input.try_recv(),
+        Ok(Request::Appearance(SettingsCommand::StepInterfaceScale {
+            step: ScaleStep::Bigger
+        }))
+    ));
+}
+
+#[test]
+fn an_open_picture_keeps_the_wheel_from_scaling_the_interface() {
+    use crate::{
+        features::chat::viewer::{self, Photo, Source, Viewer},
+        ui::thumbnail::Gallery,
+    };
+    use rune::{MagnifyEvent, Mods, Provided, WheelEvent};
+    use std::sync::Arc;
+
+    const WINDOW: (f32, f32) = (800., 600.);
+    let (bridge, input, _output) = setup();
+    let mut state = crate::State::default();
+    state.home.bridge = bridge;
+    let photo = Photo {
+        name: "shot.png".into(),
+        source: Source::Bytes(Arc::default()),
+    };
+    let gallery = Provided::new(Gallery::new(Arc::new(|| {})));
+    state.home.viewer = Viewer::new(gallery, [photo].into(), 0, None).map(Box::new);
+    assert!(state.home.viewer.is_some());
+    let mut rt = rune::Runtime::new(
+        state,
+        |s: &crate::State, cx| {
+            let shown = s
+                .home
+                .viewer
+                .as_ref()
+                .map(|open| viewer::view(open, cx.window_size()));
+            crate::shell::zoom::watched(rune::el().w_full().h_full().children(shown))
+        },
+        WINDOW,
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(1. / 60.);
+    let bar = crate::ui::BAR_HEIGHT + 10.;
+    for y in [10., bar, WINDOW.1 / 2.] {
+        let mut turned = WheelEvent::new(0., 40.).at(200., y);
+        turned.mods = Mods {
+            cmd: true,
+            ..Mods::default()
+        };
+        rt.wheel_event(turned);
+        rt.frame(1. / 60.);
+        rt.magnify_event(MagnifyEvent::new(0.5).at(200., y).wheel(true));
+        rt.frame(1. / 60.);
+        assert!(input.try_recv().is_err(), "scaled from {y}");
+    }
 }

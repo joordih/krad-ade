@@ -1,5 +1,6 @@
 use krad_domain::{
-    ChatEvent, Effort, ModelId, PermissionMode, Prompt, ResumeId, RewindId, RewindPoint,
+    snap_effort, ChatEvent, Effort, EffortSnap, ModelId, PermissionMode, Prompt, ResumeId,
+    RewindId, RewindPoint,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -15,7 +16,7 @@ use super::limits::read_plan_usage;
 use super::prompt::{attachments, outgoing, Known, Outgoing, Place};
 use super::server::{Delivery, OpencodeError, OpencodeServer};
 use super::tools::{agent, rules, Rule, BUILD_AGENT};
-use crate::control::LiveEvent;
+use crate::control::{LiveEvent, ModelOffer};
 use crate::live::{new_session_id, LiveConfig};
 use crate::live::{LiveHarness, LiveSession, Order};
 use crate::refused::ResumeRefused;
@@ -252,9 +253,24 @@ pub(crate) fn spawn_opencode(
     }
 }
 
+fn fitted_effort(models: &[ModelOffer], model: &ModelId, effort: Option<Effort>) -> Option<Effort> {
+    let Some(offer) = models.iter().find(|offer| offer.answers_to(model.as_str())) else {
+        return effort;
+    };
+    match snap_effort(effort, &offer.efforts) {
+        EffortSnap::Kept => effort,
+        EffortSnap::Moved { to, .. } => Some(to),
+        EffortSnap::Dropped(_) => None,
+    }
+}
+
 impl Worker {
     fn emit(&self, event: LiveEvent) {
         self.outbox.send(Inbound::Emit(event)).unwrap_or_default();
+    }
+
+    fn fit_effort(&self, model: &ModelId) -> Option<Effort> {
+        fitted_effort(&self.listing.catalog.models, model, self.effort)
     }
 
     fn report(&self, error: &OpencodeError) {
@@ -392,12 +408,13 @@ impl Worker {
                 .server
                 .nudge(&session_path(&self.session, "/interrupt")),
             Order::Model(model) => {
+                self.effort = self.fit_effort(&model);
                 self.switch_model(&model)?;
                 self.model = Some(model);
                 Ok(())
             }
             Order::Effort(effort) => {
-                self.effort = Some(effort);
+                self.effort = effort;
                 match self.model.clone() {
                     Some(model) => self.switch_model(&model),
                     None => Ok(()),
@@ -430,6 +447,15 @@ impl Worker {
             Err(error) => return self.report(&error),
         }
         self.listing = listing(&self.server, &self.directory);
+        if let Some(model) = self.model.clone() {
+            let fitted = self.fit_effort(&model);
+            if fitted != self.effort {
+                self.effort = fitted;
+                if let Err(error) = self.switch_model(&model) {
+                    self.report(&error);
+                }
+            }
+        }
         let windows = std::mem::take(&mut self.listing.windows);
         self.outbox
             .send(Inbound::Windows(windows))
@@ -489,6 +515,58 @@ mod tests {
                 None
             ),
             None
+        );
+    }
+
+    #[test]
+    fn a_model_body_without_effort_omits_the_variant() {
+        let model = ModelId::parse("anthropic/claude-sonnet-5-5")
+            .unwrap_or_else(|| unreachable!("the fixture has it"));
+        let body = ModelBody::of(&model, None)
+            .unwrap_or_else(|| unreachable!("the fixture has a provider"));
+        let value = serde_json::to_value(&body)
+            .unwrap_or_else(|_| unreachable!("the model body serializes"));
+        assert!(value.get("variant").is_none());
+    }
+
+    fn model_offer(value: &str, efforts: Vec<Effort>) -> ModelOffer {
+        ModelOffer {
+            value: value.to_owned(),
+            efforts,
+            ..ModelOffer::default()
+        }
+    }
+
+    #[test]
+    fn fitting_effort_to_a_model_without_variants_drops_it() {
+        let models = [model_offer("opencode/plain", Vec::new())];
+        let model =
+            ModelId::parse("opencode/plain").unwrap_or_else(|| unreachable!("the fixture has it"));
+        assert_eq!(fitted_effort(&models, &model, Some(Effort::Max)), None);
+    }
+
+    #[test]
+    fn fitting_effort_to_a_model_moves_it_to_the_nearest_variant() {
+        let models = [model_offer(
+            "opencode/limited",
+            vec![Effort::Low, Effort::High],
+        )];
+        let model = ModelId::parse("opencode/limited")
+            .unwrap_or_else(|| unreachable!("the fixture has it"));
+        assert_eq!(
+            fitted_effort(&models, &model, Some(Effort::Max)),
+            Some(Effort::High)
+        );
+    }
+
+    #[test]
+    fn fitting_effort_to_a_model_outside_the_catalog_keeps_it() {
+        let models = [model_offer("opencode/plain", Vec::new())];
+        let model = ModelId::parse("opencode/unknown")
+            .unwrap_or_else(|| unreachable!("the fixture has it"));
+        assert_eq!(
+            fitted_effort(&models, &model, Some(Effort::Max)),
+            Some(Effort::Max)
         );
     }
 }

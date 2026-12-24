@@ -241,6 +241,12 @@ impl Model {
                 self.settings.appearance = settings.appearance;
                 self.saved.appearance = settings.appearance;
             }
+            let scale = settings.theme_tuning.interface_scale;
+            if self.settings.theme_tuning.interface_scale == self.saved.theme_tuning.interface_scale
+            {
+                self.settings.theme_tuning.interface_scale = scale;
+                self.saved.theme_tuning.interface_scale = scale;
+            }
             if self.saved != settings
                 && self.settings != settings
                 && self.submitted.as_deref() != Some(&settings)
@@ -394,6 +400,23 @@ mod tests {
         model.settings.appearance = AppearanceMode::Light;
         model.apply(Update::Changed(Box::new(initial)));
         assert_eq!(model.settings.appearance, AppearanceMode::Light);
+    }
+
+    #[test]
+    fn a_new_interface_scale_reaches_a_draft_without_a_conflict() {
+        let initial = Settings::default();
+        let mut model = live(initial.clone());
+        model.settings.interface_font.family = Some("Draft".into());
+        let mut changed = initial.clone();
+        changed.theme_tuning.interface_scale = initial
+            .theme_tuning
+            .interface_scale
+            .stepped(krad_domain::ScaleStep::Bigger);
+        let scale = changed.theme_tuning.interface_scale;
+        model.apply(Update::Changed(Box::new(changed)));
+        assert_eq!(model.settings.theme_tuning.interface_scale, scale);
+        assert!(model.save_status != SaveStatus::Conflict);
+        assert!(model.dirty());
     }
 
     fn dark(settings: &mut Settings) {

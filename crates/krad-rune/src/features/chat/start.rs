@@ -3,7 +3,7 @@ use crate::{
     ui::tokens::{button, icon, ink, keys, label, DIM, FG, PANEL, RAISED, SOFT},
     State,
 };
-use krad_domain::{AgentPreset, ModelId, ModelOffer, PermissionMode, DEFAULT_CHAT_HARNESS};
+use krad_domain::{AgentPreset, Effort, ModelId, ModelOffer, PermissionMode, DEFAULT_CHAT_HARNESS};
 use rune::{col, row, spacer, text_input, El, Key, Mods, ScrollSpec, TextEdit, TextStyle, Tx};
 
 mod attachments;
@@ -61,6 +61,9 @@ pub(crate) struct Model {
     pub(crate) harness: AgentPreset,
     pub(crate) choice: Option<ModelId>,
     pub(crate) permission_mode: PermissionMode,
+    effort: Option<Effort>,
+    slide: super::effort::slider::Slide,
+    remembered_effort: Option<Effort>,
     pub(crate) draft: TextEdit,
     pub(super) suggest: super::suggest::Suggest,
     handoff: Option<handoff::Handoff>,
@@ -81,6 +84,9 @@ impl Default for Model {
             harness: DEFAULT_CHAT_HARNESS,
             choice: None,
             permission_mode: PermissionMode::Manual,
+            effort: None,
+            slide: super::effort::slider::Slide::default(),
+            remembered_effort: None,
             draft: TextEdit::new(""),
             voice: crate::shell::voice::Dictation::default(),
             suggest: super::suggest::Suggest::default(),
