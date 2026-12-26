@@ -223,8 +223,7 @@ fn cached_diff_lines_repaint_when_the_palette_changes() -> Result<(), &'static s
     Ok(())
 }
 
-#[test]
-fn applied_arcade_visibility_tracks_settings_without_a_theme_change() {
+fn new_chat_runtime() -> Runtime<State> {
     use crate::runtime::profile::{Environment, Group, Profile};
     let mut state = State::default();
     state.home.set_test_profile(Profile {
@@ -237,6 +236,28 @@ fn applied_arcade_visibility_tracks_settings_without_a_theme_change() {
     state.home.navigate(crate::Page::NewChat);
     let mut rt = Runtime::new(state, crate::view, crate::WINDOW, Env::new(true, 1.));
     rt.frame(0.);
+    rt
+}
+
+#[test]
+fn the_new_home_appears_and_leaves_with_its_beta_setting() {
+    let mut rt = new_chat_runtime();
+    assert!(rt.find("new-chat-headline").is_none());
+    let mut settings = Settings::default();
+    let source = Source::read(&settings);
+    settings.beta.home = krad_domain::HomeDesign::Immersive;
+    assert!(!source.matches(&settings));
+    show(&mut rt, &settings, "work");
+    assert!(rt.find("new-chat-headline").is_some());
+    assert!(rt.find("home-arcade").is_some());
+    settings.beta.home = krad_domain::HomeDesign::Classic;
+    show(&mut rt, &settings, "work");
+    assert!(rt.find("new-chat-headline").is_none());
+}
+
+#[test]
+fn applied_arcade_visibility_tracks_settings_without_a_theme_change() {
+    let mut rt = new_chat_runtime();
     assert!(rt.find("home-arcade").is_some());
     let mut settings = Settings::default();
     let source = Source::read(&settings);

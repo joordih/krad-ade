@@ -763,3 +763,23 @@ fn a_remote_workspace_shows_and_checks_the_harnesses_of_its_own_host(
     assert_eq!(cli_status(&model, AgentPreset::Codex).state, "Ready");
     Ok(())
 }
+
+#[test]
+fn beta_offers_the_new_home_and_the_model_picker_and_both_change_the_settings() {
+    use crate::features::settings::summaries::sections;
+    use krad_domain::{HomeDesign, ModelPickerLayout};
+    let mut settings = Settings::default();
+    let beta = sections(&settings)
+        .into_iter()
+        .find(|section| section.name == "Beta")
+        .map_or_else(Vec::new, |section| section.rows);
+    let names: Vec<_> = beta.iter().map(|row| row.title).collect();
+    assert_eq!(names, ["Home", "Model picker"]);
+    for row in beta {
+        if let super::summaries::Control::Cycle { action } = row.control {
+            action(&mut settings);
+        }
+    }
+    assert_eq!(settings.beta.home, HomeDesign::Immersive);
+    assert_eq!(settings.beta.model_picker, ModelPickerLayout::Stacked);
+}

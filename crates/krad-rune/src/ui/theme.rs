@@ -3,8 +3,8 @@ mod material;
 
 use crate::{ui::Load, State};
 use krad_domain::{
-    AppearanceMode, EnvironmentName, EnvironmentThemes, IconSet, InterfaceScale, Settings, Theme,
-    ThemeAppearance, ThemeSelection, ThemeTuning, WindowMaterial,
+    AppearanceMode, BetaSettings, EnvironmentName, EnvironmentThemes, IconSet, InterfaceScale,
+    Settings, Theme, ThemeAppearance, ThemeSelection, ThemeTuning, WindowMaterial,
 };
 use krad_palette::{krad_palette, krad_theme, settled_palette, theme_library, Palette};
 use rune::{ColorScheme, Cx, El, Provided, Tx};
@@ -17,6 +17,7 @@ pub(crate) use material::background;
 pub(crate) struct Source {
     mode: AppearanceMode,
     arcade: krad_domain::Visibility,
+    beta: BetaSettings,
     material: WindowMaterial,
     icons: IconSet,
     selection: ThemeSelection,
@@ -50,6 +51,7 @@ impl Source {
         Self {
             mode: settings.appearance,
             arcade: settings.arcade,
+            beta: settings.beta,
             material: settings.window_material,
             icons: settings.icon_set,
             tuning: settings.theme_tuning,
@@ -62,6 +64,7 @@ impl Source {
     pub(crate) fn matches(&self, settings: &Settings) -> bool {
         self.mode == settings.appearance
             && self.arcade == settings.arcade
+            && self.beta == settings.beta
             && self.material == settings.window_material
             && self.icons == settings.icon_set
             && self.tuning == settings.theme_tuning
@@ -116,6 +119,12 @@ impl Display {
         self.applied
             .as_ref()
             .is_none_or(|active| active.source.arcade.is_visible())
+    }
+
+    pub(crate) fn beta(&self) -> BetaSettings {
+        self.applied
+            .as_ref()
+            .map_or_else(BetaSettings::default, |active| active.source.beta)
     }
 
     pub(crate) fn system_dark(&self) -> bool {

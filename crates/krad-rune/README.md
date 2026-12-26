@@ -60,9 +60,11 @@ Click the microphone beside Send to start dictation. Click Stop to transcribe wi
 
 In a local chat, choose **Orchestrator**. Choose the active agent and model as leader, then select an agent and model for each worker. **Save profile** keeps a named configuration in `orchestrators.json`. **Use in this chat** enables it for the current chat until you choose **Use solo** or quit Rune. A text submission shares the task with these agents in the same project. The leader and planner start together, then the coder implements the plan and the reviewer checks the changes. The leader summarizes the reports. **Stop team** interrupts the run.
 
-Use a chat tab’s context menu or the session’s **…** menu to archive or permanently delete a local item. Review the confirmation before proceeding. Archiving supports reopening through the project archive. Deleting removes the entry from Krad and stops it if it is still working. The provider may retain its own history. Deleting a session also closes the agents linked to it, and the agents linked to those, in every project of the workspace. Archiving it saves its own linked agents with it. A linked session can be archived or deleted on its own and its lead stays open.
+Closing a chat archives it. Use the session’s **…** menu to archive a whole session, or a chat tab’s context menu or that menu to delete a local item permanently. Review the confirmation before proceeding. Archiving supports reopening through the project archive. Deleting removes the entry from Krad and stops it if it is still working. The provider may retain its own history. Deleting a session also closes the agents linked to it, and the agents linked to those, in every project of the workspace. Archiving it saves its own linked agents with it. A linked session can be archived or deleted on its own and its lead stays open.
 
-In **Settings → General**, turn off **Arcade** and apply the change to hide the games. With Arcade on, use **next game** to try Orbit Flip. Press Space to switch between the floor and ceiling and avoid the spikes.
+In **Settings → General**, turn off **Arcade** and apply the change to hide the games. With Arcade on, **next game** goes through the five games, which widen with the stage in the new Home. **Orbit Flip** is a level to finish: press or hold Space to jump over spikes and blocks, press it again on a ring in the air, hold it to climb with the ship, and mind the portal that turns gravity over. The score is the percentage of the level. In **Byte Run**, jump with Space and duck with Down; bugs start to fly after a while at three heights. In **Token Trail**, moths are worth five tokens while they last and rocks appear as the snake grows.
+
+**Settings → Beta → Home** switches the new chat screen between **Current** and **New**. The new one plays the games across the whole top of the panel, asks what to work on in the project and joins the agent, the model and the effort in one button. Click the games to play and press Escape to go back. **Model picker** decides where that button shows the effort: **Side** puts it beside the models when there is room, **Stacked** above them. Open chats keep their own pickers.
 
 In Home, built-in ACP adapters share a provider entry with their native counterpart. The configured backend stays selected. Model menus show provider logos with the provider name on hover. Unknown providers use an initial.
 
@@ -104,9 +106,9 @@ Pinned comparisons display the working tree against HEAD or the changes introduc
 
 Search sessions in the sidebar filters saved sessions by project, session title, detail or pane name. The search stays over the current view and never starts a project file scan. Enter opens the first match. Escape dismisses the search and keeps the conversation or draft in place. Use Command-K for the broader search that includes files.
 
-Command-N starts a new session. In an open session, click + in the window bar to open an empty chat immediately. It uses the active chat’s harness and chosen model when available and starts with manual permissions. Right-click + to choose the harness, model and permissions in Home before adding the tab to this session. Drag the edge of a tab to resize the strip. Use × to hide a tab and the clock menu to reopen it. Hiding a tab keeps its conversation. In narrow windows the workspace name collapses to an icon to leave room for the active tab, × and +.
+Command-N starts a new session. In an open session, click + in the window bar to open an empty chat immediately. It uses the active chat’s harness and chosen model when available and starts with manual permissions. Right-click + to choose the harness, model and permissions in Home before adding the tab to this session. Drag the edge of a tab to resize the strip. Use × to close a chat: its turn and its agent stop, and it moves to the closed chats. The clock menu lists the open tabs and the closed chats and sessions of the project. Choose a closed one to continue it with its conversation and any unsent message. Closing the last chat of a session closes the session, which reopens from the same menu. Closed chats are kept for the archive period in Settings. Terminal tabs, linked agents and chats on a cloud runner are only hidden, and the clock menu shows them again. In narrow windows the workspace name collapses to an icon to leave room for the active tab, × and +.
 
-Right-click a chat or terminal tab, or focus it and press Shift+F10. The menu lets you close that tab, all other tabs, tabs on either side, or all tabs. These actions change the visible strip and keep the session history. In a writable local session, Rename tab changes the tab title after the runtime confirms it. The session name stays the same.
+Right-click a chat or terminal tab, or focus it and press Shift+F10. The menu lets you close that tab, all other tabs, tabs on either side, or all tabs. Chats closed this way can be reopened from the clock menu. In a writable local session, Rename tab changes the tab title after the runtime confirms it. The session name stays the same.
 
 Each session starts with the side panel closed. While Rune is running, it remembers the panel width, visibility, active tab and selected change per session. Returning to Files changed reads a fresh list and finds the file by path. A folded diff stays folded until you expand it. If the file leaves the list, the first remaining change opens.
 
@@ -121,7 +123,7 @@ The command palette also lists the tab and panel actions available in the curren
 | Action | macOS | Windows and Linux |
 | --- | --- | --- |
 | Add a chat to this session | ⌘T | Ctrl+T |
-| Close the active tab | ⌘W | Ctrl+W |
+| Close the active tab | ⌘W or Ctrl+W | Ctrl+W |
 | Close all tabs | ⌥⌘W | Ctrl+Alt+Shift+W |
 | Select an open tab by position | ⌘1–9 | Alt+1–9 |
 | Navigate back in Editor or Notes, or return from Settings | ⌃− | Alt+← |
@@ -142,7 +144,7 @@ The command palette also lists the tab and panel actions available in the curren
 | Toggle the sidebar | ⌃⌘S | Ctrl+Shift+B |
 | Toggle Files changed / Terminal or the Notes inspector | ⌥⌘B | Ctrl+Alt+B |
 
-With terminal focus on Windows and Linux, use Ctrl+Shift+T to add a chat. Ctrl+W stays with the shell. Closing editor tabs keeps unsaved drafts.
+With terminal focus on Windows and Linux, use Ctrl+Shift+T to add a chat. With terminal focus on every system, Ctrl+W stays with the shell. Closing editor tabs keeps unsaved drafts.
 
 In the editor, the open files are the tabs of the title bar. Tab enters them at the selected tab. Left and Right move focus, Home and End jump to the ends, and Enter or Space opens the focused file. Activate the selected italic preview again to keep it open. Tab from the selected file reaches its close button. Selecting a file with a shortcut scrolls its whole tab into view.
 

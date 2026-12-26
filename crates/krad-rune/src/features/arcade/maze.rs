@@ -3,18 +3,30 @@ mod carve;
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use self::carve::{carve, inside, MAZE_H, MAZE_W, START};
+use self::carve::{carve, inside, MAZE_H, START};
 use super::board::{
-    paint_cell, Board, Cell, Dice, Dot, Heading, Ink, Play, Steer, CELL_COUNT, MAX_STEP,
+    cell_dots, paint_cell, Board, Cell, Dice, Dot, Heading, Ink, Play, Span, Steer, CELL_COUNT,
+    MAX_STEP,
 };
+use super::sprite::{self, Sprite};
 
-const HOME: Cell = Cell::new(MAZE_W / 2, MAZE_H / 2);
-const PATCHES: [Cell; 4] = [
-    Cell::new(1, 1),
-    Cell::new(MAZE_W - 2, 1),
-    Cell::new(MAZE_W - 2, MAZE_H - 2),
-    Cell::new(MAZE_W / 2, MAZE_H - 2),
-];
+const fn home(width: i32) -> Cell {
+    Cell::new(width / 2, MAZE_H / 2)
+}
+
+const fn patches(width: i32) -> [Cell; 4] {
+    [
+        Cell::new(1, 1),
+        Cell::new(width - 2, 1),
+        Cell::new(width - 2, MAZE_H - 2),
+        Cell::new(width / 2, MAZE_H - 2),
+    ]
+}
+
+fn odd_cells(span: Span) -> i32 {
+    (span.cells() - 1) / 2 * 2 + 1
+}
+
 const CARET_PERIOD: f32 = 0.13;
 const BUG_PERIOD: f32 = 0.18;
 const MIN_BUG_PERIOD: f32 = 0.1;
@@ -29,6 +41,11 @@ const PATCH_POINTS: u32 = 5;
 const BUG_POINTS: u32 = 10;
 const SOLID: u8 = 0b1111;
 const SPECK: u8 = 0b0001;
+const BUG: Sprite = &["#..#", "####", "#..#", "####"];
+const CARET_RIGHT: Sprite = &[".###", "##..", "##..", ".###"];
+const CARET_LEFT: Sprite = &["###.", "..##", "..##", "###."];
+const CARET_UP: Sprite = &["#..#", "#..#", "####", ".##."];
+const CARET_DOWN: Sprite = &[".##.", "####", "#..#", "#..#"];
 const DIAGONAL: u8 = 0b1001;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -46,6 +63,8 @@ struct Chaser {
 
 pub(super) struct Maze {
     play: Play,
+    span: Span,
+    width: i32,
     walls: Vec<bool>,
     food: Vec<Option<Food>>,
     caret: Cell,
@@ -63,13 +82,16 @@ pub(super) struct Maze {
 
 impl Maze {
     pub(super) fn new() -> Self {
-        Self::with_dice(Dice::new())
+        Self::with_dice(Dice::new(), Span::default())
     }
 
-    fn with_dice(mut dice: Dice) -> Self {
-        let walls = carve(&mut dice);
+    fn with_dice(mut dice: Dice, span: Span) -> Self {
+        let width = odd_cells(span);
+        let walls = carve(&mut dice, width);
         let mut maze = Self {
             play: Play::Demo,
+            span,
+            width,
             food: Vec::new(),
             walls,
             caret: START,
@@ -92,11 +114,15 @@ impl Maze {
         self.food = (0..CELL_COUNT)
             .map(|index| (!self.walls[index]).then_some(Food::Pellet))
             .collect();
-        for patch in PATCHES.iter().filter(|patch| !self.walls[patch.index()]) {
+        for patch in patches(self.width) {
+            if self.walls[patch.index()] {
+                continue;
+            }
             self.food[patch.index()] = Some(Food::Patch);
         }
         self.food[START.index()] = None;
-        self.walls[HOME.index()] = false;
+        let home = home(self.width);
+        self.walls[home.index()] = false;
         self.caret = START;
         self.caret_was = START;
         self.heading = None;
@@ -106,8 +132,8 @@ impl Maze {
             .min(MAX_BUGS);
         self.bugs = (0..count)
             .map(|_| Chaser {
-                cell: HOME,
-                was: HOME,
+                cell: home,
+                was: home,
                 heading: Heading::Up,
             })
             .collect();
@@ -117,7 +143,7 @@ impl Maze {
     }
 
     fn open(&self, cell: Cell) -> bool {
-        inside(cell) && !self.walls[cell.index()]
+        inside(cell, self.width) && !self.walls[cell.index()]
     }
 
     fn bug_period(&self) -> f32 {
@@ -184,7 +210,7 @@ impl Maze {
             };
             let target = bug.cell.toward(heading);
             let bug = &mut self.bugs[index];
-            if inside(target) && !self.walls[target.index()] {
+            if inside(target, self.width) && !self.walls[target.index()] {
                 bug.was = bug.cell;
                 bug.cell = target;
                 bug.heading = heading;
@@ -205,10 +231,11 @@ impl Maze {
             }
             return;
         }
+        let home = home(self.width);
         for bug in self.bugs.iter_mut().filter(|bug| met(bug)) {
             *bug = Chaser {
-                cell: HOME,
-                was: HOME,
+                cell: home,
+                was: home,
                 heading: Heading::Up,
             };
             self.points += BUG_POINTS;
@@ -224,7 +251,7 @@ impl Maze {
             danger[bug.cell.index()] = true;
             for heading in Heading::ALL {
                 let near = bug.cell.toward(heading);
-                if inside(near) {
+                if inside(near, self.width) {
                     danger[near.index()] = true;
                 }
             }
@@ -271,7 +298,7 @@ impl Maze {
 
     fn next_level(&mut self) {
         self.level += 1;
-        self.walls = carve(&mut self.dice);
+        self.walls = carve(&mut self.dice, self.width);
         self.set_out();
     }
 }
@@ -287,13 +314,20 @@ impl Board for Maze {
 
     fn restart(&mut self, play: Play) {
         let dice = std::mem::replace(&mut self.dice, Dice::seeded(0));
-        *self = Self::with_dice(dice);
+        *self = Self::with_dice(dice, self.span);
         self.play = play;
     }
 
     fn steer(&mut self, steer: Steer) {
         if let Steer::Turn(heading) = steer {
             self.wanted = Some(heading);
+        }
+    }
+
+    fn resize(&mut self, span: Span) {
+        if self.span != span {
+            self.span = span;
+            self.restart(self.play);
         }
     }
 
@@ -328,7 +362,8 @@ impl Board for Maze {
     }
 
     fn dots(&self, out: &mut Vec<Dot>) {
-        let cells = (0..MAZE_H).flat_map(|y| (0..MAZE_W).map(move |x| Cell::new(x, y)));
+        let start = out.len();
+        let cells = (0..MAZE_H).flat_map(|y| (0..self.width).map(move |x| Cell::new(x, y)));
         for cell in cells {
             if self.walls[cell.index()] {
                 paint_cell(cell, SOLID, Ink::Faint, out);
@@ -339,15 +374,27 @@ impl Board for Maze {
                 None => {}
             }
         }
-        let (look, ink) = if self.fright > 0.0 {
-            (DIAGONAL, Ink::Faint)
+        let ink = if self.fright > 0.0 {
+            Ink::Faint
         } else {
-            (SOLID, Ink::Lit)
+            Ink::Bright
         };
         for bug in &self.bugs {
-            paint_cell(bug.cell, look, ink, out);
+            sprite::paint(BUG, cell_dots(bug.cell.x), cell_dots(bug.cell.y), ink, out);
         }
-        paint_cell(self.caret, SOLID, Ink::Player, out);
+        let caret = match self.heading {
+            Some(Heading::Left) => CARET_LEFT,
+            Some(Heading::Up) => CARET_UP,
+            Some(Heading::Down) => CARET_DOWN,
+            Some(Heading::Right) | None => CARET_RIGHT,
+        };
+        let (left, top) = (cell_dots(self.caret.x), cell_dots(self.caret.y));
+        sprite::paint(caret, left, top, Ink::Player, out);
+        if self.width < self.span.cells() {
+            for dot in &mut out[start..] {
+                dot.column += 1.0;
+            }
+        }
     }
 }
 
@@ -359,7 +406,7 @@ mod tests {
     const FRAMES_PER_MINUTE: u32 = 3_750;
 
     fn maze() -> Maze {
-        Maze::with_dice(Dice::seeded(11))
+        Maze::with_dice(Dice::seeded(11), Span::default())
     }
 
     #[test]
@@ -372,6 +419,22 @@ mod tests {
             most = most.max(maze.points);
         }
         assert!(most > 20, "the demo ate only {most}");
+    }
+
+    #[test]
+    fn the_maze_grows_with_the_stage_and_stays_inside_it() {
+        let mut maze = maze();
+        for width in [960., 1190., 1300.] {
+            let span = Span::fitting(width, 10.);
+            maze.resize(span);
+            let mut dots = Vec::new();
+            maze.dots(&mut dots);
+            assert!(dots
+                .iter()
+                .all(|dot| dot.column >= 0. && dot.column + dot.size <= span.width()));
+            let right = dots.iter().map(|dot| dot.column).fold(0., f32::max);
+            assert!(span.width() - right <= 3., "{width}: {right}");
+        }
     }
 
     #[test]
@@ -402,7 +465,10 @@ mod tests {
         maze.bugs[0].cell = START;
         maze.meet_bugs();
         assert_eq!(maze.play, Play::Playing);
-        assert_eq!((maze.bugs[0].cell, maze.points), (HOME, BUG_POINTS));
+        assert_eq!(
+            (maze.bugs[0].cell, maze.points),
+            (home(maze.width), BUG_POINTS)
+        );
     }
 
     #[test]

@@ -4,7 +4,9 @@ use std::time::Duration;
 
 pub(super) const COLS: f32 = 96.0;
 pub(super) const ROWS: f32 = 24.0;
-pub(super) const CELLS_X: i32 = 48;
+pub(super) const MAX_COLS: i16 = 320;
+const DEFAULT_COLS: i16 = 96;
+const MAX_CELLS_X: i32 = 160;
 pub(super) const CELLS_Y: i32 = 12;
 pub(super) const MAX_STEP: Duration = Duration::from_millis(50);
 const CELL_DOTS: f32 = 2.0;
@@ -25,6 +27,7 @@ pub(super) enum Play {
 pub(super) enum Ink {
     Faint,
     Lit,
+    Bright,
     Player,
 }
 
@@ -33,6 +36,53 @@ pub(super) struct Dot {
     pub(super) column: f32,
     pub(super) row: f32,
     pub(super) ink: Ink,
+    pub(super) size: f32,
+}
+
+impl Dot {
+    pub(super) const fn whole(column: f32, row: f32, ink: Ink) -> Self {
+        Self {
+            column,
+            row,
+            ink,
+            size: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Span(i16);
+
+impl Default for Span {
+    fn default() -> Self {
+        Self(DEFAULT_COLS)
+    }
+}
+
+impl Span {
+    pub(super) fn fitting(width: f32, pitch: f32) -> Self {
+        let widest = (DEFAULT_COLS..=MAX_COLS)
+            .step_by(2)
+            .take_while(|cols| f32::from(*cols) * pitch <= width)
+            .last();
+        Self(widest.unwrap_or(DEFAULT_COLS))
+    }
+
+    pub(super) const fn cols(self) -> i16 {
+        self.0
+    }
+
+    pub(super) fn width(self) -> f32 {
+        f32::from(self.0)
+    }
+
+    pub(super) fn cells(self) -> i32 {
+        i32::from(self.0) / 2
+    }
+
+    pub(super) fn columns(self, bleed: i16) -> impl Iterator<Item = f32> {
+        (-bleed..self.0 + bleed).map(f32::from)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,7 +118,8 @@ pub(super) trait Board {
     fn points(&self) -> u32;
     fn restart(&mut self, play: Play);
     fn steer(&mut self, steer: Steer);
-    fn release(&mut self, _heading: Heading) {}
+    fn release(&mut self, _steer: Steer) {}
+    fn resize(&mut self, span: Span);
     fn step(&mut self, elapsed: Duration);
     fn dots(&self, out: &mut Vec<Dot>);
 }
@@ -93,12 +144,12 @@ impl Cell {
         }
     }
 
-    pub(super) const fn wrapped(self) -> Self {
-        Self::new(self.x.rem_euclid(CELLS_X), self.y.rem_euclid(CELLS_Y))
+    pub(super) const fn wrapped(self, width: i32) -> Self {
+        Self::new(self.x.rem_euclid(width), self.y.rem_euclid(CELLS_Y))
     }
 
     pub(super) const fn index(self) -> usize {
-        (self.y * CELLS_X + self.x).unsigned_abs() as usize
+        (self.y * MAX_CELLS_X + self.x).unsigned_abs() as usize
     }
 
     pub(super) const fn distance(self, other: Self) -> u32 {
@@ -106,9 +157,9 @@ impl Cell {
     }
 }
 
-pub(super) const CELL_COUNT: usize = (CELLS_X * CELLS_Y).unsigned_abs() as usize;
+pub(super) const CELL_COUNT: usize = (MAX_CELLS_X * CELLS_Y).unsigned_abs() as usize;
 
-fn cell_dots(coordinate: i32) -> f32 {
+pub(super) fn cell_dots(coordinate: i32) -> f32 {
     i16::try_from(coordinate).map_or_default(f32::from) * CELL_DOTS
 }
 
@@ -119,11 +170,7 @@ pub(super) fn paint_cell(cell: Cell, corners: u8, ink: Ink, out: &mut Vec<Dot>) 
             .iter()
             .zip(0u8..)
             .filter(|(_, bit)| corners & (1 << bit) != 0)
-            .map(|((dx, dy), _)| Dot {
-                column: left + dx,
-                row: top + dy,
-                ink,
-            }),
+            .map(|((dx, dy), _)| Dot::whole(left + dx, top + dy, ink)),
     );
 }
 

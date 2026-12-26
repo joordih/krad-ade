@@ -539,7 +539,12 @@ fn effort_view(s: &State, cx: &mut rune::Cx<State>) -> El {
         (&offers, None),
         false,
         None,
-        (None, cx.window_size().0, 720.),
+        &Stage {
+            games: None,
+            available: cx.window_size().0,
+            height: 720.,
+            beta: BetaSettings::default(),
+        },
         true,
     )
 }

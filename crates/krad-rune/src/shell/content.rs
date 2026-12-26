@@ -229,11 +229,12 @@ fn sessions_page(
             m.bridge.workspace_models(&env.id, m.start_chat.harness),
             m.creation.pending(),
             reason,
-            (
-                m.display.arcade_enabled().then_some(&m.arcade),
-                width - fold.width(m, width),
+            &crate::features::chat::start::Stage {
+                games: m.display.arcade_enabled().then_some(&m.arcade),
+                available: width - fold.width(m, width),
                 height,
-            ),
+                beta: m.display.beta(),
+            },
             m.can_create_chat(),
         )
         .key("home-composer")

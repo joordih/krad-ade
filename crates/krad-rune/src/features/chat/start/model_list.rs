@@ -103,7 +103,7 @@ fn model_row(
     }
 }
 
-pub(super) fn view(model: &super::Model, options: &[ModelOption], active: usize, width: f32) -> El {
+pub(super) fn items(model: &super::Model, options: &[ModelOption], active: usize) -> (usize, El) {
     let rows = models::rows(model.harness, options);
     let offered = model
         .choice
@@ -123,5 +123,10 @@ pub(super) fn view(model: &super::Model, options: &[ModelOption], active: usize,
                 (index, count, active),
             ))
         });
+    (count, items)
+}
+
+pub(super) fn view(model: &super::Model, options: &[ModelOption], active: usize, width: f32) -> El {
+    let (count, items) = items(model, options, active);
     shell(Kind::Model, count, items, width)
 }

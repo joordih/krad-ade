@@ -59,7 +59,7 @@ export const DEFAULT_WORKTREES: WorktreeSettings = {
   confirm_removal: "when_changed",
 };
 
-export const DEFAULT_BETA: BetaSettings = { composer: "classic", model_picker: "side" };
+export const DEFAULT_BETA: BetaSettings = { composer: "classic", model_picker: "side", home: "classic" };
 export const DEFAULT_SPENDING: SpendSettings = { group_budget: null, warn_at: 80, prices: [] };
 export const DEFAULT_PLAN_USAGE: PlanUsageSettings = { indicator: "Shown", warn_at: 80, auto_resume: "Off" };
 export const DEFAULT_WEBHOOKS: WebhookSettings = { hooks: [], last_id: null };
