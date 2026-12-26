@@ -17,8 +17,10 @@ use crate::{
 };
 use rune::{el, row, spacer, Current, El, Tx};
 
-const LOCAL: Mark = Mark::new(Glyph::Monitor, "M2 2.5h12v8H2zM8 11v2.5M5 13.5h6");
-const REMOTE: Mark = Mark::new(Glyph::Server, "M2 2h12v5H2zM2 9h12v5H2zM4 4.5h1M4 11.5h1");
+pub(in crate::shell) const LOCAL: Mark =
+    Mark::new(Glyph::Monitor, "M2 2.5h12v8H2zM8 11v2.5M5 13.5h6");
+pub(in crate::shell) const REMOTE: Mark =
+    Mark::new(Glyph::Server, "M2 2h12v5H2zM2 9h12v5H2zM4 4.5h1M4 11.5h1");
 const PLUS: Mark = Mark::new(Glyph::Add, "M3 8h10M8 3v10");
 const CHECK: Mark = Mark::new(Glyph::Check, "M3 8l3 3 7-7");
 const FOLDER: Mark = Mark::new(Glyph::FolderAdd, "M1.5 3h5l2 2h6v8h-13zM6 9h4M8 7v4");

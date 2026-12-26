@@ -10,6 +10,7 @@ mod config_dir;
 mod event_journal;
 mod extension_secret;
 mod extension_settings;
+mod folded_projects;
 mod gateway_key;
 mod github_login;
 mod gitlab_login;
@@ -51,6 +52,7 @@ pub use extension_secret::{
     delete_extension_secret, find_extension_secret, write_extension_secret,
 };
 pub use extension_settings::{read_extension_settings, write_extension_settings};
+pub use folded_projects::{read_folded_projects, write_folded_projects, FoldedProjects};
 pub use github_login::read_github_login;
 pub use gitlab_login::read_gitlab_login;
 pub use install_id::{existing_install_id, install_id, install_id_in};

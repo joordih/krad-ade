@@ -32,6 +32,12 @@ fn layout(session: &Session) -> SessionPanes {
     panes
 }
 
+impl Edits {
+    pub(super) fn pending(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
 impl Model {
     pub(crate) fn can_edit_panes(&self) -> bool {
         self.can_create()

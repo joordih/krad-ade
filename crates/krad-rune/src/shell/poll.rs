@@ -38,6 +38,7 @@ impl Model {
             | self.poll_creation(tx)
             | self.poll_new_terminal(tx)
             | self.poll_archive(tx)
+            | self.poll_closings(tx)
             | self.poll_cloud(tx)
             | self.poll_transfer(tx)
             | self.poll_activation(tx)
@@ -62,11 +63,12 @@ impl Model {
             self.settle_selection();
         }
         self.connect_shown_distro();
-        let created = self.poll_projects(tx) | self.poll_side_panel(tx);
+        let created = self.poll_projects(tx) | self.poll_side_panel(tx) | self.poll_folds(tx);
         let key = self.chat_key();
         let live_changed =
             self.bridge
                 .poll(&mut self.chat, key, matches!(self.profile, Load::Ready(_)));
+        let created = created | self.poll_sessions();
         let live_changed = self.bridge.poll_neighbors(tx) || live_changed;
         let context_changed =
             self.page == Page::Session && self.detail.poll_context(&self.bridge, tx);

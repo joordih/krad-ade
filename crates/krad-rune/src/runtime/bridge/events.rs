@@ -50,6 +50,7 @@ impl Bridge {
             }
             Update::AppearanceResult(result) => self.appearance_error = result.err(),
             Update::Marks(update) => self.marks.push(update),
+            Update::Sessions(changed) => self.sessions.push(changed),
             Update::Variant(update) => self.variants.updates.push(update),
             Update::Worktree(opened) => self.variants.opened = Some(*opened),
             Update::Kraddie(change) => self.companions.push(*change),

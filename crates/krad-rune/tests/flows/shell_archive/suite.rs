@@ -1,4 +1,5 @@
 mod agents;
+mod closed_chats;
 mod management;
 mod workers;
 use super::*;

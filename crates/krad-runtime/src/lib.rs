@@ -46,7 +46,7 @@ pub use cloud::{new_nonce, node_process_id};
 pub use environments::{layout_opening_state, EnvironmentsSetup};
 pub use handle::{EventReceiver, Pending, RuntimeHandle, RuntimeStopped, WaitError, STOP_WAIT};
 pub use hosts::{bundled_cli, remote_caller_vars, HostTools};
-pub use krad_session::KeyModifiers;
+pub use krad_session::{login_shell_env, KeyModifiers};
 pub use kraddies::{Clock, KraddiesSetup};
 pub use runtime::{ArchiveAction, ArchiveChange, CloseMode, Runtime, RuntimeSetup};
 pub use settings::SettingsSetup;

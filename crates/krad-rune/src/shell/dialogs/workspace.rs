@@ -1,4 +1,4 @@
-mod menu;
+pub(in crate::shell) mod menu;
 use super::super::{Load, Menu, Model};
 use crate::{
     features::palette::{self, Outcome},

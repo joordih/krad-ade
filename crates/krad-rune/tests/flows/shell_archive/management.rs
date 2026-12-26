@@ -1,7 +1,7 @@
 use super::*;
 use krad_runtime::CloseMode;
 
-fn opened() -> std::result::Result<Runtime<State>, Box<dyn std::error::Error>> {
+pub(super) fn opened() -> std::result::Result<Runtime<State>, Box<dyn std::error::Error>> {
     let env = workspace();
     let mut rt = scene(env.clone(), Bridge::for_project(env)?);
     wait(&mut rt);
@@ -15,18 +15,8 @@ fn opened() -> std::result::Result<Runtime<State>, Box<dyn std::error::Error>> {
 #[test]
 fn closing_one_chat_archives_only_that_tab_and_can_be_undone() -> Result {
     let mut rt = opened()?;
-    rt.update(|s, tx| {
-        let tab = s
-            .home
-            .open_tabs()
-            .into_iter()
-            .find(|tab| tab.id() == Some(FIRST));
-        if let Some(tab) = tab {
-            s.home.open_tab_menu(tab, 20., tx);
-        }
-    });
+    rt.update(|s, tx| s.home.ask_close_item(Some(FIRST), CloseMode::Archive, tx));
     rt.frame(FRAME);
-    press(&mut rt, "Archive chat");
     press(&mut rt, "archive-confirm");
     wait(&mut rt);
     assert_eq!(rt.state.home.archive.error(), None);

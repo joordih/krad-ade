@@ -20,9 +20,7 @@ const ADD: Mark = Mark::new(Glyph::Add, "M2 8h12M8 2v12");
 const BUTTON: f32 = 28.;
 const GAP: f32 = 4.;
 const COMPACT_TAB: f32 = 72.;
-const CHOICE_HEIGHT: f32 = 32.;
-const CHAT_MENU_HEIGHT: f32 = 356.;
-const DRAFT: &str = "New chat · Draft";
+const HISTORY_HELP: &str = "Open and closed chats";
 pub(super) const MIN_STRIP: f32 = sessions::MIN_TAB + 2. * (BUTTON + GAP);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +125,7 @@ impl Model {
         shown
     }
 
-    fn all_tabs(&self, with_hidden: bool) -> Vec<OpenTab> {
+    pub(super) fn all_tabs(&self, with_hidden: bool) -> Vec<OpenTab> {
         let Some(env) = self.environment() else {
             return Vec::new();
         };
@@ -286,6 +284,15 @@ impl Model {
         next: Option<OpenTab>,
         tx: &mut Tx,
     ) {
+        let planned = match self.plan_closing(closing) {
+            Ok(planned) => planned,
+            Err(reason) => return self.refuse_closing(reason),
+        };
+        self.hide_open_tabs(closing, next, tx);
+        self.close_for_good(planned);
+    }
+
+    fn hide_open_tabs(&mut self, closing: &[OpenTab], next: Option<OpenTab>, tx: &mut Tx) {
         let panes: Vec<OpenTab> = self
             .open_tabs()
             .into_iter()
@@ -340,77 +347,13 @@ impl Model {
         }
     }
 
-    pub(in crate::shell) fn tab_choices(&self, menu: El, height: f32) -> El {
-        let choices = std::rc::Rc::new(self.all_tabs(true));
-        let keys = std::rc::Rc::clone(&choices);
-        let count = choices.len();
-        menu.max_h(CHAT_MENU_HEIGHT.min(height)).child(
-            rune::col()
-                .key("chat-tab-choices")
-                .label("Chat tabs")
-                .role("listbox")
-                .focus_group()
-                .no_focus_follows()
-                .w_full()
-                .gap(2.)
-                .growth(rune::GrowthSpec::default())
-                .virtual_rows_version(count)
-                .virtual_rows(
-                    count,
-                    CHOICE_HEIGHT,
-                    move |_: &State, at| choice_key(&keys[at]).into(),
-                    move |s: &State, at| s.home.tab_choice(choices[at]),
-                ),
-        )
-    }
-
-    fn tab_choice(&self, tab: OpenTab) -> El {
-        let Some(session) = self.tab_owner(&tab) else {
-            return rune::el();
-        };
-        let title = match tab.item {
-            TabItem::Draft { .. } => DRAFT.to_owned(),
-            TabItem::Pane { index, id } => {
-                let Some(pane) = session.panes.get(index) else {
-                    return rune::el();
-                };
-                let hidden = if tab.current {
-                    self.detail.hidden.contains(&id)
-                } else {
-                    self.tab_place(&tab)
-                        .and_then(|place| self.hidden_tabs(&place))
-                        .is_some_and(|hidden| hidden.contains(&id))
-                };
-                if hidden {
-                    format!("Reopen · {}", pane.title)
-                } else {
-                    pane.title.clone()
-                }
-            }
-        };
-        let name = if tab.current || session.title == title {
-            title
-        } else {
-            format!("{title} · {}", session.title)
-        };
-        let active = self.tab_is_active(&tab);
-        crate::shell::content::item(active)
-            .h(CHOICE_HEIGHT)
-            .role("option")
-            .checked(active)
-            .press_on_return()
-            .child(crate::shell::content::caption(&name, ui::INK).truncate_fade())
-            .label(name)
-            .on_press(move |s: &mut State, tx: &mut Tx| s.home.open_tab(tab, tx))
-    }
-}
-
-fn choice_key(tab: &OpenTab) -> String {
-    match tab.item {
-        TabItem::Pane { index, .. } | TabItem::Draft { index } if tab.current => {
-            format!("choose-pane-{index}")
+    pub(super) fn hides(&self, tab: &OpenTab, id: TerminalId) -> bool {
+        if tab.current {
+            return self.detail.hidden.contains(&id);
         }
-        _ => format!("choose-{}", tab.key()),
+        self.tab_place(tab)
+            .and_then(|place| self.hidden_tabs(&place))
+            .is_some_and(|hidden| hidden.contains(&id))
     }
 }
 
@@ -448,7 +391,7 @@ fn add_button(m: &Model) -> Option<El> {
 
 pub(super) fn view(m: &Model, room: f32) -> Option<El> {
     let tabs = m.open_tabs();
-    if tabs.is_empty() || room < BUTTON {
+    if (tabs.is_empty() && !m.has_closed_items()) || room < BUTTON {
         return None;
     }
     let add = add_button(m).filter(|_| room >= 2. * BUTTON + GAP);
@@ -465,6 +408,7 @@ pub(super) fn view(m: &Model, room: f32) -> Option<El> {
         .min(tab_room);
     let mut strip = row().gap(GAP).items_center().child(
         button("Chat tabs", HISTORY)
+            .help(HISTORY_HELP)
             .expanded(m.menu == Menu::Chats)
             .on_press(|s: &mut State| s.home.toggle(Menu::Chats)),
     );

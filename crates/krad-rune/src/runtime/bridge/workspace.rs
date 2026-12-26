@@ -7,6 +7,7 @@ pub(super) mod folder;
 pub(super) mod question;
 pub(crate) mod remove_project;
 pub(super) mod rename;
+pub(crate) mod sessions;
 pub(super) mod sign_in;
 pub(super) mod toolchain;
 pub(super) mod worktree;

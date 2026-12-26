@@ -58,6 +58,7 @@ pub(crate) use rename::Target as RenameTarget;
 pub(crate) use workspace::activation;
 pub(crate) use workspace::remove_project;
 use workspace::rename;
+pub(crate) use workspace::sessions::Changed as SessionsChanged;
 mod review;
 pub(crate) use chat::search;
 mod settings;
@@ -127,6 +128,7 @@ enum Update {
     ProfileDir(std::path::PathBuf),
     AppearanceResult(Result<(), String>),
     Marks(marks::Changed),
+    Sessions(SessionsChanged),
     Variant(crate::features::variants::Update),
     Worktree(Box<variants::Opened>),
     Kraddie(Box<kraddies::Change>),
@@ -167,6 +169,7 @@ pub(crate) struct Bridge {
     questions: Vec<krad_protocol::PendingPrompt>,
     pub(crate) profile_dir: Option<std::path::PathBuf>,
     pub(crate) marks: Vec<marks::Changed>,
+    pub(crate) sessions: Vec<SessionsChanged>,
     variants: variants::Pending,
     companions: Vec<kraddies::Change>,
     settings: Vec<adapter::Update>,

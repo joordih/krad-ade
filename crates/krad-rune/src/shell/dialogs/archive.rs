@@ -29,6 +29,26 @@ pub(in crate::shell) enum Row {
 }
 
 impl Row {
+    pub(in crate::shell) fn key(self, source: &Archive) -> Option<String> {
+        match self {
+            Self::Session(i) => {
+                let saved = source.sessions.get(i)?;
+                Some(format!("closed-session-{}", saved.id.as_u64()))
+            }
+            Self::Chat(i) => {
+                let saved = source.chats.get(i)?;
+                Some(format!("closed-chat-{}", saved.chat.terminal.as_u64()))
+            }
+        }
+    }
+
+    pub(in crate::shell) fn closed(self, source: &Archive) -> std::time::SystemTime {
+        match self {
+            Self::Session(i) => source.sessions[i].closed,
+            Self::Chat(i) => source.chats[i].closed,
+        }
+    }
+
     pub(in crate::shell) fn detail(self, source: &Archive) -> (&str, &str, Option<Target>) {
         match self {
             Self::Session(i) => {
@@ -101,25 +121,29 @@ impl Sheet {
     }
 
     fn results(&self, source: &Archive, group: GroupId) -> Rc<[Row]> {
-        Rc::clone(self.rows.get_or_init(|| {
-            let filter = self.query.text.trim();
-            let sessions = source
-                .sessions
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.group == group && s.matches(filter))
-                .map(|(i, s)| (Reverse(s.closed), Row::Session(i)));
-            let chats = source
-                .chats
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.group == group && c.matches(filter))
-                .map(|(i, c)| (Reverse(c.closed), Row::Chat(i)));
-            let mut rows: Vec<_> = sessions.chain(chats).collect();
-            rows.sort_by_key(|row| row.0);
-            rows.into_iter().map(|(_, row)| row).collect()
-        }))
+        Rc::clone(
+            self.rows
+                .get_or_init(|| closed(source, group, self.query.text.trim()).into()),
+        )
     }
+}
+
+pub(in crate::shell) fn closed(source: &Archive, group: GroupId, filter: &str) -> Vec<Row> {
+    let sessions = source
+        .sessions
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.group == group && s.matches(filter))
+        .map(|(i, s)| (Reverse(s.closed), Row::Session(i)));
+    let chats = source
+        .chats
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.group == group && c.matches(filter))
+        .map(|(i, c)| (Reverse(c.closed), Row::Chat(i)));
+    let mut rows: Vec<_> = sessions.chain(chats).collect();
+    rows.sort_by_key(|row| row.0);
+    rows.into_iter().map(|(_, row)| row).collect()
 }
 
 impl Model {
@@ -196,19 +220,26 @@ impl Model {
         self.group().is_some_and(|g| g.id.is_some())
     }
 
-    pub(crate) fn open_archive(&mut self, tx: &mut Tx) {
+    pub(in crate::shell) fn choose_archive(&mut self, origin: Option<String>) -> bool {
         let Some((env, group)) = self.environment().zip(self.group().and_then(|g| g.id)) else {
-            return;
+            return false;
         };
         if self.archive.pending() {
-            return;
+            return false;
         }
         self.archive = Sheet {
             project: Some((env.id.clone(), group)),
             source: Arc::downgrade(&env.archive),
-            origin: tx.focused().map(str::to_owned),
+            origin,
             ..Sheet::default()
         };
+        true
+    }
+
+    pub(crate) fn open_archive(&mut self, tx: &mut Tx) {
+        if !self.choose_archive(tx.focused().map(str::to_owned)) {
+            return;
+        }
         self.menu = Menu::Archive;
         self.search = None;
         tx.focus(FIND, false);
@@ -258,7 +289,10 @@ impl Model {
     }
 
     pub(in crate::shell) fn reopen(&mut self, target: Target) {
-        if self.menu != Menu::Archive || self.archive.confirmation.is_some() || !self.can_reopen() {
+        if !matches!(self.menu, Menu::Archive | Menu::Chats)
+            || self.archive.confirmation.is_some()
+            || !self.can_reopen()
+        {
             return;
         }
         let Some(group) = self.archive_group() else {
@@ -319,7 +353,8 @@ impl Model {
         let Load::Ready(opened) = std::mem::take(&mut self.archive.request) else {
             return;
         };
-        let active = self.menu == Menu::Archive && self.archive_group().is_some();
+        let active =
+            matches!(self.menu, Menu::Archive | Menu::Chats) && self.archive_group().is_some();
         let Load::Ready(profile) = &mut self.profile else {
             return;
         };
@@ -330,6 +365,12 @@ impl Model {
         self.archive = Sheet::default();
         if active {
             self.open_in_group(group, index);
+            self.menu = Menu::Closed;
+            if let Some(shown) = self.tab_session().and_then(|s| s.panes.get(pane)) {
+                let id = shown.id;
+                self.detail.hidden.remove(&id);
+            }
+            self.keep_session_open(index);
             self.detail.select_pane(pane);
             if self.chat_key().is_some() {
                 tx.focus("chat-draft", false);

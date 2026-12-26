@@ -396,7 +396,16 @@ fn closing_an_idle_shell_keeps_the_chat_and_rejects_a_stale_title() -> Result {
         Some(session)
     );
     press(&mut rt, "Cancel");
-    rename(shell.title)?;
+    rename(shell.title.clone())?;
+    let start = Instant::now();
+    while rt.state.home.tab_session().ok_or("missing session")?.panes[1].title != shell.title {
+        assert!(start.elapsed() < DEADLINE, "title never caught up");
+        rt.update(|s, tx| {
+            s.home.poll(tx);
+        });
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(0.01);
     press(&mut rt, "terminal-command");
     choose(&mut rt, "Close focused terminal");
     press(&mut rt, "Close terminal");

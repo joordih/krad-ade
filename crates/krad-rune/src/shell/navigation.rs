@@ -179,6 +179,15 @@ impl Model {
         }
     }
 
+    pub(super) fn show_saved_tabs(&mut self, place: &Place, shown: &[TerminalId]) {
+        if let Some(tabs) = self.navigation.tabs.get_mut(place) {
+            tabs.hidden.retain(|id| !shown.contains(id));
+        }
+        if !self.navigation.open.contains(place) {
+            self.navigation.open.push(place.clone());
+        }
+    }
+
     pub(super) fn keep_session_open(&mut self, index: usize) {
         if let Some(place) = self.place(index) {
             if !self.navigation.open.contains(&place) {

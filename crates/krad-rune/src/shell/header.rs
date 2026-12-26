@@ -1,4 +1,9 @@
-use super::{content::caption, sidebar::marked, Menu, Model};
+use super::{
+    content::caption,
+    sidebar::marked,
+    workspace::menu::{LOCAL, REMOTE},
+    Menu, Model,
+};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     runtime::profile::Environment,
@@ -41,10 +46,6 @@ const BACK_ROOM: f32 = 84.;
 const ADE: &str = "ADE";
 const EDITOR: &str = "Editor";
 const NO_FILES: &str = "editor-no-files";
-const WORKSPACES: Mark = Mark::new(
-    Glyph::Layers,
-    "M2 4.5 8 2l6 2.5L8 7zM2 8l6 2.5L14 8M2 11.5 8 14l6-2.5",
-);
 
 fn change_view(m: &Model, size: f32) -> El {
     let open = m.menu == Menu::Views;
@@ -168,44 +169,35 @@ fn workspace(m: &Model, env: &Environment, available: f32, size: f32) -> El {
         .radius(6.)
         .hover_fill(crate::ui::theme::color(SELECTED))
         .on_press(|s: &mut State| s.home.toggle(Menu::Workspaces));
-    let color = if !read_only && (env.local || m.ssh_ready(env)) {
-        ui::ONLINE
+    let is_ready = env.local || m.ssh_ready(env);
+    let problem = if read_only {
+        Some("Read only")
     } else {
-        MUTED
+        (!is_ready).then_some("Offline")
     };
+    let machine = if env.local { LOCAL } else { REMOTE };
     if available < WORKSPACE_LABEL {
         return button
             .w(size)
             .center()
-            .child(icon(WORKSPACES, 16., SECONDARY))
-            .child(ui::dot(color).absolute(size - 8., 3.));
+            .child(icon(machine, 16., SECONDARY))
+            .children(problem.map(|_| ui::dot(ui::WAITING).absolute(size - 8., 3.)));
     }
     let mut picker = button
-        .px(10.)
-        .gap(8.)
+        .px(8.)
+        .gap(6.)
         .min_w(0.)
         .shrink()
-        .child(ui::dot(color))
-        .child(
-            caption(&env.name, SECONDARY)
-                .min_w(0.)
-                .shrink()
-                .truncate_fade(),
-        );
-    if available >= HOST_LABEL {
-        picker = picker.child(ui::label("·", ui::DIM)).child(
-            caption(
-                if read_only && env.local {
-                    "Read only"
-                } else {
-                    &env.host
-                },
-                MUTED,
-            )
-            .min_w(0.)
-            .shrink()
-            .truncate_fade(),
-        );
+        .child(icon(machine, 15., MUTED))
+        .child(caption(&env.name, INK).min_w(0.).shrink().truncate_fade());
+    let detail = problem.or_else(|| (!env.local).then_some(env.host.as_str()));
+    if let Some(detail) = detail.filter(|_| available >= HOST_LABEL) {
+        let color = if problem.is_some() {
+            ui::WAITING
+        } else {
+            MUTED
+        };
+        picker = picker.child(caption(detail, color).min_w(0.).shrink().truncate_fade());
     }
     picker.child(icon(
         if open {
@@ -213,7 +205,7 @@ fn workspace(m: &Model, env: &Environment, available: f32, size: f32) -> El {
         } else {
             Mark::new(Glyph::ChevronDown, "M3 6l5 5 5-5")
         },
-        16.,
+        12.,
         MUTED,
     ))
 }
@@ -411,6 +403,7 @@ fn finish(
 }
 
 mod chats;
+mod history;
 mod sessions;
 
 pub(crate) use chats::{OpenTab, TabItem};
