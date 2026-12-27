@@ -1,6 +1,8 @@
-# Artifacts in Rune: proposal
+# Artifacts in Rune
 
-**Status:** for discussion. Nothing here is implemented or measured.
+**Status:** decided: artifacts are built with CEF, the way opencode does it. Nothing is implemented or
+measured yet.
+
 **Reference:** [how opencode builds its integrated browser](opencode-browser.md).
 
 ## The idea
@@ -32,7 +34,7 @@ branch of krad-ade (joordih/krad-ade#55).
 | Memory | High, to be measured | Low | To be measured |
 | Linux | Supported | Supported | Weaker |
 
-CEF is proposed because agents already write HTML well, and because Krad Web and iOS could show the same
+CEF was chosen because agents already write HTML well, and because Krad Web and iOS could show the same
 artifacts with the browser engine they already have. opencode ships this design today, on Rune, with an
 MIT license.
 
@@ -112,9 +114,7 @@ The prototype measures:
 
 If memory is too high, the alternative is the system's web view (WKWebView, WebView2).
 
-## To decide
+## Still open
 
-1. Is CEF the way to go, instead of atria?
-2. Are the `cef` crate (Apache-2.0 or MIT), an engine outside the workspace and a new client crate
-   accepted?
-3. Where would the engine be hosted, and who signs it?
+Where the engine is hosted and who signs it. It is not needed until step 4, because the prototype is
+built and signed locally.

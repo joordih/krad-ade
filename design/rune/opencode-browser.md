@@ -1,6 +1,6 @@
 # How opencode builds its integrated browser
 
-Reference for building artifacts in Krad ([proposal](artifacts.md)). Sections 1 to 9 describe
+Reference for building [artifacts in Krad](artifacts.md). Sections 1 to 9 describe
 opencode's code. Section 10 says what Krad would take from it.
 
 Read from [`anomalyco/opencode`][repo] at commit `67c9ff8b`, folder `packages/desktop` (MIT). Paths
@@ -268,7 +268,7 @@ because they include proprietary video codecs. The stock build does not have the
 
 ## 10. What Krad takes from it
 
-This section is a proposal.
+This is the starting point for the engine. Nothing of it is built yet.
 
 | Piece | For Krad's artifacts |
 |---|---|
