@@ -10,6 +10,7 @@ pub(crate) mod voice;
 pub(crate) use arcade::Model as Arcade;
 mod browser;
 mod chat_edits;
+mod closed_chats;
 mod content;
 mod creation;
 mod editor;
@@ -28,6 +29,7 @@ mod tests;
 
 pub(crate) mod commands;
 mod input;
+mod live_sessions;
 mod navigation;
 mod panes;
 mod poll;
@@ -150,6 +152,7 @@ pub(crate) struct Model {
     removal: remove_project::Removal,
     sizes: text_size::Edits,
     pane_edits: panes::Edits,
+    closings: closed_chats::Closings,
     pub(crate) chat_covers: usize,
     pub(crate) changes_views: usize,
     pub(crate) terminal_views: usize,
@@ -175,6 +178,7 @@ pub(crate) struct Model {
     window_width: f32,
     menu: Menu,
     side_panel: side_panel::Memory,
+    folds: sidebar::fold::Folds,
     subagents: Box<subagents::Panel>,
     search: Option<content::SessionSearch>,
 }
@@ -406,6 +410,7 @@ impl Model {
         if self.group != group {
             self.select_group(group);
         }
+        self.unfold_project(group);
         self.open_session(index);
     }
     fn select_group(&mut self, index: usize) {

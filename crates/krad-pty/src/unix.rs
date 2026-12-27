@@ -11,7 +11,7 @@ const FALLBACK_SHELL: &str = "/bin/sh";
 const POSIX_CLEAR: &str = "printf '\\033[H\\033[2J\\033[3J'; ";
 const LOGIN_FLAGS: [&str; 3] = ["-l", "-i", "-c"];
 const ENV_MARKER: &str = "KRAD_LOGIN_ENV";
-const ENV_TIMEOUT: Duration = Duration::from_secs(5);
+const ENV_TIMEOUT: Duration = Duration::from_secs(15);
 const SHELL_OWN_VARS: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
 
 #[must_use]

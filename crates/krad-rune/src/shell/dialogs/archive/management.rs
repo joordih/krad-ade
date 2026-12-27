@@ -377,7 +377,7 @@ impl Model {
         self.finish_close(tx);
     }
 
-    fn settle_closed(
+    pub(in crate::shell) fn settle_closed(
         &mut self,
         data: &EnvironmentData,
         session: SessionId,

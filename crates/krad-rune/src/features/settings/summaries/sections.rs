@@ -1,5 +1,5 @@
 use super::{
-    appearance_label, cycle, cycle_cloud_sessions, cycle_composer, cycle_gitlab_sign_in,
+    appearance_label, cycle, cycle_cloud_sessions, cycle_gitlab_sign_in, cycle_home,
     cycle_java_engine, cycle_model_picker, cycle_offered_twin, cycle_problem_lens, finished_label,
     font_value, material_label, on, permissions_label, read_only, sound_label, toggle,
     toggle_api_discovery, toggle_code_tools, toggle_extension_tools, toggle_minimap,
@@ -440,14 +440,14 @@ fn beta(s: &Settings) -> Section {
         subtitle: "Experimental interface preferences",
         rows: vec![
             cycle(
-                "Composer",
-                "Message entry design",
-                s.beta.composer.display_name(),
-                cycle_composer,
+                "Home",
+                "New chat screen with the games across the top",
+                s.beta.home.display_name(),
+                cycle_home,
             ),
             cycle(
                 "Model picker",
-                "Layout for choosing a model",
+                "Where the new Home shows the effort: beside the models or above them",
                 layout,
                 cycle_model_picker,
             ),

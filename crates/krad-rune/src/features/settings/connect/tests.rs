@@ -53,6 +53,7 @@ fn serving(devices: Vec<PairedDevice>) -> Update {
 fn invite(expires: SystemTime) -> Result<Update, Box<dyn std::error::Error>> {
     Ok(Update::Invited(Invite {
         address: ADDRESS.into(),
+        machine: None,
         code: "ABCD2345".parse()?,
         expires: expires.into(),
     }))

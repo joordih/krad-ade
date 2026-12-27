@@ -4,6 +4,8 @@ mod cabinet;
 mod maze;
 mod orbit;
 mod runner;
+mod sprite;
+mod stage;
 mod trail;
 mod view;
 
@@ -93,15 +95,16 @@ impl Model {
     }
 
     fn release(&mut self, event: &KeyEvent) -> bool {
-        let Some(Steer::Turn(heading)) = steer_of(&event.key) else {
+        let Some(steer) = steer_of(&event.key) else {
             return false;
         };
-        self.cabinet.release(heading);
+        self.cabinet.release(steer);
         true
     }
 
     fn start(&mut self) {
         self.cabinet.take(Steer::Action);
+        self.cabinet.release(Steer::Action);
     }
 }
 

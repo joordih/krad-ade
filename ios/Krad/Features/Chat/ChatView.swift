@@ -36,6 +36,7 @@ struct ChatView: View {
         .defaultScrollAnchor(.bottom)
         .scrollPosition($position)
         .scrollDismissesKeyboard(.interactively)
+        .simultaneousGesture(TapGesture().onEnded(dismissKeyboard), isEnabled: editing == nil)
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY < Self.endSlack
                 + geometry.contentInsets.bottom
@@ -48,6 +49,10 @@ struct ChatView: View {
         .task(id: chat.ref) { await store.revive(chat.ref) }
         .onChange(of: editing?.isDone(in: chat) ?? false) { if $1 { editing = nil } }
         .onChange(of: chat.landing) { withAnimation(.reflow) { position.scrollTo(edge: .bottom) } }
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var bottom: some View {

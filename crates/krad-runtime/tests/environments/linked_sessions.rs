@@ -14,6 +14,7 @@ const LEAD: TerminalId = TerminalId(1);
 const MIDDLE: TerminalId = TerminalId(2);
 const NESTED: TerminalId = TerminalId(3);
 const OTHER: TerminalId = TerminalId(4);
+const SECOND: TerminalId = TerminalId(5);
 const TASK: &str = "Review the parser";
 const NO_SESSION: &str = "the chat has no session";
 const NO_GROUP: &str = "the project is gone";
@@ -179,5 +180,97 @@ fn a_team_that_changed_since_the_confirmation_is_left_open() -> TestResult {
     }
     assert!(block_on(runtime.change_archive(Box::new(order)))?.is_err());
     assert_eq!(subscribed(&runtime)?.1, vec![data]);
+    Ok(())
+}
+
+fn close_chats(
+    data: &EnvironmentData,
+    chats: &[TerminalId],
+) -> Result<ArchiveChange, Box<dyn Error>> {
+    let group = data.group(GroupId(1)).ok_or(NO_GROUP)?;
+    Ok(ArchiveChange {
+        environment: data.name.clone(),
+        group: group.id,
+        root: group.root.clone(),
+        archive: Arc::default(),
+        action: ArchiveAction::CloseChats(chats.to_vec()),
+    })
+}
+
+fn set_state(runtime: &RuntimeHandle, data: &EnvironmentData, chat: TerminalId) -> TestResult {
+    let working = NodeEdit::Set {
+        terminal: chat,
+        field: NodeField::State(AgentState::Working),
+    };
+    let command = edit_command(&data.name, working.into());
+    assert_eq!(send_command(runtime, command)?, Reply::Accepted);
+    Ok(())
+}
+
+#[test]
+fn closing_the_only_chat_of_a_session_keeps_the_session_even_while_it_works() -> TestResult {
+    let dir = Folder::new("close-working");
+    let data = team()?;
+    let session = data.session_of(OTHER).ok_or(NO_SESSION)?;
+    let runtime = running(data.clone(), &dir)?;
+    set_state(&runtime, &data, OTHER)?;
+    let closed = change(&runtime, close_chats(&data, &[OTHER])?)?;
+    assert_eq!(open_chats(&closed), [LEAD, MIDDLE, NESTED]);
+    assert!(closed.session(session).is_none());
+    assert_eq!(closed.archive.sessions.len(), 1);
+    assert!(closed.archive.holds(OTHER));
+    Ok(())
+}
+
+#[test]
+fn closing_one_chat_of_a_session_leaves_the_others_open() -> TestResult {
+    let dir = Folder::new("close-one");
+    let mut data = team()?;
+    data.close_session(data.session_of(OTHER).ok_or(NO_SESSION)?);
+    let session = data.session_of(LEAD).ok_or(NO_SESSION)?;
+    data.nodes.push(serde_json::from_value(serde_json::json!({
+        "id": SECOND.0, "title": "chat", "state": "Idle", "kind": "Chat",
+        "group": 1, "harness": "ClaudeCode", "resume": "resume-second",
+    }))?);
+    data.next_id = SECOND.0 + 1;
+    data.active_session = Some(session);
+    data.place_terminal(SECOND, Some(LEAD));
+    let runtime = running(data.clone(), &dir)?;
+    let closed = change(&runtime, close_chats(&data, &[SECOND])?)?;
+    assert_eq!(open_chats(&closed), [LEAD, MIDDLE, NESTED]);
+    assert!(closed.session(session).is_some());
+    assert_eq!(closed.archive.chats[0].chat.terminal, SECOND);
+    Ok(())
+}
+
+#[test]
+fn a_chat_that_never_started_closes_without_a_trace() -> TestResult {
+    let dir = Folder::new("close-empty");
+    let mut data = team()?;
+    for node in &mut data.nodes {
+        if node.id == OTHER {
+            node.resume = None;
+        }
+    }
+    let runtime = running(data.clone(), &dir)?;
+    let closed = change(&runtime, close_chats(&data, &[OTHER])?)?;
+    assert_eq!(open_chats(&closed), [LEAD, MIDDLE, NESTED]);
+    assert!(closed.archive.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_lead_stays_open_while_its_team_works_and_so_does_a_worker() -> TestResult {
+    let dir = Folder::new("close-busy-team");
+    let data = team()?;
+    let runtime = running(data.clone(), &dir)?;
+    set_state(&runtime, &data, MIDDLE)?;
+    for chat in [LEAD, MIDDLE] {
+        let order = close_chats(&data, &[chat])?;
+        assert!(block_on(runtime.change_archive(Box::new(order)))?.is_err());
+    }
+    let kept = subscribed(&runtime)?.1.remove(0);
+    assert_eq!(open_chats(&kept), [LEAD, MIDDLE, NESTED, OTHER]);
+    assert!(kept.archive.is_empty());
     Ok(())
 }

@@ -2,7 +2,7 @@ use krad_domain::ArcadeGame;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use super::board::{Board, Dice, Dot, Heading, Play, Steer};
+use super::board::{Board, Dice, Dot, Play, Span, Steer};
 use super::bricks::Bricks;
 use super::maze::Maze;
 use super::orbit::Orbit;
@@ -33,19 +33,22 @@ impl Game {
     }
 }
 
-fn board_of(game: Game) -> Box<dyn Board> {
-    match game {
+fn board_of(game: Game, span: Span) -> Box<dyn Board> {
+    let mut board: Box<dyn Board> = match game {
         Game::Orbit => Box::new(Orbit::new()),
         Game::Classic(ArcadeGame::ByteRun) => Box::new(Runner::new()),
         Game::Classic(ArcadeGame::BugHunt) => Box::new(Maze::new()),
         Game::Classic(ArcadeGame::LineBreak) => Box::new(Bricks::new()),
         Game::Classic(ArcadeGame::TokenTrail) => Box::new(Trail::new()),
-    }
+    };
+    board.resize(span);
+    board
 }
 
 #[derive(PartialEq, Debug)]
 pub(super) struct Picture {
     game: Game,
+    span: Span,
     play: Play,
     points: u32,
     best: u32,
@@ -54,6 +57,7 @@ pub(super) struct Picture {
 
 pub(super) struct Cabinet {
     pub(super) game: Game,
+    span: Span,
     board: Box<dyn Board>,
     scores: HashMap<Game, u32>,
     recorded: bool,
@@ -70,7 +74,8 @@ impl Cabinet {
         let game = Game::ALL[dice.below(Game::ALL.len())];
         Self {
             game,
-            board: board_of(game),
+            span: Span::default(),
+            board: board_of(game, Span::default()),
             scores: HashMap::new(),
             recorded: false,
         }
@@ -78,8 +83,17 @@ impl Cabinet {
 
     fn show(&mut self, game: Game) {
         self.game = game;
-        self.board = board_of(game);
+        self.board = board_of(game, self.span);
         self.recorded = false;
+    }
+
+    pub(super) fn resize(&mut self, span: Span) -> bool {
+        if self.span == span {
+            return false;
+        }
+        self.span = span;
+        self.board.resize(span);
+        true
     }
 
     pub(super) fn next_game(&mut self) {
@@ -107,9 +121,9 @@ impl Cabinet {
         self.recorded = false;
     }
 
-    pub(super) fn release(&mut self, heading: Heading) {
+    pub(super) fn release(&mut self, steer: Steer) {
         if self.board.play() == Play::Playing {
-            self.board.release(heading);
+            self.board.release(steer);
         }
     }
 
@@ -146,6 +160,7 @@ impl Cabinet {
     pub(super) fn picture(&self) -> Picture {
         Picture {
             game: self.game,
+            span: self.span,
             play: self.play(),
             points: self.points(),
             best: self.best(),

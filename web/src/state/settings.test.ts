@@ -134,6 +134,7 @@ describe("settings defaults", () => {
     expect(DEFAULT_ATTENTION.quiet_hours.start).toBe("22:00");
     expect(DEFAULT_TOASTS.lifetime).toBe("normal");
     expect(DEFAULT_BETA.composer).toBe("classic");
+    expect(DEFAULT_BETA.home).toBe("classic");
     expect(webhooksOf(empty)).toEqual(DEFAULT_WEBHOOKS);
   });
 

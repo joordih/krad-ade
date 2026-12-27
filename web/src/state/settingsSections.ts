@@ -224,9 +224,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     id: "beta",
     group: "workspace",
     title: "Beta",
-    description: "Try the redesigned composer and model picker.",
+    description: "Try the redesigned composer.",
     icon: "flash",
-    settings: ["Beta", "Composer", "Composer (beta)", "Model picker"],
+    settings: ["Beta", "Composer", "Composer (beta)"],
   },
 ];
 

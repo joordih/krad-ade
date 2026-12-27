@@ -18,7 +18,7 @@ const CONTROL_TEXT: u32 = 0xdb_dbdb;
 const LIGHT: u32 = 0xed_e8e4;
 const DARK: u32 = 0x12_1212;
 
-const fn permission_label(mode: PermissionMode) -> &'static str {
+pub(super) const fn permission_label(mode: PermissionMode) -> &'static str {
     match mode {
         PermissionMode::AcceptEdits => "Accept edits",
         PermissionMode::Manual => "Manual",
@@ -108,7 +108,7 @@ fn effort(m: &Model, levels: &[Effort], pending: bool, face: EffortFace) -> Opti
     })
 }
 
-fn send_button(enabled: bool) -> El {
+pub(super) fn send_button(enabled: bool) -> El {
     let mut send = row()
         .key("Send")
         .label("Send")

@@ -69,6 +69,7 @@ fn invite(connect: &Connect) -> Update {
     match (connect.address(), connect.invite()) {
         (Some(address), Ok((code, expires))) => Update::Invited(Invite {
             address: address.to_owned(),
+            machine: connect.machine(),
             code,
             expires,
         }),

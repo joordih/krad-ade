@@ -1,15 +1,15 @@
 use std::time::Duration;
 
-use super::board::{Board, Dice, Dot, Heading, Ink, Play, Steer, COLS, MAX_STEP, ROWS};
+use super::board::{Board, Dice, Dot, Heading, Ink, Play, Span, Steer, MAX_STEP, ROWS};
 
 const FIRST_LINE: u8 = 2;
 const LINES: u8 = 8;
-const INDENT_STEP: u8 = 2;
+const INDENT_STEP: i16 = 2;
 const MAX_INDENT_STEPS: usize = 4;
-const RIGHT_MARGIN: u8 = 4;
-const MIN_TOKEN: u8 = 2;
+const RIGHT_MARGIN: i16 = 4;
+const MIN_TOKEN: i16 = 2;
 const TOKEN_SPREAD: usize = 6;
-const TOKEN_GAP: u8 = 1;
+const TOKEN_GAP: i16 = 1;
 const PADDLE_ROW: f32 = ROWS - 2.0;
 const PADDLE_W: f32 = 12.0;
 const PADDLE_SPEED: f32 = 160.0;
@@ -26,8 +26,8 @@ const DEMO_AIM_SPREAD: f32 = 6.0;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Brick {
     row: u8,
-    left: u8,
-    width: u8,
+    left: i16,
+    width: i16,
 }
 
 impl Brick {
@@ -43,6 +43,7 @@ impl Brick {
 
 pub(super) struct Bricks {
     play: Play,
+    span: Span,
     wall: Vec<Brick>,
     paddle: f32,
     target: f32,
@@ -55,15 +56,15 @@ pub(super) struct Bricks {
     dice: Dice,
 }
 
-fn build_wall(dice: &mut Dice) -> Vec<Brick> {
+fn build_wall(dice: &mut Dice, span: Span) -> Vec<Brick> {
     let mut bricks = Vec::new();
-    let right = COLS - f32::from(RIGHT_MARGIN);
+    let right = span.cols() - RIGHT_MARGIN;
     for row in FIRST_LINE..FIRST_LINE + LINES {
-        let indent = u8::try_from(dice.below(MAX_INDENT_STEPS)).unwrap_or_default() * INDENT_STEP;
+        let indent = i16::try_from(dice.below(MAX_INDENT_STEPS)).unwrap_or_default() * INDENT_STEP;
         let mut left = indent;
         loop {
-            let width = MIN_TOKEN + u8::try_from(dice.below(TOKEN_SPREAD)).unwrap_or_default();
-            if f32::from(left) + f32::from(width) > right {
+            let width = MIN_TOKEN + i16::try_from(dice.below(TOKEN_SPREAD)).unwrap_or_default();
+            if left + width > right {
                 break;
             }
             bricks.push(Brick { row, left, width });
@@ -75,16 +76,17 @@ fn build_wall(dice: &mut Dice) -> Vec<Brick> {
 
 impl Bricks {
     pub(super) fn new() -> Self {
-        Self::with_dice(Dice::new())
+        Self::with_dice(Dice::new(), Span::default())
     }
 
-    fn with_dice(mut dice: Dice) -> Self {
-        let wall = build_wall(&mut dice);
+    fn with_dice(mut dice: Dice, span: Span) -> Self {
+        let wall = build_wall(&mut dice, span);
         let mut game = Self {
             play: Play::Demo,
+            span,
             wall,
-            paddle: (COLS - PADDLE_W) / 2.0,
-            target: (COLS - PADDLE_W) / 2.0,
+            paddle: (span.width() - PADDLE_W) / 2.0,
+            target: (span.width() - PADDLE_W) / 2.0,
             held: None,
             ball: (0.0, 0.0),
             velocity: (0.0, 0.0),
@@ -111,7 +113,7 @@ impl Bricks {
     }
 
     fn push_paddle(&mut self, distance: f32) {
-        self.paddle = (self.paddle + distance).clamp(0.0, COLS - PADDLE_W);
+        self.paddle = (self.paddle + distance).clamp(0.0, self.span.width() - PADDLE_W);
         self.target = self.paddle;
     }
 
@@ -122,7 +124,7 @@ impl Bricks {
             (_, Some(Heading::Right)) => return self.push_paddle(SLIDE_SPEED * dt),
             _ => {}
         }
-        self.target = self.target.clamp(0.0, COLS - PADDLE_W);
+        self.target = self.target.clamp(0.0, self.span.width() - PADDLE_W);
         let reach = PADDLE_SPEED * dt;
         self.paddle += (self.target - self.paddle).clamp(-reach, reach);
     }
@@ -156,8 +158,8 @@ impl Bricks {
             if nx < 0.0 {
                 nx = -nx;
                 vx = vx.abs();
-            } else if nx >= COLS {
-                nx = 2.0 * COLS - nx - SUBSTEP;
+            } else if nx >= self.span.width() {
+                nx = 2.0 * self.span.width() - nx - SUBSTEP;
                 vx = -vx.abs();
             }
             if ny < 0.0 {
@@ -191,7 +193,7 @@ impl Bricks {
 
     fn next_level(&mut self) {
         self.level += 1;
-        self.wall = build_wall(&mut self.dice);
+        self.wall = build_wall(&mut self.dice, self.span);
         self.serve();
     }
 }
@@ -207,7 +209,7 @@ impl Board for Bricks {
 
     fn restart(&mut self, play: Play) {
         let dice = std::mem::replace(&mut self.dice, Dice::seeded(0));
-        *self = Self::with_dice(dice);
+        *self = Self::with_dice(dice, self.span);
         self.play = play;
     }
 
@@ -226,9 +228,16 @@ impl Board for Bricks {
         }
     }
 
-    fn release(&mut self, heading: Heading) {
-        if self.held == Some(heading) {
+    fn release(&mut self, steer: Steer) {
+        if self.held.map(Steer::Turn) == Some(steer) {
             self.held = None;
+        }
+    }
+
+    fn resize(&mut self, span: Span) {
+        if self.span != span {
+            self.span = span;
+            self.restart(self.play);
         }
     }
 
@@ -246,10 +255,12 @@ impl Board for Bricks {
 
     fn dots(&self, out: &mut Vec<Dot>) {
         for brick in &self.wall {
-            out.extend((0..brick.width).map(|offset| Dot {
-                column: f32::from(brick.left + offset),
-                row: f32::from(brick.row),
-                ink: Ink::Lit,
+            out.extend((0..brick.width).map(|offset| {
+                Dot::whole(
+                    f32::from(brick.left + offset),
+                    f32::from(brick.row),
+                    Ink::Lit,
+                )
             }));
         }
         let paddle = self.paddle.round();
@@ -257,17 +268,13 @@ impl Board for Bricks {
             (0u8..)
                 .map(f32::from)
                 .take_while(|offset| *offset < PADDLE_W)
-                .map(|offset| Dot {
-                    column: paddle + offset,
-                    row: PADDLE_ROW,
-                    ink: Ink::Player,
-                }),
+                .map(|offset| Dot::whole(paddle + offset, PADDLE_ROW, Ink::Player)),
         );
-        out.push(Dot {
-            column: self.ball.0.floor(),
-            row: self.ball.1.floor(),
-            ink: Ink::Player,
-        });
+        out.push(Dot::whole(
+            self.ball.0.floor(),
+            self.ball.1.floor(),
+            Ink::Player,
+        ));
     }
 }
 
@@ -279,7 +286,7 @@ mod tests {
     const FRAMES_PER_MINUTE: u32 = 3_750;
 
     fn bricks() -> Bricks {
-        Bricks::with_dice(Dice::seeded(3))
+        Bricks::with_dice(Dice::seeded(3), Span::default())
     }
 
     #[test]
@@ -287,8 +294,19 @@ mod tests {
         let game = bricks();
         assert_ne!(game.wall.len(), 0);
         assert!(game.wall.iter().all(|brick| {
-            f32::from(brick.left + brick.width) <= COLS && f32::from(brick.row) < PADDLE_ROW
+            brick.left + brick.width <= game.span.cols() && f32::from(brick.row) < PADDLE_ROW
         }));
+    }
+
+    #[test]
+    fn a_wider_stage_gets_a_wider_wall_and_the_paddle_reaches_its_edge() {
+        let mut game = bricks();
+        let wide = Span::fitting(1300., 10.);
+        game.resize(wide);
+        let end = |brick: &Brick| brick.left + brick.width;
+        assert!(game.wall.iter().map(end).max() > Some(Span::default().cols()));
+        game.push_paddle(wide.width());
+        assert!((game.paddle + PADDLE_W - wide.width()).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -327,7 +345,7 @@ mod tests {
         game.move_paddle(FRAME.as_secs_f32());
         let slid = game.paddle;
         assert!(slid > pressed);
-        game.release(Heading::Right);
+        game.release(Steer::Turn(Heading::Right));
         game.move_paddle(FRAME.as_secs_f32());
         assert!((game.paddle - slid).abs() < f32::EPSILON);
     }
@@ -338,7 +356,7 @@ mod tests {
         game.restart(Play::Playing);
         game.steer(Steer::Turn(Heading::Right));
         game.steer(Steer::Turn(Heading::Left));
-        game.release(Heading::Right);
+        game.release(Steer::Turn(Heading::Right));
         let before = game.paddle;
         game.move_paddle(FRAME.as_secs_f32());
         assert!(game.paddle < before);

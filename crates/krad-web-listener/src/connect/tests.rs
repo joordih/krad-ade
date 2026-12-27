@@ -63,6 +63,7 @@ fn a_phone_pairs_once_with_a_code_and_can_be_forgotten() -> TestResult {
     write_web_access(connect.server.root(), &loopback(0))?;
     connect.resume();
     let address = connect.address().ok_or("not served")?.to_owned();
+    assert_eq!(connect.machine(), None);
     let (code, _) = connect.invite()?;
     assert!(redeem(&address, code.expose())?.contains("krad-pairing="));
     assert!(!redeem(&address, code.expose())?.contains("krad-pairing="));

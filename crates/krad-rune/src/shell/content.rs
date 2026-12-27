@@ -229,11 +229,12 @@ fn sessions_page(
             m.bridge.workspace_models(&env.id, m.start_chat.harness),
             m.creation.pending(),
             reason,
-            (
-                m.display.arcade_enabled().then_some(&m.arcade),
-                width - fold.width(m, width),
+            &crate::features::chat::start::Stage {
+                games: m.display.arcade_enabled().then_some(&m.arcade),
+                available: width - fold.width(m, width),
                 height,
-            ),
+                beta: m.display.beta(),
+            },
             m.can_create_chat(),
         )
         .key("home-composer")
@@ -459,8 +460,10 @@ fn workspace_warning(m: &Model) -> Option<&str> {
         .or(m.sizes.error.as_deref())
         .or(m.pane_edits.error.as_deref())
         .or_else(|| m.archive_error())
+        .or_else(|| m.closings.problem())
         .or_else(|| m.split_error())
         .or_else(|| m.side_panel.problem())
+        .or_else(|| m.folds.problem())
         .or_else(|| {
             (m.bridge.connected() && matches!(&m.profile, Load::Ready(p) if p.legacy))
                 .then_some("Legacy profile · Workspace and session changes are temporary")

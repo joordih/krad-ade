@@ -7,6 +7,7 @@ struct PairingView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
     @State private var code = ""
+    @State private var scanned: Computer?
     @State private var problem: String?
     @State private var isPairing = false
     @State private var isScanning = false
@@ -17,7 +18,10 @@ struct PairingView: View {
     private static let codeLength = 8
     private static let width = 440.0
 
-    private var computer: Computer? { Computer(typed: address) }
+    private var computer: Computer? {
+        let typed = Computer(typed: address)
+        return typed?.origin == scanned?.origin ? scanned : typed
+    }
 
     private var canPair: Bool { computer != nil && code.count == Self.codeLength && !isPairing }
 
@@ -96,6 +100,7 @@ struct PairingView: View {
 
     private func take(_ link: PairingLink?) {
         guard let link else { return }
+        scanned = link.computer
         address = link.computer.origin
         code = link.code.uppercased()
     }

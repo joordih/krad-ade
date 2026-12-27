@@ -1,3 +1,4 @@
+mod login_env;
 mod notifications;
 use crate::{
     features::palette,
@@ -221,6 +222,7 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     s.page == Page::NewChat && new_chat::on_key(s, event, tx)
 }
 pub fn run() {
+    login_env::adopt();
     rune::ensure_el_hooks();
     let snapshot = std::env::args_os().any(|arg| arg == "--snap");
     let native_controls = !snapshot || std::env::args_os().any(|arg| arg == "--chrome");
@@ -255,6 +257,7 @@ pub fn run() {
                     s.alerts = Some(notifications::Delivery::new(wake.clone()));
                 }
                 s.home.remember_side_panel();
+                s.home.remember_folds();
                 s.home.bridge.enable(wake);
             }
         }),

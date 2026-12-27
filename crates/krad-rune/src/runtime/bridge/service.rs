@@ -151,6 +151,7 @@ fn configure_chat(
 struct WorkspaceWatch {
     inbox: crate::runtime::attention_feed::Watch,
     marks: marks::Watch,
+    sessions: workspace::sessions::Watch,
     checkout: workspace::worktree::Pending,
     cloud: cloud::Pending,
     transfer: cloud::transfer::Pending,
@@ -168,6 +169,7 @@ impl WorkspaceWatch {
         Self {
             inbox: crate::runtime::attention_feed::watch(client),
             marks: marks::Watch::initial(environments),
+            sessions: workspace::sessions::Watch::initial(environments),
             checkout: workspace::worktree::Pending::default(),
             cloud: cloud::Pending::default(),
             transfer: cloud::transfer::Pending::default(),
@@ -187,16 +189,33 @@ impl WorkspaceWatch {
             self.cloud.observe(feed);
             self.transfer.observe(feed);
             self.marks.observe(feed, environments, emit);
+            self.sessions.observe(feed, environments);
         })? {
             emit(Update::Inbox(notices::Inbox::from_watch(
                 items,
                 &self.inbox,
             )));
         }
+        self.sessions.poll(client, environments, emit);
         self.cloud.poll(client, environments);
         self.transfer.poll(client, environments);
         self.checkout.poll(client, environments);
         Ok(())
+    }
+}
+
+impl WorkspaceWatch {
+    fn select(
+        &mut self,
+        client: &krad_client::InProcess,
+        chat: Option<AgentRef>,
+        environments: &mut Vec<krad_domain::EnvironmentData>,
+        emit: &impl Fn(Update),
+    ) -> Option<(AgentRef, chat_feed::Watch)> {
+        let chat = chat?;
+        self.sessions.expect(&chat, environments);
+        self.sessions.poll(client, environments, emit);
+        open_chat(client, environments, chat, emit)
     }
 }
 
@@ -254,7 +273,7 @@ fn dispatch(
             Ok(Request::Seen(target)) => notices::seen(client, target),
             Ok(Request::Observe(key, visible)) => neighbors.observe(client, key, visible),
             Ok(Request::Select(next)) => {
-                watch = next.and_then(|key| open_chat(client, &environments, key, &emit));
+                watch = workspace_watch.select(client, next, &mut environments, &emit);
             }
             Ok(request @ (Request::Seek(..) | Request::Window(..))) => {
                 earlier::read(client, &mut watch, request);

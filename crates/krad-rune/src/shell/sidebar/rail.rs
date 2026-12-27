@@ -1,5 +1,8 @@
-use super::{empty, project, session_key, session_row, GAP};
-use crate::{runtime::profile::Environment, shell::Model};
+use super::{empty, project, session_row, GAP};
+use crate::{
+    runtime::profile::{Environment, Group},
+    shell::Model,
+};
 use rune::{el, El};
 use std::rc::Rc;
 
@@ -15,6 +18,17 @@ pub(super) enum Slot {
 struct GroupRows {
     start: usize,
     sessions: usize,
+    is_folded: bool,
+}
+
+impl GroupRows {
+    fn shown(self) -> usize {
+        if self.is_folded {
+            0
+        } else {
+            self.sessions.max(1)
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -24,7 +38,7 @@ pub(super) struct Rail {
 }
 
 impl Rail {
-    pub(super) fn new(env: &Environment) -> Self {
+    pub(super) fn new(env: &Environment, is_folded: impl Fn(&Group) -> bool) -> Self {
         let mut count = 0;
         let groups = env
             .groups
@@ -33,8 +47,9 @@ impl Rail {
                 let rows = GroupRows {
                     start: count,
                     sessions: group.sessions.len(),
+                    is_folded: is_folded(group),
                 };
-                count += rows.sessions.max(1) + 2;
+                count += rows.shown() + 2;
                 rows
             })
             .collect();
@@ -50,7 +65,7 @@ impl Rail {
         let local = row - rows.start;
         let slot = match local {
             0 => Slot::Project,
-            _ if local > rows.sessions.max(1) => Slot::Spacer,
+            _ if local > rows.shown() => Slot::Spacer,
             _ if rows.sessions == 0 => Slot::Empty,
             _ => Slot::Session(local - 1),
         };
@@ -59,8 +74,8 @@ impl Rail {
 
     pub(super) fn key(&self, row: usize) -> String {
         match self.slot(row) {
-            Some((group, Slot::Project)) => format!("project-{group}"),
-            Some((group, Slot::Session(index))) => session_key(group, index),
+            Some((group, Slot::Project)) => format!("project-{group}-header"),
+            Some((group, Slot::Session(index))) => format!("project-{group}-session-{index}"),
             Some((group, Slot::Empty)) => format!("project-{group}-empty"),
             Some((group, Slot::Spacer)) => format!("project-{group}-gap"),
             None => format!("rail-row-{row}"),
@@ -75,7 +90,7 @@ impl Rail {
             Slot::Project => env
                 .groups
                 .get(group)
-                .map_or_else(el, |item| project(m, group, item)),
+                .map_or_else(el, |item| project(m, env, group, item)),
             Slot::Session(index) => session_row(m, env, group, index),
             Slot::Empty => empty(group),
             Slot::Spacer => el().h(GAP),

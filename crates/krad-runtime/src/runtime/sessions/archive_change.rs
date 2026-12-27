@@ -39,6 +39,7 @@ pub enum ArchiveAction {
         linked: Vec<TerminalId>,
         mode: CloseMode,
     },
+    CloseChats(Vec<TerminalId>),
     DeleteSession(ArchivedSessionId),
     DeleteChat(TerminalId),
 }
@@ -58,7 +59,8 @@ impl ArchiveChange {
             || data
                 .group(self.group)
                 .is_none_or(|group| group.root != self.root)
-            || data.archive != *self.archive
+            || (data.archive != *self.archive
+                && !matches!(self.action, ArchiveAction::CloseChats(_)))
         {
             return Err(STALE.into());
         }
@@ -150,7 +152,12 @@ impl Runtime {
         let name = &change.environment;
         let data = self.environments.data(name).ok_or(STALE)?;
         let closing = change.validate(data)?;
+        if let ArchiveAction::CloseChats(chats) = &change.action {
+            self.close_and_keep(name, chats)?;
+            return Ok(Box::new(self.environments.data(name).ok_or(STALE)?.clone()));
+        }
         let edit: EnvironmentEdit = match change.action {
+            ArchiveAction::CloseChats(_) => return Err(STALE.into()),
             ArchiveAction::DeleteSession(archived) => {
                 let saved = data
                     .archive
