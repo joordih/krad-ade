@@ -254,6 +254,10 @@ On macOS the bundle has the CEF framework, the main program and five helper apps
 ([`entitlements.plist`][entitlements]). [`install-local.sh`][installlocal] builds and signs it for
 development, and is the best starting point for a prototype.
 
+With the stock CEF 158.0.7 our prototype needed two more helper apps, `(Aperitif)` for the GPU, network and
+storage processes and `(Aperitif Renderer)` for the pages. Without them those processes do not start and
+the log says "Sandbox setup failed" or error 1003.
+
 CEF comes from their own builds, in [`anomalyco/cef-builds`](https://github.com/anomalyco/cef-builds),
 because they include proprietary video codecs. The stock build does not have them.
 [`docs/releasing.md`][releasing] describes the whole release.

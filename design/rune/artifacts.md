@@ -1,7 +1,7 @@
 # Artifacts in Rune
 
-**Status:** decided: artifacts are built with CEF, the way opencode does it. Nothing is implemented or
-measured yet.
+**Status:** decided: artifacts are built with CEF, the way opencode does it. A macOS prototype works and
+has been [measured](#prototype-results). The integration into Krad has started.
 
 **Reference:** [how opencode builds its integrated browser](opencode-browser.md).
 
@@ -30,8 +30,8 @@ branch of krad-ade (joordih/krad-ade#55).
 | What an agent can make | Any web page | What its components allow | Any web page |
 | Same result on every system | Yes | Yes | No |
 | Agent-written code runs | Yes, isolated | No | Yes, isolated |
-| Extra download | About 130 to 140 MB | None | None |
-| Memory | High, to be measured | Low | To be measured |
+| Extra download | About 105 MB | None | None |
+| Memory | About 240 MB with one open | Low | To be measured |
 | Linux | Supported | Supported | Weaker |
 
 CEF was chosen because agents already write HTML well, and because Krad Web and iOS could show the same
@@ -88,8 +88,8 @@ The layers are explained in the
 
 ## Costs
 
-- **Download:** about 130 to 140 MB compressed, only when the first artifact is opened.
-- **Memory:** expected in the hundreds of MB while an artifact is open. This is an estimate.
+- **Download:** about 105 MB compressed and 277 MB on disk, only when the first artifact is opened.
+- **Memory:** about 240 MB with one artifact open and nothing with the engine stopped.
 - **Releases:** the engine has to be built, hosted, signed and updated for each system.
 - **Upkeep:** Chromium's security updates have to be followed.
 
@@ -106,13 +106,51 @@ are slowed down and then closed, and only one or two stay alive at a time.
 | 4. Systems | Windows and Linux, signed downloads and updates | |
 | 5. Later | A button in an artifact that answers the chat | |
 
-The prototype measures:
+Steps 1 and 2 are done on macOS, in a prototype outside the repository.
 
-- Memory with zero, one and three artifacts, and whether it is returned after closing them.
-- The frame rate of the window with an animated artifact beside streaming text.
-- The time from click to first paint, with the engine stopped and running.
+## Prototype results
 
-If memory is too high, the alternative is the system's web view (WKWebView, WebView2).
+Measured on an Apple M4 with 16 GB and a 60 Hz display, with Chromium 158. The computer was busy with
+other work, so the figures are indicative.
+
+**Memory of the engine**, all its processes together:
+
+| Situation | Memory |
+|---|---|
+| No artifact opened yet | 0 MB |
+| 1 artifact | 238 MB |
+| 3 artifacts, one of them animated | 423 MB |
+| Two of them closed | 228 MB |
+| Engine running without artifacts | 137 MB |
+| Engine stopped | 0 MB |
+
+**Smoothness**, with text streaming beside the artifact:
+
+| Situation | Window | Engine CPU (100% is one core) |
+|---|---|---|
+| Text only | 59.7 fps | 0% |
+| 1 static artifact | 60.0 fps | 1% |
+| 1 animated artifact | 59.7 fps | 28% |
+| 3 animated artifacts | 59.8 fps | 68% |
+
+The longest single gap was 83 ms with artifacts and 33 ms with text only.
+
+**Time until the first image reaches the app:**
+
+- Engine stopped: 0.5 to 0.8 s.
+- Engine running: 0.14 to 0.2 s.
+- The very first start after building the engine: 4.6 s, seen once. The cause is not confirmed.
+
+**Behaviour:** clicks, scroll, typing with accents, composed characters and `<select>` lists work through
+Rune, with simulated events. The 14 isolation checks pass: no internet, files, camera, location, pop-ups
+or navigation away.
+
+**What it changes:**
+
+- The engine stops after a while without artifacts. That returns 137 MB, and starting it again takes
+  about half a second.
+- Chromium 158 needs seven helper apps on macOS. See the
+  [reference](opencode-browser.md#8-installing-and-updating).
 
 ## Still open
 
