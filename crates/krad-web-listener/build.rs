@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 const WEB_DIST: &str = "../../web/dist";
 const OUTPUT: &str = "web_assets.rs";
 const REQUIRED: &str = "KRAD_WEB_REQUIRED";
+const INDEX: &str = "index.html";
 const MISSING: &str =
-    "KRAD_WEB_REQUIRED is set but web/dist is missing or empty; run `just web` first";
+    "KRAD_WEB_REQUIRED is set but web/dist/index.html is missing or empty; run `just web` first";
 
 fn collect(root: &Path, dir: &Path, found: &mut Vec<(String, PathBuf)>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
@@ -30,6 +31,11 @@ fn collect(root: &Path, dir: &Path, found: &mut Vec<(String, PathBuf)>) -> io::R
     Ok(())
 }
 
+fn is_filled(file: &Path) -> bool {
+    file.metadata()
+        .is_ok_and(|file| file.is_file() && file.len() > 0)
+}
+
 fn main() -> io::Result<()> {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
     let dist = manifest.join(WEB_DIST);
@@ -39,7 +45,8 @@ fn main() -> io::Result<()> {
     if dist.is_dir() {
         collect(&dist, &dist, &mut found)?;
     }
-    if found.is_empty() && env::var_os(REQUIRED).is_some_and(|value| !value.is_empty()) {
+    let required = env::var_os(REQUIRED).is_some_and(|value| !value.is_empty());
+    if required && !is_filled(&dist.join(INDEX)) {
         return Err(io::Error::new(io::ErrorKind::NotFound, MISSING));
     }
     found.sort();

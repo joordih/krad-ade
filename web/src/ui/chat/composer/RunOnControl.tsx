@@ -1,5 +1,6 @@
 import { Icon } from "../../primitives/Icon";
 import { MenuItem, MenuSection, MenuSurface, useMenu } from "../../primitives/Menu";
+import { Mark } from "../marks";
 import { ControlPill } from "./ControlPill";
 import { choiceDetail, sameRunOn, type RunOn, type RunOnChoice } from "./runOn";
 
@@ -24,7 +25,7 @@ export function RunOnControl({
       <ControlPill title={RUN_ON_TOOLTIP} open={menu.open} onClick={menu.show}>
         <Icon name={chosen.kind === "here" ? "home-01" : "cloud"} size="xs" tone="muted" />
         <span className="control-label">{label}</span>
-        <Icon name="arrow-down-01" size="xs" tone="subtle" />
+        <Mark name="chevron-down" />
       </ControlPill>
       {menu.open && (
         <MenuSurface title={RUN_ON_TITLE} wide={wide} onClose={menu.close} placement="above-start">

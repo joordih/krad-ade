@@ -125,8 +125,12 @@ impl Acceptor {
     }
 }
 
-fn start_push(server: &Arc<RuntimeServer>, stopping: &Stopping) -> Option<Arc<Push>> {
-    let push = match Push::open(server.root()) {
+fn start_push(
+    server: &Arc<RuntimeServer>,
+    stopping: &Stopping,
+    address: SocketAddr,
+) -> Option<Arc<Push>> {
+    let push = match Push::open(server.root(), address.ip()) {
         Ok(push) => Arc::new(push),
         Err(error) => {
             tracing::warn!(%error, "push notifications are off");
@@ -160,7 +164,7 @@ pub fn bind_web_access(
     let address = socket.local_addr()?;
     let (sender, streams) = mpsc::sync_channel(PENDING_STREAMS);
     let stopping = Stopping::default();
-    let push = start_push(server, &stopping);
+    let push = start_push(server, &stopping, address);
     let theme = ThemeCache::start(server, &stopping);
     let acceptor = Acceptor {
         routes: Arc::new(Routes {

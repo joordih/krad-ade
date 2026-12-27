@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { badgeLook, stateDot, tabMarks } from "./tabLook";
+import { stateDot, tabGlyph } from "./tabLook";
 
 describe("a tab's look", () => {
-  it("fills the badge with the harness colour, leaves shells neutral and files bare", () => {
-    expect(badgeLook({ kind: "Chat", harness: "ClaudeCode" })).toEqual({ icon: "brand-claude", fill: "brand" });
-    expect(badgeLook({ kind: "Terminal", harness: "Shell" })).toEqual({ icon: "computer-terminal-01", fill: "neutral" });
-    expect(badgeLook({ kind: "File", harness: null })).toEqual({ icon: "file-01", fill: "bare" });
+  it("draws the kind of the tab like the desktop", () => {
+    expect(tabGlyph("Chat")).toBe("chat");
+    expect(tabGlyph("Terminal")).toBe("shell");
+    expect(tabGlyph("File")).toBe("file");
   });
 
-  it("dots waiting and done tabs and marks chats and cloud tabs", () => {
+  it("dots waiting and finished tabs only", () => {
     expect(stateDot("WaitingForInput")).toBe("waiting");
+    expect(stateDot("Done")).toBe("unread");
     expect(stateDot("Working")).toBeUndefined();
-    expect(tabMarks({ kind: "Chat", cloud: null })).toEqual(["bubble-chat"]);
-    expect(tabMarks({ kind: "Terminal", cloud: { runner: 1 } as never })).toEqual(["cloud"]);
+    expect(stateDot("Idle")).toBeUndefined();
   });
 });

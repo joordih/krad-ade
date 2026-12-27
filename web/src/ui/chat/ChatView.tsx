@@ -6,14 +6,8 @@ import type { Command } from "../../protocol/Command";
 import type { Prompt } from "../../protocol/Prompt";
 import type { RewindScope } from "../../protocol/RewindScope";
 import type { TerminalNode } from "../../protocol/TerminalNode";
-import { cancelQuotaWaitCommand, rewindCommand } from "../../state/commands/chat";
-import { nextSessionId, openChatCommand } from "../../state/commands/sessions";
-import {
-  answerWorkerAskCommand,
-  closeWorkerCommand,
-  removeWorkerWorktreeCommand,
-  reopenWorkerCommands,
-} from "../../state/commands/workers";
+import { cancelQuotaWaitCommand, interruptCommand, rewindCommand, sendNowCommand, unqueueCommand } from "../../state/commands/chat";
+import { openChatCommand } from "../../state/commands/sessions";
 import {
   bookmarkKey,
   bookmarkedIndexes,
@@ -25,40 +19,35 @@ import {
 } from "../../state/chatBookmarks";
 import { environmentNamed } from "../../state/environments";
 import { newResumeId } from "../../state/ids";
-import { harnessSwitchable } from "../../state/chats";
-import { harnessLabel } from "../../state/harnesses";
-import type { AskAnswer } from "../../protocol/AskAnswer";
-import type { PendingAsk } from "../../protocol/PendingAsk";
+import { harnessSwitchable, indexOfMessage } from "../../state/chats";
 import { chatKey } from "../../state/runtimeView";
 import { sessionOfTerminal } from "../../state/sessions";
 import type { AppState, AppStore, RuntimeKey } from "../../state/store";
-import {
-  REMOVE_WORKTREE_CONFIRM,
-  REMOVE_WORKTREE_DETAIL,
-  REMOVE_WORKTREE_TITLE,
-  STOP_WORKER_CONFIRM,
-  STOP_WORKER_DETAIL,
-  STOP_WORKER_TITLE,
-  sessionLedBy,
-  workerItems,
-  workerWorktree,
-  type WorkerItem,
-} from "../../state/workers";
-import { confirmDialog } from "../../state/dialogs";
+import { sessionLedBy, workerItems } from "../../state/workers";
+import { spawnSource } from "../../state/workerSpawns";
+import { removableWorktree } from "../../state/workerWorktrees";
+import { baseName } from "../files/treeRows";
 import { Icon } from "../primitives/Icon";
 import { sendCommand } from "../primitives/send";
 import { AskCard } from "./ask/AskCard";
 import { ChatStart } from "./ChatStart";
+import { QueuedPrompts } from "./composer/QueuedPrompts";
 import { Composer } from "./composer/Composer";
+import { landingQuestion } from "./landing";
+import { Mark } from "./marks";
 import { QuotaWait } from "./QuotaWait";
 import { Message, type WorkerView } from "./transcript/Message";
 import { BookmarksMenu, type BookmarkRow } from "./transcript/BookmarksMenu";
 import { RewindDialog } from "./transcript/RewindDialog";
 import { SearchBar } from "./transcript/SearchBar";
+import { activityLabel } from "./transcript/tools";
 import { useTranscriptSearch } from "./transcript/useTranscriptSearch";
+import { isActive, subagentsOf } from "../workers/subagents";
+import type { SubagentsControl } from "../workers/SubagentsToggle";
+import { workerActions } from "../workers/workerActions";
+import { WorkersStrip } from "./WorkersStrip";
 
 const FOLLOW_SLACK_PX = 80;
-const CHAT_QUESTION = "What should we work on in krad?";
 const EARLIER_LABEL = "Show earlier messages";
 const SEARCH_LABEL = "Search this chat";
 const EMPTY_MESSAGES: ChatMessage[] = [];
@@ -79,6 +68,7 @@ export function ChatView({
   root,
   wide,
   onPick,
+  subagents,
 }: {
   store: AppStore;
   state: AppState;
@@ -88,6 +78,7 @@ export function ChatView({
   root: string | null;
   wide: boolean;
   onPick?: (terminal: number) => void;
+  subagents?: Omit<SubagentsControl, "active">;
 }) {
   const view = state.views[runtime];
   const shown = view?.chats[chatKey(chat)];
@@ -97,9 +88,11 @@ export function ChatView({
   const following = useRef(true);
   const count = shown?.messages.length ?? 0;
   const lastText = shown?.messages.at(-1)?.text.length ?? 0;
+  const working = shown?.state?.working ?? false;
+  const activity = working ? activityLabel(messages) : "";
   const storageKey = bookmarkKey(runtime, chat.environment, chat.terminal);
   const [bookmarks, setBookmarks] = useState<ChatBookmarks>([]);
-  const [rewinding, setRewinding] = useState<number | null>(null);
+  const [rewinding, setRewinding] = useState<ChatMessage | null>(null);
   const environment = environmentNamed(view?.environments, chat.environment);
   const session = environment ? sessionOfTerminal(environment, chat.terminal) : undefined;
   const search = useTranscriptSearch({
@@ -126,7 +119,7 @@ export function ChatView({
   useEffect(() => {
     const element = scroller.current;
     if (element && following.current) element.scrollTop = element.scrollHeight;
-  }, [count, lastText]);
+  }, [count, lastText, activity]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -150,11 +143,14 @@ export function ChatView({
   const landing = shown.messages.length === 0 && shown.from === 0;
   const leadSession = environment ? sessionLedBy(environment, chat.terminal) : undefined;
   const workers = environment ? workerItems(environment, leadSession, view.asks, view.chats) : [];
-  const settings = view.snapshot?.settings;
+  const actions =
+    environment && leadSession
+      ? workerActions({ store, runtime, environment, lead: leadSession, settings: view.snapshot?.settings, onPick })
+      : undefined;
   const canDrive = permissions.includes("drive");
   const canAnswer = permissions.includes("answer");
-  const idle = !(shown.state?.working ?? false);
-  const rewindMessage = rewinding !== null ? messages[rewinding] : undefined;
+  const ask = canAnswer ? shown.asks[0] : undefined;
+  const rewindIndex = rewinding ? indexOfMessage(shown, rewinding) : undefined;
 
   function toggleMark(index: number) {
     const bookmark = marks[index];
@@ -165,72 +161,15 @@ export function ChatView({
   }
 
   function submitRewind(scope: RewindScope, prompt: Prompt) {
-    if (!shown || rewinding === null) return;
-    send(rewindCommand(chat, shown.from + rewinding, prompt, scope));
+    if (rewindIndex === undefined) return;
+    send(rewindCommand(chat, rewindIndex, prompt, scope));
     setRewinding(null);
   }
 
-  function focusWorker(item: WorkerItem) {
-    onPick?.(item.terminal);
-  }
-
-  function reopenWorker(item: WorkerItem) {
-    if (!environment || !leadSession) return;
-    const reopen = item.worker.reopen;
-    if (!reopen) return;
-    const label = harnessLabel(settings, reopen.harness);
-    const commands = reopenWorkerCommands(
-      environment.name,
-      leadSession.id,
-      nextSessionId(environment.sessions),
-      item.worker,
-      label,
-      newResumeId,
-    );
-    for (const command of commands) send(command);
-    focusWorker(item);
-  }
-
-  function openWorker(item: WorkerItem) {
-    if (item.open) {
-      focusWorker(item);
-      return;
-    }
-    reopenWorker(item);
-  }
-
-  async function stopWorker(item: WorkerItem) {
-    if (!environment || !leadSession) return;
-    const confirmed = await confirmDialog({
-      title: STOP_WORKER_TITLE,
-      detail: STOP_WORKER_DETAIL,
-      confirmLabel: STOP_WORKER_CONFIRM,
-      tone: "destructive",
-    });
-    if (!confirmed) return;
-    send(closeWorkerCommand(environment.name, leadSession.id, item.terminal, "cancel_turn", "keep"));
-  }
-
-  async function removeWorktree(item: WorkerItem) {
-    if (!environment || item.group == null) return;
-    const confirmed = await confirmDialog({
-      title: REMOVE_WORKTREE_TITLE,
-      detail: REMOVE_WORKTREE_DETAIL,
-      confirmLabel: REMOVE_WORKTREE_CONFIRM,
-      tone: "destructive",
-    });
-    if (!confirmed) return;
-    send(removeWorkerWorktreeCommand(environment.name, item.group));
-  }
-
-  function answerWorker(ask: PendingAsk, answer: AskAnswer) {
-    send(answerWorkerAskCommand(ask, answer));
-  }
-
   const workerView: WorkerView | undefined =
-    workers.length > 0
+    workers.length > 0 && leadSession && actions
       ? {
-          items: workers,
+          spawns: spawnSource(shown, leadSession, workers),
           canDrive,
           canAnswer,
           moreOf: (item) =>
@@ -238,12 +177,12 @@ export function ChatView({
               0,
               view.asks.filter((ask) => ask.agent.environment === chat.environment && ask.agent.terminal === item.terminal).length - 1,
             ),
-          hasWorktree: (item) => (environment ? workerWorktree(environment, item.worker)?.worktree != null : false),
-          onOpen: openWorker,
-          onReopen: reopenWorker,
-          onStop: (item) => void stopWorker(item),
-          onRemoveWorktree: (item) => void removeWorktree(item),
-          onAnswer: answerWorker,
+          hasWorktree: (item) => removableWorktree(environment, leadSession.id, item.terminal) !== undefined,
+          onOpen: actions.open,
+          onReopen: actions.reopen,
+          onStop: (item) => void actions.stop(item),
+          onRemoveWorktree: (item) => void actions.removeWorktree(item),
+          onAnswer: actions.answer,
         }
       : undefined;
   return (
@@ -305,45 +244,76 @@ export function ChatView({
               active={search.searching && search.hit?.index === index}
               focusCall={search.searching && search.hit?.index === index ? search.hit.call : undefined}
               bookmarked={marked.includes(index)}
-              canRewind={canDrive && idle}
+              canRewind={canDrive && !working}
               onBookmark={() => toggleMark(index)}
-              onRewind={() => setRewinding(index)}
+              onRewind={() => setRewinding(message)}
             />
           ))}
-          {shown.state?.problem && <div className="error-text">{shown.state.problem}</div>}
+          {activity && (
+            <div className="working-row" role="status">
+              <span className="working-ring" aria-hidden="true" />
+              <span className="working-label">{activity}</span>
+            </div>
+          )}
         </div>
       </div>
       <div className="chat-foot">
-        {landing && <div className="chat-question">{CHAT_QUESTION}</div>}
+        {landing && <div className="chat-question">{landingQuestion(root)}</div>}
         {shown.state?.resume_at && (
           <QuotaWait resumeAt={shown.state.resume_at} onCancel={() => send(cancelQuotaWaitCommand(chat))} />
         )}
-        {canAnswer &&
-          shown.asks.map((ask) => <AskCard key={ask.ask} ask={ask} send={send} wide={wide} />)}
-        <Composer
-          store={store}
-          runtime={runtime}
-          chat={chat}
-          state={shown.state}
-          attached={shown.attached}
-          wide={wide}
-          send={send}
-          place={{
-            view,
-            host: environment?.host,
-            root,
-            session,
-            fresh: landing,
-            switchable: harnessSwitchable(runtime, shown),
-            inCloud: node?.cloud != null,
-            canDrive,
-            canAdmin: permissions.includes("admin"),
-          }}
-        />
+        {shown.state?.problem && <div className="chat-problem">{shown.state.problem}</div>}
+        <div className="dock">
+          {actions && <WorkersStrip items={workers} onOpen={actions.open} />}
+          <QueuedPrompts
+            queued={shown.state?.queued ?? []}
+            onSendNow={!ask && shown.state?.queue_delivery === "anytime" ? (index) => send(sendNowCommand(chat, index)) : undefined}
+            onCancel={(index) => send(unqueueCommand(chat, index))}
+          />
+          {ask && (
+            <AskCard
+              key={ask.ask}
+              ask={ask}
+              pending={shown.asks.length}
+              send={send}
+              wide={wide}
+              onStop={canDrive && working ? () => send(interruptCommand(chat)) : undefined}
+            />
+          )}
+          <div className="composer-slot" hidden={ask !== undefined}>
+            <Composer
+              store={store}
+              runtime={runtime}
+              chat={chat}
+              state={shown.state}
+              attached={shown.attached}
+              wide={wide}
+              send={send}
+              subagents={subagents && { ...subagents, active: subagentsOf(view, chat).filter(isActive).length }}
+              place={{
+                view,
+                host: environment?.host,
+                root,
+                session,
+                fresh: landing,
+                switchable: harnessSwitchable(runtime, shown),
+                inCloud: node?.cloud != null,
+                canDrive,
+                canAdmin: permissions.includes("admin"),
+              }}
+            />
+          </div>
+        </div>
+        {landing && root && (
+          <div className="landing-place" title={root}>
+            <Mark name="folder" />
+            <span>{baseName(root)}</span>
+          </div>
+        )}
       </div>
       {landing && <div className="chat-landing-rest" />}
-      {rewindMessage && (
-        <RewindDialog message={rewindMessage} onCancel={() => setRewinding(null)} onRewind={submitRewind} />
+      {rewinding && rewindIndex !== undefined && (
+        <RewindDialog message={rewinding} onCancel={() => setRewinding(null)} onRewind={submitRewind} />
       )}
     </div>
   );

@@ -342,7 +342,6 @@ fn popup(m: &Model, cx: &rune::Cx<State>, height: f32) -> El {
         Menu::Cloud => return overlay(super::cloud::view(m, width, height)),
         Menu::Activation => return overlay(super::activation::view(m, width, height)),
         Menu::Toolchain => return overlay(super::toolchain::view(m, width, height)),
-        Menu::Team => return overlay(super::team::view(m, width, height)),
         Menu::EditorAgents => return overlay(super::editor_chat::agents(m, width, height)),
         Menu::EditorTerminals => return overlay(super::editor_terminals::popup(m, height)),
         Menu::EditorChat => return overlay(super::editor_chat::popup(m, width, height)),

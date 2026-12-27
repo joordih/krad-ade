@@ -1,6 +1,6 @@
 import type { PermissionMode } from "../../../protocol/PermissionMode";
-import { Icon } from "../../primitives/Icon";
 import { MenuItem, MenuSection, MenuSurface, useMenu } from "../../primitives/Menu";
+import { Mark } from "../marks";
 import { ControlPill } from "./ControlPill";
 import { PERMISSION_MODES, permissionLabel } from "./controls";
 
@@ -10,10 +10,10 @@ export function ModeControl({ mode, wide, onMode }: { mode: PermissionMode | nul
   const menu = useMenu();
   return (
     <div className="control">
-      <ControlPill title={MODE_TITLE} open={menu.open} onClick={menu.show}>
-        <Icon name="square-lock-02" size="xs" tone="muted" />
+      <ControlPill title={`${MODE_TITLE}: ${permissionLabel(mode)}`} open={menu.open} onClick={menu.show} tight>
+        <Mark name={mode === "plan" ? "plan" : "shield"} />
         <span className="control-label">{permissionLabel(mode)}</span>
-        <Icon name="arrow-down-01" size="xs" tone="subtle" />
+        <Mark name="chevron-down" />
       </ControlPill>
       {menu.open && (
         <MenuSurface title={MODE_TITLE} wide={wide} onClose={menu.close} placement="above-start">

@@ -41,7 +41,7 @@ import {
 } from "../state/sessions";
 import { AppStore, LOCAL, useApp, type RuntimeKey } from "../state/store";
 import { pushToast } from "../state/toasts";
-import { usageSettingsOf } from "../state/usage";
+import { usageBarShown, usageSettingsOf } from "../state/usage";
 import { CloudPatchSheet } from "./cloud/CloudPatchSheet";
 import { createHelperTerminal } from "./cloud/helperTerminal";
 import { DialogHost } from "./dialogs/DialogHost";
@@ -56,13 +56,14 @@ import { SessionArea, type QuickOpenRequest } from "./session/SessionArea";
 import { useSettingsGuard } from "./settings/useSettingsGuard";
 import { pairingCodeFromHash } from "./shell/address";
 import { Backdrop } from "./shell/Backdrop";
-import { SESSIONS_LABEL, shellClass, shellLabel, type ShellSectionView, type ShellView } from "./shell/shellViews";
+import { shellClass, type ShellSectionView, type ShellView } from "./shell/shellViews";
 import { TopBar } from "./shell/TopBar";
 import { useBackdropImage } from "./shell/useBackdropImage";
 import { useGlobalShortcuts } from "./shell/useGlobalShortcuts";
 import { useSelected } from "./shell/useSelected";
 import { useWide } from "./shell/useWide";
 import { ViewRouter } from "./shell/ViewRouter";
+import { workspaceEntries } from "./shell/workspaces";
 import { AttentionInbox } from "./sidebar/AttentionInbox";
 import { startSession } from "./sidebar/newSession";
 import { Sidebar } from "./sidebar/Sidebar";
@@ -94,6 +95,7 @@ export function App() {
   const [fileRequest, setFileRequest] = useState<QuickOpenRequest>();
   const [textZoom, setTextZoom] = useState(readTextZoom);
   const [navigation, setNavigation] = useState<Navigation>(EMPTY_NAVIGATION);
+  const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null);
   const quickRequest = useRef(0);
   const backdrop = useBackdropImage();
 
@@ -145,7 +147,7 @@ export function App() {
   }, [selected, shown, store]);
   const names = environmentNames(state);
   const fromSelection = selected?.runtime === LOCAL ? selected.environment : undefined;
-  const current = environment && names.includes(environment) ? environment : (fromSelection ?? names[0]);
+  const current = fromSelection ?? (environment && names.includes(environment) ? environment : names[0]);
   const toastLifetime = state.views[LOCAL]?.snapshot?.settings.toasts?.lifetime;
   const toastPlacement = state.views[LOCAL]?.snapshot?.settings.toasts?.placement;
   const settings = state.views[LOCAL]?.snapshot?.settings;
@@ -262,6 +264,11 @@ export function App() {
   function palette() {
     setPaletteMode("all");
     setPaletteOpen((open) => !open);
+  }
+
+  function searchSessions() {
+    setPaletteMode("sessions");
+    setPaletteOpen(true);
   }
 
   function quickOpen() {
@@ -382,6 +389,21 @@ export function App() {
     setView(shown);
   }
 
+  async function goHome(workspace?: string) {
+    if (!(await leaveSettings("sessions"))) return;
+    setEnvironment(workspace ?? current);
+    setPicked(undefined);
+    setSelected(undefined);
+    setView("sessions");
+  }
+
+  async function pickView(next: ShellView) {
+    if (next === "archive") await openArchive();
+    else if (next === "health") await openHealth();
+    else if (next === "sessions" && !wide) await goHome();
+    else await goTo(next);
+  }
+
   function openVariantTerminal(terminal: number) {
     if (!current) return;
     const session = terminalSession(state, LOCAL, current, terminal);
@@ -419,7 +441,6 @@ export function App() {
     else if (command === "navigate-forward") navigate("forward");
   }
 
-  const context = view === "sessions" ? (found?.session.name ?? current ?? SESSIONS_LABEL) : shellLabel(view);
   const overlaid =
     view !== "sessions" &&
     (view === "health" || view === "cloud" || view === "kraddies" || view === "settings" || current !== undefined);
@@ -438,23 +459,25 @@ export function App() {
     <div className="window">
       <Backdrop settings={settings} image={backdrop.image} />
       <TopBar
-        context={context}
         status={status}
         attentionCount={spots.length}
-        onJump={jump}
         inboxOpen={inboxOpen}
         onInbox={() => setInboxOpen((open) => !open)}
-        attentionInbox={attentionInbox}
+        attentionInbox={wide ? undefined : attentionInbox}
         collapsed={collapsed}
         onCollapse={toggleSidebar}
+        onAllSessions={() => void goHome()}
+        onSearch={searchSessions}
         view={view}
-        onView={toggleView}
+        onView={(next) => void pickView(next)}
+        usageShown={usageBarShown(settings)}
+        onUsage={toggleUsage}
+        workspaces={workspaceEntries(localView?.environments ?? [], localView?.snapshot?.hosts.hosts ?? [])}
+        environment={current}
+        onEnvironment={(name) => void goHome(name)}
+        onTabSlot={setTabSlot}
+        mac={mac}
         wide={wide}
-        backdropImage={backdrop.image}
-        onBackdropChoose={backdrop.choose}
-        onBackdropClear={backdrop.clear}
-        panelOpen={files.shown}
-        onPanel={() => dispatchEvent(new Event(TOGGLE_PANEL_EVENT))}
       />
       <div className={`shell ${shellClass(view, selected !== undefined)}${collapsed ? " sidebar-collapsed" : ""}`}>
         {current && (
@@ -462,17 +485,14 @@ export function App() {
             store={store}
             state={state}
             environment={current}
-            onEnvironment={(name) => {
-              setEnvironment(name);
-              open(undefined);
-            }}
+            home={view === "sessions" && selected === undefined}
             selected={selected}
+            onHome={() => void goHome()}
+            onSearch={searchSessions}
+            onNewSession={newSession}
             onSelect={open}
-            onJump={jump}
             onArchive={openArchive}
-            attentionCount={spots.length}
-            inboxOpen={inboxOpen}
-            onInbox={() => setInboxOpen((open) => !open)}
+            backdrop={backdrop}
             wide={wide}
           />
         )}
@@ -509,8 +529,14 @@ export function App() {
             wide={wide}
             quickOpen={fileRequest}
             files={files}
+            tabSlot={tabSlot}
+            links={{ onNewSession: newSession, onArchive: openArchive, onVariants: () => void goTo("variants") }}
+            onSearch={searchSessions}
+            onSettings={() => void goTo("settings")}
+            home={current}
           />
         )}
+        {wide && attentionInbox}
       </div>
       <UsageBar store={store} view={localView} environment={current} />
       <CommandPalette

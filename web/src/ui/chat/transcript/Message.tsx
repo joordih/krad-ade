@@ -1,25 +1,28 @@
 import { useState, type ReactNode } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import type { AskAnswer } from "../../../protocol/AskAnswer";
 import type { ChatMessage } from "../../../protocol/ChatMessage";
 import type { PendingAsk } from "../../../protocol/PendingAsk";
 import type { AppStore, RuntimeKey } from "../../../state/store";
-import { workerCardSpots, type WorkerItem } from "../../../state/workers";
+import type { WorkerItem } from "../../../state/workers";
+import { workerCardSpots, type SpawnSource } from "../../../state/workerSpawns";
 import { Icon } from "../../primitives/Icon";
 import { WorkerCard } from "../../workers/WorkerCard";
+import { CopyButton } from "../CopyButton";
+import { Mark } from "../marks";
+import { AnswerText } from "./AnswerText";
 import { Checklist } from "./Checklist";
 import { ToolGroup } from "./ToolGroup";
-import { blocksOf, type Block } from "./tools";
+import { blocksOf, oneLine, verdictLabel, type Block } from "./tools";
 import { UserMentions } from "./UserMentions";
 
-const REMARK_PLUGINS = [remarkGfm];
 const BOOKMARK = "Bookmark message";
 const UNBOOKMARK = "Remove bookmark";
 const REWIND = "Edit and send again";
+const COPY_REPLY = "Copy reply";
+const THINKING = "Thinking";
 
 export type WorkerView = {
-  items: WorkerItem[];
+  spawns: SpawnSource;
   canDrive: boolean;
   canAnswer: boolean;
   moreOf: (item: WorkerItem) => number;
@@ -35,43 +38,40 @@ function Thinking({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="thought">
-      <button className="thinking" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name="idea-01" size="sm" />
-        Thinking
-        <Icon name={open ? "arrow-up-01" : "arrow-down-01"} size="sm" />
+      <button className="fold-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="fold-label">{THINKING}</span>
+        <Mark name="chevron-right" />
       </button>
-      {open && <div className="thought-text">{text}</div>}
+      {open && (
+        <div className="fold">
+          <div className="thought-text">{text}</div>
+        </div>
+      )}
     </div>
   );
 }
 
 function BlockView({
   block,
-  running,
+  live,
   outputs,
   hidden,
   focusCall,
 }: {
   block: Block;
-  running: boolean;
+  live: boolean;
   outputs: ChatMessage["tool_outputs"];
   hidden?: ReadonlySet<string>;
   focusCall?: string;
 }) {
-  if (block.kind === "tools") return <ToolGroup calls={block.calls} outputs={outputs} running={running} hidden={hidden} focusCall={focusCall} />;
+  if (block.kind === "tools") return <ToolGroup calls={block.calls} outputs={outputs} hidden={hidden} focusCall={focusCall} />;
   const part = block.part;
-  if ("text" in part) {
-    return (
-      <div className="answer">
-        <Markdown remarkPlugins={REMARK_PLUGINS}>{part.text}</Markdown>
-      </div>
-    );
-  }
+  if ("text" in part) return <AnswerText text={part.text} live={live} />;
   if ("thinking" in part) return <Thinking text={part.thinking} />;
   return (
-    <div className="tool-head settled">
-      <Icon name="checkmark-circle-02" size="sm" tone="muted" />
-      <span className="tool-label">{part.ask.subject}</span>
+    <div className="ask-outcome" title={part.ask.subject}>
+      <span className="ask-outcome-verdict">{verdictLabel(part.ask.verdict)}</span>
+      <span className="ask-outcome-subject">{oneLine(part.ask.subject)}</span>
     </div>
   );
 }
@@ -126,8 +126,14 @@ export function Message({
   const classes = ["message", message.speaker];
   if (active) classes.push("search-active");
   if (bookmarked) classes.push("bookmarked");
-  const actions = onBookmark && (
-    <div className={bookmarked ? "message-actions marked" : "message-actions"}>
+  const actions = onBookmark && !message.running && (
+    <div className="message-actions">
+      {message.speaker === "assistant" && message.text && <CopyButton label={COPY_REPLY} text={message.text} />}
+      {message.speaker === "user" && canRewind && message.rewind && onRewind && (
+        <button className="message-action" title={REWIND} aria-label={REWIND} onClick={onRewind}>
+          <Mark name="edit" />
+        </button>
+      )}
       <button
         className="message-action"
         title={bookmarked ? UNBOOKMARK : BOOKMARK}
@@ -135,28 +141,23 @@ export function Message({
         aria-pressed={bookmarked}
         onClick={onBookmark}
       >
-        <Icon name="bookmark-02" size="xs" tone={bookmarked ? "attention" : "muted"} />
+        <Icon name="bookmark-02" size="sm" tone={bookmarked ? "attention" : "muted"} />
       </button>
-      {message.speaker === "user" && canRewind && message.rewind && onRewind && (
-        <button className="message-action" title={REWIND} aria-label={REWIND} onClick={onRewind}>
-          <Icon name="pencil-edit-01" size="xs" tone="muted" />
-        </button>
-      )}
     </div>
   );
 
   if (message.speaker === "user")
     return (
       <div className={classes.join(" ")} data-message-index={index}>
-        <div className="user-message">
-          {message.text && <div className="user-bubble">{message.text}</div>}
+        <div className="user-bubble">
           <UserMentions store={store} runtime={runtime} mentions={message.mentions} />
+          {message.text && <div className="user-text">{message.text}</div>}
         </div>
         {actions}
       </div>
     );
 
-  const spots = worker ? workerCardSpots(message, worker.items) : [];
+  const spots = worker ? workerCardSpots(message, worker.spawns) : [];
   const hidden = new Set(spots.map((spot) => spot.call.id).filter((id): id is string => typeof id === "string"));
   const blocks = blocksOf(message.parts);
   const rendered: ReactNode[] = [];
@@ -175,7 +176,7 @@ export function Message({
       <BlockView
         key={block.at}
         block={block}
-        running={message.running && index === blocks.length - 1}
+        live={message.running && index === blocks.length - 1}
         outputs={message.tool_outputs}
         hidden={hidden}
         focusCall={focusCall}
@@ -190,12 +191,6 @@ export function Message({
         {rendered}
         {message.checklist && message.checklist.items.length > 0 && <Checklist checklist={message.checklist} />}
         {message.error && <div className="error-text">{message.error}</div>}
-        {message.running && message.parts.length === 0 && (
-          <div className="tool-head running">
-            <Icon name="loading-03" size="sm" tone="muted" />
-            <span className="tool-label">Working…</span>
-          </div>
-        )}
       </div>
       {actions}
     </div>

@@ -8,14 +8,15 @@ import {
   attentionFromSnapshot,
   attentionLeft,
   attentionRaised,
-  countIn,
   EMPTY_ATTENTION,
   inboxHistory,
   inboxWaiting,
   INBOX_FILTERS,
+  mostUrgent,
   nextSpot,
   relativeAge,
   spotsOf,
+  urgentIn,
   type Attention,
 } from "./attention";
 
@@ -77,11 +78,12 @@ describe("attention state", () => {
     expect(nextSpot(spots, target(9))?.target.terminal).toBe(1);
   });
 
-  it("counts the queue of one session's terminals", () => {
-    const queue = [waiting(1, "ask", 1), waiting(2, "error", 2), waiting(3, "finished", 3)];
-    expect(countIn(queue, "main", [1, 3])).toBe(2);
-    expect(countIn(queue, "other", [1, 3])).toBe(0);
-    expect(countIn(queue, "main", [])).toBe(0);
+  it("marks a session with the most urgent notice of its terminals", () => {
+    const queue = [waiting(1, "finished", 1), waiting(2, "error", 2), waiting(3, "permission", 3)];
+    expect(urgentIn(queue, "main", [1, 2])).toBe("error");
+    expect(urgentIn(queue, "other", [1, 2])).toBeUndefined();
+    expect(mostUrgent(["finished", "ask", "error"])).toBe("ask");
+    expect(mostUrgent([])).toBeUndefined();
   });
 
   it("jumps across runtimes and wraps", () => {

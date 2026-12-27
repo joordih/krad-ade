@@ -118,6 +118,31 @@ impl EnvironmentData {
             .as_mut()
     }
 
+    pub(super) fn leads(&self) -> impl Iterator<Item = &SessionLead> {
+        let open = self.sessions.iter().map(|session| &session.lead);
+        let archived = self.archive.sessions.iter().map(|session| &session.lead);
+        open.chain(archived).flatten()
+    }
+
+    pub(crate) fn drop_lost_reopens(&mut self) {
+        let known: Vec<GroupId> = self.groups.iter().map(|group| group.id).collect();
+        let open = self.sessions.iter_mut().map(|session| &mut session.lead);
+        let archived = self
+            .archive
+            .sessions
+            .iter_mut()
+            .map(|session| &mut session.lead);
+        for worker in open
+            .chain(archived)
+            .flatten()
+            .flat_map(|lead| &mut lead.workers)
+        {
+            worker
+                .reopen
+                .take_if(|reopen| reopen.group.is_some_and(|group| !known.contains(&group)));
+        }
+    }
+
     pub fn dismiss_lead(&mut self, id: SessionId) -> Option<SessionLead> {
         self.sessions
             .iter_mut()

@@ -73,14 +73,17 @@ describe("session edits", () => {
     });
   });
 
-  it("stops a tab's terminal before dropping its node", () => {
-    expect(closeNodeCommands("main", 7).map((command) => command.area)).toEqual(["terminal", "node"]);
+  it("stops what a tab runs before dropping its node", () => {
+    const drop = { area: "node", environment: "main", edit: { verb: "close", terminal: 7 } };
+    expect(closeNodeCommands("main", { id: 7, kind: "Chat" })).toEqual([{ area: "chat", verb: "close", chat }, drop]);
+    expect(closeNodeCommands("main", { id: 7 })).toEqual([{ area: "terminal", verb: "close", terminal: chat }, drop]);
+    expect(closeNodeCommands("main", { id: 7, kind: "File" })).toEqual([drop]);
   });
 
   it("closes every terminal and node of a session, then the session", () => {
-    const commands = closeSessionCommands("main", 3, [7, 8]);
+    const commands = closeSessionCommands("main", 3, [{ id: 7, kind: "Chat" }, { id: 8 }]);
     expect(commands.map((command) => command.area)).toEqual([
-      "terminal",
+      "chat",
       "node",
       "terminal",
       "node",
@@ -129,6 +132,14 @@ describe("opening a chat", () => {
     expect(command.start.session).toEqual({ kind: "resume", from: "4f2c0b7c-a91e" });
     expect(command.start.harness).toBe("Codex");
     expect(command.chat).toEqual(chat);
+  });
+
+  it("keeps what the user chose for the chat", () => {
+    const choice = { model: "gpt-x", effort: "high", mode: "plan", agent_mode: "ask" } as const;
+    const command = openChatCommand(chat, { ...chatNode(7, 2, "Codex", "chat"), choice }, () => "new");
+    expect(command).toMatchObject({
+      start: { model: "gpt-x", effort: "high", permission_mode: "plan", acp: { mode: "ask", options: [], effort: "high" } },
+    });
   });
 
   it("starts a fresh session and falls back to Claude Code", () => {

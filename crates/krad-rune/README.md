@@ -58,7 +58,7 @@ Select a passage in a conversation and choose **Cite** to append a quote to the 
 
 Click the microphone beside Send to start dictation. Click Stop to transcribe with Whisper on this computer. First use may download the selected Whisper model. Changing drafts during recording cancels capture. Transcripts go into the original draft and wait for you to send them.
 
-In a local chat, choose **Orchestrator**. Choose the active agent and model as leader, then select an agent and model for each worker. **Save profile** keeps a named configuration in `orchestrators.json`. **Use in this chat** enables it for the current chat until you choose **Use solo** or quit Rune. A text submission shares the task with these agents in the same project. The leader and planner start together, then the coder implements the plan and the reviewer checks the changes. The leader summarizes the reports. **Stop team** interrupts the run.
+To split a task between agents, ask for it in your message: say which agents or models should take part and what each one does, or leave that to the agent you are chatting with. There is no team to set up first. In a session, choose **Show subagents** in the composer to open the **Subagents** panel, where you can follow each one, write to it or stop it.
 
 Closing a chat archives it. Use the session’s **…** menu to archive a whole session, or a chat tab’s context menu or that menu to delete a local item permanently. Review the confirmation before proceeding. Archiving supports reopening through the project archive. Deleting removes the entry from Krad and stops it if it is still working. The provider may retain its own history. Deleting a session also closes the agents linked to it, and the agents linked to those, in every project of the workspace. Archiving it saves its own linked agents with it. A linked session can be archived or deleted on its own and its lead stays open.
 
@@ -221,7 +221,11 @@ On macOS, Glass uses the native glass material, Blurred uses the popover materia
 
 ## Notifications on macOS
 
-Use **Settings → Krad Connect** to reach this computer from Krad on your phone. It needs Tailscale with MagicDNS and HTTPS certificates on this computer, and Tailscale on the phone. Turn on **Let your phone connect**, choose **Pair a phone** and scan the code. The code works once, for ten minutes. A paired phone can read, answer and drive your agents, but it cannot pair other devices. **Remove** disconnects it at once. The address works only on your private network and while Krad is open, and Krad serves it again when it starts. Krad Connect is not available on Windows.
+Use **Settings → Krad Connect** to reach this computer from Krad on your phone or in a browser.
+
+The phone needs Tailscale with MagicDNS and HTTPS certificates on this computer, and Tailscale on the phone. Turn on **Let your phone connect**, choose **Pair a phone** and scan the code. The code works once, for ten minutes. A paired phone can read, answer and drive your agents, but it cannot pair other devices. **Remove** disconnects it at once. The address works only on your private network and while Krad is open, and Krad serves it again when it starts. A browser on this computer can use that address too.
+
+Without Tailscale, turn on **Open Krad in a browser on this computer**. It serves Krad Web on `http://127.0.0.1:7421`, which no other device can reach. Choose **Pair a browser**, then **Open in browser** to pair your default browser at once, or type the code in another browser. Only one of the two addresses is served at a time, so turning one on replaces the other. Paired phones and browsers stay paired. Krad Connect is not available on Windows.
 
 Use Settings → Notifications to configure permission requests, questions, finished turns, sounds and the Dock badge. Quiet hours follow the Mac’s local clock. The Quiet hours switch in the inbox saves the schedule’s enabled state immediately and keeps the configured times. Apply or discard pending Settings edits before using this shortcut. The inbox keeps pending items during quiet hours. Opening a permission request leaves it pending until someone answers.
 

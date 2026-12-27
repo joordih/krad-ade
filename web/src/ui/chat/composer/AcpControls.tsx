@@ -5,6 +5,7 @@ import type { AcpModeId } from "../../../protocol/AcpModeId";
 import type { AcpModes } from "../../../protocol/AcpModes";
 import { Icon } from "../../primitives/Icon";
 import { MenuItem, MenuSection, MenuSurface, useMenu } from "../../primitives/Menu";
+import { Mark } from "../marks";
 import { ControlPill } from "./ControlPill";
 import { acpModeLabel, acpOptionLabel } from "./acp";
 
@@ -16,10 +17,10 @@ export function AcpModeControl({ modes, wide, onMode }: { modes: AcpModes; wide:
   const menu = useMenu();
   return (
     <div className="control">
-      <ControlPill title={MODE_TITLE} open={menu.open} onClick={menu.show}>
-        <Icon name="square-lock-02" size="xs" tone="muted" />
+      <ControlPill title={MODE_TITLE} open={menu.open} onClick={menu.show} tight>
+        <Mark name="shield" />
         <span className="control-label">{acpModeLabel(modes)}</span>
-        <Icon name="arrow-down-01" size="xs" tone="subtle" />
+        <Mark name="chevron-down" />
       </ControlPill>
       {menu.open && (
         <MenuSurface title={MODE_TITLE} wide={wide} onClose={menu.close} placement="above-start">
@@ -61,7 +62,7 @@ export function AcpOptionControl({
       <ControlPill title={OPTION_TITLE} open={menu.open} onClick={menu.show}>
         <Icon name="flash" size="xs" tone="muted" />
         <span className="control-label">{acpOptionLabel(option)}</span>
-        <Icon name="arrow-down-01" size="xs" tone="subtle" />
+        <Mark name="chevron-down" />
       </ControlPill>
       {menu.open && (
         <MenuSurface title={option.name} wide={wide} onClose={menu.close} placement="above-end">

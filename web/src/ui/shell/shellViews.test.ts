@@ -1,25 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { SHELL_SECTIONS, shellClass, shellLabel } from "./shellViews";
+import { shellClass, VIEW_ENTRIES } from "./shellViews";
 
 describe("shell views", () => {
-  it("labels every view", () => {
-    expect(shellLabel("sessions")).toBe("Sessions");
-    expect(shellLabel("review")).toBe("Review");
-    expect(shellLabel("archive")).toBe("Archive");
-    expect(shellLabel("notes")).toBe("Notes");
-    expect(shellLabel("health")).toBe("Harness health");
-    expect(shellLabel("cloud")).toBe("Cloud");
-    expect(shellLabel("variants")).toBe("Variants");
-    expect(shellLabel("kraddies")).toBe("Kraddies");
-    expect(shellLabel("settings")).toBe("Settings");
+  it("lists every view once in the desktop's order, with the web's own ones beside them", () => {
+    expect(VIEW_ENTRIES.map((entry) => entry.view)).toEqual([
+      "sessions",
+      "notes",
+      "review",
+      "variants",
+      "archive",
+      "kraddies",
+      "cloud",
+      "health",
+      "settings",
+    ]);
   });
 
-  it("gives every section an icon and open/close titles", () => {
-    for (const section of SHELL_SECTIONS) {
-      expect(section.icon.length).toBeGreaterThan(0);
-      expect(section.open.length).toBeGreaterThan(0);
-      expect(section.close.length).toBeGreaterThan(0);
-    }
+  it("separates the groups where the desktop does", () => {
+    expect(VIEW_ENTRIES.filter((entry) => entry.separated).map((entry) => entry.view)).toEqual(["notes", "kraddies", "settings"]);
   });
 
   it("maps views to their shell classes", () => {

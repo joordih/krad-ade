@@ -1,5 +1,7 @@
 use krad_chat::gateway_models;
-use krad_domain::{GatewayAccess, GatewayKey, GatewayModel, GatewaySettings, GatewayUrl};
+use krad_domain::{
+    GatewayAccess, GatewayKey, GatewayModel, GatewaySettings, GatewayUrl, ModelOffer,
+};
 use krad_protocol::{EventKind, GatewayCommand, GatewayState, Reply};
 use krad_store::Secrets;
 
@@ -135,6 +137,14 @@ impl Gateway {
         outbox.push(EventKind::GatewayKeyForgotten {
             error: forgotten.removed.err(),
         });
+    }
+
+    pub(crate) fn offers(&self) -> impl Iterator<Item = &ModelOffer> {
+        let models = match &self.state {
+            GatewayState::Ready { models, .. } => models.as_slice(),
+            GatewayState::Unset | GatewayState::Checking | GatewayState::Failed { .. } => &[],
+        };
+        models.iter().map(|model| &model.offer)
     }
 
     pub(crate) fn reached<'a>(

@@ -278,6 +278,20 @@ puts its own folder on the `PATH` of every terminal it opens, which is how agent
 variants), their `--json` output and exit codes; [`API.md`](API.md) documents the protocol behind
 them, the Agents API v1.
 
+### Krad Web
+
+On macOS and Linux, open **Settings → Krad Connect** to pair a browser with the running
+desktop app. The browser shares the app's sessions and theme. Closing Krad stops the server.
+Only pair browsers you trust. They can send commands and answer agent requests.
+
+For a source build, install Node.js 22 with npm and run `just web` before compiling Rune.
+After changing the web client, rebuild both parts to refresh the embedded files.
+
+```bash
+just web
+KRAD_WEB_REQUIRED=1 cargo run --release -p krad-rune
+```
+
 ### Packages
 
 The `beta` branch builds only **Krad Beta**: every push runs

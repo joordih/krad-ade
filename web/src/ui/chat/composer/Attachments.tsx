@@ -3,6 +3,7 @@ import type { ChatImage } from "../../../protocol/ChatImage";
 import type { AppStore, RuntimeKey } from "../../../state/store";
 import { baseName } from "../../files/treeRows";
 import { Icon } from "../../primitives/Icon";
+import { Mark } from "../marks";
 import { useImageUrls } from "../useImageUrls";
 
 const ATTACH_TOOLTIP = "Attach files, folders or images";
@@ -13,7 +14,7 @@ export function AttachButton({ disabled, onFiles }: { disabled: boolean; onFiles
   return (
     <>
       <button className="attach-button" title={ATTACH_TOOLTIP} aria-label={ATTACH_TOOLTIP} disabled={disabled} onClick={() => picker.current?.click()}>
-        <Icon name="attachment-01" size="sm" tone="muted" />
+        <Mark name="add" />
       </button>
       <input
         ref={picker}
@@ -49,26 +50,19 @@ export function Attachments({
   return (
     <div className="attached">
       {paths.map((path, index) => (
-        <span key={path} className="attached-chip" title={path}>
-          <Icon name="file-01" size="xs" tone="muted" />
+        <span key={path} className="attached-tile file" title={path}>
+          <Mark name="file" />
           <span className="attached-name">{baseName(path)}</span>
           <button className="attached-remove" title={REMOVE_TOOLTIP} aria-label={REMOVE_TOOLTIP} onClick={() => onRemovePath(index)}>
-            <Icon name="cancel-01" size="xs" tone="muted" />
+            <Mark name="close" />
           </button>
         </span>
       ))}
       {images.map((image) => (
-        <span key={image.path} className="attached-chip attached-image" title={image.path}>
-          <span className="attached-preview">
-            {urls[image.path] ? (
-              <img src={urls[image.path]} alt={baseName(image.path)} />
-            ) : (
-              <Icon name="attachment-01" size="xs" tone="muted" />
-            )}
-          </span>
-          <span className="attached-name">{baseName(image.path)}</span>
+        <span key={image.path} className="attached-tile" title={image.path}>
+          {urls[image.path] ? <img src={urls[image.path]} alt={baseName(image.path)} /> : <Icon name="attachment-01" size="sm" tone="muted" />}
           <button className="attached-remove" title={REMOVE_TOOLTIP} aria-label={REMOVE_TOOLTIP} onClick={() => onRemoveImage(image.path)}>
-            <Icon name="cancel-01" size="xs" tone="muted" />
+            <Mark name="close" />
           </button>
         </span>
       ))}

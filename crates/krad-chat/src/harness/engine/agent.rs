@@ -1,3 +1,4 @@
+use krad_domain::AgentTool;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -10,7 +11,7 @@ use super::wire::ToolSpec;
 pub(crate) const AGENT_TOOL: &str = "agent";
 pub(crate) const AGENT_LABEL: &str = "Agent";
 pub(crate) const MAX_SUBAGENTS: usize = 4;
-const AGENT_DESCRIPTION: &str = "Start a subagent: a helper with a fresh context, your tools and your permission mode, that works on one task on its own and answers with a report. Use it for broad searches, research or independent pieces of work that would fill your context; several agent calls in one reply run in parallel. The subagent sees only the prompt, so make it complete: the goal, what you already know, the files involved and what the report must contain. Its report is the result of this call; the user does not see it unless you pass it on.";
+const AGENT_DESCRIPTION: &str = "Start a subagent: a helper with a fresh context, your tools and your permission mode, that works on one task on its own and answers with a report. Use it only when the user asks for a subagent or for work to be delegated, never on your own initiative; several agent calls in one reply run in parallel. The subagent sees only the prompt, so make it complete: the goal, what you already know, the files involved and what the report must contain. Its report is the result of this call; the user does not see it unless you pass it on.";
 const SUBAGENT_BRIEF: &str = "## Subagent\nYou are a subagent started by another agent for one task. You cannot ask the user questions, keep a checklist, start other agents or leave Plan mode. Work on your own until the task is done, then answer with a concise report of what you found or changed, with paths and names; that report is all the agent that started you sees.";
 const BAD_AGENT_TEXT: &str = "Invalid arguments for agent:";
 const EMPTY_PROMPT_TEXT: &str = "agent needs a prompt";
@@ -56,7 +57,9 @@ pub(crate) fn system(parent: &str) -> String {
 pub(crate) fn tools(parent: &[ToolSpec]) -> Vec<ToolSpec> {
     parent
         .iter()
-        .filter(|spec| !PARENT_ONLY.contains(&spec.name.as_ref()))
+        .filter(|spec| {
+            !PARENT_ONLY.contains(&spec.name.as_ref()) && AgentTool::called(&spec.name).is_none()
+        })
         .cloned()
         .collect()
 }
@@ -90,6 +93,10 @@ mod tests {
         let parent: Vec<ToolSpec> = crate::harness::engine::tools::specs()
             .into_iter()
             .chain([questions::spec(), plan::spec(), checklist::spec(), spec()])
+            .chain([ToolSpec {
+                name: Cow::Owned(AgentTool::Spawn.mcp_name()),
+                ..spec()
+            }])
             .collect();
         let kept = tools(&parent);
         let dropped: Vec<&str> = parent
@@ -97,7 +104,16 @@ mod tests {
             .filter(|spec| !kept.contains(spec))
             .map(|spec| spec.name.as_ref())
             .collect();
-        assert_eq!(dropped, ["ask_user", "exit_plan", "checklist", "agent"]);
+        assert_eq!(
+            dropped,
+            [
+                "ask_user",
+                "exit_plan",
+                "checklist",
+                "agent",
+                "mcp__krad_code__agent_spawn"
+            ]
+        );
         assert!(system("Base").ends_with(SUBAGENT_BRIEF));
     }
 

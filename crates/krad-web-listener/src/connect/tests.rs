@@ -77,6 +77,7 @@ fn a_phone_pairs_once_with_a_code_and_can_be_forgotten() -> TestResult {
     assert_eq!(connect.devices(), [] as [PairedDevice; 0]);
     connect.turn_off()?;
     assert_eq!(connect.address(), None);
+    assert!(!connect.is_local());
     assert!(!web_access_file(connect.server.root()).exists());
     Ok(())
 }
@@ -86,8 +87,12 @@ fn a_busy_address_is_reported_and_served_once_it_is_free() -> TestResult {
     let config = Config::create("busy")?;
     let mut connect = config.connect()?;
     let taken = TcpListener::bind(("127.0.0.1", 0))?;
-    write_web_access(connect.server.root(), &loopback(taken.local_addr()?.port()))?;
+    assert!(connect.serve_local(taken.local_addr()?.port()).is_err());
+    assert!(connect.is_local());
+    drop(connect);
+    let mut connect = config.connect()?;
     connect.resume();
+    assert!(connect.is_local());
     assert_eq!(connect.address(), None);
     assert!(connect
         .problem()

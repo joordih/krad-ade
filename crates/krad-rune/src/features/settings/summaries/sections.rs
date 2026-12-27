@@ -378,7 +378,7 @@ fn integrations(s: &Settings) -> [Section; 4] {
         Section {
             name: "Krad Connect",
             category: Category::Integrations,
-            subtitle: "Use the agents of this computer from Krad on your phone",
+            subtitle: "Use the agents of this computer from Krad on your phone or in a browser",
             rows: Vec::new(),
         },
         Section {

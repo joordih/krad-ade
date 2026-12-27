@@ -47,7 +47,7 @@ fn status(reach: Reach, devices: Vec<PairedDevice>) -> Update {
 }
 
 fn serving(devices: Vec<PairedDevice>) -> Update {
-    status(Reach::Serving(ADDRESS.into()), devices)
+    status(Reach::Serving(Place::Tailnet, ADDRESS.into()), devices)
 }
 
 fn invite(expires: SystemTime) -> Result<Update, Box<dyn std::error::Error>> {
@@ -74,9 +74,12 @@ fn a_phone_is_paired_with_a_code_and_removed() -> TestResult {
     let mut rt = page();
     hear(&mut rt, status(Reach::Off, Vec::new()));
     assert!(rt.find("connect-pair").is_none());
-    press(&mut rt, SWITCH_KEY);
-    assert_eq!(actions(&mut rt), [Action::Connect(Order::TurnOn)]);
-    press(&mut rt, SWITCH_KEY);
+    press(&mut rt, TAILNET_KEY);
+    assert_eq!(
+        actions(&mut rt),
+        [Action::Connect(Order::TurnOn(Place::Tailnet))]
+    );
+    press(&mut rt, TAILNET_KEY);
     assert_eq!(actions(&mut rt), []);
     hear(&mut rt, serving(Vec::new()));
     press(&mut rt, "connect-pair");
@@ -91,7 +94,7 @@ fn a_phone_is_paired_with_a_code_and_removed() -> TestResult {
     press(&mut rt, "connect-forget-0");
     let forget = Action::Connect(Order::Forget(phone.install));
     assert_eq!(actions(&mut rt), [forget]);
-    press(&mut rt, SWITCH_KEY);
+    press(&mut rt, TAILNET_KEY);
     assert_eq!(actions(&mut rt), [Action::Connect(Order::TurnOff)]);
     Ok(())
 }
@@ -105,16 +108,24 @@ fn an_expired_code_and_a_failure_are_explained() -> TestResult {
     assert!(rt.find("connect-qr").is_none());
     hear(&mut rt, status(Reach::Off, Vec::new()));
     assert!(rt.find("connect-expired").is_none());
-    press(&mut rt, SWITCH_KEY);
+    press(&mut rt, TAILNET_KEY);
     hear(&mut rt, Update::Failed("Tailscale is turned off".into()));
     assert!(rt.find("connect-problem").is_some());
-    press(&mut rt, SWITCH_KEY);
+    press(&mut rt, TAILNET_KEY);
     assert!(rt.find("connect-problem").is_none());
     hear(
         &mut rt,
-        status(Reach::Waiting("No network".into()), Vec::new()),
+        status(
+            Reach::Waiting(Place::Tailnet, "No network".into()),
+            Vec::new(),
+        ),
     );
+    hear(&mut rt, Update::Failed("No network".into()));
     assert!(rt.find("connect-waiting").is_some());
+    assert!(rt.find("connect-problem").is_none());
+    hear(&mut rt, serving(Vec::new()));
+    assert!(rt.find("connect-waiting").is_none());
+    assert!(rt.find("connect-problem").is_none());
     Ok(())
 }
 
@@ -122,6 +133,75 @@ fn an_expired_code_and_a_failure_are_explained() -> TestResult {
 fn a_computer_that_cannot_be_served_offers_no_switch() {
     let mut rt = page();
     hear(&mut rt, Update::Status(Status::default()));
-    press(&mut rt, SWITCH_KEY);
+    press(&mut rt, TAILNET_KEY);
+    press(&mut rt, LOCAL_KEY);
     assert_eq!(actions(&mut rt), []);
+}
+
+#[test]
+fn a_browser_on_this_computer_is_paired_without_tailscale() -> TestResult {
+    const LOCAL: &str = "http://127.0.0.1:7421";
+    let mut rt = page();
+    hear(&mut rt, status(Reach::Off, Vec::new()));
+    press(&mut rt, LOCAL_KEY);
+    let turn_on = Action::Connect(Order::TurnOn(Place::ThisComputer));
+    assert_eq!(actions(&mut rt), [turn_on]);
+    let served = Reach::Serving(Place::ThisComputer, LOCAL.into());
+    hear(&mut rt, status(served, Vec::new()));
+    press(&mut rt, "connect-pair");
+    assert_eq!(actions(&mut rt), [Action::Connect(Order::Invite)]);
+    hear(
+        &mut rt,
+        Update::Invited(Invite {
+            address: LOCAL.into(),
+            machine: None,
+            code: "ABCD2345".parse()?,
+            expires: (SystemTime::now() + Duration::from_secs(600)).into(),
+        }),
+    );
+    assert!(rt.find("connect-qr").is_none());
+    press(&mut rt, "connect-open");
+    assert_eq!(
+        rt.take_url_requests(),
+        ["http://127.0.0.1:7421/#pair=ABCD2345"]
+    );
+    press(&mut rt, LOCAL_KEY);
+    assert_eq!(actions(&mut rt), [Action::Connect(Order::TurnOff)]);
+    Ok(())
+}
+
+#[test]
+fn one_place_replaces_the_other_and_a_refusal_keeps_it() {
+    let mut rt = page();
+    let local = Reach::Serving(Place::ThisComputer, "http://127.0.0.1:7421".into());
+    hear(&mut rt, status(local, Vec::new()));
+    press(&mut rt, TAILNET_KEY);
+    let turn_on = Action::Connect(Order::TurnOn(Place::Tailnet));
+    assert_eq!(actions(&mut rt), [turn_on]);
+    assert!(rt.find("connect-address").is_none());
+    hear(&mut rt, Update::Failed("Tailscale is turned off".into()));
+    assert!(rt.find("connect-problem").is_some());
+    assert!(rt.find("connect-address").is_some());
+    press(&mut rt, LOCAL_KEY);
+    assert_eq!(actions(&mut rt), [Action::Connect(Order::TurnOff)]);
+}
+
+#[test]
+fn an_invite_for_a_previous_address_is_ignored() -> TestResult {
+    let mut rt = page();
+    hear(&mut rt, serving(Vec::new()));
+    press(&mut rt, LOCAL_KEY);
+    let soon = SystemTime::now() + Duration::from_secs(600);
+    hear(&mut rt, invite(soon)?);
+    assert!(rt.find("connect-code").is_none());
+    hear(
+        &mut rt,
+        status(
+            Reach::Serving(Place::ThisComputer, "http://127.0.0.1:7421".into()),
+            Vec::new(),
+        ),
+    );
+    hear(&mut rt, invite(soon)?);
+    assert!(rt.find("connect-code").is_none());
+    Ok(())
 }

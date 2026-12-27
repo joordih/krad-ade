@@ -1,3 +1,6 @@
+mod draft;
+
+use self::draft::Draft;
 use super::Model;
 use crate::{
     features::{
@@ -11,7 +14,7 @@ use krad_domain::{ChatMessage, TerminalId};
 use krad_protocol::{AgentRef, Answer, ChatCommand, Command, HistoryPart};
 use rune::{El, TextEdit, Tx};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
@@ -26,8 +29,8 @@ type History = Arc<[Arc<ChatMessage>]>;
 #[derive(Default)]
 pub(crate) struct Panel {
     open: Option<AgentRef>,
-    draft: TextEdit,
-    sent: Option<String>,
+    draft: Draft,
+    parked: HashMap<AgentRef, Draft>,
     saved: Load<History>,
     ticked: Option<Instant>,
     watch: Watch,
@@ -113,11 +116,43 @@ impl Model {
     }
 
     fn turn_panel_to(&mut self, open: Option<AgentRef>) {
+        let Panel {
+            open: left,
+            mut draft,
+            mut parked,
+            watch,
+            ..
+        } = std::mem::take(&mut *self.subagents);
+        if let Some(left) = left.filter(|_| !draft.edit.text.is_empty()) {
+            draft.edit.focused = false;
+            parked.insert(left, draft);
+        }
+        let draft = open
+            .as_ref()
+            .and_then(|chat| parked.remove(chat))
+            .unwrap_or_default();
         *self.subagents = Panel {
             open,
-            watch: std::mem::take(&mut self.subagents.watch),
+            draft,
+            parked,
+            watch,
             ..Panel::default()
         };
+    }
+
+    fn restore_refused_tells(&mut self) -> bool {
+        self.subagents.draft.follow_edits();
+        let refused = self.bridge.take_refused_tells();
+        let is_restored = !refused.is_empty();
+        for (chat, text) in refused {
+            let draft = if self.subagents.open.as_ref() == Some(&chat) {
+                &mut self.subagents.draft
+            } else {
+                self.subagents.parked.entry(chat).or_default()
+            };
+            draft.give_back(&text);
+        }
+        is_restored
     }
 
     pub(crate) fn close_subagent(&mut self) {
@@ -146,21 +181,20 @@ impl Model {
     }
 
     pub(crate) fn subagent_draft(&mut self) -> &mut TextEdit {
-        &mut self.subagents.draft
+        &mut self.subagents.draft.edit
     }
 
     pub(crate) fn send_to_subagent(&mut self) {
-        let text = self.subagents.draft.text.trim().to_owned();
+        let text = self.subagents.draft.edit.text.trim().to_owned();
         let Some(agent) = self
             .opened_subagent()
-            .filter(|agent| agent.session.is_some() && !agent.is_running())
+            .filter(|agent| agent.session.is_some())
         else {
             return;
         };
         let chat = agent.chat.clone();
         if !text.is_empty() && self.bridge.tell_subagent(&chat, &text) {
-            self.subagents.draft.replace_text("");
-            self.subagents.sent = Some(text);
+            self.subagents.draft.clear();
         }
     }
 
@@ -187,7 +221,7 @@ impl Model {
         subagents::view(&Opened {
             agent,
             messages: messages.as_ref().map_err(|problem| *problem),
-            draft: &self.subagents.draft,
+            draft: &self.subagents.draft.edit,
             ask: self.bridge.asks_of(&agent.chat),
             response: &self.chat,
             problem: self.bridge.chat_problem(&agent.chat),
@@ -197,8 +231,9 @@ impl Model {
 
     pub(super) fn poll_subagents(&mut self, tx: &mut Tx) -> bool {
         let lead = self.bridge.subagents_lead().cloned();
-        let followed =
-            lead.is_some_and(|lead| self.follow_new_subagents(&lead)) | self.tick_subagents(tx);
+        let followed = self.restore_refused_tells()
+            | lead.is_some_and(|lead| self.follow_new_subagents(&lead))
+            | self.tick_subagents(tx);
         if !self.detail.agents_open() {
             return followed;
         }
@@ -225,14 +260,6 @@ impl Model {
                         },
                     );
                     changed = true;
-                }
-            }
-            if self.bridge.chat_problem(&chat).is_some() {
-                if let Some(text) = self.subagents.sent.take() {
-                    if self.subagents.draft.text.is_empty() {
-                        self.subagents.draft.replace_text(text);
-                        changed = true;
-                    }
                 }
             }
         }

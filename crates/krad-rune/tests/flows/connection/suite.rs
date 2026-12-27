@@ -513,7 +513,7 @@ fn only_a_manual_save_adds_a_kraddie_to_the_profile() -> Result<(), Box<dyn std:
 #[cfg(unix)]
 #[test]
 fn a_served_phone_connection_lets_the_runtime_stop() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::runtime::connect::{Host, Order, Reach, Update};
+    use crate::runtime::connect::{Host, Order, Place, Reach, Update};
     use krad_web_listener::{write_web_access, WebAccess};
 
     let dir = TestProfile::create()?;
@@ -539,10 +539,79 @@ fn a_served_phone_connection_lets_the_runtime_stop() -> Result<(), Box<dyn std::
     let [Update::Status(status), Update::Invited(invite)] = heard.as_slice() else {
         return Err("a status and a code were expected".into());
     };
-    assert_eq!(status.reach, Reach::Serving(invite.address.clone()));
+    assert_eq!(
+        status.reach,
+        Reach::Serving(Place::ThisComputer, invite.address.clone())
+    );
     drop(host);
     let address = invite.address.trim_start_matches("http://");
     assert!(std::net::TcpStream::connect(address).is_err());
+    drop(connection);
+    Ok(dir.wait_for_shutdown()?)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_browser_on_this_computer_is_served_on_loopback_only() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::runtime::connect::{Host, Order, Place, Reach, Update};
+    use krad_web_listener::{read_web_access, write_web_access, TlsFiles, WebAccess};
+
+    fn next_update(host: &Host) -> Result<Update, Box<dyn std::error::Error>> {
+        let deadline = Instant::now() + SETTLE_TIMEOUT;
+        while Instant::now() < deadline {
+            if let Some(update) = host.updates().next() {
+                return Ok(update);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err("no update was heard".into())
+    }
+
+    fn next_reach(host: &Host) -> Result<Reach, Box<dyn std::error::Error>> {
+        match next_update(host)? {
+            Update::Status(status) => Ok(status.reach),
+            other => Err(format!("heard {other:?}").into()),
+        }
+    }
+
+    let dir = TestProfile::create()?;
+    let connection = connect_in(&dir.0)?.ok_or("busy")?;
+    let served = dir.0.join("runtime");
+    fs::create_dir_all(&served)?;
+    let tailnet = WebAccess {
+        bind: "100.101.102.103:7421".parse()?,
+        tls: Some(TlsFiles {
+            certificate: served.join("missing.crt"),
+            key: served.join("missing.key"),
+        }),
+        names: vec!["laptop.tailnet.ts.net".to_owned()],
+    };
+    write_web_access(&served, &tailnet)?;
+    let host = Host::start(&connection.client, &dir.0);
+    let send = |order| host.order(&order).map_err(|_| "the host stopped early");
+    send(Order::Report)?;
+    assert!(matches!(
+        next_reach(&host)?,
+        Reach::Waiting(Place::Tailnet, _)
+    ));
+    send(Order::TurnOn(Place::ThisComputer))?;
+    match next_reach(&host)? {
+        Reach::Serving(Place::ThisComputer, address) => {
+            assert_eq!(address, "http://127.0.0.1:7421");
+        }
+        Reach::Waiting(Place::ThisComputer, problem) => {
+            assert!(problem.starts_with("could not listen on 127.0.0.1:7421"));
+            assert_eq!(next_update(&host)?, Update::Failed(problem));
+        }
+        other => return Err(format!("unexpected {other:?}").into()),
+    }
+    let saved = read_web_access(&served)?.ok_or("nothing was saved")?;
+    assert!(saved.bind.ip().is_loopback() && saved.tls.is_none() && saved.names.is_empty());
+    send(Order::TurnOff)?;
+    assert_eq!(next_reach(&host)?, Reach::Off);
+    assert_eq!(read_web_access(&served)?, None);
+    drop(host);
     drop(connection);
     Ok(dir.wait_for_shutdown()?)
 }

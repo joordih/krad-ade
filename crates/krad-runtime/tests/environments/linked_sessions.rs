@@ -2,9 +2,9 @@ use super::{edit_command, name, send_command, start, subscribed, Folder, TestRes
 use futures::executor::block_on;
 use krad_domain::{
     AgentPreset, AgentState, EnvironmentData, GroupId, NodeEdit, NodeField, NodeKind, RuntimeState,
-    SessionId, SessionLead, TerminalId, WorkerSpawn,
+    SessionEdit, SessionId, SessionLead, TerminalId, WorkerSpawn,
 };
-use krad_protocol::Reply;
+use krad_protocol::{AgentRef, ChatCommand, Command, ErrorCode, Reply, TerminalCommand};
 use krad_runtime::{ArchiveAction, ArchiveChange, CloseMode, RuntimeHandle};
 use std::error::Error;
 use std::path::PathBuf;
@@ -272,5 +272,38 @@ fn a_lead_stays_open_while_its_team_works_and_so_does_a_worker() -> TestResult {
     let kept = subscribed(&runtime)?.1.remove(0);
     assert_eq!(open_chats(&kept), [LEAD, MIDDLE, NESTED, OTHER]);
     assert!(kept.archive.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_client_closes_a_chat_that_never_ran_as_a_chat_and_not_as_a_terminal() -> TestResult {
+    let dir = Folder::new("client-close");
+    let data = team()?;
+    let session = data.session_of(OTHER).ok_or(NO_SESSION)?;
+    let runtime = running(data.clone(), &dir)?;
+    let chat = AgentRef {
+        environment: data.name.clone(),
+        terminal: OTHER,
+    };
+    let as_terminal = Command::Terminal(TerminalCommand::Close {
+        terminal: chat.clone(),
+    });
+    assert!(matches!(
+        send_command(&runtime, as_terminal)?,
+        Reply::Refused {
+            code: ErrorCode::NotFound,
+            ..
+        }
+    ));
+    for command in [
+        Command::Chat(ChatCommand::Close { chat }),
+        edit_command(&data.name, NodeEdit::Close { terminal: OTHER }.into()),
+        edit_command(&data.name, SessionEdit::Close { session }.into()),
+    ] {
+        assert_eq!(send_command(&runtime, command)?, Reply::Accepted);
+    }
+    let left = subscribed(&runtime)?.1.remove(0);
+    assert_eq!(open_chats(&left), [LEAD, MIDDLE, NESTED]);
+    assert!(left.session(session).is_none());
     Ok(())
 }
