@@ -1,68 +1,78 @@
 # Artifacts in Rune: proposal
 
-Status: for discussion. Nothing here is implemented.
+Status: for discussion. Nothing here is implemented or measured.
 
-The `artifacts` branch of krad-ade (joordih/krad-ade#55) paints agent-made artifacts with atria on
-GPUI. This compares that with what opencode does on Rune and proposes how to bring artifacts here.
+Agents would publish HTML artifacts that open beside the chat, painted by Chromium (CEF) in a
+process of its own. This replaces the atria approach of the `artifacts` branch of krad-ade
+(joordih/krad-ade#55).
 
 ## What opencode does
 
 `anomalyco/opencode-rune` is archived. The code continues in `anomalyco/opencode`, under
-`packages/desktop`, with an MIT license. It has two separate systems.
+`packages/desktop`, with an MIT license. It shows agent-made content in four ways.
 
-**`ui` fences in a reply (`rune-parts`, native).** The agent calls no tool: it writes an indented
-outline inside its reply, and Rune paints it while it streams, one whole line at a time.
+| | How it is painted | State |
+|---|---|---|
+| Artifacts and HTML previews | Chromium sidecar | Shipped |
+| Static HTML in Files | Native; text, lists and tables only, without CSS or scripts | Shipped |
+| `ui` fences in a reply | Native; 18 simple parts, no charts, tables or actions | Shipped |
+| Widgets | Native; confined JavaScript with controls, tables, charts and answers to the agent | Closed without merging (anomalyco/opencode-rune#313, anomalyco/opencode-rune#3524) |
 
-```text
-row
-  box Before
-    item {risk} Parser · fails
-  arrow
-  box After
-    item {done} Parser · landed
-```
+How its Chromium sidecar works:
 
-- A closed catalog of 18 parts. Colour comes only from tone words such as `{done}` or `{risk}`.
-- The parser, the checker and the skill that teaches agents the syntax share that catalog.
-- No charts, tables, versions or actions. Buttons and fields are drawings.
+- The app does not link CEF. The engine is a separate process, downloaded when it is needed.
+- It renders off screen and shares each frame as a GPU surface: IOSurface on macOS, a D3D11 texture
+  on Windows and a dmabuf on Linux. Rune paints it with `El::native_surface`.
+- Input goes back to the engine through a local socket.
+- Each artifact has its own random origin and a CSP that only allows requests to that origin.
 
-**Published artifacts (HTML).** The agent publishes files or a folder with a tool. They open as
-`artifact://<id>/` in a Chromium (CEF) sidecar, downloaded on first use. Each preview has its own
-random origin and a strict CSP that only allows requests to that origin.
+## Why CEF
 
-## Compared with atria
+- Agents already write HTML well, with any layout, chart or interaction.
+- It behaves the same on macOS, Windows and Linux.
+- Krad Web and iOS could show the same artifacts with the engine they already have.
+- The Rune revision pinned here has `El::native_surface`.
 
-| | `ui` fence | HTML in CEF | atria |
-|---|---|---|---|
-| Painted natively | Yes | No | Yes |
-| Charts and tables | No | Yes | Yes |
-| Actions sent back to the chat | No | None found | Yes |
-| Versions | No | None found | Yes |
-| Cost to add here | Low | Very high | Medium |
-
-## What can be reused
-
-| Piece | State |
-|---|---|
-| `a2ui-core`, `a2ui-llm` | Do not depend on GPUI. Validation, tools and prompt can be used as they are. |
-| `a2ui-gpui` | About 6,000 lines tied to GPUI. Needs a Rune counterpart. |
-| `artifacts` branch of krad-ade | Domain, protocol, store, runtime and MCP can be ported by hand. The runtime has been restructured since, so it is not a cherry-pick. |
-| `rune-parts` | Passes `cargo check` against the Rune revision pinned here. |
+What is given up against atria: native painting, a small footprint and an agent that cannot run code.
 
 ## Proposal
 
-1. **`ui` fences.** Copy `rune-parts` into `krad-rune` as a module, keeping its MIT notice, and paint
-   the fence from `Look::block` in `ui/markdown/view.rs`. Agents need to be told the syntax.
-2. **Artifacts with atria.** Port the parts without interface and add an `a2ui-rune` crate to the
-   atria repository. An artifact has a card in the chat and opens in a tab of the side panel.
-3. **No HTML artifacts.** A CEF sidecar is a project of its own, and atria exists to avoid a webview.
+1. **A small engine of our own**, outside the workspace. opencode's is a full browser, about 40,000
+   lines of engine and 32,000 of client. Only painting, input and isolation would be copied, keeping
+   the MIT notice.
+2. **A client crate** that starts the engine and speaks its protocol. The view stays in `krad-rune`.
+3. **The runtime** keeps the files and versions of each artifact and offers agents
+   `create_artifact`, `update_artifact` and `read_artifact`. The versions, cards and tabs of the
+   krad-ade branch can be ported by hand.
+4. **The interface** shows a card in the chat, which opens a tab of the side panel.
+5. **Later:** a button in an artifact that answers the chat.
 
-Steps 1 and 2 are independent. Step 1 is smaller and shows results first; step 2 is what matches
-krad-ade.
+## Costs
+
+- **Download:** opencode's engine is about 130 to 140 MB compressed.
+- **Memory:** expected in the hundreds of MB while an artifact is open. To be measured.
+- **Releases:** the engine has to be built, hosted and updated for each platform. opencode signs and
+  notarizes it on macOS.
+- **Security:** agent-written scripts run in Chromium, so its security updates have to be followed.
+
+To limit them: Chromium starts with the first artifact and stops with the last one, hidden artifacts
+are slowed down and then closed, and only one or two stay alive at a time.
+
+## First step
+
+A macOS prototype outside the repository: a local HTML file painted by CEF in a Rune window, with
+scrolling, clicks and typing. It measures:
+
+- Memory with zero, one and three artifacts, and whether it is returned after closing them.
+- The frame rate of the window with an animated artifact beside streaming text.
+- The time from click to first paint, with the engine stopped and running.
+
+If memory is too high, the alternative is the system's web view (WKWebView, WebView2): no download,
+but different behaviour on each platform and weaker support on Linux.
 
 ## To decide
 
-- Start with step 1, or go straight to step 2?
-- Does `a2ui-rune` belong in the atria repository? It would have to pin the same Rune revision as
-  this workspace, and both would move together.
-- Are `a2ui-core`, `a2ui-llm` and `a2ui-rune` accepted as new dependencies?
+- Is CEF the way to go, instead of atria?
+- Are the `cef` crate (Apache-2.0 or MIT), an engine outside the workspace and a new client crate
+  accepted?
+- Where would the engine be hosted, and who signs it?
