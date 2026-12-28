@@ -6,7 +6,7 @@ Estado: F0, F1 y F2 hechas y probadas en la app. F3 hecha y probada con Docker e
 
 El motor de extensiones ya está en este repo. Lo que se perdió es la capa de la ventana: vivía en `krad-ui` (GPUI) y se borró en `a449c10c` ("Remove the GPUI interface") sin equivalente en `krad-rune`.
 
-Hoy funcionan las extensiones con solo manifiestos (lenguajes, servidores, toolchains) y los programas que usan comandos, botones, avisos, eventos, vistas, menús, preguntas y terminales. Faltan las herramientas para agentes y los contenedores como entorno.
+Hoy funcionan las extensiones con solo manifiestos (lenguajes, servidores, toolchains) y los programas que usan comandos, botones, avisos, eventos, vistas, menús, preguntas, terminales y herramientas para agentes. Faltan los contenedores como entorno.
 
 No hace falta traer nada de `krad-ade`: su `main` (`ec3e5fc8`) es ancestro de este repo. El código antiguo se lee con `git show ec3e5fc8:crates/krad-ui/src/environment_shell/extensions/…`.
 
@@ -110,12 +110,16 @@ Con la extensión Docker del índice, en una ventana real y un perfil aparte: in
 
 Quedan dos cosas para Jordi, en «Decisiones pendientes».
 
-### F4. Herramientas para agentes
+### F4. Herramientas para agentes (hecha)
 
-- `delegations.rs` responde `Request::Tools` con las herramientas de las extensiones de confianza y ejecuta `Request::ExtensionTool`.
-- Nunca se anuncian como solo lectura.
+- `connection/delegations.rs` pasa a la ventana `Request::Tools` y `Request::ExtensionTool`, y rechaza el resto al momento.
+- `runtime/extensions/tools.rs` responde con las herramientas de las extensiones de confianza y ejecuta la que se pida. Si el programa está parado, lo arranca. La llamada lleva la carpeta del proyecto del agente.
+- Una petición que llega antes de leer las extensiones espera, para que un agente que arranca con Krad no se quede sin ellas.
+- Nunca se anuncian como solo lectura. Las destructivas llevan `destructiveHint`.
 
 **Hecho cuando** un chat de Claude Code ve y usa una herramienta de Docker, y con el ajuste apagado no la ve.
+
+Comprobado en macOS con tests y, con la extensión Docker en una ventana real, desde una terminal de Krad con el servidor `krad-ade-agents mcp`, el mismo que usa Claude Code: listar contenedores, reiniciar uno, fallar con uno que no existe y, con el ajuste apagado, no ver ni poder usar ninguna. Falta verlo en un chat de Claude Code. Los chats en un runner no las tienen: la ventana no recoge las peticiones de los runners.
 
 ### F5. Host kinds
 
@@ -143,7 +147,7 @@ Las decide Jordi. Mientras tanto, el código se queda como está.
 
 ## Visto de paso, fuera del port
 
-Las herramientas de código parecen tener el mismo hueco. El catálogo por defecto las anuncia (`CodeTools::On`), pero `delegations.rs` responde `Unsupported` a cualquier petición que no sea `Tools`. Está leído en el código, no probado con un agente.
+Las herramientas de código parecen tener el mismo hueco. El catálogo las anuncia si el ajuste «Code tools» está encendido, como viene por defecto, pero `delegations.rs` responde `Unsupported` a `Request::Code`. Está leído en el código, no probado con un agente. Antes ese ajuste no cambiaba el catálogo; ahora sí. Las de memoria de los Kraddies no se anuncian nunca.
 
 ## Verificación
 

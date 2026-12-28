@@ -1,10 +1,13 @@
 use super::launch::{Failure, Launch, Program, Start, Started};
 mod asks;
+mod tools;
 mod zones;
 
 use super::*;
 use crate::features::extension_view::ViewInput;
-use krad_domain::{AppEvent, ExtensionSettingValue, ExtensionSource, Host as Machine, TerminalId};
+use krad_domain::{
+    AppEvent, ExtensionSettingValue, ExtensionSource, Host as Machine, SessionId, TerminalId,
+};
 use krad_extensions::api::manifest::TitlebarSide;
 use krad_extensions::api::view::ViewEvent;
 use krad_extensions::inspect;
@@ -196,6 +199,11 @@ fn place(name: &str, host: Machine) -> Place {
         }],
         tabs: Vec::new(),
         terminals: Vec::new(),
+        sessions: vec![SessionPlace {
+            session: Some(SessionId(4)),
+            panes: vec![TerminalId(7)],
+            root: PathBuf::from("/code/api"),
+        }],
         shown: ShownExtensionViews::default(),
     }
 }
@@ -247,6 +255,7 @@ impl Rig {
         self.host.change(Change::Settings {
             entries,
             runtimes: ServerRuntimePaths::default(),
+            tools: ToolSettings::default(),
         });
     }
 

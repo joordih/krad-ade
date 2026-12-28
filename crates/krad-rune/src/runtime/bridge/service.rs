@@ -8,6 +8,7 @@ use crate::{
     runtime::connection,
 };
 use krad_protocol::{AgentRef, ChatCommand};
+use krad_runtime::Delegated;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 
 pub(super) fn run(input: &Receiver<Request>, emit: impl Fn(Update) + Sync) -> Result<(), String> {
@@ -25,7 +26,13 @@ pub(super) fn serve_connected(
     let client = &connection.client;
     emit(Update::ProfileDir(connection.dir.clone()));
     let connect = connect::Host::start(client, &connection.dir);
-    serve_with(client, Some(connect), input, emit)
+    serve_with(
+        client,
+        Some(connect),
+        Some(&connection.tool_asks),
+        input,
+        emit,
+    )
 }
 
 #[cfg(test)]
@@ -34,12 +41,13 @@ pub(super) fn serve(
     input: &Receiver<Request>,
     emit: impl Fn(Update) + Sync,
 ) -> Result<(), String> {
-    serve_with(client, None, input, emit)
+    serve_with(client, None, None, input, emit)
 }
 
 fn serve_with(
     client: &krad_client::InProcess,
     connect: Option<connect::Host>,
+    tool_asks: Option<&Receiver<Delegated>>,
     input: &Receiver<Request>,
     emit: impl Fn(Update) + Sync,
 ) -> Result<(), String> {
@@ -52,7 +60,7 @@ fn serve_with(
                 emit(Update::Composer(Box::new(catalog)));
             });
         });
-        let served = dispatch(&queries, client, connect, input, emit);
+        let served = dispatch(&queries, client, (connect, tool_asks), input, emit);
         drop(queries);
         served
     })
@@ -176,7 +184,8 @@ fn configure_chat(
     Update::CommandFinished(key, result)
 }
 
-struct WorkspaceWatch {
+struct WorkspaceWatch<'a> {
+    tool_asks: Option<&'a Receiver<Delegated>>,
     inbox: crate::runtime::attention_feed::Watch,
     marks: marks::Watch,
     sessions: workspace::sessions::Watch,
@@ -185,7 +194,7 @@ struct WorkspaceWatch {
     transfer: cloud::transfer::Pending,
 }
 
-impl WorkspaceWatch {
+impl<'a> WorkspaceWatch<'a> {
     fn publish(&mut self, client: &krad_client::InProcess, job: cloud::Job) {
         self.cloud.start(client, job, self.transfer.busy());
     }
@@ -193,8 +202,13 @@ impl WorkspaceWatch {
         self.transfer.start(client, job, self.cloud.busy());
     }
 
-    fn new(client: &krad_client::InProcess, environments: &[krad_domain::EnvironmentData]) -> Self {
+    fn new(
+        client: &krad_client::InProcess,
+        environments: &[krad_domain::EnvironmentData],
+        tool_asks: Option<&'a Receiver<Delegated>>,
+    ) -> Self {
         Self {
+            tool_asks,
             inbox: crate::runtime::attention_feed::watch(client),
             marks: marks::Watch::initial(environments),
             sessions: workspace::sessions::Watch::initial(environments),
@@ -225,6 +239,7 @@ impl WorkspaceWatch {
                 &self.inbox,
             )));
         }
+        extensions::forward(self.tool_asks, emit);
         self.sessions.poll(client, environments, emit);
         self.cloud.poll(client, environments);
         self.transfer.poll(client, environments);
@@ -233,7 +248,7 @@ impl WorkspaceWatch {
     }
 }
 
-impl WorkspaceWatch {
+impl WorkspaceWatch<'_> {
     fn select(
         &mut self,
         client: &krad_client::InProcess,
@@ -256,12 +271,12 @@ fn interrupt_chat(client: &krad_client::InProcess, key: AgentRef) -> Update {
 fn dispatch(
     queries: &std::sync::mpsc::Sender<composer::usage::ChatSpend>,
     client: &krad_client::InProcess,
-    connect: Option<connect::Host>,
+    (connect, tool_asks): (Option<connect::Host>, Option<&Receiver<Delegated>>),
     input: &Receiver<Request>,
     emit: impl Fn(Update),
 ) -> Result<(), String> {
     let mut environments = workspace::snapshot(client)?;
-    let mut workspace_watch = WorkspaceWatch::new(client, &environments);
+    let mut workspace_watch = WorkspaceWatch::new(client, &environments, tool_asks);
     let watch_companions = || crate::features::kraddies::adapter::watch(client);
     let mut companions = crate::COMPANIONS_ENABLED.then(watch_companions);
     let mut variants = crate::features::variants::watch(client);

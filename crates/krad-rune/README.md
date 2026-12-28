@@ -219,7 +219,9 @@ An extension can also add a page to the sidebar, a tab to a session's side panel
 
 With the terminals permission, an extension can open a terminal in the session or in the editor, inside your open projects, and type only into the terminals it opened. It can ask you to confirm, choose or type something. The question shows which extension asks and goes away if its program stops. It cannot ask for a secret this way, open a file outside your open projects, or show a terminal inside its own view.
 
-Languages, language servers and toolchains from extensions work too. Agent tools and workspaces inside containers are not available yet. A view shows a short note in place of a part it cannot draw. The [port plan](../../design/rune/extensions.md) lists what comes next.
+An extension can offer tools to your agents, such as listing or restarting containers. Agents get the tools of trusted extensions through the MCP server Krad gives them, and a call starts the extension's program if it is not running. Turn off **Extension tools** in Settings → Extensions and Apply to stop offering and running them. Chats on a cloud runner do not get them.
+
+Languages, language servers and toolchains from extensions work too. Workspaces inside containers are not available yet. A view shows a short note in place of a part it cannot draw. The [port plan](../../design/rune/extensions.md) lists what comes next.
 
 ## Appearance
 

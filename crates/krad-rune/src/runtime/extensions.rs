@@ -9,6 +9,7 @@ mod terminals;
 #[cfg(test)]
 mod tests;
 mod titlebar;
+mod tools;
 mod views;
 pub(crate) mod wire;
 
@@ -27,6 +28,7 @@ use krad_extensions::api::view::{Node, Tone};
 use krad_extensions::api::{QualifiedCommand, TerminalHandle};
 use krad_extensions::program::{CallId, ProgramConnection, ProgramEvent, RestartPolicy};
 use krad_host::HostLink;
+use krad_runtime::Delegated;
 use krad_store::Secrets;
 use rune::Waker;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -44,6 +46,7 @@ pub(crate) use questions::{Listener, QuestionId};
 use records::Record;
 pub(crate) use terminals::{TerminalRequest, TerminalSpot};
 pub(crate) use titlebar::{Button, ItemId};
+pub(crate) use tools::{SessionPlace, ToolSettings};
 use views::Views;
 pub(crate) use views::{Content, Dock, DockItem, TabPlace};
 
@@ -71,6 +74,7 @@ pub(crate) struct Place {
     pub(crate) groups: Vec<GroupInfo>,
     pub(crate) tabs: Vec<TabPlace>,
     pub(crate) terminals: Vec<TerminalId>,
+    pub(crate) sessions: Vec<SessionPlace>,
     pub(crate) shown: ShownExtensionViews,
 }
 
@@ -99,8 +103,10 @@ pub(crate) enum Change {
     Settings {
         entries: Vec<ExtensionEntry>,
         runtimes: ServerRuntimePaths,
+        tools: ToolSettings,
     },
     AppEvent(Box<EventRecord>),
+    AgentAsked(Box<Delegated>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -215,6 +221,11 @@ enum Message {
     },
 }
 
+enum Work {
+    Command(ExecuteCommandParams),
+    Tool(tools::ToolCall),
+}
+
 #[derive(Clone)]
 struct Post {
     sender: SyncSender<Message>,
@@ -266,6 +277,7 @@ pub(crate) struct Host {
     views: Views,
     questions: questions::Questions,
     terminals: terminals::Terminals,
+    tools: tools::Tools,
     toasted: HashMap<SlotKey, Instant>,
     effects: Vec<Effect>,
     has_more: bool,
@@ -309,6 +321,7 @@ impl Host {
             views: Views::default(),
             questions: questions::Questions::default(),
             terminals: terminals::Terminals::default(),
+            tools: tools::Tools::default(),
             toasted: HashMap::new(),
             effects: Vec::new(),
             has_more: false,
@@ -326,14 +339,20 @@ impl Host {
 
     pub(crate) fn change(&mut self, change: Change) {
         match change {
-            Change::Settings { entries, runtimes } => {
+            Change::Settings {
+                entries,
+                runtimes,
+                tools,
+            } => {
                 self.runtimes = runtimes;
+                self.tools.set(tools);
                 if self.entries != entries {
                     self.entries = entries;
                     self.is_stale = true;
                 }
             }
             Change::AppEvent(record) => self.announce_app_event(&record),
+            Change::AgentAsked(asked) => self.tools.ask(*asked),
         }
     }
 
@@ -341,6 +360,7 @@ impl Host {
         self.records.is_empty()
             && self.slots.is_empty()
             && !self.is_stale
+            && self.tools.is_quiet()
             && self.loaded == self.load
     }
 
@@ -357,6 +377,7 @@ impl Host {
             changed = true;
         }
         let moved = self.look_at(world);
+        self.answer_tools();
         let changed = self.reconcile(now, reach) | moved | changed;
         let changed = self.settle_views() | changed;
         self.settle_terminals();
@@ -517,22 +538,40 @@ impl Host {
             command: command.command,
             target,
         };
+        self.hand_over(key, Work::Command(params));
+        Ok(())
+    }
+
+    fn hand_over(&mut self, key: SlotKey, work: Work) {
         self.wanted.insert(key.clone());
         match self.slots.get_mut(&key) {
             Some(Slot::Running { program, .. }) => {
                 let connection = program.connection.clone();
-                self.execute(&key, connection, params);
+                self.carry_out(&key, connection, work);
             }
             Some(slot) => {
-                if let Some(refused) = slot.defer(params) {
-                    self.toast(&key.extension, Tone::Error, refused);
+                if let Some((work, refused)) = slot.defer(work) {
+                    self.turn_down(&key, work, refused);
                 }
             }
             None => {
-                self.slots.insert(key, Slot::Waiting(vec![params]));
+                self.slots.insert(key, Slot::Waiting(vec![work]));
             }
         }
-        Ok(())
+    }
+
+    fn carry_out(&self, key: &SlotKey, connection: ProgramConnection, work: Work) {
+        match work {
+            Work::Command(params) => self.execute(key, connection, params),
+            Work::Tool(call) => call.run(connection),
+        }
+    }
+
+    fn turn_down(&mut self, key: &SlotKey, work: Work, reason: String) {
+        match work {
+            Work::Command(_) => self.toast(&key.extension, Tone::Error, reason),
+            Work::Tool(call) => call.refuse(&reason),
+        }
     }
 
     fn execute(&self, key: &SlotKey, connection: ProgramConnection, params: ExecuteCommandParams) {

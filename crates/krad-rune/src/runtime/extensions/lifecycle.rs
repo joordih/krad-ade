@@ -1,9 +1,11 @@
 use super::launch::{Failure, Job, Launch, Program, Site};
 use super::records::{Record, State, FILES_CHANGED};
-use super::{in_background, Effect, Host, Message, Place, Reach, RunId, SlotKey, NOT_CONNECTED};
+use super::{
+    in_background, Effect, Host, Message, Place, Reach, RunId, SlotKey, Work, NOT_CONNECTED,
+};
 use krad_domain::{EnvironmentName, ExtensionId};
 use krad_extensions::api::manifest::{Activation, ExtensionManifest, Placement};
-use krad_extensions::api::protocol::{AppInfo, ExecuteCommandParams, Feature, InitializeParams};
+use krad_extensions::api::protocol::{AppInfo, Feature, InitializeParams};
 use krad_extensions::api::view::Tone;
 use krad_extensions::api::CURRENT_API;
 use krad_extensions::program::{ProgramConnection, RestartPolicy};
@@ -13,10 +15,10 @@ use std::time::Instant;
 
 const MAX_DEFERRED: usize = 32;
 const SHOWN_LOG_LINES: usize = 200;
-const TOO_MANY_WAITING: &str = "It is still starting and has too many commands waiting.";
+const TOO_MANY_WAITING: &str = "It is still starting and has too many requests waiting.";
 const GAVE_UP: &str = "It stopped too often and was not started again.";
 const RETRY_HINT: &str = "Open Settings › Extensions to try again.";
-const FEATURES: [Feature; 9] = [
+const FEATURES: [Feature; 10] = [
     Feature::Views,
     Feature::Commands,
     Feature::Window,
@@ -25,10 +27,11 @@ const FEATURES: [Feature; 9] = [
     Feature::Workspace,
     Feature::Settings,
     Feature::Secrets,
+    Feature::Tools,
     Feature::Events,
 ];
 
-type Deferred = Vec<ExecuteCommandParams>;
+type Deferred = Vec<Work>;
 
 pub(super) enum Slot {
     Waiting(Deferred),
@@ -92,19 +95,31 @@ impl Slot {
         }
     }
 
-    pub(super) fn defer(&mut self, params: ExecuteCommandParams) -> Option<String> {
+    pub(super) fn defer(&mut self, work: Work) -> Option<(Work, String)> {
         match self {
             Self::Waiting(deferred)
             | Self::Starting { deferred, .. }
             | Self::Initializing { deferred, .. }
             | Self::Resting { deferred, .. } => {
                 if deferred.len() >= MAX_DEFERRED {
-                    return Some(TOO_MANY_WAITING.to_owned());
+                    return Some((work, TOO_MANY_WAITING.to_owned()));
                 }
-                deferred.push(params);
+                deferred.push(work);
                 None
             }
-            Self::Failed(_) | Self::Installing { .. } | Self::Running { .. } => self.problem(),
+            Self::Failed(_) | Self::Installing { .. } | Self::Running { .. } => {
+                self.problem().map(|problem| (work, problem))
+            }
+        }
+    }
+
+    fn take_deferred(&mut self) -> Deferred {
+        match self {
+            Self::Waiting(deferred)
+            | Self::Starting { deferred, .. }
+            | Self::Initializing { deferred, .. }
+            | Self::Resting { deferred, .. } => std::mem::take(deferred),
+            Self::Running { .. } | Self::Failed(_) | Self::Installing { .. } => Vec::new(),
         }
     }
 
@@ -141,6 +156,14 @@ pub(crate) struct Status {
     pub(crate) activities: Vec<Activity>,
     pub(crate) log: Vec<String>,
     pub(crate) shortcuts: Vec<String>,
+}
+
+fn refuse_tools(deferred: Deferred, reason: &str) {
+    for work in deferred {
+        if let Work::Tool(call) = work {
+            call.refuse(reason);
+        }
+    }
 }
 
 fn drop_away(program: Program) {
@@ -396,8 +419,8 @@ impl Host {
         let connection = program.connection.clone();
         self.slots
             .insert(key.clone(), Slot::Running { run, program });
-        for params in deferred {
-            self.execute(key, connection.clone(), params);
+        for work in deferred {
+            self.carry_out(key, connection.clone(), work);
         }
         self.render_views(key);
     }
@@ -406,8 +429,10 @@ impl Host {
         if self.slots.get(key).and_then(Slot::run) != Some(run) {
             return;
         }
-        self.stop(key);
         let message = format!("{} {RETRY_HINT}", failure.message);
+        let deferred = self.slots.get_mut(key).map(Slot::take_deferred);
+        refuse_tools(deferred.unwrap_or_default(), &message);
+        self.stop(key);
         self.fail_views(key, &message);
         self.toast(&key.extension, Tone::Error, message);
         self.slots.insert(key.clone(), Slot::Failed(failure));
@@ -427,6 +452,7 @@ impl Host {
             }
         } else {
             let message = format!("{GAVE_UP} {RETRY_HINT}");
+            refuse_tools(deferred, &message);
             self.fail_views(key, &message);
             self.toast(&key.extension, Tone::Error, message);
             Slot::Failed(Failure::from(GAVE_UP.to_owned()))

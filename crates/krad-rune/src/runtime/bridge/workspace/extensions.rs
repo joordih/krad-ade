@@ -1,18 +1,23 @@
 use super::super::{Bridge, Update};
 use super::extension_tabs;
 use super::extension_terminals::{Asking, Opening};
-use crate::runtime::extensions::{Change, LinkReply};
+use crate::runtime::extensions::{Change, LinkReply, ToolSettings};
 use crate::runtime::files;
 use krad_client::{InProcess, RuntimeClient};
 use krad_domain::{EnvironmentData, EnvironmentName, Host, Settings, Switch};
 use krad_host::HostLink;
 use krad_protocol::{Command, EventKind, EventsCommand, Feed, TerminalCommand};
-use std::sync::mpsc::{channel, Sender};
+use krad_runtime::Delegated;
+use std::sync::mpsc::{channel, Receiver, Sender};
 
 fn settings(settings: &Settings) -> Change {
     Change::Settings {
         entries: settings.extensions.clone(),
         runtimes: settings.server_runtimes.clone(),
+        tools: ToolSettings {
+            code: settings.code_tools,
+            extensions: settings.extension_tools,
+        },
     }
 }
 
@@ -26,6 +31,15 @@ pub(in crate::runtime::bridge) fn observe(feed: &Feed, emit: &impl Fn(Update)) {
         },
     };
     emit(Update::Extension(change));
+}
+
+pub(in crate::runtime::bridge) fn forward(
+    asks: Option<&Receiver<Delegated>>,
+    emit: &impl Fn(Update),
+) {
+    for asked in asks.into_iter().flat_map(Receiver::try_iter) {
+        emit(Update::Extension(Change::AgentAsked(Box::new(asked))));
+    }
 }
 
 pub(in crate::runtime::bridge) enum Job {

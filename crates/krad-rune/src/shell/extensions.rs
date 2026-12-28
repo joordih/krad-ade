@@ -13,7 +13,7 @@ use crate::features::extension_view::{self, OpenId, SlideInput, Slot, View, View
 use crate::features::palette;
 use crate::features::settings::ProgramAsk;
 use crate::runtime::extensions::{
-    Button, Dock, Effect, ItemId, Place, SlotKey, Status, TabPlace, World,
+    Button, Dock, Effect, ItemId, Place, SessionPlace, SlotKey, Status, TabPlace, World,
 };
 use crate::runtime::profile::Environment;
 use crate::ui::plain_text::plain_title;
@@ -83,6 +83,20 @@ fn terminals(env: &Environment) -> Vec<TerminalId> {
         .collect()
 }
 
+fn sessions(env: &Environment) -> Vec<SessionPlace> {
+    let sessions = env.groups.iter().flat_map(|group| {
+        let sessions = group.sessions.iter();
+        sessions.map(|session| (session, &group.root))
+    });
+    sessions
+        .map(|(session, root)| SessionPlace {
+            session: session.id,
+            panes: session.panes.iter().map(|pane| pane.id).collect(),
+            root: root.clone(),
+        })
+        .collect()
+}
+
 fn line_of(position: FilePosition) -> usize {
     usize::try_from(position.line)
         .unwrap_or(usize::MAX)
@@ -124,6 +138,7 @@ impl Model {
                 groups: env.groups.iter().filter_map(group_info).collect(),
                 tabs: tabs(env),
                 terminals: terminals(env),
+                sessions: sessions(env),
                 shown: env.extension_views.clone(),
             })
         });
