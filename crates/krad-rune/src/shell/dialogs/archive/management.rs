@@ -98,7 +98,7 @@ impl Model {
         tx: &mut Tx,
     ) {
         let rail = matches!(self.menu, Menu::Rail { .. });
-        if !rail && (!self.can_reopen() || !self.can_rename() || !self.has_archive()) {
+        if !rail && (!self.can_reopen() || self.rename.pending() || !self.has_archive()) {
             return;
         }
         let Some(session) = self.close_target(rail) else {

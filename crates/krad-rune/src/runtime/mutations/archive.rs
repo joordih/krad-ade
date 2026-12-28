@@ -1,4 +1,4 @@
-use super::{edit, fresh_ids, local_root, local_tiles, project, CHANGED, NOT_LOCAL};
+use super::{edit, fresh_ids, local_root, local_tiles, project, CHANGED};
 use krad_client::InProcess;
 use krad_domain::{
     Archive, ArchivedSession, ArchivedSessionId, EnvironmentData, EnvironmentEdit, GroupId,
@@ -106,9 +106,6 @@ impl Selection {
         root: &Path,
     ) -> Result<(EnvironmentData, TerminalId), String> {
         local_root(environment, root)?;
-        if krad_domain::parse_wsl_path(root).is_some() {
-            return Err(NOT_LOCAL.into());
-        }
         let snapshot = || {
             client
                 .handle()
@@ -120,7 +117,7 @@ impl Selection {
         let mut data = state
             .environments
             .into_iter()
-            .find(|e| e.name.as_str() == environment && e.host.is_local())
+            .find(|e| e.name.as_str() == environment)
             .ok_or(CHANGED)?;
         if project(&data, root)? != self.group || !fresh_ids(&data) {
             return Err(CHANGED.into());
@@ -141,7 +138,7 @@ impl Selection {
         let current = snapshot()?
             .environments
             .into_iter()
-            .find(|e| e.name == data.name && e.host.is_local())
+            .find(|e| e.name == data.name && e.host == data.host)
             .ok_or(CHANGED)?;
         if current.active_session != Some(session)
             || current.open_workers(session) != workers

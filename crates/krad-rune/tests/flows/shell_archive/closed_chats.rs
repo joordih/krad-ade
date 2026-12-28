@@ -103,3 +103,19 @@ fn closing_the_last_chat_keeps_its_session_in_the_history() -> Result {
     assert_eq!(tabs(&rt.state.home), [SECOND]);
     Ok(())
 }
+
+#[test]
+fn the_middle_button_closes_the_tab_under_it_and_keeps_its_chat() -> Result {
+    let mut rt = opened()?;
+    show(&mut rt, SECOND);
+    let tabs_shown = rt.state.home.open_tabs();
+    let first = tabs_shown.iter().find(|tab| tab.id() == Some(FIRST));
+    let key = first.map(OpenTab::key).ok_or("missing tab")?;
+    let ([x, y, w, h], _) = rt.presented(&key).ok_or("missing tab")?;
+    rt.button_down(x + w / 3., y + h / 2., rune::PointerButton::Middle);
+    rt.button_up(x + w / 3., y + h / 2., rune::PointerButton::Middle);
+    rt.frame(FRAME);
+    until(&mut rt, "archived", |home| is_archived(home, FIRST));
+    assert_eq!(tabs(&rt.state.home), [SECOND]);
+    Ok(())
+}

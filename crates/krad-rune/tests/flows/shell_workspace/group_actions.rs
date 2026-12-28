@@ -7,7 +7,8 @@ use crate::{
     test_support::{focused, key, press},
 };
 use krad_domain::{EnvironmentData, EnvironmentName};
-use rune::{Key, KeyEvent, Mods};
+use rune::{Key, KeyEvent, Mods, Runtime};
+use std::time::{Duration, Instant};
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
@@ -69,13 +70,13 @@ fn keyboard_menu_and_cancel_restore_the_group_row() -> Result {
         },
     });
     rt.frame(0.01);
-    assert_eq!(focused(&rt).as_deref(), Some(REMOVE_GROUP));
+    assert_eq!(focused(&rt).as_deref(), Some(CLOSE_GROUP));
     key(&mut rt, Key::Enter);
     assert_eq!(focused(&rt).as_deref(), Some(CANCEL));
     key(&mut rt, Key::Text(" ".into()));
     assert_eq!(focused(&rt).as_deref(), Some("project-0"));
     key(&mut rt, Key::ContextMenu);
-    assert_eq!(focused(&rt).as_deref(), Some(REMOVE_GROUP));
+    assert_eq!(focused(&rt).as_deref(), Some(CLOSE_GROUP));
     rt.update(|s, tx| assert!(crate::on_key(s, &KeyEvent::from(Key::Escape), tx)));
     rt.frame(0.);
     assert_eq!(focused(&rt).as_deref(), Some("project-0"));
@@ -166,5 +167,84 @@ fn empty_variant_group_detaches_but_running_tests_keep_their_group() -> Result {
         }
         assert!(path.join("file").is_file());
     }
+    Ok(())
+}
+
+fn right_click(rt: &mut Runtime<State>, key: &str) -> Result {
+    let ([x, y, w, h], _) = rt.presented(key).ok_or("missing row")?;
+    rt.secondary_down(x + w / 2., y + h / 2.);
+    rt.secondary_up(x + w / 2., y + h / 2.);
+    rt.frame(0.01);
+    Ok(())
+}
+
+fn on_wsl(name: &str) -> std::result::Result<EnvironmentData, Box<dyn std::error::Error>> {
+    let mut env = EnvironmentData::empty(EnvironmentName::new(name.into()));
+    env.host = krad_domain::Host::Wsl {
+        distro: "Ubuntu".parse()?,
+    };
+    Ok(env)
+}
+
+fn chat_in(env: &mut EnvironmentData, group: krad_domain::GroupId) -> Result {
+    let id = env.next_id;
+    env.nodes.push(serde_json::from_value(serde_json::json!({
+        "id": id, "title": "Parser", "state": "Idle", "kind": "Chat",
+        "group": group.0, "harness": "ClaudeCode", "resume": format!("resume-{id}"),
+    }))?);
+    env.next_id += 1;
+    env.enter_sessions();
+    Ok(())
+}
+
+#[test]
+fn a_project_on_wsl_closes_from_the_sidebar_and_its_history_returns_with_its_folder() -> Result {
+    let root = std::path::PathBuf::from("/home/dev/api");
+    let mut env = on_wsl("linux")?;
+    let first = env.add_group(root.clone(), None);
+    env.add_group("/home/dev/web".into(), None);
+    chat_in(&mut env, first)?;
+    let mut setup = krad_runtime::RuntimeSetup::default();
+    setup.environments.state.environments.push(env.clone());
+    let client = krad_client::InProcess::new(krad_runtime::Runtime::start(setup)?);
+    let mut rt = scene(env, Bridge::for_client(client.clone())?);
+    wait(&mut rt);
+    right_click(&mut rt, "project-0")?;
+    press(&mut rt, CLOSE_GROUP);
+    press(&mut rt, CLOSE);
+    wait(&mut rt);
+    assert_eq!(rt.state.home.removal.error(), None);
+    let groups = &rt.state.home.environment().ok_or("no workspace")?.groups;
+    assert_eq!(groups.len(), 1);
+    let kept = client
+        .handle()
+        .snapshot(krad_protocol::Scope::Runtime)
+        .wait_timeout(Duration::from_secs(5))?;
+    let mut data = kept.environments[0].clone();
+    assert!(data.group(first).is_none());
+    let again = data.add_group(root, None);
+    assert_eq!(data.archive.sessions_of(again).len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_session_on_wsl_is_archived_from_the_sidebar() -> Result {
+    let mut env = on_wsl("linux")?;
+    let group = env.add_group("/home/dev/api".into(), None);
+    chat_in(&mut env, group)?;
+    let mut rt = scene(env.clone(), Bridge::for_project(env)?);
+    wait(&mut rt);
+    right_click(&mut rt, "rail-session-0-0")?;
+    press(&mut rt, "Archive session");
+    press(&mut rt, "archive-confirm");
+    let start = Instant::now();
+    while rt.state.home.archive.pending() {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        wait(&mut rt);
+    }
+    assert_eq!(rt.state.home.archive.error(), None);
+    let env = rt.state.home.environment().ok_or("no workspace")?;
+    assert!(env.groups[0].sessions.is_empty());
+    assert_eq!(env.archive.sessions_of(group).len(), 1);
     Ok(())
 }
