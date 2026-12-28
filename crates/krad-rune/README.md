@@ -207,6 +207,16 @@ A subagent that has not run since Krad started shows its saved conversation. Sen
 
 A chat gets these tools when it starts. Reopen Krad to give them to a chat that was already running.
 
+## Extensions
+
+Settings → Extensions lists the installed extensions and the ones in the extension index. **Install** adds one from the index, **Add** clones a git address, and **Add folder** uses a local folder in place. Installing, updating and removing are saved at once and leave your other pending edits waiting for Apply.
+
+An extension starts out untrusted. Choose **Manage** to see its files, what its program may do and what it adds to Krad, then **Trust these files** and Apply. When its files change it needs your trust again. The same page changes its settings and secrets, updates it and removes it. Setting values go to `extension-settings.json` as you change them, and secrets go to the system keyring, or to the configuration folder when there is none. Removing an extension deletes its values, its secrets and the files Krad cloned. A local folder stays on disk.
+
+The program of a trusted extension starts when it is first needed, or with Krad when its manifest asks for that. Its commands are in the command palette and its buttons in the title bar, which hides them when the window is narrow. Its messages and progress appear at the bottom right. A button can also open the extension's own view in a popover under it. Press the button again, press Escape or click outside to close it. An extension may bring its own shortcuts. Krad's shortcuts win over them, and the first extension keeps a shortcut that two of them want. **Manage** lists the shortcuts and says which ones do not work. It also shows whether the program is running and its latest log lines. If it failed, **Try again** starts it again, and **Install what it needs** appears when a runtime such as Node.js is missing. A program stops when you turn off, remove or stop trusting its extension, when its files change, and when you close Krad.
+
+Languages, language servers and toolchains from extensions work too. Extension views outside the title bar, lists, tables and forms, terminals, questions and agent tools are not available yet. A popover shows a short note in place of a part it cannot draw. The [port plan](../../design/rune/extensions.md) lists what comes next.
+
 ## Appearance
 
 Settings → Appearance shows four themes per page from the Krad theme library, including installed user themes. Select a theme and choose Apply. System follows the operating system’s light or dark mode. Workspace overrides take precedence. Rune uses the shared Krad palette for interface colors and syntax highlighting.

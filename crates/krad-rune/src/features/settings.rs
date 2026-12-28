@@ -13,6 +13,7 @@ pub(crate) mod skills;
 mod tests;
 mod view;
 use context_windows as windows;
+pub(crate) use extensions::ProgramAsk;
 pub(crate) use view::view;
 use view::visible;
 pub(crate) mod adapter;
@@ -128,6 +129,8 @@ pub(crate) struct Model {
     integration: IntegrationView,
     checking_health: bool,
     extensions: extensions::Browser,
+    installer: Box<extensions::Installer>,
+    uncommitted: Option<Box<Settings>>,
     themes: themes::Browser,
     fonts: fonts::Picker,
     icons: icons::Picker,
@@ -161,6 +164,8 @@ impl Model {
             integration: IntegrationView::Unknown,
             checking_health: false,
             extensions: extensions::Browser::default(),
+            installer: Box::default(),
+            uncommitted: None,
             themes: themes::Browser::default(),
             fonts: fonts::Picker::default(),
             icons: icons::Picker::default(),
@@ -182,6 +187,7 @@ impl Model {
         let mut model = Self::from_settings(settings);
         model.pending.clear();
         model.access = Access::Live;
+        model.installer.secrets = krad_store::Secrets::in_memory();
         model.sample_library(skills::samples());
         model
     }

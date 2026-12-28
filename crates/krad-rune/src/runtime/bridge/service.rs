@@ -1,6 +1,6 @@
 use super::{
-    cloud, composer, earlier, files, images, kraddies, marks, notices, question, settings, sign_in,
-    variants, workspace, Request, Update, BUSY_PACE, IDLE_PACE,
+    cloud, composer, earlier, extensions, files, images, kraddies, marks, notices, question,
+    settings, sign_in, variants, workspace, Request, Update, BUSY_PACE, IDLE_PACE,
 };
 use crate::{
     features::session::terminal, features::variants::run as run_variant,
@@ -185,6 +185,7 @@ impl WorkspaceWatch {
         if let Some(items) = self.inbox.poll_with(|feed| {
             sign_in::observe(feed, emit);
             question::observe(feed, emit);
+            extensions::observe(feed, emit);
             self.checkout.observe(feed);
             self.cloud.observe(feed);
             self.transfer.observe(feed);
@@ -296,6 +297,8 @@ fn dispatch(
             Ok(Request::Prepare(job)) => job.start(client.clone()),
             Ok(Request::Create(job)) => job.run(client, &mut environments),
             Ok(Request::ProjectFiles(job)) => job.run(client, &environments),
+            Ok(Request::ReachHost(job)) => job.run(client, &environments),
+            Ok(Request::WatchCodeHosts(watch)) => extensions::watch_code_hosts(client, watch),
             Ok(Request::Save(job)) => files::save(client, &environments, *job),
             Ok(Request::Configure(key, command)) => emit(configure_chat(
                 client,
@@ -317,13 +320,11 @@ fn dispatch(
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
             Err(RecvTimeoutError::Timeout) => {}
         }
-        for update in variants.poll()? {
-            emit(Update::Variant(update));
-        }
+        let updates = variants.poll()?.into_iter();
+        updates.map(Update::Variant).for_each(&emit);
         poll_companions(companions.as_mut(), &emit)?;
-        for update in settings.poll()? {
-            emit(Update::Settings(update));
-        }
+        let updates = settings.poll()?.into_iter();
+        updates.map(Update::Settings).for_each(&emit);
         reviews.retain_mut(|pending| !pending.done());
         shells.retain_mut(|watch| !watch.done(client));
         images.poll()?.into_iter().for_each(&emit);

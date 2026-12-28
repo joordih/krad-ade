@@ -45,6 +45,7 @@ impl Crop {
 pub(crate) struct Gallery {
     cache: ImageCache,
     files: RefCell<HashMap<Crop, HashMap<PathBuf, Image>>>,
+    fitted: RefCell<HashMap<(PathBuf, [u32; 2]), Image>>,
     awaited: RefCell<Vec<Image>>,
     antigravity: OnceCell<Image>,
 }
@@ -54,6 +55,7 @@ impl Gallery {
         Self {
             cache: ImageCache::new(waker),
             files: RefCell::default(),
+            fitted: RefCell::default(),
             awaited: RefCell::default(),
             antigravity: OnceCell::new(),
         }
@@ -88,6 +90,24 @@ impl Gallery {
         image
     }
 
+    fn fitted(&self, path: &Path, room: [f32; 2]) -> Image {
+        let key = (path.to_owned(), room.map(f32::to_bits));
+        let mut images = self.fitted.borrow_mut();
+        if let Some(image) = images.get(&key) {
+            return image.clone();
+        }
+        if images.len() >= KEPT_FILES {
+            images.clear();
+        }
+        let image =
+            self.awaiting(
+                self.cache
+                    .file_resized(path, room, PIXELS_PER_POINT, SurfaceFit::Fit),
+            );
+        images.insert(key, image.clone());
+        image
+    }
+
     pub(crate) fn whole_file(&self, path: &Path) -> Image {
         self.awaiting(self.cache.file(path, WHOLE_VECTOR_SIZE, PIXELS_PER_POINT))
     }
@@ -103,6 +123,21 @@ fn is_settled(image: &Image) -> bool {
 
 pub(crate) fn of_file(path: &Path, crop: Crop) -> Option<Image> {
     provided::<Gallery>().map(|gallery| gallery.file(path, crop))
+}
+
+pub(crate) fn fitted(path: &Path, room: [f32; 2]) -> Option<Image> {
+    provided::<Gallery>().map(|gallery| gallery.fitted(path, room))
+}
+
+pub(crate) fn fitted_bytes(bytes: &Arc<[u8]>, room: [f32; 2]) -> Option<Image> {
+    provided::<Gallery>().map(|gallery| {
+        gallery.awaiting(gallery.cache.load_resized(
+            Arc::clone(bytes),
+            room,
+            PIXELS_PER_POINT,
+            SurfaceFit::Fit,
+        ))
+    })
 }
 
 pub(crate) fn antigravity(size: f32) -> Option<Image> {

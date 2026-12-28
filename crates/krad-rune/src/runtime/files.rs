@@ -1,7 +1,9 @@
 use krad_client::InProcess;
 use krad_domain::{EnvironmentData, NOTE_EXTENSION, VAULT_DIR};
 use krad_host::{sftp::FileKind, HostLink};
-use krad_protocol::{Answer, Command, FileAsk, FileCommand, Reply, Scope, MAX_WRITE_BYTES};
+use krad_protocol::{
+    Answer, Command, FileAsk, FileCommand, Reply, Scope, Snapshot, MAX_WRITE_BYTES,
+};
 #[cfg(test)]
 use std::fs;
 
@@ -31,32 +33,60 @@ pub(crate) fn check_project(
     {
         return Err(UNAVAILABLE.to_owned());
     }
-    let snapshot = client
-        .handle()
-        .snapshot(Scope::Runtime)
-        .wait_timeout(TIMEOUT)
-        .map_err(|error| error.to_string())?;
-    let current = snapshot
-        .environments
-        .iter()
-        .find(|data| data.name == env.name)
-        .ok_or(UNAVAILABLE)?;
-    if current.host != env.host
-        || (!env.host.is_local()
-            && !snapshot
-                .hosts
-                .hosts
-                .iter()
-                .any(|entry| entry.environment == env.name && entry.state.is_connected()))
-        || current.group(group.id).is_none_or(|g| g.root != root)
+    let snapshot = snapshot(client)?;
+    if connected(&snapshot, env)?
+        .group(group.id)
+        .is_none_or(|current| current.root != root)
     {
         return Err(UNAVAILABLE.to_owned());
     }
+    ready_link(client, env)
+}
+
+fn snapshot(client: &InProcess) -> Result<Snapshot, String> {
+    client
+        .handle()
+        .snapshot(Scope::Runtime)
+        .wait_timeout(TIMEOUT)
+        .map_err(|error| error.to_string())
+}
+
+fn connected<'a>(
+    snapshot: &'a Snapshot,
+    env: &EnvironmentData,
+) -> Result<&'a EnvironmentData, String> {
+    let current = snapshot
+        .environments
+        .iter()
+        .find(|data| data.name == env.name && data.host == env.host)
+        .ok_or(UNAVAILABLE)?;
+    let is_connected = env.host.is_local()
+        || snapshot
+            .hosts
+            .hosts
+            .iter()
+            .any(|entry| entry.environment == env.name && entry.state.is_connected());
+    if is_connected {
+        Ok(current)
+    } else {
+        Err(UNAVAILABLE.to_owned())
+    }
+}
+
+fn ready_link(client: &InProcess, env: &EnvironmentData) -> Result<HostLink, String> {
     let link = client.handle().host_link(&env.host);
     if link.is_local() != env.host.is_local() || !link.is_ready() {
         return Err(UNAVAILABLE.into());
     }
     Ok(link)
+}
+
+pub(crate) fn connected_host(
+    client: &InProcess,
+    env: &EnvironmentData,
+) -> Result<HostLink, String> {
+    connected(&snapshot(client)?, env)?;
+    ready_link(client, env)
 }
 
 pub(crate) fn checked_path(

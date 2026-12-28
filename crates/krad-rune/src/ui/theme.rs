@@ -10,7 +10,7 @@ use krad_palette::{krad_palette, krad_theme, settled_palette, theme_library, Pal
 use rune::{ColorScheme, Cx, El, Provided, Tx};
 use std::sync::Arc;
 
-pub(crate) use colors::{color, icon_set, is_light, overlay, syntax, wash};
+pub(crate) use colors::{color, icon_set, is_light, on_accent, overlay, syntax, wash};
 pub(crate) use material::background;
 
 #[derive(Clone, Debug, PartialEq)]

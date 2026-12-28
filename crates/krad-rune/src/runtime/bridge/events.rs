@@ -9,6 +9,7 @@ impl Bridge {
     pub(super) fn enter_read_only(&mut self, model: &mut chat_view::Model, reason: String) {
         self.prompts.clear();
         self.questions.clear();
+        self.extensions.clear();
         self.offline = Some(reason);
         self.link = None;
         self.connected = false;
@@ -30,6 +31,7 @@ impl Bridge {
             Update::Neighbor(chat) => self.update_neighbor(*chat),
             Update::SignIn(change) => self.changed_prompt(change),
             Update::Question(change) => self.changed_question(change),
+            Update::Extension(change) => self.extensions.push(change),
             Update::CommandFinished(key, result) => {
                 if let Err(error) = result {
                     self.earlier_failed(&key);

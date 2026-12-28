@@ -1,0 +1,136 @@
+# Extensiones en Rune: draft del port
+
+Estado: F0, F1 y F2 hechas y probadas en la app. Sigue F3. Es la parte de extensiones de la fila V12 de [views.md](views.md).
+
+## Resumen
+
+El motor de extensiones ya está en este repo. Lo que se perdió es la capa de la ventana: vivía en `krad-ui` (GPUI) y se borró en `a449c10c` ("Remove the GPUI interface") sin equivalente en `krad-rune`.
+
+Hoy funcionan las extensiones con solo manifiestos (lenguajes, servidores, toolchains) y los programas que usan comandos, botones, avisos y eventos. Lo que pide vistas, preguntas o terminales recibe un error que lo dice.
+
+No hace falta traer nada de `krad-ade`: su `main` (`ec3e5fc8`) es ancestro de este repo. El código antiguo se lee con `git show ec3e5fc8:crates/krad-ui/src/environment_shell/extensions/…`.
+
+## Qué hay y qué falta
+
+| Pieza | Estado | Dónde |
+|---|---|---|
+| Protocolo, manifiesto, modelo de vistas (API 1.3) | Hecho. La 1.3 añade `wsl` a `HostInfo` | `krad-extension-api`, `krad-extension-id` |
+| Instalar, actualizar, quitar, índice, confianza por huella | Hecho | `krad-extensions` |
+| Arranque del programa, JSON-RPC, permisos, reinicios, log | Hecho. Un programa que deja de leer ya no bloquea la ventana | `krad-extensions/src/program` |
+| Ajustes y secretos de extensiones | Hecho | `krad-store` |
+| SDK de Rust y TypeScript, esquema | Hecho | `sdk/` |
+| Settings › Extensions: índice, git, carpeta, confianza, actualizar, quitar, ajustes y secretos | Hecho en F0 | `krad-rune/src/features/settings/extensions/` |
+| Estado y log del programa en Settings | Hecho en F1 | `krad-rune/src/features/settings/extensions/program.rs` |
+| Ciclo de vida de los programas | Hecho en F1 | `krad-rune/src/runtime/extensions/` |
+| Comandos en la paleta y botones de la barra de título | Hecho en F1 | `krad-rune/src/shell/extensions.rs` |
+| Popovers y atajos | Hecho en F2 | `krad-rune/src/shell/extensions/{popover,keys}.rs` |
+| Menús contextuales | Falta | |
+| Dibujo de vistas | En parte, en F2: los elementos que usa Spotify | `krad-rune/src/features/extension_view/` |
+| Zonas fuera del popover | Falta | |
+| Toasts y progreso | Hecho en F1 | `krad-rune/src/shell/extensions/toasts.rs` |
+| Terminales y preguntas | Falta | |
+| Eventos de la app hacia los programas | Hecho en F1 | `krad-rune/src/runtime/extensions/events.rs` |
+| Herramientas para agentes | Falta. La ventana responde un catálogo vacío | `runtime/connection/delegations.rs` |
+| Host kinds (contenedores) | Falta. El runtime emite `MachineChannelWanted` y nadie contesta | |
+
+El código antiguo son 11.459 líneas en 49 ficheros, tests incluidos. No se copia: el estado se reescribe sin tipos de UI y el dibujo se hace con `El`.
+
+## Dónde va cada cosa
+
+`CLAUDE.md` dice que las extensiones viven con la ventana. Se respeta.
+
+- `krad-rune/src/runtime/extensions/`: el host. Registros, slots, ciclo de vida, llamadas, catálogo de herramientas, máquinas. Sin tipos de `rune`, para poder probarlo sin ventana y moverlo al runtime si un día hace falta.
+- `krad-rune/src/features/extension_view/`: de `Node` y `Patch` a `El`.
+- `krad-rune/src/shell/extensions/`: paleta, barra de título, zonas, atajos.
+- `features/settings/extensions/`: la página, partida por instalar, explorar y valores.
+
+Los programas y git corren en hilos propios y despiertan la ventana con el `Waker` del bridge, como hace `features/editor/lsp/server.rs`.
+
+## Fases
+
+Cada fase termina con una extensión real del índice funcionando.
+
+### F0. Instalar y configurar (hecha)
+
+- Añadir desde una dirección git y desde el índice (`joordih/krad-extensions-index`), con búsqueda y compatibilidad de API.
+- Actualizar, con nueva confianza si cambia la huella. Quitar, que hoy no se puede.
+- Ajustes declarados (texto, número, toggle, opciones) y secretos.
+- `krad-store`: los ajustes reciben la carpeta del perfil abierto y los secretos son métodos de `Secrets`, así los tests no tocan el llavero.
+
+**Hecho cuando** se instala Spotify desde el índice, se cambia un ajuste, se reinicia Krad y sigue ahí, y al quitarla desaparece su clon.
+
+Comprobado en macOS: un test recorre clonar, configurar y quitar sobre `rune::Runtime`, las tres extensiones del índice se instalan y se quitan por red, y la escena `settings-extensions` dibuja la lista. Probada a mano en la app.
+
+### F1. Programas, comandos y eventos: Discord RPC (hecha)
+
+- Slots por extensión y entorno: arranque perezoso, activación `startup`, cola de lo pendiente, reinicios, fallo visible con reintento, instalación del runtime que falte.
+- Parar el programa al desactivar, quitar, cambiar la huella o cerrar la ventana.
+- Llamadas básicas: `WorkspaceContext`, ajustes, secretos, toasts, abrir fichero, ejecutar comando, suscripción a eventos.
+- Eventos de espacio de trabajo (entornos, grupos, fichero activo, guardado) y de la app.
+- Comandos en la paleta y botones de la barra de título que ejecutan un comando.
+- Log del programa en Settings.
+
+**Hecho cuando** Discord RPC muestra proyecto, rama y fichero, y su botón pausa y reanuda.
+
+Comprobado en macOS: tests del host con un programa falso y otro real, un flujo sobre `rune::Runtime` y las escenas `extensions` y `settings-extension-program`. La extensión Discord RPC real descargó su binario, arrancó, se suscribió a los eventos y se pausó con su comando, sin Discord abierto. En la app, con Discord abierto, arranca sola, muestra proyecto, rama y fichero, y su botón pausa y reanuda. Linux y Windows, sin compilar ni probar.
+
+### F2. Popover y primeras vistas: Spotify (hecha)
+
+- Modelo de vista con parches por clave.
+- `Flex`, `Stack`, `Grid`, `Scroll`, `Text`, `Icon`, `Image`, `Badge`, `Button`, `Divider`, `Spinner`, `Slider`.
+- Popover anclado al botón de la barra (`anchored_fit`), con foco y cierre con Escape.
+- Atajos de extensiones. La app los mira después de los suyos, así que los de Krad siempre ganan y no hace falta una lista única. Dos extensiones con el mismo atajo: se lo queda la primera y Settings lo dice. Un choque con un atajo de la app no se avisa.
+
+**Hecho cuando** el popover de Spotify reproduce, busca con el slider sin saltos y no redibuja la ventana si no cambia nada.
+
+Comprobado en macOS con tests: abrir, dibujar, parches que llegan durante la carga, clic, cierre, caída y vuelta del programa, y un slider que se mueve sin reconstruir la ventana. La escena `extension-popover` dibuja una vista igual a la de Spotify, vista en claro y oscuro. Probada a mano en la app. Linux y Windows, sin compilar ni probar.
+
+Las imágenes llegan como fichero de la carpeta de la extensión (`Bundled`) o dentro del mensaje (`Png`, en base64). Solo se dibujan las que son PNG de verdad.
+
+### F3. Vistas completas, terminales y preguntas: Docker
+
+- `List`, `Tree` y `Table` con filas bajo demanda (`virtual_rows`), `Form`, `Input`, `Toggle`, `Select`, `Details`, `Stream`, `Markdown`, `Terminal`.
+- Zonas: barra lateral, panel lateral, utilidades del editor y pestaña de fichero.
+  - `ui/side_tabs.rs` elige pestaña con un `bool`. Pasa a un enum.
+  - `NodeKind::Extension` hoy solo enseña "No saved extension output" y no entra en los paneles.
+- Restaurar vistas al abrir (`ShownExtensionViews` ya se guarda).
+- Terminales de extensión, limitados a las carpetas permitidas y a su dueña.
+- Menús contextuales.
+- Confirmar, elegir y pedir texto a través de `PromptCommand::Raise`. El runtime y `dialogs/question.rs` ya conocen `PromptAsker::Extension`, así que no se porta `prompts.rs`. Dos huecos: el runtime rechaza secretos que no pida la propia app (`SecretFromOutside`) y `PromptForm::Text` no tiene multilínea, y la API ofrece ambos en `InputKind`.
+
+**Hecho cuando** Docker lista contenedores, sigue logs, abre un shell y sobrevive a un reinicio de Krad.
+
+### F4. Herramientas para agentes
+
+- `delegations.rs` responde `Request::Tools` con las herramientas de las extensiones de confianza y ejecuta `Request::ExtensionTool`.
+- Nunca se anuncian como solo lectura.
+
+**Hecho cuando** un chat de Claude Code ve y usa una herramienta de Docker, y con el ajuste apagado no la ve.
+
+### F5. Host kinds
+
+- Escuchar `MachineChannelWanted`, pedir `ConnectMachine` a la extensión y contestar con `hand_machine_channel`, también con error.
+- Diálogo para elegir máquina y crear el entorno.
+- `Environment::matches_workspace` devuelve `false` para `Host::Extension`; hay que admitirlo.
+
+**Hecho cuando** se abre un entorno en un contenedor con chat, terminal y ficheros, y desactivar Docker da un error claro en vez de dejarlo conectando.
+
+F4 y F5 solo dependen de F1. Se pueden adelantar o repartir.
+
+## Decisiones
+
+1. **Las extensiones viven con la ventana**, como manda `CLAUDE.md`. Web e iOS no ven sus vistas, y sin ventana abierta no hay herramientas ni contenedores.
+2. **API 1.3 con `wsl` en `HostInfo`.** A los programas de una API anterior se les manda el contexto sin entorno, porque un valor desconocido les rompería la lectura. Entra en F1, con `WorkspaceContext`.
+3. **Zonas en F3:** primero barra lateral y pestaña de fichero, las que usa Docker. Panel lateral y utilidades del editor, al final de la fase.
+4. **`extension-settings.json` lo escribe la ventana**, igual que antes. La lista de extensiones sigue en `settings.json` y solo cambia con comandos del runtime.
+
+## Visto de paso, fuera del port
+
+Las herramientas de código parecen tener el mismo hueco. El catálogo por defecto las anuncia (`CodeTools::On`), pero `delegations.rs` responde `Unsupported` a cualquier petición que no sea `Tools`. Está leído en el código, no probado con un agente.
+
+## Verificación
+
+- Tests del host sin ventana con un programa falso; los antiguos sirven de guion (`trust`, `titlebar`, `tools`, `machines/reach`, `terminals`, `model`).
+- Flujos en `krad-rune/tests/flows/extensions/` sobre `rune::Runtime`.
+- `sdk/rust/examples/hello` como extensión mínima y las tres del índice a mano en macOS. Linux y Windows se marcan como no probados hasta que alguien los pruebe.
+- Al cerrar cada fase, actualizar `crates/krad-rune/README.md` y la fila V12.

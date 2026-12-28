@@ -1,27 +1,66 @@
 //! Offscreen-only fixtures. Use the session view without polling a profile or starting a runtime.
 use super::Scene;
 use crate::runtime::connect::{Invite, Reach, Status};
+use crate::runtime::extensions::{Activity, Phase, Status as ProgramStatus};
 use crate::{
     features::{chat::WorkerKind, settings::Model as Preferences, subagents::Subagent},
     runtime::chat::feed::{SharedChat, SharedPage},
     runtime::profile::{Environment, Group, Pane, Profile, Session},
     shell::SettingsPage,
     ui::Load,
-    State,
+    Page, State,
 };
 use krad_domain::{
     AgentPreset, AgentTool, AnswerPart, AskKind, ChatImage, ChatMessage, ContextOrigin,
-    ContextSource, Effort, EnvironmentName, ImageFormat, McpServer, McpServerState, McpTransport,
-    Mention, NodeKind, PairedDevice, PairingPermissions, PromptAsker, PromptForm, PromptItem,
-    PromptSpec, RunnerCli, RunnerLogin, SessionId, Settings, ShownOutput, Speaker, TerminalId,
-    ToolCall, ToolKind, ToolUseId, WhenNobody, WorkerOutcome, WorkerReport,
+    ContextSource, Effort, EnvironmentName, ExtensionEntry, ExtensionFingerprint, ExtensionSource,
+    ImageFormat, McpServer, McpServerState, McpTransport, Mention, NodeKind, PairedDevice,
+    PairingPermissions, PromptAsker, PromptForm, PromptItem, PromptSpec, RunnerCli, RunnerLogin,
+    SessionId, Settings, ShownOutput, Speaker, TerminalId, ToolCall, ToolKind, ToolUseId,
+    WhenNobody, WorkerOutcome, WorkerReport,
 };
+use krad_extensions::api::{
+    manifest::{ExtensionManifest, Placement},
+    view::Tone,
+};
+use krad_extensions::index::{ExtensionIndex, IndexOrigin, LoadedIndex};
+use krad_extensions::program::InstalledExtension;
+use krad_extensions::{Inspected, ManifestSummary};
 use krad_protocol::{
     AgentRef, ChatAsk, ChatAskId, ChatContext, ChatState, CliLogin, PendingPrompt, PromptId,
     RunnerLogins,
 };
 use krad_store::{FileView, SideTab};
 
+const SAMPLE_COMMIT: &str = "1111111111111111111111111111111111111111";
+const SAMPLE_INDEX_AGE: std::time::Duration = std::time::Duration::from_mins(12);
+const SAMPLE_FAILURE: &str = "Node.js is needed but was not found.";
+const SAMPLE_MANIFEST: &str = r#"{
+    "id": "presence", "name": "Presence", "version": "0.1.0", "api": "1.3",
+    "program": {"placement": "environment", "runtime": "node", "args": ["main.js"]},
+    "contributes": {
+        "command": [{"id": "toggle", "title": "Presence: Pause"}],
+        "titlebar_item": [
+            {"id": "toggle", "title": "Presence", "icon": "plug", "side": "right", "command": "toggle"},
+            {"id": "play", "title": "Play", "icon": "play", "side": "left", "command": "toggle"},
+            {"id": "player", "title": "Player", "icon": "chevron-down", "side": "right", "view": "player"}
+        ],
+        "view": [{"id": "player", "title": "Player", "zone": "popover", "icon": "play"}]
+    }
+}"#;
+const SAMPLE_VIEW: &str = include_str!("extension_popover.json");
+const SAMPLE_INDEX: &str = r#"{"extensions":[
+    {"id":"docker","name":"Docker","description":"Containers, images and Compose projects from the Docker CLI.",
+     "repository":"https://example.com/docker.git","commit":"2222222222222222222222222222222222222222",
+     "api":"1.0","tags":["containers"]},
+    {"id":"music","name":"Music","description":"Playback controls in the titlebar.",
+     "repository":"https://example.com/music.git","commit":"2222222222222222222222222222222222222222",
+     "api":"1.0","tags":["audio","titlebar"]},
+    {"id":"weather","name":"Weather","description":"The forecast in the sidebar.",
+     "repository":"https://example.com/weather.git","commit":"1111111111111111111111111111111111111111",
+     "api":"1.0"},
+    {"id":"later","name":"Later","description":"Built for a newer extension API.",
+     "repository":"https://example.com/later.git","commit":"2222222222222222222222222222222222222222",
+     "api":"99.0"}]}"#;
 const CODE_LIFETIME: std::time::Duration = std::time::Duration::from_mins(10);
 pub(crate) const SCENES: &[Scene] = &[
     ("context", |s| show(s, false)),
@@ -52,6 +91,10 @@ pub(crate) const SCENES: &[Scene] = &[
     ("question", question),
     ("settings-runners", runners),
     ("settings-connect", connect),
+    ("settings-extensions", extensions),
+    ("settings-extension-program", extension_program),
+    ("extensions", running_extension),
+    ("extension-popover", extension_popover),
     ("settings-skills", |s| preferences(s, SettingsPage::Skills)),
     ("settings-mcp", |s| {
         preferences(s, SettingsPage::McpServers { is_adding: true });
@@ -142,6 +185,108 @@ fn runners(s: &mut State) {
     show(s, false);
     s.home.show_settings(SettingsPage::CloudRunners);
     s.home.settings = Load::Ready(model);
+}
+
+fn sample_index() -> Option<LoadedIndex> {
+    let index = ExtensionIndex::parse(SAMPLE_INDEX).ok()?;
+    Some(LoadedIndex {
+        index,
+        origin: IndexOrigin::Fetched,
+        age: SAMPLE_INDEX_AGE,
+    })
+}
+
+fn extensions(s: &mut State) {
+    let mut settings = Settings::default();
+    let Some(index) = sample_index() else { return };
+    for (id, trusted) in [("docker", true), ("weather", false)] {
+        let (Ok(id), Ok(commit)) = (id.parse(), SAMPLE_COMMIT.parse()) else {
+            continue;
+        };
+        settings.extensions.push(ExtensionEntry {
+            id,
+            source: ExtensionSource::Pinned {
+                url: "https://example.com/sample.git".into(),
+                commit,
+            },
+            enabled: trusted,
+            trusted: trusted.then(|| ExtensionFingerprint("sample".into())),
+        });
+    }
+    let mut model = Preferences::sample(settings);
+    model.sample_extensions(std::path::Path::new("sample"), index);
+    show(s, false);
+    s.home.navigate(Page::Settings);
+    s.home.settings = Load::Ready(model);
+}
+
+fn sample_manifest() -> Option<ExtensionManifest> {
+    serde_json::from_str(SAMPLE_MANIFEST).ok()
+}
+
+fn sample_extension(s: &mut State) {
+    show(s, false);
+    let Some(mut manifest) = sample_manifest() else {
+        return;
+    };
+    if let Some(program) = &mut manifest.program {
+        program.placement = Placement::App;
+    }
+    s.home.extensions.sample(manifest);
+}
+
+fn running_extension(s: &mut State) {
+    sample_extension(s);
+    let now = std::time::Instant::now();
+    let toasts = &mut s.home.extension_toasts;
+    toasts.show("Presence", Tone::Info, "Presence: paused", now);
+    toasts.show("Presence", Tone::Error, SAMPLE_FAILURE, now);
+}
+
+fn extension_popover(s: &mut State) {
+    sample_extension(s);
+    if let Ok(root) = serde_json::from_str(SAMPLE_VIEW) {
+        s.home.extensions.sample_view(root);
+    }
+}
+
+fn extension_program(s: &mut State) {
+    extensions(s);
+    let (Some(manifest), Load::Ready(model)) = (sample_manifest(), &mut s.home.settings) else {
+        return;
+    };
+    let Some(entry) = model.settings.extensions.first().cloned() else {
+        return;
+    };
+    let folder = std::path::PathBuf::from("sample");
+    let item = Inspected {
+        entry,
+        folder: folder.clone(),
+        installed: Some(InstalledExtension { manifest, folder }),
+        summary: ManifestSummary::default(),
+        fingerprint: ExtensionFingerprint("sample".into()),
+    };
+    let running = Activity {
+        place: Some("Local".into()),
+        phase: Phase::Running,
+    };
+    let failed = Activity {
+        place: Some("Forge".into()),
+        phase: Phase::Failed {
+            message: SAMPLE_FAILURE.into(),
+            can_install: true,
+        },
+    };
+    let status = ProgramStatus {
+        problem: None,
+        has_program: true,
+        activities: vec![running, failed],
+        log: ["connected", "subscribed to app events"]
+            .map(str::to_owned)
+            .into(),
+        shortcuts: vec!["⌃⌥P · toggle".into()],
+    };
+    model.sample_program(item, status);
 }
 
 fn sample_settings(s: &mut State) {

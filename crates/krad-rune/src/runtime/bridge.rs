@@ -64,6 +64,7 @@ pub(crate) use chat::search;
 mod settings;
 use chat::team;
 use chat::text_size;
+use workspace::extensions;
 use workspace::question;
 use workspace::sign_in;
 use workspace::toolchain;
@@ -115,6 +116,8 @@ enum Request {
     Interrupt(AgentRef),
     Configure(AgentRef, Box<ChatCommand>),
     ProjectFiles(Box<files::Open>),
+    ReachHost(Box<extensions::Reaching>),
+    WatchCodeHosts(krad_domain::Switch),
     Save(Box<crate::features::drafts::Save>),
     Prepare(Box<creation::templates::Prepare>),
     Create(Box<creation::Job>),
@@ -125,6 +128,7 @@ enum Request {
 enum Update {
     SignIn(sign_in::Change),
     Question(question::Change),
+    Extension(crate::runtime::extensions::Change),
     ProfileDir(std::path::PathBuf),
     AppearanceResult(Result<(), String>),
     Marks(marks::Changed),
@@ -167,6 +171,7 @@ pub(crate) struct Bridge {
     neighbors: HashMap<AgentRef, neighbors::Neighbor>,
     prompts: Vec<krad_protocol::HostPrompt>,
     questions: Vec<krad_protocol::PendingPrompt>,
+    extensions: Vec<crate::runtime::extensions::Change>,
     pub(crate) profile_dir: Option<std::path::PathBuf>,
     pub(crate) marks: Vec<marks::Changed>,
     pub(crate) sessions: Vec<SessionsChanged>,

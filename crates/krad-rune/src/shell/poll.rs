@@ -5,6 +5,7 @@ use crate::{
 };
 use krad_domain::EnvironmentName;
 use rune::Tx;
+use std::path::PathBuf;
 
 impl Model {
     fn poll_profile(&mut self, tx: &mut Tx) -> bool {
@@ -123,15 +124,10 @@ impl Model {
         } else {
             self.session_file.sync_document(&mut self.drafts);
         }
-        let edits_changed = self.drafts.poll(tx, |path, text| {
-            if self.remote_files.ready().is_some() == self.editor.is_remote() {
-                self.editor.reload_saved(path, text);
-            }
-            if let Load::Ready(notes) = &mut self.notes {
-                notes.reload_saved(path, text);
-            }
-        });
+        let mut saved = Vec::new();
+        let edits_changed = self.poll_drafts(&mut saved, tx);
         let editor_changed = self.poll_editor(tx);
+        let extensions_changed = self.poll_extension_programs(&saved, tx);
         live_changed
             || appearance_changed
             || preferences_changed
@@ -147,9 +143,23 @@ impl Model {
             || editor_changed
             || transcript_changed
             || settings_live
+            || extensions_changed
             || settings_changed
             || editor_synced
     }
+    fn poll_drafts(&mut self, saved: &mut Vec<PathBuf>, tx: &mut Tx) -> bool {
+        let root = self.drafts.project_root().map(std::path::Path::to_owned);
+        self.drafts.poll(tx, |path, text| {
+            saved.extend(root.as_ref().map(|root| root.join(path)));
+            if self.remote_files.ready().is_some() == self.editor.is_remote() {
+                self.editor.reload_saved(path, text);
+            }
+            if let Load::Ready(notes) = &mut self.notes {
+                notes.reload_saved(path, text);
+            }
+        })
+    }
+
     fn poll_editor(&mut self, tx: &mut Tx) -> bool {
         if self.page == Page::Editor && self.editor_project().is_some() {
             let root = self
@@ -209,7 +219,12 @@ impl Model {
             | requested.is_some()
             | ((is_menu_open || self.page == Page::Settings)
                 && model.poll_library(place, is_menu_open, &self.bridge, tx))
-            | model.poll_mcp(tx);
+            | model.poll_mcp(tx)
+            | model.poll_installer(
+                self.bridge.profile_dir.as_deref(),
+                self.page == Page::Settings,
+                tx,
+            );
         (self.page == Page::Settings
             && (model.poll_themes(tx) | model.poll_fonts(tx) | model.poll_extensions(tx)))
             || changed

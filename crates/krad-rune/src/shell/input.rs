@@ -53,6 +53,9 @@ impl Model {
         if self.workspace_shortcut(event, tx) {
             return true;
         }
+        if event.mods.cmd && event.mods.alt {
+            return false;
+        }
         if event.is_command('s') {
             return self.save_active_draft();
         }

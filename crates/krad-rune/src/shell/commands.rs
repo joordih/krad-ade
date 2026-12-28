@@ -16,6 +16,7 @@ fn select(s: &mut State, outcome: Outcome, tx: &mut Tx) {
             | Outcome::ToggleUsage
             | Outcome::CheckUpdates
             | Outcome::ToggleFps
+            | Outcome::Extension(_)
             | Outcome::ToggleMinimap
             | Outcome::FindInChat
             | Outcome::TextSize(..)
@@ -70,6 +71,7 @@ fn select(s: &mut State, outcome: Outcome, tx: &mut Tx) {
         }
         Outcome::ToggleUsage => home.toggle_usage(),
         Outcome::CheckUpdates => home.check_updates(),
+        Outcome::Extension(index) => home.run_palette_extension(index),
         Outcome::ToggleFps => s.fps.toggle(),
         Outcome::ToggleMinimap => home.toggle_minimap(),
         Outcome::ToggleEditorPanel => home.editor.toggle_panel(),
@@ -120,6 +122,7 @@ impl super::Model {
 pub(crate) fn open_palette(s: &mut State, tx: &mut Tx) {
     s.home.menu = Menu::Closed;
     s.home.search = None;
+    s.home.extensions.close_popover();
     let focus = tx.focused().map(str::to_owned);
     let find_shortcut = chat_shortcut(s, tx);
     s.palette.open(tx);
@@ -143,6 +146,7 @@ pub(crate) fn open_palette(s: &mut State, tx: &mut Tx) {
         .text_controls(&mut s.palette, focus.as_deref(), tx.key_platform());
     s.home
         .palette_controls(&mut s.palette, tx.key_platform(), focus.as_deref());
+    s.home.extension_controls(&mut s.palette);
 }
 
 fn chat_shortcut(s: &State, tx: &Tx) -> bool {
@@ -237,7 +241,7 @@ pub(crate) fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
                 return super::navigation::go(s, step, tx);
             }
         }
-        return s.home.key(event, tx);
+        return s.home.key(event, tx) || s.home.extension_key(event, tx);
     }
     if event.key == Key::Escape {
         s.palette.cancel(tx);
@@ -301,6 +305,12 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
 
 pub(crate) fn view(s: &State, cx: &Cx<State>) -> El {
     let root = s.fps.overlay(super::view(s, cx), cx.window_size().0);
+    let root = root
+        .children(super::extensions::popover::view(&s.home, cx))
+        .children(super::extensions::toasts::view(
+            &s.home.extension_toasts,
+            cx.window_size().0,
+        ));
     if let Some(dialog) = super::sign_in::view(&s.home, cx.window_size()) {
         return root.child(dialog);
     }

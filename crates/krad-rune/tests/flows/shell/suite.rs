@@ -1,4 +1,5 @@
 use std::time::Duration;
+mod extensions;
 mod projects;
 mod sessions;
 use super::*;

@@ -294,6 +294,7 @@ pub(crate) enum Outcome {
     ToggleEditorPanel,
     ToggleUsage,
     ToggleFps,
+    Extension(usize),
     CheckUpdates,
     ToggleMinimap,
     Activation,

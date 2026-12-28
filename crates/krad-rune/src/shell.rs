@@ -16,6 +16,7 @@ mod creation;
 mod editor;
 mod editor_chat;
 mod editor_terminals;
+mod extensions;
 mod header;
 mod inbox;
 mod sidebar;
@@ -162,6 +163,9 @@ pub(crate) struct Model {
     pub(crate) drafts: crate::features::drafts::Model,
     pub(crate) inbox: crate::features::attention::Model,
     pub(crate) bridge: crate::runtime::bridge::Bridge,
+    pub(crate) extensions: Box<crate::runtime::extensions::Host>,
+    pub(crate) extension_toasts: extensions::toasts::Toasts,
+    extension_commands: Vec<crate::runtime::extensions::PaletteCommand>,
     recording: Option<voice::Active>,
     whisper: voice::Engine,
     pub(crate) chat: crate::features::chat::Model,

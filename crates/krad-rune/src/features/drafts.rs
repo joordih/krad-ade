@@ -535,6 +535,10 @@ impl Model {
             .is_some_and(|key| matches!(self.open.get(&key), Some(Load::Pending(_))))
     }
 
+    pub(crate) fn project_root(&self) -> Option<&Path> {
+        self.project.as_ref().map(|(_, root)| root.as_path())
+    }
+
     pub(crate) fn cursor(&self, path: &Path) -> Option<(&TextEdit, DraftRevision)> {
         let Load::Ready(buffer) = self.open.get(&self.key(path)?)? else {
             return None;

@@ -23,14 +23,19 @@ pub(crate) const QUIT_CLEANUP_TIMEOUT: Duration = Duration::from_secs(
 const QUIT_THREAD: &str = "rune-quit";
 
 pub(crate) fn quit_cleanup(s: &mut State, cleanup: rune::QuitCleanup, _tx: &mut Tx) {
-    let Some(worker) = s.home.bridge.give_up() else {
+    let programs = s.home.stop_extensions();
+    let worker = s.home.bridge.give_up();
+    if worker.is_none() && programs.is_empty() {
         cleanup.finish();
         return;
-    };
+    }
     let _ = std::thread::Builder::new()
         .name(QUIT_THREAD.to_owned())
         .spawn(move || {
-            let _ = worker.join();
+            drop(programs);
+            if let Some(worker) = worker {
+                let _ = worker.join();
+            }
             cleanup.finish();
         });
 }

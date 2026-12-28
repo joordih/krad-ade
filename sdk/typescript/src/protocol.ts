@@ -9,6 +9,7 @@ export type Feature =
 export type HostInfo =
   | { kind: "local" }
   | { kind: "ssh"; destination: string }
+  | { kind: "wsl"; distro: string }
   | { kind: "machine"; extension: string; host_kind: string; machine: string; label: string };
 
 export interface EnvironmentInfo {
