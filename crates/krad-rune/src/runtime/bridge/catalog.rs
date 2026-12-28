@@ -180,10 +180,10 @@ impl super::Bridge {
     ) -> Vec<(AgentPreset, String)> {
         let listings = &self.composer.catalog.listings;
         let available = listings.agents(self.workspace_host(environment));
-        listings
-            .defaults
-            .as_ref()
-            .map_or_else(Vec::new, |defaults| defaults.offered(current, available))
+        listings.defaults.as_ref().map_or_else(
+            || crate::features::chat::start::Defaults::default().offered(current, available),
+            |defaults| defaults.offered(current, available),
+        )
     }
 
     pub(crate) fn sync_workspace_defaults(

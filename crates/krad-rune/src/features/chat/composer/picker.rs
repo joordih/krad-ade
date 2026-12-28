@@ -197,7 +197,7 @@ fn agent_rail(m: &Model, meta: &Meta<'_>) -> Option<El> {
             }
             chip.on_press(move |s: &mut State, tx: &mut Tx| {
                 s.home.chat.close_popovers();
-                s.home.switch_agent(Some(agent), tx);
+                s.home.switch_agent(agent, tx);
             })
         },
     )))
@@ -283,10 +283,18 @@ fn effort_popover(m: &Model, meta: &Meta<'_>) -> El {
 
 pub(super) fn picker(m: &Model, meta: &Meta<'_>) -> Option<El> {
     let (popup, control) = match m.picker? {
-        Picker::Model if can_pick_model(meta) => (
-            model_popover(m, meta, meta.harness.and_then(CustomRule::for_harness)),
-            "chat-model",
-        ),
+        picker @ (Picker::Agent | Picker::Model)
+            if can_pick_model(meta) || !meta.agents.is_empty() =>
+        {
+            (
+                model_popover(m, meta, meta.harness.and_then(CustomRule::for_harness)),
+                if picker == Picker::Agent {
+                    "chat-harness"
+                } else {
+                    "chat-model"
+                },
+            )
+        }
         Picker::Effort if !meta.efforts.is_empty() => (effort_popover(m, meta), "chat-effort"),
         Picker::Mode(hover) if modes::offers(meta) => {
             (modes::popover(m.seat, meta, hover), modes::CONTROL)

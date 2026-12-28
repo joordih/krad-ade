@@ -21,6 +21,7 @@ use super::{Messages, ReplyId, Seat};
 use crate::ui::text_scale::chat as factor;
 #[cfg(test)]
 pub(super) use tools::tool_group_summary;
+use tools::tool_line;
 use tools::{flush_tools, tool_verb};
 
 pub(super) const BUBBLE: u32 = 0x2e_2e2e;
@@ -138,12 +139,7 @@ pub(crate) fn adjacent_message(model: &Model, scope: u64, messages: &Messages, l
                 body = body.child(words(text, position));
             }
             AnswerPart::Tool(call) => {
-                let title = if call.summary.is_empty() {
-                    tool_verb(call).to_owned()
-                } else {
-                    format!("{} {}", tool_verb(call), call.summary)
-                };
-                body = body.child(label(title, 13., SOFT).truncate());
+                body = body.child(label(tool_line(call), 13., SOFT).truncate());
             }
             AnswerPart::Ask(ask) => body = body.child(label(ask.subject.clone(), 13., SOFT).wrap()),
             AnswerPart::Thinking(_) => {}
@@ -402,7 +398,7 @@ fn active_tool_label(source: &super::Messages) -> String {
     if call.summary.is_empty() {
         format!("{}…", tool_verb(call))
     } else {
-        format!("{} {}", tool_verb(call), call.summary)
+        tool_line(call)
     }
 }
 

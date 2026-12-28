@@ -49,12 +49,15 @@ pub(in crate::features::chat) fn chip(key: String, name: &str, is_on: bool) -> E
 }
 
 fn agent(model: &Model, index: usize, harness: AgentPreset) -> El {
-    chip(
+    let chip = chip(
         agent_key(index),
         model.provider_name(harness),
         model.harness == harness,
-    )
-    .on_press(move |s: &mut State| s.home.start_chat.browse_harness(harness))
+    );
+    if model.is_source(harness) {
+        return chip.on_press(|s: &mut State| s.home.return_to_agent());
+    }
+    chip.on_press(move |s: &mut State| s.home.start_chat.browse_harness(harness))
 }
 
 pub(in crate::features::chat) fn rail(chips: impl Iterator<Item = El>) -> El {
@@ -79,7 +82,8 @@ fn list(model: &Model, offers: &[ModelOffer], active: usize, width: f32) -> El {
         .gap(4.)
         .child(rail(
             model
-                .destinations()
+                .providers()
+                .enumerate()
                 .map(|(index, harness)| agent(model, index, harness)),
         ))
         .child(divider())

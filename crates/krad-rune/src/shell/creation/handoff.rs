@@ -21,7 +21,7 @@ impl Model {
         }
     }
 
-    pub(crate) fn switch_agent(&mut self, target: Option<AgentPreset>, tx: &mut Tx) {
+    pub(crate) fn switch_agent(&mut self, target: AgentPreset, tx: &mut Tx) {
         if !self.can_switch_agent()
             || self.chat.sending()
             || self.creation.pending()
@@ -52,6 +52,21 @@ impl Model {
         self.start_chat.open_models(tx);
     }
 
+    pub(crate) fn close_start_picker(&mut self, tx: &mut Tx) -> bool {
+        let was_open = self.start_chat.close_picker(tx);
+        if was_open && self.start_chat.is_undecided() {
+            self.cancel_switch();
+            tx.focus("chat-draft", false);
+        }
+        was_open
+    }
+
+    pub(crate) fn return_to_agent(&mut self) {
+        self.cancel_switch();
+        self.chat.close_popovers();
+        self.chat.toggle_agents();
+    }
+
     pub(crate) fn cancel_switch(&mut self) {
         if let Some(switch) = self.creation.switch.take() {
             self.bridge
@@ -64,7 +79,7 @@ impl Model {
         if self.creation.switch.is_none() || event.key != Key::Escape {
             return false;
         }
-        if !self.start_chat.close_picker(tx) && !self.start_chat.close_preview() {
+        if !self.close_start_picker(tx) && !self.start_chat.close_preview() {
             self.cancel_switch();
             tx.focus("chat-draft", false);
         }

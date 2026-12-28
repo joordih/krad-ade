@@ -42,6 +42,20 @@ fn plural_files(count: usize) -> String {
     }
 }
 
+pub(super) fn tool_line(call: &ToolCall) -> String {
+    let mut lines = call
+        .summary
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let verb = tool_verb(call);
+    let Some(first) = lines.next() else {
+        return verb.to_owned();
+    };
+    let more = if lines.next().is_some() { " …" } else { "" };
+    format!("{verb} {first}{more}")
+}
+
 pub(in crate::features::chat) fn tool_group_summary(calls: &[(usize, &ToolCall)]) -> String {
     if let [(_, single)] = calls {
         return AgentTool::called(&single.name).map_or_else(
