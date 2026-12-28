@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
+use std::thread::{self, JoinHandle};
 
 use crate::config::{read_web_access, WebAccess, WebAccessError};
 use crate::guard::Guard;
@@ -49,13 +49,21 @@ impl Listener for WebListener {
 pub struct ServedWebAccess {
     pub address: SocketAddr,
     stopping: Stopping,
+    accepting: JoinHandle<()>,
 }
 
 impl ServedWebAccess {
     pub fn stop(self) {
         self.stopping.stop();
-        if let Err(error) = TcpStream::connect(self.address) {
-            tracing::debug!(%error, "web access had already stopped accepting");
+        match TcpStream::connect(self.address) {
+            Ok(_) => {
+                if self.accepting.join().is_err() {
+                    tracing::warn!("accepting web connections ended with a panic");
+                }
+            }
+            Err(error) => {
+                tracing::debug!(%error, "web access had already stopped accepting");
+            }
         }
         tracing::info!(address = %self.address, "web access stopped");
     }
@@ -144,14 +152,10 @@ fn start_push(
     Some(push)
 }
 
-/// # Errors
-///
-/// Fails when the settings are refused, the certificate cannot be loaded or the address cannot
-/// be bound.
-pub fn bind_web_access(
+fn bind(
     access: &WebAccess,
     server: &Arc<RuntimeServer>,
-) -> Result<WebListener, WebAccessError> {
+) -> Result<(WebListener, JoinHandle<()>), WebAccessError> {
     access.check()?;
     let certificates = access
         .tls
@@ -180,14 +184,26 @@ pub fn bind_web_access(
         open: Arc::new(AtomicUsize::new(0)),
         stopping: stopping.clone(),
     };
-    thread::Builder::new()
+    let accepting = thread::Builder::new()
         .name(ACCEPT_THREAD.to_owned())
         .spawn(move || acceptor.run(&socket))?;
-    Ok(WebListener {
+    let listener = WebListener {
         streams: Mutex::new(streams),
         stopping,
         address,
-    })
+    };
+    Ok((listener, accepting))
+}
+
+/// # Errors
+///
+/// Fails when the settings are refused, the certificate cannot be loaded or the address cannot
+/// be bound.
+pub fn bind_web_access(
+    access: &WebAccess,
+    server: &Arc<RuntimeServer>,
+) -> Result<WebListener, WebAccessError> {
+    bind(access, server).map(|(listener, _)| listener)
 }
 
 /// # Errors
@@ -198,10 +214,11 @@ pub fn serve_web_access(
     access: &WebAccess,
     server: &Arc<RuntimeServer>,
 ) -> Result<ServedWebAccess, WebAccessError> {
-    let listener = bind_web_access(access, server)?;
+    let (listener, accepting) = bind(access, server)?;
     let handle = ServedWebAccess {
         address: listener.address,
         stopping: listener.stopping.clone(),
+        accepting,
     };
     let server = Arc::clone(server);
     thread::Builder::new()

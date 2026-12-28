@@ -1,5 +1,6 @@
 use super::command::tests::PROMPT;
 use super::*;
+use std::fs;
 use std::sync::mpsc::channel;
 use std::time::Instant;
 
@@ -144,8 +145,8 @@ fn write_private_replaces_the_file() -> TestResult {
     let dir = std::env::temp_dir().join(format!("krad-tailnet-{}", std::process::id()));
     fs::create_dir_all(&dir)?;
     let cert = dir.join("web.crt");
-    write_private(&cert, "first")?;
-    write_private(&cert, "second")?;
+    write_private(&cert, b"first")?;
+    write_private(&cert, b"second")?;
     assert_eq!(fs::read_to_string(&cert)?, "second");
     fs::remove_dir_all(&dir)?;
     Ok(())
@@ -159,7 +160,7 @@ fn write_private_keeps_the_key_from_other_users() -> io::Result<()> {
     let dir = std::env::temp_dir().join(format!("krad-tailnet-mode-{}", std::process::id()));
     fs::create_dir_all(&dir)?;
     let key = dir.join("web.key");
-    write_private(&key, "secret")?;
+    write_private(&key, b"secret")?;
     assert_eq!(fs::metadata(&key)?.permissions().mode() & 0o777, 0o600);
     fs::remove_dir_all(&dir)
 }

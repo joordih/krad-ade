@@ -6,6 +6,7 @@ mod guard;
 mod http;
 mod listener;
 mod polling;
+mod private_file;
 mod push;
 mod reach;
 mod routes;

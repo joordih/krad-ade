@@ -40,6 +40,7 @@ pub struct Connect {
     serving: Option<Serving>,
     problem: Option<String>,
     configured: Option<IpAddr>,
+    turning_off: bool,
 }
 
 fn address_of(access: &WebAccess, bound: SocketAddr) -> String {
@@ -61,6 +62,7 @@ impl Connect {
             serving: None,
             problem: None,
             configured: None,
+            turning_off: false,
         })
     }
 
@@ -88,6 +90,12 @@ impl Connect {
         if self.serving.is_some() {
             return;
         }
+        if self.turning_off {
+            if let Err(error) = self.turn_off() {
+                tracing::debug!(%error, "the web access settings still cannot be removed");
+            }
+            return;
+        }
         self.configured = None;
         let resumed = read_web_access(self.server.root())
             .map_err(io::Error::other)
@@ -107,6 +115,7 @@ impl Connect {
     /// Fails when the address cannot be saved or served.
     pub fn turn_on(&mut self, access: &WebAccess) -> io::Result<()> {
         write_web_access(self.server.root(), access).map_err(io::Error::other)?;
+        self.turning_off = false;
         self.activate(access)
     }
 
@@ -144,7 +153,9 @@ impl Connect {
         self.stop();
         self.configured = None;
         self.problem = None;
-        turn_off_web_access(self.server.root()).map(drop)
+        let removed = turn_off_web_access(self.server.root()).map(drop);
+        self.turning_off = removed.is_err();
+        removed
     }
 
     /// # Errors

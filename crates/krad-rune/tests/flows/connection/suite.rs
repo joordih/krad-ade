@@ -544,7 +544,10 @@ fn a_served_phone_connection_lets_the_runtime_stop() -> Result<(), Box<dyn std::
     );
     drop(host);
     let address = invite.address.trim_start_matches("http://");
-    assert!(std::net::TcpStream::connect(address).is_err());
+    let deadline = Instant::now() + SETTLE_TIMEOUT;
+    while std::net::TcpStream::connect(address).is_ok() {
+        assert!(Instant::now() < deadline, "the address stayed open");
+    }
     drop(connection);
     Ok(dir.wait_for_shutdown()?)
 }
@@ -552,7 +555,7 @@ fn a_served_phone_connection_lets_the_runtime_stop() -> Result<(), Box<dyn std::
 #[test]
 fn a_browser_on_this_computer_is_served_on_loopback_only() -> Result<(), Box<dyn std::error::Error>>
 {
-    use crate::runtime::connect::{Host, Order, Place, Reach, Update};
+    use crate::runtime::connect::{Host, Operation, Order, Place, Reach, Update};
     use krad_web_listener::{read_web_access, write_web_access, TlsFiles, WebAccess};
 
     fn next_update(host: &Host) -> Result<Update, Box<dyn std::error::Error>> {
@@ -593,14 +596,17 @@ fn a_browser_on_this_computer_is_served_on_loopback_only() -> Result<(), Box<dyn
         next_reach(&host)?,
         Reach::Waiting(Place::Tailnet, _)
     ));
-    send(Order::TurnOn(Place::ThisComputer))?;
+    send(Order::TurnOnLocal)?;
     match next_reach(&host)? {
         Reach::Serving(Place::ThisComputer, address) => {
             assert_eq!(address, "http://127.0.0.1:7421");
         }
         Reach::Waiting(Place::ThisComputer, problem) => {
             assert!(problem.starts_with("could not listen on 127.0.0.1:7421"));
-            assert_eq!(next_update(&host)?, Update::Failed(problem));
+            assert_eq!(
+                next_update(&host)?,
+                Update::Failed(Operation::Serving, problem)
+            );
         }
         other => return Err(format!("unexpected {other:?}").into()),
     }
