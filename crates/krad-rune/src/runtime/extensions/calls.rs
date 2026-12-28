@@ -1,7 +1,7 @@
 use super::launch::announce_values;
 use super::questions::Question;
 use super::{in_background, wire, Effect, Host, SlotKey};
-use krad_domain::{ExtensionId, ExtensionSecret, ExtensionSecretKey, ExtensionSettings};
+use krad_domain::{ExtensionId, ExtensionSecret, ExtensionSettings};
 use krad_extensions::api::limits::TOAST_INTERVAL;
 use krad_extensions::api::manifest::Permission;
 use krad_extensions::api::protocol::{
@@ -69,10 +69,13 @@ impl Host {
             AppCall::SetSecret(params) => {
                 self.write_secret(key, id, &params.name, params.value.as_ref());
             }
-            AppCall::RunCommand(params) => match self.run_command(params.command, params.target) {
-                Ok(()) => self.answer::<RunCommand>(key, id, &Empty {}),
-                Err(reason) => self.refuse(key, id, reason),
-            },
+            AppCall::RunCommand(params) => {
+                match self.run_command_from(key.environment.as_ref(), params.command, params.target)
+                {
+                    Ok(()) => self.answer::<RunCommand>(key, id, &Empty {}),
+                    Err(reason) => self.refuse(key, id, reason),
+                }
+            }
             AppCall::SubscribeEvents(params) => {
                 if params.kinds.is_empty() {
                     self.subscriptions.remove(key);
@@ -195,25 +198,27 @@ impl Host {
         }
     }
 
-    fn secret_key(&self, key: &SlotKey, name: &SecretName) -> Option<ExtensionSecretKey> {
-        self.manifest(&key.extension)?
+    fn secret_vault(&self, key: &SlotKey, name: &SecretName) -> Option<krad_store::ExtensionVault> {
+        let record = self.record(&key.extension)?;
+        record
+            .manifest()?
             .contributes
             .secrets
             .iter()
             .any(|secret| secret.name == *name)
-            .then(|| ExtensionSecretKey::new(&key.extension, name.as_ref()))
+            .then(|| record.vault.clone())
     }
 
     fn read_secret(&self, key: &SlotKey, id: CallId, name: &SecretName) {
-        let Some(secret_key) = self.secret_key(key, name) else {
+        let Some(vault) = self.secret_vault(key, name) else {
             return self.refuse(key, id, NO_SUCH_SECRET);
         };
         let Some(connection) = self.connection(key).cloned() else {
             return;
         };
-        let secrets = self.secrets.clone();
+        let name = name.clone();
         in_background(move || {
-            delivered(match secrets.find_extension_secret(&secret_key) {
+            delivered(match vault.find(name.as_ref()) {
                 Ok(found) => {
                     let secret = found.map(|(secret, _)| Secret::new(secret.expose().to_owned()));
                     connection.answer::<GetSecret>(id, &secret)
@@ -224,18 +229,18 @@ impl Host {
     }
 
     fn write_secret(&self, key: &SlotKey, id: CallId, name: &SecretName, value: Option<&Secret>) {
-        let Some(secret_key) = self.secret_key(key, name) else {
+        let Some(vault) = self.secret_vault(key, name) else {
             return self.refuse(key, id, NO_SUCH_SECRET);
         };
         let Some(connection) = self.connection(key).cloned() else {
             return;
         };
-        let secrets = self.secrets.clone();
+        let name = name.clone();
         let value = value.map(|value| ExtensionSecret::new(value.expose().to_owned()));
         in_background(move || {
             let written = match &value {
-                Some(secret) => secrets.write_extension_secret(&secret_key, secret),
-                None => secrets.delete_extension_secret(&secret_key),
+                Some(secret) => vault.write(name.as_ref(), secret),
+                None => vault.delete(name.as_ref()),
             };
             delivered(match written {
                 Ok(()) => connection.answer::<SetSecret>(id, &Empty {}),

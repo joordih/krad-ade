@@ -537,6 +537,16 @@ impl Host {
         command: QualifiedCommand,
         target: Option<CommandTarget>,
     ) -> Result<(), &'static str> {
+        self.run_command_from(None, command, target)
+    }
+
+    fn run_command_from(
+        &mut self,
+        environment: Option<&EnvironmentName>,
+        command: QualifiedCommand,
+        target: Option<CommandTarget>,
+    ) -> Result<(), &'static str> {
+        let environment = environment.or(self.world.active.as_ref());
         let key = self
             .manifest(&command.extension)
             .filter(|manifest| {
@@ -546,7 +556,7 @@ impl Host {
                     .iter()
                     .any(|declared| declared.id == command.command)
             })
-            .and_then(|manifest| slot_key(manifest, self.world.active.as_ref()))
+            .and_then(|manifest| slot_key(manifest, environment))
             .ok_or(NO_SUCH_COMMAND)?;
         if !self.can_run(&key) {
             self.toast(&key.extension, Tone::Warning, NOT_CONNECTED.to_owned());
@@ -581,7 +591,7 @@ impl Host {
     fn carry_out(&self, key: &SlotKey, connection: ProgramConnection, work: Work) {
         match work {
             Work::Command(params) => self.execute(key, connection, params),
-            Work::Tool(call) => call.run(connection),
+            Work::Tool(call) => call.run(connection, &self.tools),
             Work::Machine(call) => call.run(connection),
         }
     }

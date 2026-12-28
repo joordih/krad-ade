@@ -272,15 +272,11 @@ impl Model {
         {
             field.edit = TextEdit::new("").secure();
         }
-        let secrets = self.installer.secrets.clone();
+        let vault = self.installer.secrets.extension_vault(&key.extension);
         self.installer.values.storing.start(move || {
             match &secret {
-                Some(secret) => secrets
-                    .write_extension_secret(&key, secret)
-                    .map(|()| SECRET_SAVED),
-                None => secrets
-                    .delete_extension_secret(&key)
-                    .map(|()| SECRET_FORGOTTEN),
+                Some(secret) => vault.write(&key.name, secret).map(|()| SECRET_SAVED),
+                None => vault.delete(&key.name).map(|()| SECRET_FORGOTTEN),
             }
             .map_err(|error| error.to_string())
         });

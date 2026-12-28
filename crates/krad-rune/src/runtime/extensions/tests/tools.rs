@@ -241,3 +241,18 @@ fn an_agent_is_told_when_the_program_stops_before_answering() -> TestResult {
     drop(program);
     Ok(())
 }
+
+#[test]
+fn disabling_tools_during_initialization_refuses_a_queued_call() -> TestResult {
+    let mut rig = Rig::with(&at_rest())?;
+    rig.allow_tools(ExtensionTools::On);
+    let answers = rig.agent_asks(chat(), call(RESTART));
+    let mut program = rig.program()?;
+    rig.allow_tools(ExtensionTools::Off);
+    program.initialize()?;
+    assert!(matches!(
+        rig.answer(&answers)?,
+        Response::Error(error) if error.code == ErrorCode::Forbidden
+    ));
+    Ok(())
+}

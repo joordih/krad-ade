@@ -728,3 +728,30 @@ fn an_open_view_says_its_program_stopped_and_is_drawn_again_once_it_returns() ->
     answered.join().map_err(|_| "the program panicked")??;
     Ok(())
 }
+
+#[test]
+fn a_program_runs_commands_in_its_own_environment_after_a_switch() -> TestResult {
+    let manifest = MANIFEST
+        .replace(
+            "placement = \"app\"",
+            "placement = \"environment\"\npermissions = [\"run_commands\"]",
+        )
+        .replace("\"startup\"", "\"environment_opened\"");
+    let mut rig = Rig::with(&manifest)?;
+    let mut program = rig.running()?;
+    rig.world.places.push(place("other", Machine::Local));
+    rig.world.active = Some(EnvironmentName::new("other".into()));
+    rig.poll();
+    program.ask(1, "command/run", &json!({"command": rig.toggle()?}))?;
+    let executed = std::thread::spawn(move || {
+        program
+            .read_method("command/execute")
+            .map_err(|error| error.to_string())
+    });
+    rig.until("the command in the caller's environment", |_| {
+        executed.is_finished()
+    })?;
+    let ran = executed.join().map_err(|_| "the program panicked")??;
+    assert_eq!(ran["params"]["command"], "toggle");
+    Ok(())
+}

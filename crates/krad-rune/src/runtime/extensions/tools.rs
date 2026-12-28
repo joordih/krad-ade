@@ -69,8 +69,18 @@ impl ToolCall {
         self.answer(Response::error(ErrorCode::Failed, reason));
     }
 
-    pub(super) fn run(self, connection: ProgramConnection) {
+    pub(super) fn run(mut self, connection: ProgramConnection, tools: &Tools) {
+        if !tools
+            .settings
+            .is_some_and(|settings| settings.extensions == ExtensionTools::On)
+        {
+            self.answer(Response::error(ErrorCode::Forbidden, TOOLS_OFF));
+            return;
+        }
         in_background(move || {
+            if self.reply.take_if(|reply| reply.is_canceled()).is_some() {
+                return;
+            }
             let response = match block_on(connection.request::<CallTool>(&self.params)) {
                 Ok(result) => Response::ExtensionTool(answer_of(result)),
                 Err(error) => Response::error(ErrorCode::Failed, error.to_string()),

@@ -1,13 +1,12 @@
 use super::values::Values;
 use super::{Model, EXTENSIONS};
 use crate::ui::Load;
-use krad_domain::{ExtensionEntry, ExtensionId, ExtensionSecretKey, ExtensionSource};
+use krad_domain::{ExtensionEntry, ExtensionId, ExtensionSource};
 use krad_extensions::index::{
     add_from_index, load_index, update_from_index, Compatibility, Freshness, IndexEntry,
     LoadedIndex,
 };
-use krad_extensions::program::read_installed;
-use krad_extensions::{add_git, folder_of, inspect, remove, update, ExtensionError};
+use krad_extensions::{add_git, inspect, remove, update, ExtensionError};
 use krad_store::Secrets;
 use rune::{TextEdit, Tx};
 use std::path::{Path, PathBuf};
@@ -60,19 +59,9 @@ impl Default for Installer {
 }
 
 fn clean_up(dir: &Path, secrets: &Secrets, entry: &ExtensionEntry) -> Result<(), String> {
-    let declared = match read_installed(&folder_of(dir, entry)) {
-        Ok(installed) => installed.map_or_else(Vec::new, |i| i.manifest.contributes.secrets),
-        Err(error) => {
-            tracing::warn!(extension = %entry.id, %error, "removed extension without its manifest");
-            Vec::new()
-        }
-    };
-    for secret in declared {
-        let key = ExtensionSecretKey::new(&entry.id, secret.name.as_ref());
-        secrets
-            .delete_extension_secret(&key)
-            .map_err(|error| error.to_string())?;
-    }
+    secrets
+        .delete_extension_secrets(&entry.id)
+        .map_err(|error| error.to_string())?;
     remove(dir, entry).map_err(|error| error.to_string())
 }
 

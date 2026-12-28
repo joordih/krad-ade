@@ -29,6 +29,7 @@ pub(super) struct Record {
     pub(super) entry: ExtensionEntry,
     pub(super) state: State,
     pub(super) log: ProgramLog,
+    pub(super) vault: krad_store::ExtensionVault,
 }
 
 impl Record {
@@ -54,17 +55,18 @@ impl Record {
     }
 
     pub(super) fn is_same_program(&self, other: &Self) -> bool {
-        matches!(
-            (&self.state, &other.state),
-            (
-                State::Program { fingerprint: own, .. },
-                State::Program { fingerprint: new, .. },
-            ) if own == new
-        )
+        self.vault.same_installation(&other.vault)
+            && matches!(
+                (&self.state, &other.state),
+                (
+                    State::Program { fingerprint: own, .. },
+                    State::Program { fingerprint: new, .. },
+                ) if own == new
+            )
     }
 }
 
-fn read(dir: &Path, entry: ExtensionEntry) -> Record {
+fn read(dir: &Path, entry: ExtensionEntry, vault: krad_store::ExtensionVault) -> Record {
     let state = match inspect(dir, entry.clone()) {
         Ok(inspected) => match inspected.trusted() {
             Some(trusted) => match trusted.program() {
@@ -84,6 +86,7 @@ fn read(dir: &Path, entry: ExtensionEntry) -> Record {
         Err(error) => State::Problem(error.to_string()),
     };
     Record {
+        vault,
         entry,
         state,
         log: ProgramLog::default(),
@@ -98,18 +101,18 @@ impl Host {
         self.is_stale = false;
         self.load += 1;
         let load = self.load;
-        let entries: Vec<ExtensionEntry> = self
+        let entries: Vec<_> = self
             .entries
             .iter()
             .filter(|entry| entry.enabled && entry.trusted.is_some())
-            .cloned()
+            .map(|entry| (entry.clone(), self.secrets.extension_vault(&entry.id)))
             .collect();
         let has_values = self.values.is_some();
         let post = self.post.clone();
         in_background(move || {
             let records = entries
                 .into_iter()
-                .map(|entry| read(&dir, entry))
+                .map(|(entry, vault)| read(&dir, entry, vault))
                 .collect::<Vec<_>>();
             let values = (!has_values && !records.is_empty())
                 .then(|| krad_store::read_extension_settings_in(&dir))
@@ -181,6 +184,7 @@ impl Host {
             trusted: None,
         };
         self.records.push(Record {
+            vault: self.secrets.extension_vault(&entry.id),
             entry,
             state: State::Program {
                 manifest: Box::new(manifest),

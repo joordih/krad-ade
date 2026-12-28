@@ -2,7 +2,7 @@ use super::*;
 use crate::features::settings::adapter::Update;
 use crate::features::settings::{Access, Action};
 use crate::test_support::press;
-use krad_domain::{AppearanceMode, ExtensionSecretKey, ExtensionSettingValue, IdError, Settings};
+use krad_domain::{AppearanceMode, ExtensionSettingValue, IdError, Settings};
 use krad_extensions::Trust;
 use std::fs;
 
@@ -245,14 +245,13 @@ fn an_extension_is_cloned_configured_and_removed_with_its_data() -> TestResult {
     press(&mut rt, "extension-field-save-0");
     press(&mut rt, "extension-field-save-1");
     let id: krad_domain::ExtensionId = "sample".parse()?;
-    let key = ExtensionSecretKey::new(&id, "token");
     let secrets = model(&mut rt)?.installer.secrets.clone();
     let saved = |dir: &Path| {
         krad_store::read_extension_settings_in(dir)
             .map_or_else(|_| std::collections::BTreeMap::new(), |kept| kept.of(&id))
     };
     run_until(&mut rt, &dir, |_| {
-        !saved(&dir).is_empty() && matches!(secrets.find_extension_secret(&key), Ok(Some(_)))
+        !saved(&dir).is_empty() && matches!(secrets.extension_vault(&id).find("token"), Ok(Some(_)))
     })?;
     assert_eq!(
         saved(&dir).into_iter().collect::<Vec<_>>(),
@@ -266,12 +265,12 @@ fn an_extension_is_cloned_configured_and_removed_with_its_data() -> TestResult {
     assert!(rt.find(SECRET_NOTE).is_none());
 
     let clone = dir.join("extensions").join("sample");
-    assert!(clone.exists());
+    fs::remove_file(clone.join(krad_extensions::api::manifest::MANIFEST_FILE))?;
     press(&mut rt, "extension-remove");
     assert!(clone.exists());
     press(&mut rt, "extension-remove-confirm");
     run_until(&mut rt, &dir, |_| !clone.exists() && saved(&dir).is_empty())?;
-    assert!(secrets.find_extension_secret(&key)?.is_none());
+    assert!(secrets.extension_vault(&id).find("token")?.is_none());
     let m = model(&mut rt)?;
     assert_eq!(m.applied().extensions, []);
     assert_eq!(m.settings.appearance, AppearanceMode::Dark);
