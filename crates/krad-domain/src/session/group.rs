@@ -94,11 +94,12 @@ impl EnvironmentData {
             return false;
         }
         self.drop_lost_reopens();
+        let closed = self.archive.take_project(&root, id);
         self.groups.push(TerminalGroup {
             id,
             name: group_name_for(&root),
             root,
-            worktree,
+            worktree: worktree.or_else(|| closed?.worktree),
             activation: GroupActivation::Inherit,
         });
         true
@@ -119,6 +120,7 @@ impl EnvironmentData {
         self.sessions.retain(|session| session.group != Some(id));
         self.retired_spend.forget(id);
         self.variant_runs.forget_group(id);
+        self.archive.keep_project(&removed);
         self.drop_lost_reopens();
         if self
             .active_session

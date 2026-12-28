@@ -118,14 +118,13 @@ pub(crate) fn harnesses_to_list(
     if wanted.harness.is_some() {
         return unlisted(wanted.harness);
     }
-    if listings.iter().any(|(_, offers)| offers_it(offers)) {
+    if let Some(maker) = maker_of(&plain(wanted.model.as_str())) {
+        return unlisted(Some(maker));
+    }
+    if listings.iter().any(|(_, offers)| offers_it(offers)) || offers_it(gateway) {
         return Vec::new();
     }
-    match maker_of(&plain(wanted.model.as_str())) {
-        Some(maker) => unlisted(Some(maker)),
-        None if offers_it(gateway) => Vec::new(),
-        None => unlisted(None),
-    }
+    unlisted(None)
 }
 
 pub(crate) fn harness_offering(
@@ -158,7 +157,13 @@ pub(crate) fn harness_offering(
     let last = (AgentPreset::Gateway, gateway);
     let known: Vec<String> = listed()
         .chain((!gateway.is_empty()).then_some(&last))
-        .map(|(harness, offers)| format!("{}: {}", harness.display_name(), values(*offers)))
+        .map(|(harness, offers)| {
+            format!(
+                "{}: {}",
+                harness.adapted_harness().display_name(),
+                values(*offers)
+            )
+        })
         .collect();
     Err(format!(
         "{wanted} {UNKNOWN_ANYWHERE}. {}",
@@ -273,6 +278,8 @@ mod tests {
             awaited("Gemini Neon", None, &codex),
             Ok(vec![claude, AgentPreset::Antigravity])
         );
+        let resold = [offer("claude-opus-5-5", "Claude Opus 5.5")];
+        assert_eq!(awaited("Opus 5.5", None, &resold), Ok(vec![claude]));
         assert_eq!(
             awaited("gpt 6 luna", None, &[]),
             Ok(vec![AgentPreset::Codex])
