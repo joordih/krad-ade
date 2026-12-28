@@ -71,6 +71,12 @@ fn appearance(settings: &Settings) -> Section {
                 "Liquid Glass on macOS, Mica on Windows",
                 material_label(settings.window_material),
             ),
+            toggle(
+                "Sidebar island",
+                "Show the sidebar as a card like the other panels",
+                settings.sidebar.surface.is_island(),
+                |settings| settings.sidebar.surface = settings.sidebar.surface.toggled(),
+            ),
             read_only(
                 "Interface scale",
                 "Size of the whole interface, also with ⌘ or Ctrl and the mouse wheel",

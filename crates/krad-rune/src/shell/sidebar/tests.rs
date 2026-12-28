@@ -380,6 +380,21 @@ fn folding_a_project_hides_its_sessions_and_keeps_its_count_and_status() {
 }
 
 #[test]
+fn the_arrow_of_a_project_belongs_to_its_button() {
+    let mut rt = scene();
+    let header = rect(&rt, "project-0");
+    let arrow = rect(&rt, "project-0-fold");
+    assert!(
+        arrow[0] >= header[0] && arrow[0] + arrow[2] <= header[0] + header[2],
+        "{header:?} {arrow:?}"
+    );
+    assert_eq!(semantics(&rt, "project-0")["x"], true);
+    crate::test_support::press(&mut rt, "project-0");
+    rt.frame(STEP);
+    assert_eq!(semantics(&rt, "project-0")["x"], false);
+}
+
+#[test]
 fn pressing_the_open_project_folds_it_and_pressing_again_unfolds_it() {
     let mut rt = scene();
     crate::test_support::press(&mut rt, "project-0");

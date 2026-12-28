@@ -217,6 +217,8 @@ With the profile unlocked for editing, open the command palette and choose Toggl
 
 **Interface scale** sizes the whole interface from 80% to 150% in steps of 10. Hold ⌘ on macOS, or Ctrl on Windows and Linux, and turn the mouse wheel to change it from any view. Up makes the interface bigger. The wheel saves the new scale immediately, and the row in Settings waits for Apply. The macOS window buttons keep their size and position.
 
+The sidebar sits on the window material. Turn on **Sidebar island** in Settings → Appearance to show it as a card like the other panels.
+
 On macOS, Glass uses the native glass material, Blurred uses the popover material, and Mica uses the sidebar material. Windows uses Mica or Acrylic and Linux requests blur where available. Reduced transparency gives the window an opaque background.
 
 ## Notifications on macOS

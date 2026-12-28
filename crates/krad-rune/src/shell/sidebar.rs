@@ -18,7 +18,7 @@ pub(super) const ROW: f32 = 32.;
 const GAP: f32 = 8.;
 const ROW_GAP: f32 = 10.;
 const LIST_GAP: f32 = 2.;
-pub(super) const INSET: f32 = 4.;
+const INSET: f32 = 4.;
 const RADIUS: f32 = 6.;
 const HOVER: f32 = 0.06;
 pub(super) const FOLDER_PLUS: Mark = Mark::new(
@@ -162,26 +162,17 @@ fn actions(m: &Model) -> El {
     list
 }
 
-fn chevron(index: usize, group: &Group, is_folded: bool) -> El {
-    let verb = if is_folded { "Unfold" } else { "Fold" };
+fn chevron(index: usize, is_folded: bool) -> El {
     row()
         .key(format!("project-{index}-fold"))
-        .role("button")
-        .label(format!("{verb} {}", group.name))
-        .expanded(!is_folded)
-        .focusable(true)
-        .press_on_return()
         .size(FOLD, FOLD)
         .min_w(FOLD)
-        .radius(BADGE_RADIUS)
         .center()
-        .hover_fill(crate::ui::theme::wash().alpha(HOVER))
         .child(
             icon(CHEVRON, CHEVRON_SIZE, SOFT)
                 .rotate(if is_folded { 0. } else { FRAC_PI_2 })
                 .rotate_motion(crate::ui::motion::FOLD),
         )
-        .on_press(move |s: &mut State| s.home.toggle_project(index))
 }
 
 fn project(m: &Model, env: &Environment, (index, group): (usize, &Group), sessions: &Listed) -> El {
@@ -192,18 +183,36 @@ fn project(m: &Model, env: &Environment, (index, group): (usize, &Group), sessio
     let header = marked(entry(false), current, Current::Location)
         .grow(1.)
         .min_w(0.)
-        .pl(FOLD_GAP)
+        .pl(FOLD_INSET)
         .hover_fill(crate::ui::theme::wash().alpha(HOVER))
         .key(format!("project-{index}"))
         .label(group.name.clone())
         .child(
-            label(&group.name, ROW_TEXT, ink_for(current))
-                .font(TextStyle::new(ROW_TEXT, MEDIUM).lh(LINE))
+            row()
                 .grow(1.)
                 .min_w(0.)
                 .shrink()
-                .truncate_fade(),
+                .center_y()
+                .gap(FOLD_GAP)
+                .child(if target.is_some() {
+                    chevron(index, is_folded)
+                } else {
+                    el().size(FOLD, FOLD)
+                })
+                .child(
+                    label(&group.name, ROW_TEXT, ink_for(current))
+                        .font(TextStyle::new(ROW_TEXT, MEDIUM).lh(LINE))
+                        .grow(1.)
+                        .min_w(0.)
+                        .shrink()
+                        .truncate_fade(),
+                ),
         );
+    let header = if target.is_some() {
+        header.expanded(!is_folded)
+    } else {
+        header
+    };
     let header = if is_folded {
         let status = sessions
             .places()
@@ -230,16 +239,7 @@ fn project(m: &Model, env: &Environment, (index, group): (usize, &Group), sessio
                 s.home.select_group(index);
             }
         });
-    row()
-        .h(ROW)
-        .center_y()
-        .pl(FOLD_INSET)
-        .child(if target.is_some() {
-            chevron(index, group, is_folded)
-        } else {
-            el().size(FOLD, FOLD)
-        })
-        .child(header)
+    row().h(ROW).child(header)
 }
 
 fn urgency(kind: AttentionKind) -> u8 {
