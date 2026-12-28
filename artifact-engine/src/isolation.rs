@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 
 use cef::rc::Rc as _;
@@ -16,7 +16,7 @@ use crate::note;
 use crate::run::Event;
 use crate::scheme::SCHEME;
 use crate::tab::say;
-use krad_artifacts::wire::{EngineMsg, TabId};
+use krad_artifacts::wire::{EngineMsg, MAX_PAGE_LOADS, TabId};
 
 const NETWORK_PREDICTION_NEVER: i32 = 2;
 const DIRECT_WEBRTC_OFF: &str = "disable_non_proxied_udp";
@@ -31,7 +31,16 @@ pub struct Grant {
     pub host: String,
     ready: AtomicBool,
     revoked: AtomicBool,
+    loads: Arc<AtomicUsize>,
     pub out: Sender<EngineMsg>,
+}
+
+pub struct Load(Arc<AtomicUsize>);
+
+impl Drop for Load {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl Grant {
@@ -46,6 +55,7 @@ impl Grant {
             host,
             ready: AtomicBool::new(false),
             revoked: AtomicBool::new(false),
+            loads: Arc::default(),
             out,
         }))
     }
@@ -56,6 +66,15 @@ impl Grant {
 
     pub fn revoke(&self) {
         self.revoked.store(true, Ordering::Release);
+    }
+
+    pub fn load(&self) -> Option<Load> {
+        self.loads
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |loads| {
+                (loads < MAX_PAGE_LOADS).then_some(loads + 1)
+            })
+            .ok()
+            .map(|_| Load(self.loads.clone()))
     }
 
     pub fn owns(&self, url: &str) -> bool {

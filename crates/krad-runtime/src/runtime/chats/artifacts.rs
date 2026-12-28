@@ -1,6 +1,6 @@
 use futures::channel::oneshot;
 use krad_agents::{Incoming, Request, Response};
-use krad_domain::{ArchivedChat, ArtifactInfo, EnvironmentName, NodeKind};
+use krad_domain::{ArtifactInfo, EnvironmentName, NodeKind, TerminalId};
 use krad_protocol::{AgentRef, Answer, ArtifactCommand, ErrorCode, EventKind, Reply, Unreadable};
 use krad_store::{ArtifactError, Artifacts};
 
@@ -10,6 +10,7 @@ use crate::runtime::{refused, AnswerSink, Runtime};
 
 const NO_ARTIFACTS: &str = "this runtime keeps no artifacts";
 const ONLY_CHATS: &str = "Only a chat can have artifacts";
+const CHAT_GONE: &str = "This chat was deleted while its artifact was being saved";
 const NO_JOB: &str = "the runtime could not start the artifact job";
 const UNSUPPORTED_COMMAND: &str = "this runtime does not know that artifact command";
 
@@ -117,9 +118,25 @@ impl Runtime {
         None
     }
 
+    fn keeps_chat(&self, chat: &AgentRef) -> bool {
+        self.environments
+            .data(&chat.environment)
+            .is_none_or(|data| {
+                data.archive.holds(chat.terminal)
+                    || data.nodes.iter().any(|node| node.id == chat.terminal)
+            })
+    }
+
     pub(in crate::runtime) fn artifact_saved(&mut self, done: ArtifactSaved) {
         let ArtifactSaved { chat, saved, reply } = done;
         match saved {
+            Ok(_) if !self.keeps_chat(&chat) => {
+                self.forget_artifacts(chat.environment, vec![chat.terminal]);
+                reply_with(
+                    reply,
+                    Response::error(krad_agents::ErrorCode::NotFound, CHAT_GONE),
+                );
+            }
             Ok(artifact) => {
                 self.outbox.push(EventKind::ArtifactSaved {
                     chat,
@@ -169,12 +186,11 @@ impl Runtime {
     pub(in crate::runtime) fn forget_artifacts(
         &self,
         environment: EnvironmentName,
-        chats: &[ArchivedChat],
+        chats: Vec<TerminalId>,
     ) {
         let Some(artifacts) = self.artifacts.clone().filter(|_| !chats.is_empty()) else {
             return;
         };
-        let chats: Vec<_> = chats.iter().map(|chat| chat.terminal).collect();
         let started = self.jobs.run_reporting(move |_| {
             for chat in chats {
                 if let Err(error) = artifacts.forget(&environment, chat) {

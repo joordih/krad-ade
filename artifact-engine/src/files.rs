@@ -10,14 +10,15 @@ use cef::{
     wrap_resource_handler, wrap_scheme_handler_factory,
 };
 
-use crate::isolation::{CSP, Grant};
+use crate::isolation::{CSP, Grant, Load};
 use crate::tab::{locked, say};
-use krad_artifacts::wire::{EngineMsg, FileRequest, ServedFile};
+use krad_artifacts::wire::{EngineMsg, FileRequest, MAX_PAGE_LOADS, ServedFile, TabId};
 
 const METHOD: &str = "GET";
 const CHARSET: &str = "utf-8";
 const FOUND: i32 = 200;
 const NOT_FOUND: i32 = 404;
+const TOO_MANY: i32 = 429;
 const MISSING_MIME: &str = "text/plain";
 
 const HEADERS: &[(&str, &str)] = &[
@@ -32,7 +33,12 @@ const HEADERS: &[(&str, &str)] = &[
 #[derive(Default)]
 pub struct Files {
     next: AtomicU64,
-    waiting: Mutex<HashMap<FileRequest, Arc<Mutex<Answer>>>>,
+    waiting: Mutex<HashMap<FileRequest, Waiting>>,
+}
+
+struct Waiting {
+    tab: TabId,
+    answer: Arc<Mutex<Answer>>,
 }
 
 #[derive(Default)]
@@ -40,6 +46,18 @@ pub struct Answer {
     file: Option<ServedFile>,
     sent: usize,
     callback: Option<Callback>,
+    request: Option<FileRequest>,
+    load: Option<Load>,
+}
+
+impl Answer {
+    fn status(&self) -> i32 {
+        match (&self.file, &self.load) {
+            (Some(_), _) => FOUND,
+            (None, Some(_)) => NOT_FOUND,
+            (None, None) => TOO_MANY,
+        }
+    }
 }
 
 impl Files {
@@ -48,13 +66,17 @@ impl Files {
             return;
         };
         let callback = {
-            let mut answer = locked(&waiting);
+            let mut answer = locked(&waiting.answer);
             answer.file = file;
             answer.callback.take()
         };
         if let Some(callback) = callback {
             callback.cont();
         }
+    }
+
+    pub fn forget(&self, tab: TabId) {
+        locked(&self.waiting).retain(|_, waiting| waiting.tab != tab);
     }
 }
 
@@ -97,14 +119,32 @@ wrap_resource_handler! {
             handle_request: Option<&mut std::os::raw::c_int>,
             callback: Option<&mut Callback>,
         ) -> std::os::raw::c_int {
+            let load = self.grant.load();
             if let Some(handled) = handle_request {
-                *handled = 0;
+                *handled = i32::from(load.is_none());
             }
-            locked(&self.answer).callback = callback.cloned();
+            if load.is_none() {
+                self.grant.blocked(format!("more than {MAX_PAGE_LOADS} files at once"));
+                return 1;
+            }
             let request = FileRequest(self.files.next.fetch_add(1, Ordering::Relaxed));
-            locked(&self.files.waiting).insert(request, self.answer.clone());
+            {
+                let mut answer = locked(&self.answer);
+                answer.callback = callback.cloned();
+                answer.request = Some(request);
+                answer.load = load;
+            }
+            let waiting = Waiting { tab: self.grant.tab, answer: self.answer.clone() };
+            locked(&self.files.waiting).insert(request, waiting);
             say(&self.grant.out, EngineMsg::Fetch { request, tab: self.grant.tab, path: self.path.clone() });
             1
+        }
+
+        fn cancel(&self) {
+            let Answer { request, .. } = std::mem::take(&mut *locked(&self.answer));
+            if let Some(request) = request {
+                locked(&self.files.waiting).remove(&request);
+            }
         }
 
         fn response_headers(
@@ -115,7 +155,7 @@ wrap_resource_handler! {
         ) {
             let answer = locked(&self.answer);
             if let Some(response) = response {
-                response.set_status(if answer.file.is_some() { FOUND } else { NOT_FOUND });
+                response.set_status(answer.status());
                 response.set_mime_type(Some(&CefString::from(answer.file.as_ref().map_or(MISSING_MIME, |file| &file.mime))));
                 response.set_charset(Some(&CefString::from(CHARSET)));
                 for (name, value) in HEADERS {

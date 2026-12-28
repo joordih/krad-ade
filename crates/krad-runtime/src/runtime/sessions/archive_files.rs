@@ -28,7 +28,10 @@ impl Runtime {
         environment: EnvironmentName,
         chats: Vec<ArchivedChat>,
     ) {
-        self.forget_artifacts(environment.clone(), &chats);
+        self.forget_artifacts(
+            environment.clone(),
+            chats.iter().map(|chat| chat.terminal).collect(),
+        );
         let Some(files) = self
             .chat_images
             .clone()

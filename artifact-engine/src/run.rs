@@ -274,6 +274,7 @@ impl Engine {
     fn closed(&mut self, tab: TabId) {
         self.closing
             .retain(|closing| closing.shared.grant.tab != tab);
+        self.files.forget(tab);
         tab::say(&self.out, EngineMsg::Closed { tab });
     }
 

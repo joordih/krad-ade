@@ -7,10 +7,12 @@ use krad_agents::{call, Caller, Request, Response, TerminalHandle};
 use krad_chat::new_session_id;
 use krad_domain::{
     ArtifactChange, ArtifactFileMap, ArtifactFiles, ArtifactId, ArtifactInfo, ArtifactVersion,
-    EnvironmentData, EnvironmentName, NodeKind, RuntimeState, TerminalId, TerminalNode,
+    EnvironmentData, EnvironmentName, NodeEdit, NodeKind, RuntimeState, TerminalId, TerminalNode,
     MAX_ARTIFACT_BYTES,
 };
-use krad_protocol::{AgentRef, Answer, ArtifactCommand, Command, EventKind, Reply, Unreadable};
+use krad_protocol::{
+    AgentRef, Answer, ArtifactCommand, Command, EventKind, NodeCommand, Reply, Unreadable,
+};
 use krad_runtime::{BusSetup, EnvironmentsSetup, Runtime, RuntimeHandle, RuntimeSetup};
 use krad_store::Artifacts;
 use std::error::Error;
@@ -205,5 +207,59 @@ fn an_artifact_is_out_of_reach_of_other_chats_and_terminals() -> TestResult {
             unreadable: Unreadable::Missing
         }
     );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_that_outlives_its_chat_leaves_nothing_behind() -> TestResult {
+    use std::io::Write as _;
+    let folder = Folder::new();
+    let (runtime, _feed) = start(&folder)?;
+    ask(&runtime, CHAT, create("one")?)?;
+    let kept = std::fs::read_dir(folder.0.join("artifacts"))?
+        .next()
+        .ok_or("no artifacts folder")??
+        .path()
+        .join(CHAT.to_string());
+    let first = kept.join("1").join("1.json");
+    let stored = std::fs::read(&first)?;
+    std::fs::remove_file(&first)?;
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&first)
+        .status()?
+        .success());
+    let change = Request::UpdateArtifact(ArtifactChange {
+        artifact: ArtifactId::FIRST,
+        title: None,
+        files: page("two")?,
+        remove: Vec::new(),
+    });
+    let answered = std::thread::scope(|scope| -> Result<Response, Box<dyn Error>> {
+        let saving = scope.spawn(|| ask(&runtime, CHAT, change).map_err(|error| error.to_string()));
+        let mut reading = std::fs::OpenOptions::new().write(true).open(&first)?;
+        let close = Command::Node(NodeCommand {
+            environment: EnvironmentName::new(ENVIRONMENT.to_owned()),
+            edit: NodeEdit::Close {
+                terminal: TerminalId(CHAT),
+            },
+        });
+        assert_eq!(
+            block_on(runtime.send(runtime.next_request(), close))?,
+            Reply::Accepted
+        );
+        reading.write_all(&stored)?;
+        drop(reading);
+        Ok(saving.join().map_err(|_| "the save panicked")??)
+    })?;
+    assert!(
+        matches!(&answered, Response::Error(error) if error.code == krad_agents::ErrorCode::NotFound),
+        "{answered:?}"
+    );
+    let limit = std::time::Instant::now() + WAIT;
+    while kept.exists() && std::time::Instant::now() < limit {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!kept.exists());
     Ok(())
 }

@@ -224,6 +224,34 @@ fn a_saved_notice_only_makes_a_card_for_a_writing_tool() -> TestResult {
 }
 
 #[test]
+fn a_shell_command_that_saves_an_artifact_makes_its_card() -> TestResult {
+    use krad_domain::{SavedArtifact, ShownOutput, ToolCall, ToolKind};
+    let output = ShownOutput {
+        text: format!("wrote index.html\n{}\n", SavedArtifact(info(1, 2)?)),
+        failure: None,
+    };
+    for (command, accepted) in [
+        ("krad-ade-agents artifact create \"Sales\" /tmp/sales", true),
+        ("mkdir x && /opt/bin/krad artifact update 1 x", true),
+        ("krad-ade-agents.exe artifact update 1 x", true),
+        ("krad-ade-agents artifact read 1", false),
+        ("echo artifact create", false),
+        ("cat notes", false),
+    ] {
+        let call = ToolCall {
+            id: None,
+            name: "Bash".into(),
+            kind: ToolKind::Shell,
+            summary: command.into(),
+            edits: Vec::new(),
+        };
+        let shown = super::saved(&call, Some(&output));
+        assert_eq!(shown, accepted.then_some(info(1, 2)?), "{command}");
+    }
+    Ok(())
+}
+
+#[test]
 fn switching_pages_discards_the_previous_read_immediately() -> TestResult {
     let mut rt = scene();
     let (send, receive) = std::sync::mpsc::channel();

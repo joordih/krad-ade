@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::ops::BitOr;
 
+pub const MAX_PAGE_LOADS: usize = 128;
+
 #[derive(
     Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default, Serialize, Deserialize,
 )]

@@ -107,7 +107,8 @@ is paused, the engine stops five minutes later, and only the page on screen is a
 | 5. Later | A button in an artifact that answers the chat | |
 
 Steps 1 and 2 were done on macOS in a prototype outside the repository. Step 3 is written: tools, versions,
-card and tab. opencode chats do not have the tools yet, because they do not get Krad's MCP server.
+card and tab. Chats without Krad's MCP server, such as
+opencode, save artifacts with the `krad-ade-agents artifact` command instead.
 
 ## Prototype results
 

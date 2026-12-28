@@ -14,10 +14,38 @@ use rune::{col, row, El, Tx};
 
 pub(crate) const MARK: Mark = Mark::new(Glyph::Grid, "M2 3h12v10H2zM2 6h12");
 const OPEN: &str = "Open";
+const CLI_PROGRAMS: [&str; 2] = ["krad-ade-agents", "krad"];
+const CLI_EXTENSION: &str = ".exe";
+const CLI_VERB: &str = "artifact";
+const CLI_SAVES: [&str; 2] = ["create", "update"];
+const CLI_WORDS: usize = 3;
 const HEIGHT: f32 = 52.;
 const WIDTH: f32 = 360.;
 
+fn saved_from_shell(command: &str) -> bool {
+    let words: Vec<_> = command.split_whitespace().collect();
+    words.windows(CLI_WORDS).any(|words| {
+        let [program, verb, action] = words else {
+            return false;
+        };
+        let program = program.rsplit(['/', '\\']).next().unwrap_or_default();
+        CLI_PROGRAMS.contains(&program.trim_end_matches(CLI_EXTENSION))
+            && *verb == CLI_VERB
+            && CLI_SAVES.contains(action)
+    })
+}
+
+fn notice(text: &str) -> Option<ArtifactInfo> {
+    text.lines()
+        .rev()
+        .find_map(|line| line.parse().ok())
+        .map(|SavedArtifact(info)| info)
+}
+
 fn saves_artifacts(call: &ToolCall) -> bool {
+    if call.kind == ToolKind::Shell {
+        return saved_from_shell(&call.summary);
+    }
     if call.kind != ToolKind::Other {
         return false;
     }
@@ -43,8 +71,7 @@ pub(crate) fn saved(call: &ToolCall, output: Option<&ShownOutput>) -> Option<Art
     if output.failure.is_some() || !saves_artifacts(call) {
         return None;
     }
-    let SavedArtifact(info) = output.text.parse().ok()?;
-    Some(info)
+    notice(&output.text)
 }
 
 pub(crate) fn card_key(message: usize, id: &ToolUseId, artifact: ArtifactId) -> String {

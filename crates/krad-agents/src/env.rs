@@ -166,6 +166,7 @@ pub fn guide(cli: &str) -> String {
     let removed_in = MAILBOX_REMOVED_IN;
     let report_wait = WORKER_REPORT_WAIT.as_secs();
     let exit_codes = exit_codes_help();
+    let artifacts = artifact_guide(cli);
     format!(
         "Krad ADE agent bus
 You are running inside a Krad ADE terminal next to other coding agents.
@@ -238,7 +239,7 @@ Commands:
   {cli} variants pick <run id> <variant> [--apply] --yes
       Keep the winner's worktree as its session (or, with --apply, apply its
       changes onto the base worktree) and discard the other variants.
-  {cli} agents list [--all]
+{artifacts}  {cli} agents list [--all]
       Every agent with its terminal id, title, group, harness and state.
   {cli} agents watch [--group G] [--harness H] [--terminal ID]... [--since SEQ --stream ID]
       Print the agents, then one line each time one opens, changes state or
@@ -258,6 +259,20 @@ Commands:
 
 Exit codes:
 {exit_codes}
+"
+    )
+}
+
+fn artifact_guide(cli: &str) -> String {
+    format!(
+        "  {cli} artifact create \"<title>\" <folder|file|->
+      Chats only: save a small web page the user opens beside the chat, from a
+      folder with an index.html, one HTML file or standard input (-). It has no
+      internet access, so every script, style and image goes in its files.
+  {cli} artifact update <number> [folder|file|-] [--title \"<title>\"] [--remove PATH]...
+      Save a new version with only the files that change; the rest stay.
+  {cli} artifact read <number> [--version N]
+      The files of an artifact of this chat.
 "
     )
 }

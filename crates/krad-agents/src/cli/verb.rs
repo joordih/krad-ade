@@ -23,6 +23,7 @@ pub(super) enum Verb {
     Kraddie,
     Automation,
     Variants,
+    Artifact,
     Api,
     Help,
     Hook,
@@ -37,7 +38,7 @@ pub(super) enum Verb {
 }
 
 impl Verb {
-    const ALL: [Self; 30] = [
+    const ALL: [Self; 31] = [
         Self::List,
         Self::Agents,
         Self::Status,
@@ -57,6 +58,7 @@ impl Verb {
         Self::Kraddie,
         Self::Automation,
         Self::Variants,
+        Self::Artifact,
         Self::Api,
         Self::Help,
         Self::Hook,
@@ -70,7 +72,7 @@ impl Verb {
         Self::Do,
     ];
 
-    pub(super) const USAGE_ORDER: [Self; 26] = [
+    pub(super) const USAGE_ORDER: [Self; 27] = [
         Self::List,
         Self::Agents,
         Self::Status,
@@ -90,6 +92,7 @@ impl Verb {
         Self::Kraddie,
         Self::Automation,
         Self::Variants,
+        Self::Artifact,
         Self::Code,
         Self::Tools,
         Self::Tool,
@@ -120,6 +123,7 @@ impl Verb {
             Self::Kraddie => "kraddie",
             Self::Automation => "automation",
             Self::Variants => "variants",
+            Self::Artifact => "artifact",
             Self::Api => "api",
             Self::Help => "help",
             Self::Hook => "hook",
@@ -272,6 +276,28 @@ impl FromStr for AutomationAction {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum ArtifactAction {
+    Create,
+    Update,
+    Read,
+}
+
+impl FromStr for ArtifactAction {
+    type Err = CliError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text {
+            CREATE => Ok(Self::Create),
+            UPDATE => Ok(Self::Update),
+            READ => Ok(Self::Read),
+            _ => Err(CliError::ArtifactNeedsAction),
+        }
+    }
+}
+
+const UPDATE: &str = "update";
+const READ: &str = "read";
 pub(super) const CREATE: &str = "create";
 const WATCH: &str = "watch";
 const INFO: &str = "info";

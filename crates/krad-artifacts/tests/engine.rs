@@ -1,6 +1,6 @@
 #![cfg(target_os = "macos")]
 
-use krad_artifacts::wire::{EngineMsg, HostMsg, Layer, TabId, Viewport};
+use krad_artifacts::wire::{EngineMsg, HostMsg, Layer, TabId, Viewport, MAX_PAGE_LOADS};
 use krad_artifacts::{served_file, Engine, Heard};
 use krad_domain::{ArtifactFileMap, ArtifactFiles};
 use std::error::Error;
@@ -109,5 +109,92 @@ fn a_page_is_painted_and_cannot_leave_its_artifact() -> TestResult {
             Heard::Stopped
         ) {}
     }
+    Ok(())
+}
+
+const FLOODED: usize = 300;
+const HELD: &str = "held.js";
+const TOLD: &str = "flood: ";
+
+fn flood() -> Result<ArtifactFiles, Box<dyn Error>> {
+    let expected = FLOODED - MAX_PAGE_LOADS;
+    let script = format!(
+        r#"
+const load = (id, signal) => fetch(`{HELD}?${{id}}`, {{ signal }}).then((answer) => answer.status);
+const round = (name, stop) => {{
+  let refused = 0;
+  return Promise.allSettled(Array.from({{ length: {FLOODED} }}, (_, id) =>
+    load(id, stop.signal).then((status) => {{
+      if (status === 429 && ++refused === {expected}) console.log(`{TOLD}${{name}} full`);
+      return status;
+    }})));
+}};
+addEventListener("load", () => setTimeout(async () => {{
+  const stop = new AbortController();
+  const first = round("first", stop);
+  await new Promise((done) => setTimeout(done, 1500));
+  stop.abort();
+  await first;
+  await new Promise((done) => setTimeout(done, 500));
+  const second = await round("second", new AbortController());
+  console.log(`{TOLD}served ${{second.filter(({{ value }}) => value === 200).length}}`);
+}}, 300));
+"#
+    );
+    Ok(ArtifactFileMap::from([
+        (
+            "index.html".parse()?,
+            r#"<!doctype html><script src="probe.js"></script>"#.to_owned(),
+        ),
+        ("probe.js".parse()?, script),
+        (HELD.parse()?, "held".to_owned()),
+    ])
+    .try_into()?)
+}
+
+#[test]
+#[ignore = "needs a built engine named by KRAD_ARTIFACT_ENGINE"]
+fn a_page_loads_a_bounded_number_of_files_at_once() -> TestResult {
+    let program = PathBuf::from(std::env::var_os(PROGRAM).ok_or("no engine named")?);
+    let files = flood()?;
+    let (hear, heard) = mpsc::channel();
+    let engine = Engine::start(&program, move |news| {
+        drop(hear.send(news));
+    })?;
+    engine.send(HostMsg::Open {
+        tab: TAB,
+        viewport: VIEWPORT,
+        entry: "index.html".to_owned(),
+    })?;
+    let mut said = Vec::new();
+    let mut held = Vec::new();
+    let limit = Instant::now() + WAIT;
+    while said.len() < 3 {
+        match heard.recv_timeout(limit.saturating_duration_since(Instant::now()))? {
+            Heard::Message(EngineMsg::Fetch { request, path, .. }) => {
+                if path.ends_with(HELD) {
+                    held.push(request);
+                } else {
+                    let file = served_file(&files, &path);
+                    engine.send(HostMsg::File { request, file })?;
+                }
+            }
+            Heard::Message(EngineMsg::Console { text, .. }) if text.starts_with(TOLD) => {
+                let text = text.trim_start_matches(TOLD).to_owned();
+                if text == "second full" {
+                    for request in held.drain(..) {
+                        let file = served_file(&files, HELD);
+                        engine.send(HostMsg::File { request, file })?;
+                    }
+                }
+                said.push(text);
+            }
+            Heard::Message(EngineMsg::Failed { reason, .. }) => return Err(reason.into()),
+            Heard::Stopped => return Err("the engine stopped".into()),
+            Heard::Frame(_) | Heard::Message(_) => {}
+        }
+    }
+    let served = format!("served {MAX_PAGE_LOADS}");
+    assert_eq!(said, ["first full", "second full", served.as_str()]);
     Ok(())
 }

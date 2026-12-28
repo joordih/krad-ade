@@ -830,6 +830,9 @@ instead of text (for `status`, an object with `working`, `waiting_for_input`, `d
 | `krad variants run --variant <agent> [--model M] [--instruction TEXT] ... [--test TASK] [--group G] <task>` | `RunVariants`; two to four `--variant`, each followed by its own `--model` and `--instruction` |
 | `krad variants status [<run id>]` | `Variants` |
 | `krad variants pick <run id> <variant> [--apply] --yes` | `PickVariant`; refused without `--yes` |
+| `krad artifact create <title> <folder\|file\|->` | `CreateArtifact`, from a folder with an `index.html`, one file taken as `index.html`, or stdin. Hidden files are skipped; only chats can have artifacts |
+| `krad artifact update <number> [folder\|file\|-] [--title TEXT] [--remove PATH]...` | `UpdateArtifact`, with only the files that change |
+| `krad artifact read <number> [--version N]` | `ReadArtifact` |
 | `krad code <diagnostics\|definition\|references\|hover\|rename> FILE[:LINE:COLUMN] [NEW_NAME]` | `Code` |
 | `krad tools`, `krad tool <name> [JSON arguments]` | `Tools`, `ExtensionTool` |
 | `krad api` | `Hello`: the API version the app serves |
