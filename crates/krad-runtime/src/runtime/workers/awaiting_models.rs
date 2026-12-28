@@ -11,7 +11,7 @@ fn asked_model(request: &Request) -> Option<WantedModel<'_>> {
     match request {
         Request::Spawn { agent, model, .. } => Some(WantedModel {
             model: model.as_ref()?,
-            harness: *agent,
+            harness: agent.map(AgentPreset::as_subagent),
         }),
         Request::Elsewhere { request, .. } => asked_model(request),
         _ => None,
@@ -71,12 +71,17 @@ impl Runtime {
         let own = self
             .asking_agent(&incoming.from)
             .and_then(|asker| self.own_harness(&asker));
-        let listings: Vec<_> = subagent_harnesses(own)
+        let harnesses: Vec<_> = match wanted.harness {
+            Some(named) => vec![named],
+            None => subagent_harnesses(own).collect(),
+        };
+        let listings: Vec<_> = harnesses
+            .into_iter()
             .map(|harness| (harness, self.models.offers(host, harness)))
             .collect();
         let gateway = self.subagent_offers(host, AgentPreset::Gateway);
         let mut unlisted = harnesses_to_list(wanted, &listings, &gateway);
-        unlisted.retain(|harness| lists_models(*harness));
+        unlisted.retain(|harness| lists_models(*harness) || harness.acp_agent().is_some());
         unlisted
     }
 
@@ -90,6 +95,10 @@ impl Runtime {
         let Some(spotted) = self.spotted(&HarnessSpot::at(place.clone(), None)) else {
             return;
         };
+        if let Some(agent) = harness.acp_agent() {
+            self.list_acp_offers(&spotted, agent);
+            return;
+        }
         if let Ok((runner, cwd)) = self.spot_runner(&spotted, harness) {
             let key = (spotted.link.host(), harness);
             self.models.list_again(key, runner, cwd, &self.jobs);

@@ -41,7 +41,7 @@ fn input(tool: AgentTool) -> (Value, &'static [&'static str]) {
                 "role": {"type": "string", "description": "The role the user gave it, in their words and with what they said about it, such as security reviewer who only reports. Any role works; leave it out when they gave none"},
                 "task": {"type": "string", "description": "Everything the subagent needs, since it does not see this conversation: the goal, the paths, what to hand back and, when it builds on another subagent, that one's result"},
                 "model": {"type": "string", "description": "The model as the user wrote it, such as gpt 6 luna; leave it out when they named none"},
-                "agent": {"type": "string", "description": "The harness the user named: claude, codex, opencode, gateway or the id of an ACP agent. Leave it out when they named none: Krad uses the one that offers the model, or yours"},
+                "agent": {"type": "string", "description": "The harness the user named: claude, codex, opencode, antigravity (Gemini), gateway or the id of an ACP agent. Leave it out when they named none: Krad uses the one that offers the model, or yours"},
                 "worktree": {"type": "string", "description": "Name of a new git worktree with a branch of its own to work in. Give each subagent a different one when they edit the same repository at once, or when each delivers its own branch or pull request; it stays a subagent of this chat"},
             }),
             &["task"],

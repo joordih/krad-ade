@@ -2,8 +2,9 @@ use futures::executor::block_on;
 use futures::StreamExt as _;
 use krad_chat::new_session_id;
 use krad_domain::{
-    AcpWanted, AgentPreset, ChatMessage, EnvironmentData, EnvironmentName, LiveSession,
-    PermissionMode, RuntimeState, Settings, Speaker, TerminalId, WorkerReport,
+    AcpAgent, AcpAgentId, AcpSettings, AcpWanted, AgentPreset, ChatMessage, EnvironmentData,
+    EnvironmentName, LiveSession, PermissionMode, RuntimeState, Settings, Speaker, TerminalId,
+    WorkerReport,
 };
 use krad_protocol::{AgentRef, ChatCommand, ChatOpen, Command, EventKind, Feed, Reply, Scope};
 use krad_runtime::{
@@ -39,6 +40,17 @@ done
 const FAKE_FOLDER: &str = r#"recording="$(dirname "$0")""#;
 const FIRST_METHOD: &str = "        initialize)";
 const LISTS_MODELS: &str = r#"        model/list) sleep 1; printf '{"jsonrpc":"2.0","id":%s,"result":{"data":[{"id":"gpt-6-luna","displayName":"GPT-6-Luna"}]}}\n' "$id" ;;"#;
+const ACP_WITH_MODELS: &str = r#"#!/bin/sh
+while IFS= read -r line; do
+    id="$(printf '%s' "$line" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p')"
+    case "$line" in
+        *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}}\n' "$id" ;;
+        *'"method":"session/new"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"sess_1","models":{"currentModelId":"neon-1","availableModels":[{"modelId":"neon-1","name":"Gemini Neon"},{"modelId":"carbon-1","name":"Gemini Carbon"}]}}}\n' "$id" ;;
+        *'"id":'*) printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
+    esac
+done
+"#;
+pub(super) const FAKE_ACP: &str = "fake-acp";
 const RUNNABLE: u32 = 0o755;
 const WAIT: Duration = Duration::from_secs(10);
 const TIMED_OUT: &str = "the awaited event never came";
@@ -72,6 +84,15 @@ fn environment(root: &Path) -> Result<EnvironmentData, Box<dyn Error>> {
     data.next_id = LEAD.0 + 1;
     data.enter_sessions();
     Ok(data)
+}
+
+fn fresh_root(name: &str) -> Result<PathBuf, Box<dyn Error>> {
+    let root = std::env::temp_dir().join(format!(
+        "krad-subagents-{name}-{}",
+        new_session_id().as_str()
+    ));
+    std::fs::create_dir_all(&root)?;
+    Ok(root)
 }
 
 fn fixture(program: &str) -> Result<String, Box<dyn Error>> {
@@ -119,6 +140,27 @@ impl Lead {
         })
     }
 
+    pub(super) fn start_with_acp(name: &str) -> Result<Self, Box<dyn Error>> {
+        let root = fresh_root(name)?;
+        let agent = AcpAgent {
+            id: FAKE_ACP.parse::<AcpAgentId>()?,
+            name: "Fake".to_owned(),
+            program: runnable(&root.join(FAKE_ACP), ACP_WITH_MODELS)?,
+            args: Vec::new(),
+            env: Vec::new(),
+            terminal: None,
+        };
+        let data = environment(&root)?;
+        let settings = Settings {
+            acp: AcpSettings {
+                agents: vec![agent],
+            },
+            ..Settings::default()
+        };
+        let programs = (fixture(FAKE_CLAUDE)?, fixture(FAKE_CODEX)?);
+        Self::start_in(root, data, programs, settings)
+    }
+
     pub(super) fn start_stopping(name: &str) -> Result<Self, Box<dyn Error>> {
         Self::start_on(name, |root| Ok((stopping(root)?, fixture(FAKE_CODEX)?)))
     }
@@ -141,11 +183,7 @@ impl Lead {
         name: &str,
         programs: impl FnOnce(&Path) -> Result<(String, String), Box<dyn Error>>,
     ) -> Result<Self, Box<dyn Error>> {
-        let root = std::env::temp_dir().join(format!(
-            "krad-subagents-{name}-{}",
-            new_session_id().as_str()
-        ));
-        std::fs::create_dir_all(&root)?;
+        let root = fresh_root(name)?;
         let programs = programs(&root)?;
         let data = environment(&root)?;
         Self::start_with(root, data, programs)
@@ -154,9 +192,17 @@ impl Lead {
     fn start_with(
         root: PathBuf,
         data: EnvironmentData,
-        (claude, codex): (String, String),
+        programs: (String, String),
     ) -> Result<Self, Box<dyn Error>> {
-        let mut settings = Settings::default();
+        Self::start_in(root, data, programs, Settings::default())
+    }
+
+    fn start_in(
+        root: PathBuf,
+        data: EnvironmentData,
+        (claude, codex): (String, String),
+        mut settings: Settings,
+    ) -> Result<Self, Box<dyn Error>> {
         settings.harness_commands.extend([
             (AgentPreset::ClaudeCode, claude),
             (AgentPreset::Codex, codex),
