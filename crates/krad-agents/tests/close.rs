@@ -86,6 +86,7 @@ fn environment() -> (EnvironmentData, SessionId) {
     ] {
         let spawn = WorkerSpawn {
             lead: Some(owner),
+            led_by: None,
             task: format!("Task {id}"),
         };
         data.open_worker_session(TerminalId(id), spawn);
@@ -270,6 +271,7 @@ fn lead() -> Caller {
     Caller::Lead(LeadHandle {
         environment: ENVIRONMENT.to_owned(),
         session: 1,
+        chat: None,
     })
 }
 

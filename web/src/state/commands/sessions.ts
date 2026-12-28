@@ -6,6 +6,7 @@ import type { Command } from "../../protocol/Command";
 import type { EnvironmentName } from "../../protocol/EnvironmentName";
 import type { GroupId } from "../../protocol/GroupId";
 import type { NodeCommand } from "../../protocol/NodeCommand";
+import type { Reply } from "../../protocol/Reply";
 import type { Session } from "../../protocol/Session";
 import type { SessionCommand } from "../../protocol/SessionCommand";
 import type { SessionLook } from "../../protocol/SessionLook";
@@ -86,20 +87,34 @@ export function renameNodeCommand(
     : undefined;
 }
 
-export function closeNodeCommands(environment: EnvironmentName, terminal: TerminalId): Command[] {
-  return [
-    { area: "terminal", verb: "close", terminal: { environment, terminal } },
-    { area: "node", environment, edit: { verb: "close", terminal } },
-  ];
+export type ClosingNode = Pick<TerminalNode, "id" | "kind">;
+
+function stopNodeCommand(environment: EnvironmentName, { id, kind = "Terminal" }: ClosingNode): Command | undefined {
+  const agent: AgentRef = { environment, terminal: id };
+  if (kind === "Chat") return { area: "chat", verb: "close", chat: agent };
+  if (kind === "Terminal") return { area: "terminal", verb: "close", terminal: agent };
+  return undefined;
+}
+
+export function closeNodeCommands(environment: EnvironmentName, node: ClosingNode): Command[] {
+  const stop = stopNodeCommand(environment, node);
+  const close: NodeEditCommand = { area: "node", environment, edit: { verb: "close", terminal: node.id } };
+  return stop ? [stop, close] : [close];
+}
+
+export function closesMissingTerminal(command: Command, reply: Reply): boolean {
+  return (
+    command.area === "terminal" && command.verb === "close" && reply.outcome === "refused" && reply.code === "not_found"
+  );
 }
 
 export function closeSessionCommands(
   environment: EnvironmentName,
   session: number,
-  terminals: readonly TerminalId[],
+  nodes: readonly ClosingNode[],
 ): Command[] {
   return [
-    ...terminals.flatMap((terminal) => closeNodeCommands(environment, terminal)),
+    ...nodes.flatMap((node) => closeNodeCommands(environment, node)),
     { area: "session", environment, edit: { verb: "close", session } },
   ];
 }
@@ -152,6 +167,8 @@ export function openChatCommand(
 ): ChatEditCommand {
   const resolved = node?.harness ? chatHarness(node.harness) : undefined;
   const chosen = harness ?? (resolved && isChatHarness(resolved) ? resolved : FALLBACK_CHAT_HARNESS);
+  const choice = node?.choice;
+  const effort = choice?.effort ?? null;
   const session: ChatOpen["session"] = node?.resume
     ? { kind: "resume", from: node.resume }
     : { kind: "start", from: newResumeId() };
@@ -161,11 +178,11 @@ export function openChatCommand(
     chat,
     start: {
       harness: chosen,
-      model: null,
-      effort: null,
-      permission_mode: null,
+      model: choice?.model ?? null,
+      effort,
+      permission_mode: choice?.mode ?? null,
       mcp_servers: null,
-      acp: { mode: null, options: [], effort: null },
+      acp: { mode: choice?.agent_mode ?? null, options: [], effort },
       session,
       messages: [],
       notices: [],

@@ -381,6 +381,77 @@ fn a_subagent_order_may_leave_the_harness_to_krad() {
 }
 
 #[test]
+fn a_subagent_order_requires_only_its_task() {
+    let spawn = super::workers::worker_schemas()
+        .find(|schema| schema["name"] == json!("agent_spawn"))
+        .unwrap_or_default();
+    assert_eq!(spawn["inputSchema"]["required"], json!(["task"]));
+}
+
+#[test]
+fn a_role_opens_the_task_in_the_words_the_user_used() {
+    let bus = FakeBus::new(None);
+    for given in [
+        json!({"role": " security reviewer ", "title": "Audit", "task": "Read the diff"}),
+        json!({"role": "security reviewer", "task": "Read the diff"}),
+        json!({"role": " ", "title": "Audit", "task": "Read the diff"}),
+    ] {
+        called(&bus, "agent_spawn", &given);
+    }
+    let asked: Vec<(Option<String>, String)> = bus
+        .asked
+        .borrow()
+        .iter()
+        .filter_map(|request| match request {
+            Request::Spawn { title, task, .. } => Some((title.clone(), task.clone())),
+            _ => None,
+        })
+        .collect();
+    let briefed = "Your role: security reviewer\n\nRead the diff";
+    assert_eq!(
+        asked,
+        [
+            (Some("Audit"), briefed),
+            (Some("security reviewer"), briefed),
+            (Some("Audit"), "Read the diff"),
+        ]
+        .map(|(title, task)| (title.map(str::to_owned), task.to_owned()))
+    );
+    let refused = called(&bus, "agent_spawn", &json!({"role": "Tester"}));
+    assert_eq!(refused["error"]["code"], json!(INVALID_PARAMS));
+}
+
+#[test]
+fn a_working_subagent_is_stopped_only_when_the_call_says_so() {
+    use crate::protocol::WhenWorking;
+    let bus = FakeBus::new(None);
+    for given in [
+        json!({"id": 7}),
+        json!({"id": 7, "stop": false}),
+        json!({"id": 7, "stop": true}),
+    ] {
+        called(&bus, "agent_close", &given);
+    }
+    let when: Vec<WhenWorking> = bus
+        .asked
+        .borrow()
+        .iter()
+        .filter_map(|request| match request {
+            Request::Close(order) => Some(order.when_working),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        when,
+        [
+            WhenWorking::Refuse,
+            WhenWorking::Refuse,
+            WhenWorking::CancelTurn
+        ]
+    );
+}
+
+#[test]
 fn a_subagent_order_can_name_another_environment() {
     let bus = FakeBus::new(None);
     called(&bus, "agent_list", &json!({"environment": "my-server"}));

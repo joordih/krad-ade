@@ -38,6 +38,7 @@ impl Runtime {
         let handle = LeadHandle {
             environment: environment.as_str().to_owned(),
             session: lead.as_u64(),
+            chat: None,
         };
         let (reply, _unheard) = oneshot::channel();
         match act {

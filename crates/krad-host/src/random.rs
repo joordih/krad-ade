@@ -1,91 +1,123 @@
-#[path = "random/fallback.rs"]
-mod fallback;
 #[cfg(unix)]
 #[path = "random/unix.rs"]
-mod unix;
+mod system;
+#[cfg(windows)]
+#[path = "random/windows.rs"]
+mod system;
 
+use krad_domain::{InstallId, PairingCode, PairingToken, PAIRING_CODE_ALPHABET, PAIRING_CODE_LEN};
+use std::error::Error;
 use std::fmt::Write as _;
+use std::io;
+use std::str::FromStr;
 
 pub(crate) const TOKEN_BYTES: usize = 32;
 const INSTALL_ID_BYTES: usize = 16;
 
-#[cfg(unix)]
-fn fill(buffer: &mut [u8]) {
-    if let Err(error) = unix::fill(buffer) {
-        tracing::warn!(%error, "the system random source failed; using the hasher keys");
-        fallback::fill(buffer);
-    }
-}
+type Fill = fn(&mut [u8]) -> io::Result<()>;
 
-#[cfg(not(unix))]
-fn fill(buffer: &mut [u8]) {
-    fallback::fill(buffer);
-}
-
-pub(crate) fn random_hex(bytes: usize) -> String {
+fn hex_from(bytes: usize, fill: Fill) -> io::Result<String> {
     let mut buffer = vec![0; bytes];
-    fill(&mut buffer);
-    buffer
+    fill(&mut buffer)?;
+    Ok(buffer
         .iter()
         .fold(String::with_capacity(bytes * 2), |mut text, byte| {
             write!(text, "{byte:02x}").ok();
             text
-        })
+        }))
 }
 
-#[must_use]
-pub fn new_install_id() -> Option<krad_domain::InstallId> {
-    random_hex(INSTALL_ID_BYTES).parse().ok()
+fn parsed<T>(text: &str) -> io::Result<T>
+where
+    T: FromStr,
+    T::Err: Error + Send + Sync + 'static,
+{
+    text.parse().map_err(io::Error::other)
 }
 
-#[must_use]
-pub fn new_pairing_token() -> Option<krad_domain::PairingToken> {
-    random_hex(TOKEN_BYTES).parse().ok()
+fn install_id_from(fill: Fill) -> io::Result<InstallId> {
+    parsed(&hex_from(INSTALL_ID_BYTES, fill)?)
 }
 
-#[must_use]
-pub fn new_pairing_code() -> Option<krad_domain::PairingCode> {
-    let alphabet = krad_domain::PAIRING_CODE_ALPHABET;
-    let mut buffer = vec![0; krad_domain::PAIRING_CODE_LEN];
-    fill(&mut buffer);
+fn pairing_token_from(fill: Fill) -> io::Result<PairingToken> {
+    parsed(&hex_from(TOKEN_BYTES, fill)?)
+}
+
+fn pairing_code_from(fill: Fill) -> io::Result<PairingCode> {
+    let mut buffer = [0; PAIRING_CODE_LEN];
+    fill(&mut buffer)?;
     let code: String = buffer
         .iter()
-        .map(|byte| char::from(alphabet[usize::from(*byte) % alphabet.len()]))
+        .map(|byte| {
+            char::from(PAIRING_CODE_ALPHABET[usize::from(*byte) % PAIRING_CODE_ALPHABET.len()])
+        })
         .collect();
-    code.parse().ok()
+    parsed(&code)
+}
+
+pub(crate) fn random_hex(bytes: usize) -> io::Result<String> {
+    hex_from(bytes, system::fill)
+}
+
+/// # Errors
+///
+/// Fails when the system random source fails.
+pub fn new_install_id() -> io::Result<InstallId> {
+    install_id_from(system::fill)
+}
+
+/// # Errors
+///
+/// Fails when the system random source fails.
+pub fn new_pairing_token() -> io::Result<PairingToken> {
+    pairing_token_from(system::fill)
+}
+
+/// # Errors
+///
+/// Fails when the system random source fails.
+pub fn new_pairing_code() -> io::Result<PairingCode> {
+    pairing_code_from(system::fill)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const BROKEN: io::ErrorKind = io::ErrorKind::PermissionDenied;
+
+    fn broken(buffer: &mut [u8]) -> io::Result<()> {
+        buffer.fill(7);
+        Err(BROKEN.into())
+    }
+
     #[test]
-    fn random_hex_has_the_asked_length_and_differs() {
-        let first = random_hex(TOKEN_BYTES);
+    fn random_hex_has_the_asked_length_and_differs() -> io::Result<()> {
+        let first = random_hex(TOKEN_BYTES)?;
         assert_eq!(first.len(), TOKEN_BYTES * 2);
         assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        assert_ne!(random_hex(TOKEN_BYTES), first);
+        assert_ne!(random_hex(TOKEN_BYTES)?, first);
+        Ok(())
     }
 
     #[test]
-    fn a_new_install_id_is_a_valid_random_id() {
-        let first = new_install_id();
-        assert!(first.is_some());
-        assert_ne!(new_install_id(), first);
+    fn new_ids_codes_and_tokens_are_valid_and_differ() -> io::Result<()> {
+        assert_ne!(new_install_id()?, new_install_id()?);
+        assert_ne!(new_pairing_code()?, new_pairing_code()?);
+        assert_ne!(new_pairing_token()?.expose(), new_pairing_token()?.expose());
+        Ok(())
     }
 
     #[test]
-    fn a_new_pairing_code_and_token_are_valid_and_differ() {
-        let code = new_pairing_code();
-        assert!(code.is_some());
-        assert_ne!(new_pairing_code(), code);
-        assert!(new_pairing_token().is_some());
-    }
-
-    #[test]
-    fn the_fallback_fills_every_byte_position() {
-        let mut buffer = [0_u8; 19];
-        fallback::fill(&mut buffer);
-        assert!(buffer.iter().any(|byte| *byte != 0));
+    fn nothing_is_made_when_the_system_random_source_fails() {
+        let failures = [
+            hex_from(TOKEN_BYTES, broken).err(),
+            install_id_from(broken).err(),
+            pairing_token_from(broken).err(),
+            pairing_code_from(broken).err(),
+        ];
+        for failure in failures {
+            assert_eq!(failure.map(|error| error.kind()), Some(BROKEN));
+        }
     }
 }

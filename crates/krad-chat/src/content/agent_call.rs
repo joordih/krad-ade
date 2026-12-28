@@ -9,6 +9,8 @@ struct Arguments {
     #[serde(default)]
     title: Option<String>,
     #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
     task: Option<String>,
 }
 
@@ -29,8 +31,11 @@ pub(crate) fn agent_tool_summary(tool: AgentTool, arguments: Option<&Value>) -> 
         .unwrap_or_default();
     match tool {
         AgentTool::Spawn => {
-            let named = given.title.filter(|title| !title.trim().is_empty());
-            named
+            let named = |text: &String| !text.trim().is_empty();
+            given
+                .title
+                .filter(named)
+                .or(given.role.filter(named))
                 .or(given.task)
                 .map_or_else(String::new, |text| worker_session_name(&text))
         }
@@ -66,6 +71,11 @@ mod tests {
         assert_eq!(
             agent_tool_summary(AgentTool::Spawn, Some(&untitled)),
             "Run the tests"
+        );
+        let with_role = json!({"role": "Skeptic", "task": "Run the tests"});
+        assert_eq!(
+            agent_tool_summary(AgentTool::Spawn, Some(&with_role)),
+            "Skeptic"
         );
         assert_eq!(agent_tool_summary(AgentTool::Spawn, None), "");
     }

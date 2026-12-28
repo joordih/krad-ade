@@ -355,7 +355,9 @@ fn closing_an_idle_shell_keeps_the_chat_and_rejects_a_stale_title() -> Result {
     rt.frame(0.);
     press(&mut rt, "Show side panel");
     press(&mut rt, "Terminal");
-    press(&mut rt, "add-terminal");
+    rt.update(|s, tx| {
+        s.home.poll(tx);
+    });
     press(&mut rt, "Hide side panel");
     let start = Instant::now();
     while rt.state.home.creation.pending() {
@@ -367,6 +369,10 @@ fn closing_an_idle_shell_keeps_the_chat_and_rejects_a_stale_title() -> Result {
         std::thread::sleep(Duration::from_millis(5));
     }
     press(&mut rt, "Show side panel");
+    rt.update(|s, _| {
+        let home = &mut s.home;
+        home.creation.viewed_panel = home.target().map(|project| (project, session));
+    });
     wait(&mut rt, "terminal-start");
     let shell = rt.state.home.tab_session().ok_or("missing session")?.panes[1].clone();
     let snapshot = || {

@@ -2,47 +2,42 @@ import { useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "../../../protocol/ChatMessage";
 import type { ShownOutput } from "../../../protocol/ShownOutput";
 import type { ToolCall } from "../../../protocol/ToolCall";
-import { baseName } from "../../files/treeRows";
-import { Icon } from "../../primitives/Icon";
+import { Mark } from "../marks";
 import { editCounts, hasToolDetails, toolFailed } from "./diffs";
 import { EditDiff } from "./EditDiff";
+import { groupSummary, toolTarget, toolVerb } from "./tools";
 import { ToolOutput } from "./ToolOutput";
-import { doingLabel, doneSummary, lookOf, namesFile, oneLine, rowVerb, toolIcon } from "./tools";
 
-function CallRow({ call, output, focused }: { call: ToolCall; output: ShownOutput | undefined; focused: boolean }) {
-  const [opened, setOpened] = useState<boolean>();
+const FAILED = "Error";
+
+function CallRow({ call, output, single, focused }: { call: ToolCall; output: ShownOutput | undefined; single: boolean; focused: boolean }) {
+  const [opened, setOpened] = useState(single);
   const row = useRef<HTMLDivElement>(null);
-  const look = lookOf(call);
   const counts = editCounts(call.edits);
-  const failure = toolFailed(output);
+  const failed = toolFailed(output) !== null;
   const details = hasToolDetails(call, output);
-  const open = focused || (opened ?? failure !== null);
+  const open = focused || opened;
+  const target = toolTarget(call);
 
   useEffect(() => {
     if (focused) row.current?.scrollIntoView({ block: "center" });
   }, [focused]);
-  const classes = ["tool-call"];
-  if (failure) classes.push("failed");
-  if (focused) classes.push("search-active");
+
   const content = (
     <>
-      <span className="tool-verb">{rowVerb(call)}</span>
-      {namesFile(look) && call.summary ? (
-        <span className="file-chip" title={call.summary}>
-          <Icon name="file-01" size="xs" tone="muted" />
-          {baseName(call.summary)}
+      <span className="tool-verb">{toolVerb(call)}</span>
+      {target && (
+        <span className="tool-target" title={call.summary || target}>
+          {target}
         </span>
-      ) : (
-        <span className="tool-target">{oneLine(call.summary)}</span>
       )}
-      {counts && <span className="tool-counts">{counts}</span>}
-      {failure && <Icon name="alert-circle" size="xs" tone="warning" />}
-      {details && <Icon name={open ? "arrow-up-01" : "arrow-down-01"} size="xs" tone="subtle" />}
+      {failed && <span className="tool-failed">{FAILED}</span>}
+      {!failed && counts.added > 0 && <span className="tool-count added">{`+${counts.added}`}</span>}
+      {!failed && counts.removed > 0 && <span className="tool-count removed">{`−${counts.removed}`}</span>}
     </>
   );
   return (
-    <div className={classes.join(" ")} ref={row}>
-      <span className="tool-rail" aria-hidden="true" />
+    <div className={focused ? "tool-call search-active" : "tool-call"} ref={row}>
       {details ? (
         <button className="tool-call-head" aria-expanded={open} onClick={() => setOpened(!open)}>
           {content}
@@ -65,39 +60,36 @@ function CallRow({ call, output, focused }: { call: ToolCall; output: ShownOutpu
 export function ToolGroup({
   calls,
   outputs,
-  running,
   hidden,
   focusCall,
 }: {
   calls: ToolCall[];
   outputs: ChatMessage["tool_outputs"];
-  running: boolean;
   hidden?: ReadonlySet<string>;
   focusCall?: string;
 }) {
-  const [opened, setOpened] = useState<boolean>();
+  const [opened, setOpened] = useState(false);
   const shown = hidden ? calls.filter((call) => call.id == null || !hidden.has(call.id)) : calls;
-  const focus = focusCall != null && shown.some((call) => call.id === focusCall);
-  const open = focus || (opened ?? running);
-  const last = shown.at(-1);
-  const look = last ? lookOf(last) : "other";
+  const open = opened || (focusCall != null && shown.some((call) => call.id === focusCall));
   return (
     <div className="tool-group">
-      <button className={running ? "tool-head running" : "tool-head"} aria-expanded={open} onClick={() => setOpened(!open)}>
-        <Icon name={toolIcon(look)} size="sm" tone="muted" />
-        <span className="tool-label">{running ? doingLabel(look) : doneSummary(shown)}</span>
-        <Icon name={open ? "arrow-up-01" : "arrow-down-01"} size="sm" tone="muted" />
+      <button className="fold-head" aria-expanded={open} onClick={() => setOpened(!open)}>
+        <span className="fold-label">{groupSummary(shown)}</span>
+        <Mark name="chevron-right" />
       </button>
       {open && (
-        <div className="tool-calls">
-          {shown.map((call, index) => (
-            <CallRow
-              key={call.id ?? index}
-              call={call}
-              output={call.id ? outputs[call.id] : undefined}
-              focused={call.id != null && call.id === focusCall}
-            />
-          ))}
+        <div className="fold">
+          <div className="tool-calls">
+            {shown.map((call, index) => (
+              <CallRow
+                key={call.id ?? index}
+                call={call}
+                output={call.id ? outputs[call.id] : undefined}
+                single={shown.length === 1}
+                focused={call.id != null && call.id === focusCall}
+              />
+            ))}
+          </div>
         </div>
       )}
     </div>

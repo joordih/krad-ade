@@ -2,6 +2,7 @@ use super::{input, Model, Step};
 use crate::{
     ui::{
         glyphs::{Glyph, Mark},
+        island,
         theme::wash,
         tokens::{button, icon, label, DIM, FG, SOFT},
         Load,
@@ -10,7 +11,7 @@ use crate::{
 };
 use krad_artifacts::wire::{HostMsg, PageCursor, Point, Press, Viewport};
 use krad_domain::{ArtifactInfo, ArtifactVersion};
-use rune::{col, el, row, Align, Color, Cursor, Drag, El, KeyEvent, PointerButton, SurfaceFit, Tx};
+use rune::{col, el, row, Align, Cursor, Drag, El, KeyEvent, PointerButton, SurfaceFit, Tx};
 
 pub(crate) const PAGE: &str = "artifact-page";
 pub(crate) const EARLIER: &str = "Earlier version";
@@ -33,7 +34,7 @@ pub(crate) fn chip_key(info: &ArtifactInfo) -> String {
 
 fn chip(info: &ArtifactInfo, is_shown: bool) -> El {
     let artifact = info.id;
-    row()
+    let chip = row()
         .key(chip_key(info))
         .label(info.title.to_string())
         .role("tab")
@@ -43,20 +44,15 @@ fn chip(info: &ArtifactInfo, is_shown: bool) -> El {
         .h(CONTROL)
         .max_w(CHIP)
         .px(8.)
-        .radius(6.)
         .center_y()
-        .fill(if is_shown {
-            wash().alpha(0.08)
-        } else {
-            Color::TRANSPARENT
-        })
         .hover_fill(wash().alpha(0.06))
         .child(
             label(info.title.as_str(), 13., if is_shown { FG } else { SOFT })
                 .min_w(0.)
                 .truncate(),
         )
-        .on_press(move |s: &mut State| s.home.artifacts.open(artifact))
+        .on_press(move |s: &mut State| s.home.artifacts.open(artifact));
+    island::tab(chip, is_shown)
 }
 
 fn stepper(name: &'static str, mark: Mark, step: Step, is_enabled: bool) -> El {

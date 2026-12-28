@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Question } from "../../../protocol/Question";
 import { answerAskCommand, answerQuestionCommand } from "../../../state/commands/chat";
-import { Icon } from "../../primitives/Icon";
+import { Mark } from "../marks";
 import {
   CUSTOM_ANSWER_PLACEHOLDER,
   DENIED_TEXT,
@@ -55,17 +55,22 @@ export function QuestionsAsk({ chat, ask, send, wide, questions }: AskProps & { 
   }
 
   return (
-    <div className="ask-card">
+    <>
       {question.header && <div className="ask-detail">{question.header}</div>}
       <div className="ask-question">
-        <span className="title">{question.question}</span>
+        <span className="ask-question-text">{question.question}</span>
         {count > 1 && <span className="ask-count">{`${at + 1} of ${count}`}</span>}
       </div>
       <div className="question-options">
-        {offered.map((option, index) => (
-          <button key={option.label} className={picked.includes(option.label) ? "question-option picked" : "question-option"} onClick={() => pick(option.label)}>
-            <span className={question.multiSelect ? "option-check" : "option-number"}>
-              {question.multiSelect ? picked.includes(option.label) && <Icon name="tick-02" size="xs" tone="strong" /> : index + 1}
+        {offered.map((option) => (
+          <button
+            key={option.label}
+            className={picked.includes(option.label) ? "question-option picked" : "question-option"}
+            aria-pressed={picked.includes(option.label)}
+            onClick={() => pick(option.label)}
+          >
+            <span className={question.multiSelect ? "option-mark check" : "option-mark"}>
+              {question.multiSelect && picked.includes(option.label) && <Mark name="check" />}
             </span>
             <span className="option-text">
               <span>{option.label}</span>
@@ -73,8 +78,10 @@ export function QuestionsAsk({ chat, ask, send, wide, questions }: AskProps & { 
             </span>
           </button>
         ))}
-        <button className="question-option" onClick={() => setNote("other")}>
-          <span className="option-number">+</span>
+        <button className={own ? "question-option picked" : "question-option"} aria-pressed={own !== null} onClick={() => setNote("other")}>
+          <span className="option-mark bare">
+            <Mark name="add" />
+          </span>
           <span className="option-text">
             <span>{OTHER_LABEL}</span>
             <span className="option-detail">{own ?? CUSTOM_ANSWER_PLACEHOLDER}</span>
@@ -104,7 +111,7 @@ export function QuestionsAsk({ chat, ask, send, wide, questions }: AskProps & { 
         />
       )}
       <div className="choices question-actions">
-        <button className="button" title="Skip the questions" onClick={() => setNote("deny")}>
+        <button className="button quiet" title="Skip the questions" onClick={() => setNote("deny")}>
           Skip
         </button>
         {at > 0 && (
@@ -116,6 +123,6 @@ export function QuestionsAsk({ chat, ask, send, wide, questions }: AskProps & { 
           {at + 1 === count ? "Submit" : "Next"}
         </button>
       </div>
-    </div>
+    </>
   );
 }

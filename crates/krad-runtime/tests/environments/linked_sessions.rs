@@ -1,10 +1,10 @@
 use super::{edit_command, name, send_command, start, subscribed, Folder, TestResult};
 use futures::executor::block_on;
 use krad_domain::{
-    AgentPreset, AgentState, EnvironmentData, GroupId, NodeEdit, NodeField, NodeKind, RuntimeState,
-    SessionId, SessionLead, TerminalId, WorkerSpawn,
+    AgentPreset, AgentState, EnvironmentData, GroupId, Host, NodeEdit, NodeField, NodeKind,
+    RuntimeState, SessionEdit, SessionId, SessionLead, TerminalId, WorkerSpawn,
 };
-use krad_protocol::Reply;
+use krad_protocol::{AgentRef, ChatCommand, Command, ErrorCode, Reply, TerminalCommand};
 use krad_runtime::{ArchiveAction, ArchiveChange, CloseMode, RuntimeHandle};
 use std::error::Error;
 use std::path::PathBuf;
@@ -38,6 +38,7 @@ fn work_under(data: &mut EnvironmentData, chat: TerminalId, owner: Option<Sessio
         chat,
         WorkerSpawn {
             lead: owner,
+            led_by: None,
             task: TASK.to_owned(),
         },
     );
@@ -272,5 +273,80 @@ fn a_lead_stays_open_while_its_team_works_and_so_does_a_worker() -> TestResult {
     let kept = subscribed(&runtime)?.1.remove(0);
     assert_eq!(open_chats(&kept), [LEAD, MIDDLE, NESTED, OTHER]);
     assert!(kept.archive.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_client_closes_a_chat_that_never_ran_as_a_chat_and_not_as_a_terminal() -> TestResult {
+    let dir = Folder::new("client-close");
+    let data = team()?;
+    let session = data.session_of(OTHER).ok_or(NO_SESSION)?;
+    let runtime = running(data.clone(), &dir)?;
+    let chat = AgentRef {
+        environment: data.name.clone(),
+        terminal: OTHER,
+    };
+    let as_terminal = Command::Terminal(TerminalCommand::Close {
+        terminal: chat.clone(),
+    });
+    assert!(matches!(
+        send_command(&runtime, as_terminal)?,
+        Reply::Refused {
+            code: ErrorCode::NotFound,
+            ..
+        }
+    ));
+    for command in [
+        Command::Chat(ChatCommand::Close { chat }),
+        edit_command(&data.name, NodeEdit::Close { terminal: OTHER }.into()),
+        edit_command(&data.name, SessionEdit::Close { session }.into()),
+    ] {
+        assert_eq!(send_command(&runtime, command)?, Reply::Accepted);
+    }
+    let left = subscribed(&runtime)?.1.remove(0);
+    assert_eq!(open_chats(&left), [LEAD, MIDDLE, NESTED]);
+    assert!(left.session(session).is_none());
+    Ok(())
+}
+
+fn close_project(data: &EnvironmentData) -> Result<ArchiveChange, Box<dyn Error>> {
+    Ok(ArchiveChange {
+        action: ArchiveAction::CloseProject,
+        ..close_chats(data, &[])?
+    })
+}
+
+fn on_wsl() -> Result<EnvironmentData, Box<dyn Error>> {
+    let mut data = team()?;
+    data.host = Host::Wsl {
+        distro: "Ubuntu".parse()?,
+    };
+    Ok(data)
+}
+
+#[test]
+fn a_session_in_a_wsl_workspace_is_archived_like_a_local_one() -> TestResult {
+    let dir = Folder::new("archive-wsl");
+    let data = on_wsl()?;
+    let runtime = running(data.clone(), &dir)?;
+    let archived = change(&runtime, close(&data, LEAD, CloseMode::Archive)?)?;
+    assert!(archived.archive.holds(LEAD));
+    Ok(())
+}
+
+#[test]
+fn closing_a_project_keeps_every_chat_and_gives_them_back_with_its_folder() -> TestResult {
+    let dir = Folder::new("close-project");
+    let data = on_wsl()?;
+    let runtime = running(data.clone(), &dir)?;
+    set_state(&runtime, &data, OTHER)?;
+    let mut closed = change(&runtime, close_project(&data)?)?;
+    assert_eq!(closed.groups, []);
+    assert_eq!(closed.nodes, []);
+    for chat in [LEAD, MIDDLE, NESTED, OTHER] {
+        assert!(closed.archive.holds(chat), "{chat:?}");
+    }
+    let again = closed.add_group(PathBuf::from("/work/api"), None);
+    assert_ne!(closed.archive.sessions_of(again).len(), 0);
     Ok(())
 }

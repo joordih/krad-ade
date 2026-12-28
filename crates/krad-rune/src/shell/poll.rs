@@ -78,7 +78,6 @@ impl Model {
             self.page == Page::Session && self.detail.poll_context(&self.bridge, tx);
         let live_changed = context_changed
             | self.sync_terminal_preferences()
-            | self.poll_teams(tx)
             | self.poll_mark(tx)
             | self.poll_sizes(tx)
             | self.poll_panes(tx)
@@ -110,7 +109,7 @@ impl Model {
             | self.poll_browser(tx)
             | self.poll_notes(tx, searching);
         let transcript_changed =
-            self.ensure_editor_terminal(tx) | self.poll_detail(tx) | self.poll_panel_shell(tx);
+            self.ensure_terminals(tx) | self.poll_detail(tx) | self.poll_panel_shell(tx);
         let scope = self
             .environment()
             .filter(|env| env.local)

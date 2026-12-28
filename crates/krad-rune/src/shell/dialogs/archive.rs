@@ -179,13 +179,12 @@ impl Model {
     fn archive_project(&self) -> Option<(&crate::runtime::profile::Environment, &Group, GroupId)> {
         if self.archive.rail.is_none() {
             let group = self.archive_group()?;
-            let (env, project) = self.local_project()?;
+            let (env, project) = self.shown_project()?;
             return self.can_reopen().then_some((env, project, group));
         }
         let (name, id) = self.archive.project.as_ref()?;
         let env = self.environment()?;
-        if !env.local
-            || env.id != *name
+        if env.id != *name
             || !self.bridge.connected()
             || self.bridge.read_only()
             || self.archive.pending()
@@ -196,7 +195,7 @@ impl Model {
         let project = env
             .groups
             .iter()
-            .find(|group| group.id == Some(*id) && group.root.is_absolute())?;
+            .find(|group| group.id == Some(*id) && krad_domain::is_rooted(&group.root))?;
         Some((env, project, *id))
     }
 
@@ -281,10 +280,16 @@ impl Model {
         Some((Arc::clone(source), self.archive.results(source, group)))
     }
 
+    fn shown_project(&self) -> Option<(&crate::runtime::profile::Environment, &Group)> {
+        self.environment()
+            .zip(self.group())
+            .filter(|(_, group)| krad_domain::is_rooted(&group.root))
+    }
+
     pub(in crate::shell) fn can_reopen(&self) -> bool {
-        self.can_create()
+        self.bridge.connected()
             && !self.bridge.read_only()
-            && self.local_project().is_some()
+            && self.shown_project().is_some()
             && !self.archive.pending()
     }
 
@@ -298,7 +303,7 @@ impl Model {
         let Some(group) = self.archive_group() else {
             return;
         };
-        let Some((env, project)) = self.local_project() else {
+        let Some((env, project)) = self.shown_project() else {
             return;
         };
         let selection = Selection {

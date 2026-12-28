@@ -4,24 +4,25 @@ import type { AgentRef } from "../../protocol/AgentRef";
 import type { AskAnswer } from "../../protocol/AskAnswer";
 import type { BusCommand } from "../../protocol/BusCommand";
 import type { Command } from "../../protocol/Command";
+import type { EnvironmentData } from "../../protocol/EnvironmentData";
 import type { EnvironmentName } from "../../protocol/EnvironmentName";
 import type { GroupId } from "../../protocol/GroupId";
-import type { ModelId } from "../../protocol/ModelId";
 import type { PendingAsk } from "../../protocol/PendingAsk";
 import type { Response } from "../../protocol/Response";
+import type { PermissionMode } from "../../protocol/PermissionMode";
 import type { ResumeId } from "../../protocol/ResumeId";
 import type { TerminalNode } from "../../protocol/TerminalNode";
 import type { ToolDecision } from "../../protocol/ToolDecision";
 import type { WhenWorking } from "../../protocol/WhenWorking";
 import type { Worker } from "../../protocol/Worker";
 import type { WorktreeFate } from "../../protocol/WorktreeFate";
+import { isAcpHarness } from "../harnesses";
 import { removeWorktreeCommand } from "./git";
 import {
   closeNodeCommands,
   nodeTitle,
   openChatCommand,
   type NodeEditCommand,
-  type SessionEditCommand,
 } from "./sessions";
 
 export type AgentAreaCommand = { area: "agent" } & AgentCommand;
@@ -71,7 +72,15 @@ export function reopenWorkerNode(worker: Worker, label: string): TerminalNode | 
     group: reopen.group ?? null,
     text_scale: TEXT_SCALE,
     kind: "Chat",
+    choice: reopen.choice,
   };
+}
+
+export function workerMode(lead: PermissionMode | null | undefined, harness: AgentPreset): PermissionMode | null {
+  if (!lead || harness === "Shell" || isAcpHarness(harness)) return null;
+  if (harness === "Codex" && lead === "dontAsk") return "auto";
+  if (harness === "Opencode" && (lead === "dontAsk" || lead === "bypassPermissions")) return "auto";
+  return lead;
 }
 
 function resumeCommand(environment: EnvironmentName, terminal: number, resume: ResumeId): NodeEditCommand {
@@ -85,6 +94,7 @@ export function reopenWorkerCommands(
   worker: Worker,
   label: string,
   newResumeId: () => ResumeId,
+  leadMode?: PermissionMode | null,
 ): Command[] {
   const node = reopenWorkerNode(worker, label);
   const reopen = worker.reopen;
@@ -104,31 +114,14 @@ export function reopenWorkerCommands(
     },
   };
   const chat: AgentRef = { environment, terminal: worker.terminal };
-  return [open, resumeCommand(environment, worker.terminal, reopen.resume), openChatCommand(chat, node, newResumeId, reopen.harness)];
+  const mode = reopen.choice?.mode ?? workerMode(leadMode, reopen.harness);
+  const chosen: TerminalNode = { ...node, choice: { ...reopen.choice, mode } };
+  return [open, resumeCommand(environment, worker.terminal, reopen.resume), openChatCommand(chat, chosen, newResumeId, reopen.harness)];
 }
 
-export function stopWorkerCommands(environment: EnvironmentName, workers: readonly Worker[]): Command[] {
-  return workers
-    .filter((worker) => worker.session != null)
-    .flatMap((worker) => closeNodeCommands(environment, worker.terminal));
-}
-
-export function dismissLeadCommand(environment: EnvironmentName, session: number): SessionEditCommand {
-  return { area: "session", environment, edit: { verb: "dismiss_lead", session } };
-}
-
-export function makeLeadCommand(
-  environment: EnvironmentName,
-  session: number,
-  terminal: number,
-  preset: AgentPreset,
-  model: ModelId | null,
-): SessionEditCommand {
-  return {
-    area: "session",
-    environment,
-    edit: { verb: "make_lead", session, lead: { preset, model, workers: [], terminal } },
-  };
+export function stopWorkerCommands(environment: Pick<EnvironmentData, "name" | "nodes">, workers: readonly Worker[]): Command[] {
+  const open = new Set(workers.filter((worker) => worker.session != null).map((worker) => worker.terminal));
+  return environment.nodes.filter((node) => open.has(node.id)).flatMap((node) => closeNodeCommands(environment.name, node));
 }
 
 export function answerWorkerAskCommand(ask: PendingAsk, answer: AskAnswer): BusAreaCommand {

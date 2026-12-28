@@ -4,6 +4,7 @@ export function ControlPill({
   title,
   open = false,
   on = false,
+  tight = false,
   disabled = false,
   onClick,
   children,
@@ -11,6 +12,7 @@ export function ControlPill({
   title: string;
   open?: boolean;
   on?: boolean;
+  tight?: boolean;
   disabled?: boolean;
   onClick?: () => void;
   children: ReactNode;
@@ -18,6 +20,7 @@ export function ControlPill({
   const classes = ["control-pill"];
   if (open) classes.push("open");
   if (on) classes.push("on");
+  if (tight) classes.push("tight");
   return (
     <button
       className={classes.join(" ")}

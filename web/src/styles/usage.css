@@ -88,7 +88,7 @@
   justify-content: center;
   width: var(--krad-icon-button-sm);
   height: var(--krad-icon-button-sm);
-  border-radius: 50%;
+  border-radius: var(--krad-radius-xs);
   color: var(--krad-text-muted);
 }
 

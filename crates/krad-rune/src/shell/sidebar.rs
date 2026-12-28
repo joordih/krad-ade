@@ -9,7 +9,7 @@ use crate::{
 use branch::{Branch, Depth};
 use krad_domain::AttentionKind;
 use krad_protocol::AttentionNotice;
-use rail::Rail;
+use rail::{Listed, Place, Rail};
 use rune::{col, el, row, Current, El, GrowthSpec, ScrollSpec, TextStyle, Tx};
 use std::f32::consts::FRAC_PI_2;
 
@@ -37,7 +37,7 @@ const BADGE_TEXT: f32 = 11.;
 const BADGE_WEIGHT: f32 = 600.;
 const BADGE_FILL: u32 = 0x3a_3a3a;
 const BADGE_INK: u32 = 0xdb_dbdb;
-const FAILED: u32 = 0xf1_7471;
+pub(super) const FAILED: u32 = 0xf1_7471;
 const UNREAD: u32 = 0x3b_5cf6;
 const DOT_START_SCALE: f32 = 0.5;
 const DOT: f32 = 6.;
@@ -162,55 +162,65 @@ fn actions(m: &Model) -> El {
     list
 }
 
-fn chevron(index: usize, group: &Group, is_folded: bool) -> El {
-    let verb = if is_folded { "Unfold" } else { "Fold" };
+fn chevron(index: usize, is_folded: bool) -> El {
     row()
         .key(format!("project-{index}-fold"))
-        .role("button")
-        .label(format!("{verb} {}", group.name))
-        .expanded(!is_folded)
-        .focusable(true)
-        .press_on_return()
         .size(FOLD, FOLD)
         .min_w(FOLD)
-        .radius(BADGE_RADIUS)
         .center()
-        .hover_fill(crate::ui::theme::wash().alpha(HOVER))
         .child(
             icon(CHEVRON, CHEVRON_SIZE, SOFT)
                 .rotate(if is_folded { 0. } else { FRAC_PI_2 })
                 .rotate_motion(crate::ui::motion::FOLD),
         )
-        .on_press(move |s: &mut State| s.home.toggle_project(index))
 }
 
-fn project(m: &Model, env: &Environment, index: usize, group: &Group) -> El {
-    let current = index == m.group;
+fn project(m: &Model, env: &Environment, (index, group): (usize, &Group), sessions: &Listed) -> El {
+    let open = m.selected().map(|at| (m.group, at));
+    let current = index == m.group || open.is_some_and(|open| sessions.holds(open));
     let target = group.id;
     let is_folded = m.folds.is_folded(env, group);
     let header = marked(entry(false), current, Current::Location)
         .grow(1.)
         .min_w(0.)
-        .pl(FOLD_GAP)
+        .pl(FOLD_INSET)
         .hover_fill(crate::ui::theme::wash().alpha(HOVER))
         .key(format!("project-{index}"))
         .label(group.name.clone())
         .child(
-            label(&group.name, ROW_TEXT, ink_for(current))
-                .font(TextStyle::new(ROW_TEXT, MEDIUM).lh(LINE))
+            row()
                 .grow(1.)
                 .min_w(0.)
                 .shrink()
-                .truncate_fade(),
+                .center_y()
+                .gap(FOLD_GAP)
+                .child(if target.is_some() {
+                    chevron(index, is_folded)
+                } else {
+                    el().size(FOLD, FOLD)
+                })
+                .child(
+                    label(&group.name, ROW_TEXT, ink_for(current))
+                        .font(TextStyle::new(ROW_TEXT, MEDIUM).lh(LINE))
+                        .grow(1.)
+                        .min_w(0.)
+                        .shrink()
+                        .truncate_fade(),
+                ),
         );
+    let header = if target.is_some() {
+        header.expanded(!is_folded)
+    } else {
+        header
+    };
     let header = if is_folded {
-        let status = group
-            .sessions
-            .iter()
+        let status = sessions
+            .places()
+            .filter_map(|(group, at)| env.groups.get(group)?.sessions.get(at))
             .filter_map(|item| status(m, env, item))
             .min_by_key(|kind| urgency(*kind));
         described(header, status)
-            .child(label(group.sessions.len().to_string(), ROW_TEXT, DIM))
+            .child(label(sessions.len().to_string(), ROW_TEXT, DIM))
             .children(status.map(|kind| dot(&format!("project-{index}"), kind)))
     } else {
         header
@@ -229,16 +239,7 @@ fn project(m: &Model, env: &Environment, index: usize, group: &Group) -> El {
                 s.home.select_group(index);
             }
         });
-    row()
-        .h(ROW)
-        .center_y()
-        .pl(FOLD_INSET)
-        .child(if target.is_some() {
-            chevron(index, group, is_folded)
-        } else {
-            el().size(FOLD, FOLD)
-        })
-        .child(header)
+    row().h(ROW).child(header)
 }
 
 fn urgency(kind: AttentionKind) -> u8 {
@@ -322,7 +323,17 @@ fn session_key(group: usize, index: usize) -> String {
     format!("rail-session-{group}-{index}")
 }
 
-fn session_row(m: &Model, env: &Environment, group_index: usize, index: usize) -> El {
+fn is_worker(m: &Model, env: &Environment, (group, at): Place) -> bool {
+    env.groups
+        .get(group)
+        .and_then(|group| group.sessions.get(at)?.id)
+        .is_some_and(|id| m.bridge.worker_session(&env.id, id))
+}
+
+fn session_row(m: &Model, env: &Environment, sessions: &Listed, at: usize) -> El {
+    let Some((group_index, index)) = sessions.get(at) else {
+        return el();
+    };
     let (Some(group), selected) = (env.groups.get(group_index), m.selected()) else {
         return el();
     };
@@ -334,10 +345,10 @@ fn session_row(m: &Model, env: &Environment, group_index: usize, index: usize) -
     let notice = notice(m, env, item).cloned();
     let target = group.id.zip(item.id);
     let key = session_key(group_index, index);
-    let branch = Branch::of(index, group.sessions.len(), |at| {
-        group.sessions[at]
-            .id
-            .is_some_and(|id| m.bridge.worker_session(&env.id, id))
+    let branch = Branch::of(at, sessions.len(), |at| {
+        sessions
+            .get(at)
+            .is_some_and(|place| is_worker(m, env, place))
     });
     let line = match branch.depth {
         Depth::Session => branch.view(),
@@ -368,7 +379,7 @@ pub(super) fn menu(m: &Model, x: f32, y: f32, width: f32, height: f32) -> El {
     const PADDING: f32 = 6.;
     let group = matches!(m.menu, super::Menu::GroupRail { .. });
     let (key, title, rows) = if group {
-        ("rail-group-menu", "Group actions", 2.)
+        ("rail-group-menu", "Group actions", 3.)
     } else {
         ("rail-session-menu", "Session actions", 3.)
     };
@@ -420,7 +431,9 @@ fn empty(group: usize) -> El {
 }
 
 fn rows(m: &Model, env: &Environment) -> El {
-    let rail = Rail::new(env, |group| m.folds.is_folded(env, group));
+    let rail = Rail::new(env, m.bridge.worker_nest(&env.id), |group| {
+        m.folds.is_folded(env, group)
+    });
     let keys = rail.clone();
     let build = rail.clone();
     col()

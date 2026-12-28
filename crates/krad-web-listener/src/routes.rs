@@ -14,7 +14,7 @@ use tungstenite::handshake::derive_accept_key;
 use tungstenite::protocol::Role;
 use tungstenite::WebSocket;
 
-use crate::assets::asset;
+use crate::assets::{asset, Asset};
 use crate::cookie::{clear_pairing, pairing_of, set_pairing};
 use crate::guard::Guard;
 use crate::http::{read_request, HttpError, Request, Response, STRICT_TRANSPORT, UPLOAD_PATH};
@@ -33,6 +33,7 @@ const THEME_THREAD: &str = "krad-web-theme";
 pub(crate) const HEAD_TIMEOUT: Duration = Duration::from_secs(15);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 const JSON: &str = "application/json";
+const HEAD: &str = "HEAD";
 
 const OK: (u16, &str) = (200, "OK");
 const NO_CONTENT: (u16, &str) = (204, "No Content");
@@ -198,13 +199,7 @@ impl Routes {
     }
 
     fn answer(&self, wire: &mut Wire, response: &Response<'_>) -> Next {
-        match response.write(wire, self.secure) {
-            Ok(()) => Next::Keep,
-            Err(error) => {
-                tracing::debug!(%error, "a web response could not be written");
-                Next::Close
-            }
-        }
+        write_response(wire, self.secure, response)
     }
 
     fn refuse(&self, wire: &mut Wire, code: (u16, &'static str), error: &str) -> Next {
@@ -214,7 +209,7 @@ impl Routes {
 
     fn route(&self, wire: &mut Wire, request: &Request) -> Next {
         if !self.guard.known_host(request) {
-            return self.refuse(wire, FORBIDDEN, "unknown host");
+            return write_read_refusal(wire, self.secure, request, FORBIDDEN, "unknown host");
         }
         let path = request.path.split('?').next().unwrap_or_default();
         match (request.method.as_str(), path) {
@@ -224,17 +219,7 @@ impl Routes {
             ("GET", THEME_PATH) => self.theme(wire),
             ("POST", UPLOAD_PATH) => self.upload(wire, request),
             ("GET" | "POST" | "DELETE", PUSH_PATH) => self.push(wire, request),
-            ("GET" | "HEAD", _) => match asset(&request.path) {
-                Some(found) => {
-                    let body = if request.method == "HEAD" {
-                        &[][..]
-                    } else {
-                        found.body
-                    };
-                    self.answer(wire, &status(OK).with_body(found.content_type, body))
-                }
-                None => self.answer(wire, &status(NOT_FOUND)),
-            },
+            ("GET" | HEAD, _) => write_file(wire, self.secure, request, asset(path)),
             _ => self.answer(wire, &status(METHOD_NOT_ALLOWED)),
         }
     }
@@ -399,13 +384,53 @@ impl Routes {
 }
 
 fn write_response(wire: &mut impl std::io::Write, secure: bool, response: &Response<'_>) -> Next {
-    match response.write(wire, secure) {
+    next_after(response.write(wire, secure))
+}
+
+fn write_read(
+    wire: &mut impl std::io::Write,
+    secure: bool,
+    request: &Request,
+    response: &Response<'_>,
+) -> Next {
+    if request.method == HEAD {
+        return next_after(response.write_head(wire, secure));
+    }
+    write_response(wire, secure, response)
+}
+
+fn write_file(
+    wire: &mut impl std::io::Write,
+    secure: bool,
+    request: &Request,
+    found: Option<Asset>,
+) -> Next {
+    let response = found.map_or_else(
+        || status(NOT_FOUND),
+        |found| status(OK).with_body(found.content_type, found.body),
+    );
+    write_read(wire, secure, request, &response)
+}
+
+fn next_after(written: std::io::Result<()>) -> Next {
+    match written {
         Ok(()) => Next::Keep,
         Err(error) => {
             tracing::debug!(%error, "a web response could not be written");
             Next::Close
         }
     }
+}
+
+fn write_read_refusal(
+    wire: &mut impl std::io::Write,
+    secure: bool,
+    request: &Request,
+    code: (u16, &'static str),
+    error: &str,
+) -> Next {
+    let body = serde_json::to_vec(&Refusal { error }).unwrap_or_default();
+    write_read(wire, secure, request, &status(code).with_body(JSON, &body))
 }
 
 fn write_upload_answer(

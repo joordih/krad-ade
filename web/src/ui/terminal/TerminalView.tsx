@@ -1,10 +1,10 @@
 import { FitAddon, Terminal, type IDisposable, type ILink } from "ghostty-web";
 import { useEffect, useRef, useState } from "react";
 import type { AgentRef } from "../../protocol/AgentRef";
-import type { Command } from "../../protocol/Command";
 import type { AppStore, RuntimeKey } from "../../state/store";
+import { TerminalLink } from "../../state/terminalLink";
 import { Icon } from "../primitives/Icon";
-import { sendCommand, warn } from "../primitives/send";
+import { warn } from "../primitives/send";
 import { loadGhostty, lookOf } from "./ghostty";
 import { CTRL_KEY, EXTRA_KEYS, gridOf, withStickyCtrl } from "./termKeys";
 import {
@@ -33,10 +33,6 @@ const NOT_REACHED = "This runtime is not reached yet.";
 const NOT_AVAILABLE = "This terminal is not available on its runtime.";
 const CANT_START = "The terminal could not start in this browser.";
 
-function writeCommand(terminal: AgentRef, text: string): Command {
-  return { area: "terminal", verb: "write", terminal, bytes: Array.from(encoder.encode(text)), by: "user" };
-}
-
 export function TerminalView({
   store,
   runtime,
@@ -55,6 +51,7 @@ export function TerminalView({
   const host = useRef<HTMLDivElement>(null);
   const shell = useRef<HTMLDivElement>(null);
   const emulator = useRef<Terminal | undefined>(undefined);
+  const link = useRef<TerminalLink | undefined>(undefined);
   const fitAddon = useRef<FitAddon | undefined>(undefined);
   const baseFont = useRef(DEFAULT_TERMINAL_FONT);
   const ctrl = useRef(false);
@@ -87,36 +84,15 @@ export function TerminalView({
     let observer: ResizeObserver | undefined;
     let offData: IDisposable | undefined;
     let offResize: IDisposable | undefined;
-    let offStatus: (() => void) | undefined;
     let offClick: (() => void) | undefined;
     let replaying = false;
 
     const write = (text: string) => {
-      if (text) sendCommand(store, runtime, writeCommand(ref, text));
+      if (text) link.current?.write(Array.from(encoder.encode(text)));
     };
-    const resize = (cols: number, rows: number) => {
+    const size = () => {
       const metrics = term?.renderer?.getMetrics();
-      sendCommand(store, runtime, {
-        area: "terminal",
-        verb: "resize",
-        terminal: ref,
-        size: gridOf(cols, rows, metrics?.width ?? 0, metrics?.height ?? 0),
-      });
-    };
-    const watch = () => {
-      void client
-        .watchTerminal(ref, (bytes) => {
-          replaying = true;
-          try {
-            term?.write(bytes);
-          } finally {
-            replaying = false;
-          }
-        })
-        .catch((error: unknown) => {
-          if (!disposed) setProblem(NOT_AVAILABLE);
-          warn(error);
-        });
+      return gridOf(term?.cols ?? 0, term?.rows ?? 0, metrics?.width ?? 0, metrics?.height ?? 0);
     };
 
     const openLinked = (path: string, line: number) => {
@@ -165,7 +141,7 @@ export function TerminalView({
         fitAddon.current = fit;
         fit.fit();
         if (font.current === undefined) setFontSize(look.fontSize);
-        offResize = term.onResize(({ cols, rows }) => resize(cols, rows));
+        offResize = term.onResize(() => link.current?.resize(size()));
         offData = term.onData((text) => {
           if (replaying) return;
           const sent = withStickyCtrl(text, ctrl.current);
@@ -221,10 +197,19 @@ export function TerminalView({
         observer = new ResizeObserver(() => fit?.fit());
         observer.observe(element);
         setReady(term);
-        resize(term.cols, term.rows);
-        watch();
-        offStatus = client.onStatus((status) => {
-          if (status.status === "open") watch();
+        link.current = new TerminalLink(client, ref, {
+          size,
+          onBytes: (bytes) => {
+            replaying = true;
+            try {
+              term?.write(bytes);
+            } finally {
+              replaying = false;
+            }
+          },
+          onAvailable: (available) => setProblem(available ? undefined : NOT_AVAILABLE),
+          onRefused: (message, code) => store.notify(message, code),
+          onError: warn,
         });
       } catch (error) {
         warn(error);
@@ -234,12 +219,12 @@ export function TerminalView({
 
     return () => {
       disposed = true;
-      offStatus?.();
       offResize?.dispose();
       offData?.dispose();
       offClick?.();
       observer?.disconnect();
-      client.unwatchTerminal(ref);
+      link.current?.close();
+      link.current = undefined;
       term?.dispose();
       emulator.current = undefined;
       fitAddon.current = undefined;
@@ -267,7 +252,7 @@ export function TerminalView({
 
   const press = (data: string) => {
     emulator.current?.focus();
-    sendCommand(store, runtime, writeCommand(terminal, data));
+    link.current?.write(Array.from(encoder.encode(data)));
   };
 
   const toggleCtrl = () => {

@@ -10,43 +10,43 @@ version: finish what its line says is missing.
 
 - [x] **Pairing and connection.** Pair with a code, show connection state (connecting, waiting to
   retry, refused, open), forget this browser. Done: the pairing screen with the desktop's hint
-  (Settings → Cloud runners → Web access → Pair a browser), an 8-character normalized code field that
+  (Settings → Krad Connect → Pair a browser), an 8-character normalized code field that
   auto-pairs from `#pair=` once, inline pairing errors, Pair / Pairing… / Try again, Clear and Forget
   this browser, and the connection pill with connecting, connected, reconnecting with its countdown,
-  disconnected and refused states and their details (`src/ui/pairing/Pairing.tsx`,
+  disconnected and refused states and their details, shown in the top bar only while not connected
+  (`src/ui/pairing/Pairing.tsx`,
   `src/ui/pairing/pairingState.ts`, `src/ui/shell/TopBar.tsx`, `src/ui/App.tsx`); forget this browser
-  in the sidebar's "This browser" menu (`forgetPairing`), with a confirmation; and the pairing
+  in the "This browser" menu at the foot of the sidebar (`forgetPairing`), with a confirmation; and the pairing
   screen's access note listing what this browser may do, with a per-state connection note, and an
   unpaired state that says Not paired instead of claiming a connection. Verified against a live
   runtime at desktop (1440×900) and phone (390×844): the retry countdown, and the revoked, denied
-  and unpaired states. Desktop counterpart: Settings → Cloud runners pairing.
+  and unpaired states. Desktop counterpart: Settings → Krad Connect.
   `src/runtime/http.ts`, `client.onStatus`.
-- [x] **Window frame, backdrop, top bar.** `../window_frame.rs`, `backdrop.rs`, `top_bar.rs`,
-  `../theme.rs` (backdrop gradient, surface levels, shadows: `--krad-shadow-*`). Done: the backdrop
-  gradient with its veil, the runtime's window material (opaque, blurred, mica, glass) and tint (hue
-  and opacity), rebuilt when settings change, and a top bar with the current session's or screen's
-  context, the connection pill, an Attention Inbox bell toggle with its waiting count, one toggle per
-  shell section that marks the active side panel, and a sidebar collapse toggle on wide screens
-  (`src/ui/shell/Backdrop.tsx`, `src/ui/shell/TopBar.tsx`, `src/ui/shell/windowMaterial.ts`,
-  `src/styles/chrome.css`). The collapse is kept per browser (`src/state/shellPrefs.ts`), and a
-  backdrop image chosen from this computer is drawn under the gradient and kept per browser, with a
-  clear action (`src/state/backdropImage.ts`, `src/ui/shell/BackdropMenu.tsx`,
-  `src/ui/shell/useBackdropImage.ts`). Verified against a live runtime at desktop and phone: the
-  Attention Inbox bell toggle and the active side-panel toggle. The desktop's titlebar buttons are
-  out.
-- [x] **Sidebar.** Environments, groups, sessions, agent status dots, attention badges. `sidebar/`,
-  `sessions_view.rs`, `attention/`. Areas: `environments`, `session`, `group`, `attention`. Done:
-  environment switch, groups with branch, sessions with state, cloud sessions merged in
-  (`src/ui/sidebar/`), new session in a group (with its first chat), rename and close a session,
-  mute a session, attention badges, a jump button that walks the waiting queue, the attention inbox
-  with its history filter, dismiss and clear history across local and cloud runtimes, session icons
-  and colours with an appearance popover, compact sidebar density from runtime settings, Kraddie
-  sessions under their Kraddie, session menus by right click, long press or the phone's "..." button
-  (`src/ui/sidebar/AttentionInbox.tsx`, `SessionLookPopover.tsx`, `src/state/attention.ts`).
-  Verified against a live runtime at desktop and phone, with mobile back navigation fixed so the
-  phone's Back leaves the session instead of re-entering it. The desktop side-by-side check is still
-  to do.
-- [x] **Panes and tabs.** Session panes, tab strip, splitting, focus, drag to reorder. `session_pane/`,
+- [x] **Window frame, backdrop, top bar.** `crates/krad-rune/src/shell/header.rs`,
+  `shell/content/views.rs`, `ui/theme/`. Done: a flat backdrop with the runtime's window material and
+  tint, panels of radius 10 without shadows, and the 44px header on the backdrop: sidebar toggle, all
+  sessions while the sidebar is hidden, search, the "Change view" menu (every view, with its shortcut,
+  and the usage bar's switch), the tabs of a single-pane session, the workspace picker with its host,
+  settings and the attention bell with its dot (`src/ui/shell/TopBar.tsx`, `ViewMenu.tsx`,
+  `WorkspacePicker.tsx`, `workspaces.ts`, `Backdrop.tsx`, `windowMaterial.ts`, `src/styles/chrome.css`).
+  The desktop's own glyphs are copied from its source into `src/ui/primitives/glyphs.ts`. The sidebar
+  collapse is kept per browser (`src/state/shellPrefs.ts`), and so is a backdrop image chosen in the
+  "This browser" menu (`src/state/backdropImage.ts`, `src/ui/shell/useBackdropImage.ts`). Out: the
+  titlebar buttons and the ADE/Editor switch (there is no editor in the web). Not followed yet: the
+  icon set chosen in the settings; the shell always draws Krad's own set.
+- [x] **Sidebar.** `crates/krad-rune/src/shell/sidebar.rs`, `sidebar/`, `shell/content/`. Areas:
+  `environments`, `session`, `group`, `attention`. Done: Home, search and new session, projects that
+  fold (kept per browser) with their count and most urgent dot, sessions on tree lines with workers
+  under their lead (`src/state/sessionTree.ts`), one dot per session (waiting, failed, unread), cloud
+  sessions merged in, a resizable width, rename, close, mute and appearance of a session, compact
+  density from the runtime settings, Kraddie sessions under their Kraddie, session menus by right
+  click, long press or the phone's "..." button, and the "This browser" menu (notifications, agent
+  requests, compact view, backdrop image, forget) (`src/ui/sidebar/`). The attention inbox docks
+  beside the session on wide screens and is a sheet on the phone
+  (`src/ui/sidebar/AttentionInbox.tsx`, `src/state/attention.ts`).
+- [x] **Panes and tabs.** The session header (project badge, title, "..." menu, side panel toggle;
+  `src/ui/session/SessionHeader.tsx`), session panes, tab strip (in the top bar while a wide session has
+  one pane, above each pane otherwise), splitting, focus, drag to reorder. `session_pane/`,
   `layout.rs`, `surface.rs`, `crates/krad-domain/src/layout/persisted_layout/` (from the repo root) for its types. Tabs are runtime state (`node` area); pane
   arrangement is per browser (keep it in `localStorage`). Done: the tab strip with focus, a new chat
   (harness-agnostic: its model picks the harness), a new terminal with a chosen harness, close and rename a tab,
@@ -115,8 +115,11 @@ version: finish what its line says is missing.
   per tool kind, the ACP option order, the note hint, denied text, Other labels and the reason,
   answer, feedback and plan placeholders (`src/ui/chat/ask/askWording.ts`). Verified against a live
   runtime with a signed-in harness, including the live ask pass.
-- [x] **Workers.** `workers/`, `agent_bus/` (lead and members). Done: the composer's Orchestrator
-  toggle that starts a lead, worker cards inline in the lead's transcript with live activity, state,
+- [x] **Workers.** `workers/`, `agent_bus/` (lead and members). Done: the composer's Subagents
+  button with the panel it opens (a sheet on phones): running and finished subagents with their
+  harness, model, state, time and last line, each opening its conversation to read, answer, steer or
+  stop it (`src/ui/workers/subagents.ts`, `src/state/turns.ts`). A chat becomes a lead by calling
+  `agent_spawn`; nothing in the web makes one by hand. Also worker cards inline in the lead's transcript with live activity, state,
   tokens and spend, opening or reopening a worker in its own tab, stopping a worker and removing its
   worktree after the desktop's confirmations, the lead's stop prompt when it closes with workers
   running, and the delegation inbox and toggle for asks this browser answers

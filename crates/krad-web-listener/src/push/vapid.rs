@@ -1,16 +1,15 @@
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use krad_host::private_file_options;
 use ring::rand::SystemRandom;
 use ring::signature::{EcdsaKeyPair, KeyPair as _, ECDSA_P256_SHA256_FIXED_SIGNING};
 use std::fs;
 use std::io;
 use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const KEY_FILE: &str = "web-push.key";
-const OWNER_ONLY: u32 = 0o600;
 const HEADER: &str = r#"{"typ":"JWT","alg":"ES256"}"#;
 const SUBJECT: &str = "mailto:web-push@krad.invalid";
 const VALID_FOR: Duration = Duration::from_hours(12);
@@ -31,10 +30,9 @@ pub(crate) struct Vapid {
 fn create(path: &Path, random: &SystemRandom) -> Result<Vec<u8>, VapidError> {
     let document = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, random)
         .map_err(|_| VapidError::Key)?;
-    let mut file = fs::OpenOptions::new()
+    let mut file = private_file_options()
         .write(true)
         .create_new(true)
-        .mode(OWNER_ONLY)
         .open(path)?;
     file.write_all(document.as_ref())?;
     Ok(document.as_ref().to_vec())

@@ -1,5 +1,5 @@
 use super::{AgentRef, Bridge, Job, Offer, Request, UNAVAILABLE};
-use crate::features::chat::Model;
+use crate::features::chat::{Model, Seat};
 
 #[derive(Debug)]
 pub(super) struct Submission {
@@ -47,7 +47,7 @@ impl Bridge {
         {
             self.draft_of(current, chat).submission_finished(false);
             for (index, offer) in remaining.offers {
-                if !self.offer_image(offer, Some(index + 1), chat) {
+                if !self.offer_image(offer, Some(index + 1), (chat, Seat::Main)) {
                     self.draft_of(current, chat).drop_picture(index + 1);
                 }
             }
@@ -70,7 +70,7 @@ impl Bridge {
             return;
         };
         if let Some((index, offer)) = submission.offers.next() {
-            if self.offer_image(offer, Some(index + 1), chat) {
+            if self.offer_image(offer, Some(index + 1), (chat, Seat::Main)) {
                 return;
             }
             self.draft_of(current, chat).drop_picture(index + 1);

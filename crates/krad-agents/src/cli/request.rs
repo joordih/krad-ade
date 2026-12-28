@@ -327,7 +327,7 @@ fn spawn_request(options: &Options) -> Result<Request, CliError> {
     }
     let agent = match (&options.agent, &model) {
         (None, Some(_)) => None,
-        (agent, _) => Some(spawned_agent(agent.as_deref())?),
+        (agent, _) => Some(subagent_named(agent.as_deref())?),
     };
     Ok(Request::Spawn {
         agent,
@@ -487,6 +487,13 @@ pub(super) fn file_location(text: &str) -> (PathBuf, Option<FilePosition>) {
         }
     }
     (PathBuf::from(text), None)
+}
+
+pub(super) fn subagent_named(name: Option<&str>) -> Result<AgentPreset, CliError> {
+    name.and_then(preset_by_bus_name)
+        .or_else(|| name.and_then(preset_by_display_name))
+        .filter(|preset| *preset == AgentPreset::Gateway)
+        .map_or_else(|| spawned_agent(name), Ok)
 }
 
 pub(super) fn spawned_agent(name: Option<&str>) -> Result<AgentPreset, CliError> {

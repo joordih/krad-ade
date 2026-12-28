@@ -23,7 +23,7 @@ import type { SessionPlace } from "../../state/sessions";
 import type { AppState } from "../../state/store";
 import { Icon } from "../primitives/Icon";
 
-export type PaletteMode = "all" | "files";
+export type PaletteMode = "all" | "sessions" | "files";
 
 const ALL_PLACEHOLDER = "Search files, commands, sessions and open tabs…";
 const FILES_PLACEHOLDER = "Search files by name or path…";
@@ -102,7 +102,7 @@ export function CommandPalette({
     [state, selected, hints, files, root],
   );
   const parsed = useMemo(
-    () => parsePaletteQuery(palette.query, mode === "files" ? "files" : "all"),
+    () => parsePaletteQuery(palette.query, mode),
     [palette.query, mode],
   );
   const visible = useMemo(
@@ -112,7 +112,7 @@ export function CommandPalette({
   const groups = useMemo(() => groupEntries(visible, parsed.query, parsed.scope), [visible, parsed]);
   const rows = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const fileScope = parsed.scope === "files";
-  const placeholder = parsed.explicit ? SCOPE_PLACEHOLDER[parsed.scope] : mode === "files" ? FILES_PLACEHOLDER : EMPTY_PLACEHOLDER;
+  const placeholder = parsed.explicit || mode === "sessions" ? SCOPE_PLACEHOLDER[parsed.scope] : mode === "files" ? FILES_PLACEHOLDER : EMPTY_PLACEHOLDER;
 
   useEffect(() => {
     if (!open) return;

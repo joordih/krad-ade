@@ -13,10 +13,7 @@ pub(crate) fn strip(gap: f32) -> El {
     row().center_y().gap(gap)
 }
 pub(crate) fn clipped_panel() -> El {
-    col()
-        .fill(c(crate::ui::SURFACE))
-        .radius(10.)
-        .clip_rounded(10.)
+    super::island::surface(col()).clip_rounded(super::island::PANEL_RADIUS)
 }
 pub(crate) fn dot(rgb: u32) -> El {
     el().size(6., 6.).radius(3.).fill(c(rgb))
@@ -121,7 +118,7 @@ pub(crate) fn small(t: &'static str) -> El {
     label(t, 13., MUTED)
 }
 pub(crate) fn panel() -> El {
-    col().fill(c(0x0016_1616)).radius(10.).h_full()
+    super::island::surface(col()).h_full()
 }
 pub(crate) fn line() -> El {
     el().h(1.).fill(crate::ui::theme::wash().alpha(0.08))

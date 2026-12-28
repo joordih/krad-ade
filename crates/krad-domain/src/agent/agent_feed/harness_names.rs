@@ -3,11 +3,13 @@ use std::borrow::Cow;
 
 const NO_PROGRAM: &str = "this harness has no program to name it on the bus";
 const ACP_BUS_PREFIX: &str = "acp:";
+const GATEWAY_BUS_NAME: &str = "gateway";
 
 #[must_use]
 pub fn bus_name(preset: AgentPreset) -> Option<Cow<'static, str>> {
     match preset {
         AgentPreset::Acp(id) => Some(Cow::Owned(format!("{ACP_BUS_PREFIX}{id}"))),
+        AgentPreset::Gateway => Some(Cow::Borrowed(GATEWAY_BUS_NAME)),
         native => native.program().map(Cow::Borrowed),
     }
 }
@@ -16,6 +18,7 @@ pub fn bus_name(preset: AgentPreset) -> Option<Cow<'static, str>> {
 pub fn preset_by_bus_name(name: &str) -> Option<AgentPreset> {
     match name.strip_prefix(ACP_BUS_PREFIX) {
         Some(id) => id.parse().ok().map(AgentPreset::Acp),
+        None if name == GATEWAY_BUS_NAME => Some(AgentPreset::Gateway),
         None => name.parse().ok(),
     }
 }
@@ -151,6 +154,7 @@ mod tests {
             AgentPreset::ClaudeCode,
             AgentPreset::Codex,
             AgentPreset::Opencode,
+            AgentPreset::Gateway,
             acp("opencode"),
             acp("gemini"),
         ];
@@ -160,7 +164,14 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["claude", "codex", "opencode", "acp:opencode", "acp:gemini"]
+            [
+                "claude",
+                "codex",
+                "opencode",
+                "gateway",
+                "acp:opencode",
+                "acp:gemini"
+            ]
         );
         for (preset, name) in presets.iter().zip(&names) {
             assert_eq!(preset_by_bus_name(name), Some(*preset), "{name}");

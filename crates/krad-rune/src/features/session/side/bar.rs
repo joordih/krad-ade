@@ -90,7 +90,7 @@ fn chip(tab: SideTab, count: Option<usize>, width: f32, selected: bool) -> El {
     let color = if selected { FG } else { SOFT };
     let name = title(tab);
     let is_tight = width < CHIP;
-    let mut chip = button(name)
+    let chip = button(name)
         .role("tab")
         .checked(selected)
         .h(CHIP_HEIGHT)
@@ -108,9 +108,7 @@ fn chip(tab: SideTab, count: Option<usize>, width: f32, selected: bool) -> El {
                 .truncate_fade(),
         )
         .on_press(move |s: &mut App| s.home.detail.side.choice.show(tab));
-    if selected {
-        chip = chip.fill(ink(crate::ui::tokens::RAISED));
-    }
+    let mut chip = crate::ui::island::tab(chip, selected);
     if let Some(value) = count {
         chip = chip
             .description(match value {

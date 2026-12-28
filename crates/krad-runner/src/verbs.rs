@@ -1,13 +1,13 @@
-use krad_domain::{DeviceName, InstallId, PairingPermissions, PairingToken};
+use krad_domain::{DeviceName, InstallId};
 use krad_host::runner::{
     report_verb_failure, runner_root, EXIT_OK, PAIR_VERB, RUNNER_VERB, UNPAIR_VERB,
 };
 use std::io::{self, Write};
-use std::path::Path;
 
-use crate::pairings::{pair, unpair, SSH_DEVICE};
+use crate::pairings::{pair_over_ssh, unpair};
 use crate::serving::{serve, Transport};
 
+const SSH_DEVICE: &str = "paired over SSH";
 const INSTALL_USAGE: &str = "usage: cloud-pair <install> [device] | cloud-unpair <install>";
 
 #[must_use]
@@ -45,17 +45,6 @@ fn device_arg(rest: &[String]) -> io::Result<DeviceName> {
         .map_or(SSH_DEVICE, String::as_str)
         .parse()
         .map_err(|_| usage())
-}
-
-/// # Errors
-///
-/// Fails when the pairing cannot be written to the runner's folder.
-pub fn pair_over_ssh(
-    root: &Path,
-    install: &InstallId,
-    device: DeviceName,
-) -> io::Result<PairingToken> {
-    pair(root, install, device, PairingPermissions::all())
 }
 
 fn run_pair(rest: &[String]) -> io::Result<i32> {

@@ -180,6 +180,13 @@ impl Runtime {
                 return self.cloud_news(CloudNews::NotPrepared { error });
             }
         };
+        let nonce = match draft_nonce() {
+            Ok(nonce) => nonce,
+            Err(error) => {
+                let error = error.to_string();
+                return self.cloud_news(CloudNews::NotPrepared { error });
+            }
+        };
         let ordinal = self
             .environments
             .data(&facts.environment)
@@ -198,7 +205,7 @@ impl Runtime {
                 runner: facts.runner,
                 remote_url,
                 upstream_branch: upstream_branch(facts.upstream.as_deref()).map(str::to_owned),
-                session_slug: session_slug(&facts.group_name, &draft_nonce()),
+                session_slug: session_slug(&facts.group_name, &nonce),
                 patch: None,
                 commits,
             },

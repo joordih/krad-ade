@@ -1,6 +1,9 @@
 use super::suggest;
 use crate::{
-    ui::tokens::{button, icon, ink, keys, label, DIM, FG, PANEL, RAISED, SOFT},
+    ui::{
+        island,
+        tokens::{button, icon, ink, keys, label, DIM, FG, RAISED, SOFT},
+    },
     State,
 };
 use krad_domain::{
@@ -11,7 +14,7 @@ use rune::{col, row, spacer, text_input, El, Key, Mods, ScrollSpec, TextEdit, Te
 
 mod attachments;
 mod custom;
-mod deck;
+pub(super) mod deck;
 mod defaults;
 mod handoff;
 mod immersive;
@@ -21,7 +24,7 @@ mod model_list;
 mod models;
 mod picker;
 mod toolbar;
-use toolbar::{controls, stacked};
+use toolbar::controls;
 
 use crate::runtime::model_id::CustomProblem;
 use models::ModelOption;
@@ -145,7 +148,7 @@ impl Model {
     pub(crate) fn can_start(&self, pending: bool) -> bool {
         !pending
             && !self.voice.busy()
-            && self.destination_selected()
+            && self.can_hand_off()
             && self.has_input()
             && krad_runtime::runs_in_runtime(self.harness)
     }
@@ -192,7 +195,7 @@ fn message_field(m: &Model, pending: bool, connected: bool) -> El {
 fn composer(m: &Model, offers: &[ModelOffer], pending: bool, connected: bool, width: f32) -> El {
     let mut face = col()
         .key("new-chat-composer")
-        .h(m.composer_height() + if stacked(m, width) { 36. } else { 0. })
+        .h(m.composer_height())
         .padding(1.)
         .fill(ink(RAISED))
         .border(
@@ -422,13 +425,11 @@ pub(crate) fn home_view(
         content = overlays(content, model, picker::view(model, models, width), width);
     }
     let room = (stage.height - model.composer_height()) / 2.;
-    let panel = col()
+    let panel = island::surface(col())
         .grow(1.)
         .min_w(0.)
         .min_h(0.)
-        .radius(10.)
-        .fill(ink(PANEL))
-        .clip_rounded(10.)
+        .clip_rounded(island::PANEL_RADIUS)
         .scroll(ScrollSpec::default())
         .items_center()
         .px(SIDE_PADDING)

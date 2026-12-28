@@ -3,6 +3,7 @@ use crate::{ui::markdown::Arrival, ui::provider, ui::theme::wash, ui::tokens::bu
 
 pub(super) fn divider(model: &Model, index: usize, quoted: &str, at_start: bool) -> El {
     let key = (index, usize::MAX);
+    let seat = model.seat;
     let expanded = model.expanded_outputs.contains(&key);
     let title = if expanded {
         "Hide transferred context"
@@ -16,7 +17,7 @@ pub(super) fn divider(model: &Model, index: usize, quoted: &str, at_start: bool)
         .px(8.)
         .h(26.)
         .press_on_return()
-        .on_press(move |s: &mut State| s.home.chat.toggle_output(key))
+        .on_press(move |s: &mut State| seat.chat_mut(s).toggle_output(key))
         .child(label("⇄  Context handoff", 12., SOFT).shrink().truncate());
     let names = quoted
         .lines()

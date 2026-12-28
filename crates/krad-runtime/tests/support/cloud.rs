@@ -27,7 +27,6 @@ const WAIT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(50);
 const TIMED_OUT: &str = "the awaited event never came";
 const FEED_ENDED: &str = "the feed ended";
-const NO_INSTALL: &str = "no installation id could be made";
 const NO_ENVIRONMENT: &str = "the runtime lost the environment";
 const FAKE_SSH_DIR: &str = "tests/fixtures/fake-ssh";
 const PATH_VAR: &str = "PATH";
@@ -78,7 +77,7 @@ pub struct Started {
 }
 
 pub fn install_id() -> Result<InstallId, Box<dyn Error>> {
-    Ok(new_install_id().ok_or(NO_INSTALL)?)
+    Ok(new_install_id()?)
 }
 
 pub fn start(

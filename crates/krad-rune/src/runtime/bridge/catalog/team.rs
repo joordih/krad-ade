@@ -86,22 +86,26 @@ impl Fold {
         &'a self,
         env: &'a EnvironmentData,
     ) -> impl Iterator<Item = (AgentRef, Vec<Subagent>)> + 'a {
-        env.sessions.iter().filter_map(move |session| {
-            let lead = session.lead.as_ref()?;
-            let terminal = lead.terminal?;
-            let subagents = lead
-                .workers
-                .iter()
-                .map(|worker| self.subagent(env, session.group, worker))
-                .chain(lead.away.iter().filter_map(|away| self.away_subagent(away)))
-                .collect();
-            Some((
-                AgentRef {
+        let led = env
+            .sessions
+            .iter()
+            .filter_map(|session| Some((session.group, session.lead.as_ref()?)));
+        led.flat_map(move |(group, lead)| {
+            lead.chats().into_iter().map(move |terminal| {
+                let subagents = lead
+                    .workers_of(terminal)
+                    .map(|worker| self.subagent(env, group, worker))
+                    .chain(
+                        lead.away_of(terminal)
+                            .filter_map(|away| self.away_subagent(away)),
+                    )
+                    .collect();
+                let chat = AgentRef {
                     environment: env.name.clone(),
                     terminal,
-                },
-                subagents,
-            ))
+                };
+                (chat, subagents)
+            })
         })
     }
 
@@ -118,6 +122,7 @@ impl Fold {
             task: away.task.clone(),
             reopen: None,
             reports_to: None,
+            led_by: None,
             spent: krad_domain::Spend::default(),
         };
         Some(Subagent {

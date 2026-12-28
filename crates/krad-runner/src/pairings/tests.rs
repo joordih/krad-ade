@@ -1,5 +1,4 @@
 use super::*;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -16,23 +15,17 @@ fn root(name: &str) -> Root {
     Root(std::env::temp_dir().join(format!("krad-pairings-{name}-{}", std::process::id())))
 }
 
-fn mode(path: &Path) -> io::Result<u32> {
-    Ok(fs::metadata(path)?.permissions().mode() & 0o777)
-}
-
 fn laptop() -> Result<DeviceName, Box<dyn std::error::Error>> {
     Ok("laptop".parse()?)
 }
 
 #[test]
-fn a_pairing_keeps_only_the_token_s_hash_in_a_private_file() -> TestResult {
+fn a_pairing_keeps_only_the_token_s_hash() -> TestResult {
     let root = root("hash");
     let install: InstallId = "0123456789abcdef".parse()?;
     let token = pair(&root.0, &install, laptop()?, PairingPermissions::all())?;
     let file = pairing_file(&root.0, &install);
     assert!(!fs::read_to_string(&file)?.contains(token.expose()));
-    assert_eq!(mode(&file)?, 0o600);
-    assert_eq!(mode(&clients_dir(&root.0))?, 0o700);
     let pairing = Pairing {
         install: install.clone(),
         token,
@@ -54,6 +47,45 @@ fn a_pairing_keeps_only_the_token_s_hash_in_a_private_file() -> TestResult {
     assert!(unpair(&root.0, &install)?);
     assert_eq!(authorize(&root.0, &renewed), None);
     assert!(!unpair(&root.0, &install)?);
+    Ok(())
+}
+
+#[test]
+fn a_failed_random_source_pairs_nothing_and_keeps_the_pairing_there_was() -> TestResult {
+    let root = root("no-random");
+    let install: InstallId = "0123456789abcdef".parse()?;
+    let all = PairingPermissions::all;
+    let broken = || Err(io::ErrorKind::PermissionDenied.into());
+    let refused = pair_with(&root.0, &install, laptop()?, all(), broken);
+    assert_eq!(
+        refused.err().map(|error| error.kind()),
+        Some(io::ErrorKind::PermissionDenied)
+    );
+    assert_eq!(
+        paired_devices(&root.0),
+        [] as [krad_domain::PairedDevice; 0]
+    );
+    let token = pair(&root.0, &install, laptop()?, all())?;
+    assert!(pair_with(&root.0, &install, laptop()?, all(), broken).is_err());
+    let kept = Pairing { install, token };
+    assert_eq!(authorize(&root.0, &kept), Some(all()));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pairing_is_kept_in_a_private_file_and_folder() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = root("private");
+    let install: InstallId = "0123456789abcdef".parse()?;
+    pair(&root.0, &install, laptop()?, PairingPermissions::all())?;
+    for (path, expected) in [
+        (pairing_file(&root.0, &install), 0o600),
+        (clients_dir(&root.0), 0o700),
+    ] {
+        assert_eq!(fs::metadata(path)?.permissions().mode() & 0o777, expected);
+    }
     Ok(())
 }
 

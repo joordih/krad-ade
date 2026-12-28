@@ -234,7 +234,7 @@ impl Bridge {
             self.active = None;
             self.saved_chat = None;
             self.summary = None;
-            self.reading = None;
+            self.reading.clear();
             self.problem = None;
             self.composer.show(None);
             if let Some(link) = &self.link {

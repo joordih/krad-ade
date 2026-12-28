@@ -12,6 +12,8 @@ const ELLIPSIS: char = '…';
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WorkerSpawn {
     pub lead: Option<SessionId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub led_by: Option<TerminalId>,
     pub task: String,
 }
 
@@ -62,14 +64,20 @@ impl EnvironmentData {
             session.tabs.add_terminal(terminal);
         }
         if let Some(lead) = spawn.lead {
-            self.own_worker(lead, terminal, id, spawn.task);
+            self.own_worker(lead, spawn.led_by, (terminal, id), spawn.task);
         }
         self.ensure_sessions();
         self.assign_terminals();
         true
     }
 
-    fn own_worker(&mut self, lead: SessionId, terminal: TerminalId, at: SessionId, task: String) {
+    fn own_worker(
+        &mut self,
+        lead: SessionId,
+        led_by: Option<TerminalId>,
+        (terminal, at): (TerminalId, SessionId),
+        task: String,
+    ) {
         let Some(lead) = self.lead_mut(lead) else {
             return;
         };
@@ -85,6 +93,7 @@ impl EnvironmentData {
                 session: Some(at),
                 reopen: None,
                 reports_to: None,
+                led_by: led_by.filter(|chat| lead.terminal != Some(*chat)),
                 spent: Spend::default(),
             }),
         }
@@ -100,6 +109,12 @@ impl EnvironmentData {
                 .find(|worker| worker.terminal == terminal)?;
             Some((session.id, worker))
         })
+    }
+
+    #[must_use]
+    pub fn chat_leading(&self, worker: TerminalId) -> Option<TerminalId> {
+        let (session, worker) = self.worker(worker)?;
+        self.lead(session)?.chat_of(worker.led_by)
     }
 
     pub(crate) fn worker_mut(&mut self, terminal: TerminalId) -> Option<&mut Worker> {
@@ -148,7 +163,13 @@ impl EnvironmentData {
     #[must_use]
     pub fn workers_closing_with(&self, terminal: TerminalId) -> Vec<TerminalId> {
         self.session_led_by(terminal)
-            .map_or_else(Vec::new, |lead| self.open_workers(lead))
+            .and_then(|session| self.lead(session))
+            .map_or_else(Vec::new, |lead| {
+                lead.workers_of(terminal)
+                    .filter(|worker| worker.session.is_some())
+                    .map(|worker| worker.terminal)
+                    .collect()
+            })
     }
 
     #[must_use]
@@ -260,6 +281,7 @@ mod tests {
     fn spawn(lead: SessionId) -> WorkerSpawn {
         WorkerSpawn {
             lead: Some(lead),
+            led_by: None,
             task: "Fix the webhook retries\nwith tests".to_owned(),
         }
     }

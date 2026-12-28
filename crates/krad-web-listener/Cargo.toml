@@ -6,7 +6,7 @@ license.workspace = true
 repository.workspace = true
 build = "build.rs"
 
-[target.'cfg(unix)'.dependencies]
+[dependencies]
 base64.workspace = true
 futures.workspace = true
 krad-domain.workspace = true
@@ -25,6 +25,6 @@ tracing.workspace = true
 tungstenite.workspace = true
 ureq.workspace = true
 
-[target.'cfg(unix)'.dev-dependencies]
+[dev-dependencies]
 krad-domain.workspace = true
 krad-runtime.workspace = true

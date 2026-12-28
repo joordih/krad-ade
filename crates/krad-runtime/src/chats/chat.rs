@@ -21,9 +21,11 @@ use crate::harnesses::launches::AgentRole;
 
 mod import;
 mod log;
+mod stopping;
 mod turns;
 
 pub(super) use import::{ImportRetry, ImportState};
+pub(super) use stopping::TurnStop;
 pub(crate) use turns::Batch;
 
 const CONNECTING_TEXT: &str = "Connecting to";
@@ -103,6 +105,7 @@ pub(super) struct Chat {
     pub(super) model: Option<String>,
     pub(super) context: ChatContext,
     pub(super) problem: Option<String>,
+    pub(super) stop: TurnStop,
     pub(super) notices: Vec<String>,
     pub(super) start_notices: Vec<String>,
     pub(super) shown: Shown,
@@ -178,6 +181,7 @@ impl Chat {
             model: None,
             context: ChatContext::default(),
             problem: None,
+            stop: TurnStop::default(),
             notices: Vec::new(),
             start_notices: start.notices,
             shown: Shown::Whole,

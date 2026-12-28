@@ -15,11 +15,11 @@ export const NOT_PAIRED_LABEL = "Not paired";
 export const NOT_PAIRED_NOTE =
   "This browser is not paired yet. Enter a code from Krad ADE on your computer.";
 export const PAIRING_HINT =
-  "In Krad ADE on your computer, open Settings, Cloud runners, Web access and choose Pair a browser.";
+  "On your computer, open Settings → Krad Connect in Krad. Choose Pair a browser for local access or Pair a phone for Tailscale.";
 export const CODE_LABEL = "Code";
 export const CODE_PLACEHOLDER = "CODE";
 export const CODE_HINT =
-  "Scan the code with the phone's camera, or open the address and type the code. It works once, for ten minutes.";
+  "Enter the eight characters shown in Krad. The code works once and expires in ten minutes.";
 export const PAIR_ACTION = "Pair";
 export const PAIRING_ACTION = "Pairing…";
 export const RETRY_ACTION = "Try again";
@@ -29,10 +29,10 @@ export const FORGETTING_ACTION = "Forgetting…";
 export const PAIRING_CODE_LENGTH = 8;
 export const PAIRING_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export const UNKNOWN_CODE_DETAIL =
-  "That code is unknown, used or expired. Make a new code in Settings, Cloud runners, Web access.";
+  "That code is unknown, used or expired. Make a new code in Settings → Krad Connect.";
 export const THROTTLED_DETAIL = "Too many codes were tried. Wait a minute, then try again.";
 export const REVOKED_DETAIL =
-  "This browser was forgotten on the computer. Make a new code in Settings, Cloud runners, Web access.";
+  "This browser was forgotten on the computer. Make a new code in Settings → Krad Connect.";
 export const ACCESS_DENIED_DETAIL =
   "This browser's pairing does not allow that. Make a new code with read, answer and drive access.";
 export const PAIRING_ACCESS_TITLE = "What this browser can do";
@@ -109,7 +109,7 @@ export function pairingNote(status: ConnectionStatus, paired = true): string {
   if (!paired && status.status === "open") return NOT_PAIRED_NOTE;
   switch (status.status) {
     case "open":
-      return "This browser stays paired until you forget it here or in Settings, Cloud runners, Web access.";
+      return "This browser stays paired until you forget it here or in Settings → Krad Connect.";
     case "connecting":
       return "Checking whether this browser is already paired…";
     case "waiting":
@@ -119,12 +119,12 @@ export function pairingNote(status: ConnectionStatus, paired = true): string {
     case "refused": {
       const detail = problemDetail(status.message);
       if (detail === REVOKED_DETAIL)
-        return "The computer forgot this browser. Make a new code in Settings, Cloud runners, Web access.";
+        return "The computer forgot this browser. Make a new code in Settings → Krad Connect.";
       if (detail === ACCESS_DENIED_DETAIL)
         return "This browser's pairing is limited. Make a new code with read, answer and drive access.";
       if (detail === THROTTLED_DETAIL)
         return "The computer is refusing codes for a minute. Wait, then try again.";
-      return "The computer refused this browser. Make a new code in Settings, Cloud runners, Web access.";
+      return "The computer refused this browser. Make a new code in Settings → Krad Connect.";
     }
     case "incompatible":
       return INCOMPATIBLE_NOTE;

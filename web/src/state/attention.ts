@@ -155,9 +155,21 @@ export function attentionCleared(attention: Attention): Attention {
   return { ...attention, history: [] };
 }
 
-export function countIn(waiting: readonly AttentionWaiting[], environment: string, terminals: readonly number[]): number {
+export function mostUrgent(kinds: readonly AttentionKind[]): AttentionKind | undefined {
+  return [...kinds].sort((left, right) => KIND_RANK[left] - KIND_RANK[right])[0];
+}
+
+export function urgentIn(
+  waiting: readonly AttentionWaiting[],
+  environment: string,
+  terminals: readonly number[],
+): AttentionKind | undefined {
   const held = new Set(terminals);
-  return waiting.filter((entry) => entry.target.environment === environment && held.has(entry.target.terminal)).length;
+  return mostUrgent(
+    waiting
+      .filter((entry) => entry.target.environment === environment && held.has(entry.target.terminal))
+      .map((entry) => entry.kind),
+  );
 }
 
 export function spotsOf(views: Readonly<Record<RuntimeKey, { attention: Attention }>>): AttentionSpot[] {

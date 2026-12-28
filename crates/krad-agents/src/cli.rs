@@ -322,7 +322,7 @@ fn emit(output: Output) {
 }
 
 pub(crate) fn named_agent(name: Option<&str>) -> Result<AgentPreset, String> {
-    request::spawned_agent(name).map_err(|error| error.to_string())
+    request::subagent_named(name).map_err(|error| error.to_string())
 }
 
 pub(crate) fn render_answer(request: &Request, response: &Response) -> String {

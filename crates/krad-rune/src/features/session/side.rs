@@ -502,7 +502,7 @@ fn side(
         rune::col().key("agents-content").grow(1.).min_h(0.).child(
             frame
                 .agents
-                .map_or_else(|| super::empty("No subagents yet"), |render| render()),
+                .map_or_else(|| super::empty("No subagents yet"), |render| render(width)),
         )
     } else if tab == Some(SideTab::Artifacts) {
         frame

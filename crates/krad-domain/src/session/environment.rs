@@ -143,6 +143,7 @@ pub struct EnvironmentData {
 
 impl EnvironmentData {
     pub fn restart(&mut self) {
+        self.drop_lost_reopens();
         self.enter_sessions();
         self.drop_file_tabs(true);
         for node in &mut self.nodes {

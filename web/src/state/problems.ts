@@ -1,6 +1,7 @@
 import type { CodeDiagnostic } from "../protocol/CodeDiagnostic";
 import type { DiagnosticSeverity } from "../protocol/DiagnosticSeverity";
 import { environmentDiagnostics, type FileDiagnosticMap } from "./files";
+import { baseName, isInside, relativePath } from "./paths";
 
 export const SEVERITY_ORDER: readonly DiagnosticSeverity[] = ["error", "warning", "information", "hint"];
 
@@ -17,9 +18,6 @@ const SEVERITY_RANK: Record<DiagnosticSeverity, number> = {
   information: 2,
   hint: 1,
 };
-
-const ROOT_SEPARATOR = "/";
-const NO_SEGMENTS = -1;
 
 export type SeverityCounts = Record<DiagnosticSeverity, number> & { total: number };
 export type SeverityFilter = "all" | DiagnosticSeverity;
@@ -59,24 +57,6 @@ function compareText(left: string, right: string): number {
   return left < right ? -1 : 1;
 }
 
-function baseOf(root: string): string {
-  if (root === ROOT_SEPARATOR) return "";
-  return root.endsWith(ROOT_SEPARATOR) ? root.slice(0, -1) : root;
-}
-
-function inside(base: string, path: string): boolean {
-  return path.startsWith(`${base}${ROOT_SEPARATOR}`);
-}
-
-function relativeTo(base: string, path: string): string {
-  return path.slice(base.length + 1);
-}
-
-function baseName(path: string): string {
-  const at = path.lastIndexOf(ROOT_SEPARATOR);
-  return at === NO_SEGMENTS ? path : path.slice(at + 1);
-}
-
 export function countSeverities(problems: readonly ProblemEntry[]): SeverityCounts {
   const counts: SeverityCounts = { ...NO_SEVERITY_COUNTS };
   for (const problem of problems) {
@@ -101,11 +81,11 @@ function compareProblems(left: ProblemEntry, right: ProblemEntry): number {
   );
 }
 
-function entryOf(base: string, path: string, diagnostic: CodeDiagnostic): ProblemEntry {
+function entryOf(root: string, path: string, diagnostic: CodeDiagnostic): ProblemEntry {
   return {
     path,
     name: baseName(path),
-    relative: relativeTo(base, path),
+    relative: relativePath(root, path),
     severity: diagnostic.severity,
     message: diagnostic.message,
     source: diagnostic.source ?? undefined,
@@ -115,16 +95,15 @@ function entryOf(base: string, path: string, diagnostic: CodeDiagnostic): Proble
 }
 
 export function problemsByFile(diagnostics: FileDiagnosticMap, environment: string, root: string): ProblemFile[] {
-  const base = baseOf(root);
   const files: ProblemFile[] = [];
   for (const known of environmentDiagnostics(diagnostics, environment)) {
-    if (!inside(base, known.path)) continue;
-    const problems = known.diagnostics.map((diagnostic) => entryOf(base, known.path, diagnostic)).sort(compareProblems);
+    if (!isInside(root, known.path)) continue;
+    const problems = known.diagnostics.map((diagnostic) => entryOf(root, known.path, diagnostic)).sort(compareProblems);
     if (problems.length === 0) continue;
     files.push({
       path: known.path,
       name: baseName(known.path),
-      relative: relativeTo(base, known.path),
+      relative: relativePath(root, known.path),
       problems,
       counts: countSeverities(problems),
     });

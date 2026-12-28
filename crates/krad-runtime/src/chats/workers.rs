@@ -1,6 +1,7 @@
 use krad_domain::{ChatMessage, Effort, PermissionMode, Prompt, ResumeId, Speaker};
 use krad_protocol::{AgentRef, ChatLaunch, EventKind, Reply};
 
+use super::chat::TurnStop;
 use super::summary::asks_of;
 use super::{Chat, ChatWork, Chats};
 
@@ -76,6 +77,12 @@ impl Chats {
         self.open
             .keys()
             .any(|key| key.environment.as_str() == environment && self.is_busy(key))
+    }
+
+    pub(crate) fn was_stopped(&self, id: &AgentRef) -> bool {
+        self.open
+            .get(id)
+            .is_some_and(|chat| chat.stop == TurnStop::Stopped)
     }
 
     pub(crate) fn is_busy(&self, id: &AgentRef) -> bool {

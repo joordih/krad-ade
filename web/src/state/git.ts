@@ -4,6 +4,7 @@ import type { GitRead } from "../protocol/GitRead";
 import type { GroupGit } from "../protocol/GroupGit";
 import type { Host } from "../protocol/Host";
 import type { LineCount } from "../protocol/LineCount";
+import { isAbsolutePath, joinPath, parentsOf, pathKey } from "./paths";
 
 export function sameHost(left: Host, right: Host): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
@@ -26,7 +27,6 @@ export type ChangeTone = "modified" | "added" | "removed";
 export type ChangeMarks = { files: ReadonlyMap<string, ChangeKind>; folders: ReadonlySet<string> };
 
 const PATH_SEPARATOR = "/";
-const TRAILING_SEPARATORS = /\/+$/;
 
 const CHANGE_MARK: Record<ChangeKind, string> = {
   modified: "M",
@@ -65,21 +65,7 @@ export function hasGitRead(reads: readonly GitRead[], host: Host, root: string):
 }
 
 export function absolutePath(root: string, path: string): string {
-  if (path.startsWith(PATH_SEPARATOR) || /^[A-Za-z]:[\\/]/.test(path)) return path;
-  return `${root.replace(TRAILING_SEPARATORS, "")}${PATH_SEPARATOR}${path}`;
-}
-
-function joined(root: string, path: string): string {
-  return absolutePath(root, path);
-}
-
-function ancestors(path: string): string[] {
-  const found: string[] = [];
-  for (let end = path.lastIndexOf(PATH_SEPARATOR); end >= 0; end = path.lastIndexOf(PATH_SEPARATOR, end - 1)) {
-    found.push(end === 0 ? PATH_SEPARATOR : path.slice(0, end));
-    if (end === 0) break;
-  }
-  return found;
+  return isAbsolutePath(path) ? path : joinPath(root, path);
 }
 
 export function changeMarks(git: GroupGit | undefined): ChangeMarks {
@@ -87,9 +73,9 @@ export function changeMarks(git: GroupGit | undefined): ChangeMarks {
   const files = new Map<string, ChangeKind>();
   const folders = new Set<string>();
   for (const change of git.status.changes) {
-    const path = joined(git.repo_root, change.path);
+    const path = pathKey(absolutePath(git.repo_root, change.path));
     files.set(path, change.kind);
-    for (const folder of ancestors(path)) folders.add(folder);
+    for (const folder of parentsOf(path)) folders.add(folder);
   }
   return { files, folders };
 }
@@ -114,7 +100,7 @@ export function changeSections(git: GroupGit): ChangeSection[] {
 }
 
 export function changedPath(git: GroupGit, change: FileChange): string {
-  return joined(git.repo_root, change.path);
+  return absolutePath(git.repo_root, change.path);
 }
 
 export function changeFolder(path: string): string {

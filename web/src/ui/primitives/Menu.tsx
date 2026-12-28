@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Glyph, type GlyphName } from "./Glyph";
 import { Icon } from "./Icon";
 import { placePopover, type Placement } from "./menuPlacement";
 
@@ -185,37 +186,46 @@ export function MenuSurface({
 export function MenuItem({
   label,
   detail,
+  hint,
   icon,
+  glyph,
   danger = false,
   disabled = false,
   checked,
+  toggle = false,
   onPick,
 }: {
   label: string;
   detail?: string;
+  hint?: string;
   icon?: string;
+  glyph?: GlyphName;
   danger?: boolean;
   disabled?: boolean;
   checked?: boolean;
+  toggle?: boolean;
   onPick: () => void;
 }) {
   const classes = ["menu-item"];
   if (danger) classes.push("danger");
-  if (checked) classes.push("checked");
+  if (checked && !toggle) classes.push("checked");
+  const choice = toggle ? "menuitemcheckbox" : "menuitemradio";
   return (
     <button
       className={classes.join(" ")}
-      role={checked === undefined ? "menuitem" : "menuitemradio"}
+      role={checked === undefined ? "menuitem" : choice}
       aria-checked={checked}
       disabled={disabled}
       onClick={onPick}
     >
+      {glyph && <Glyph name={glyph} />}
       {icon && <Icon name={icon} size="sm" />}
       <span className="menu-item-text">
         <span>{label}</span>
         {detail && <span className="detail">{detail}</span>}
       </span>
-      {checked && <Icon name="tick-02" size="sm" tone="strong" />}
+      {hint && <span className="menu-hint">{hint}</span>}
+      {checked && <Glyph name="check" />}
     </button>
   );
 }

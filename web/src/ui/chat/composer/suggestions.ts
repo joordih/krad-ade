@@ -3,6 +3,7 @@ import type { CommandOffer } from "../../../protocol/CommandOffer";
 import type { Skill } from "../../../protocol/Skill";
 import type { SkillSettings } from "../../../protocol/SkillSettings";
 import { readsSharedSkills } from "../../../state/harnesses";
+import { fileNameOf, folderOf } from "../../../state/search";
 
 export type SuggestKind = "mention" | "skill";
 
@@ -44,8 +45,7 @@ export function typedKey(text: string, cursor: number, key: SuggestKind): { text
 }
 
 export function entryLabels(path: string): { name: string; folder: string } {
-  const at = path.lastIndexOf(FOLDER_SUFFIX);
-  return at < 0 ? { name: path, folder: "" } : { name: path.slice(at + 1), folder: path.slice(0, at) };
+  return { name: fileNameOf(path), folder: folderOf(path) };
 }
 
 export function allowsSkillCall(settings: SkillSettings | undefined, name: string): boolean {

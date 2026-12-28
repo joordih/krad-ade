@@ -296,15 +296,6 @@ fn the_terminal_drawer_opens_a_single_shell_beside_the_chat(
     rt.frame(0.01);
     assert!(rt.find("terminal-content").is_some());
     assert!(rt.find("terminal-empty").is_none());
-    assert!(rt.find("add-terminal").is_some());
-    assert_eq!(
-        rt.state.home.group().ok_or("missing group")?.sessions[index]
-            .panes
-            .len(),
-        1
-    );
-    press(&mut rt, "add-terminal");
-    rt.update(|s, _| s.home.add_terminal());
     let started = Instant::now();
     while rt.find("terminal-running").is_none() {
         assert!(started.elapsed() < DEADLINE, "terminal never became ready");
