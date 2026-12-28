@@ -63,7 +63,7 @@ impl Model {
         if self.page == Page::Session {
             self.settle_selection();
         }
-        self.connect_shown_distro();
+        self.connect_shown_remote();
         let created = self.poll_projects(tx) | self.poll_side_panel(tx) | self.poll_folds(tx);
         let key = self.chat_key();
         let live_changed =

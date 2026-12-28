@@ -46,6 +46,10 @@ impl Tools {
         self.asked.is_empty()
     }
 
+    pub(super) const fn are_settled(&self) -> bool {
+        self.settings.is_some()
+    }
+
     pub(super) const fn set(&mut self, settings: ToolSettings) {
         self.settings = Some(settings);
     }
@@ -183,7 +187,7 @@ type Refusal = (ErrorCode, &'static str);
 
 impl Host {
     pub(super) fn answer_tools(&mut self) {
-        let is_loaded = !self.is_stale && self.loaded == self.load;
+        let is_loaded = self.is_loaded();
         let Some(settings) = self.tools.settings.filter(|_| is_loaded) else {
             return;
         };

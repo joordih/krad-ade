@@ -5,8 +5,10 @@ use crate::runtime::extensions::{Change, LinkReply, ToolSettings};
 use crate::runtime::files;
 use krad_client::{InProcess, RuntimeClient};
 use krad_domain::{EnvironmentData, EnvironmentName, Host, Settings, Switch};
-use krad_host::HostLink;
-use krad_protocol::{Command, EventKind, EventsCommand, Feed, TerminalCommand};
+use krad_host::{HostLink, MachineChannel};
+use krad_protocol::{
+    Command, EventKind, EventsCommand, Feed, HostState, Snapshot, TerminalCommand,
+};
 use krad_runtime::Delegated;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
@@ -21,11 +23,33 @@ fn settings(settings: &Settings) -> Change {
     }
 }
 
+fn wanting_machines(snapshot: &Snapshot) -> impl Iterator<Item = Change> + '_ {
+    let connecting = snapshot
+        .hosts
+        .hosts
+        .iter()
+        .filter(|entry| entry.state == HostState::Connecting);
+    connecting
+        .filter(|entry| {
+            let mut environments = snapshot.environments.iter();
+            environments.any(|env| env.name == entry.environment && env.host.machine().is_some())
+        })
+        .map(|entry| Change::MachineWanted(entry.environment.clone()))
+}
+
 pub(in crate::runtime::bridge) fn observe(feed: &Feed, emit: &impl Fn(Update)) {
     let change = match feed {
-        Feed::Snapshot(snapshot) => settings(&snapshot.settings),
+        Feed::Snapshot(snapshot) => {
+            for wanted in wanting_machines(snapshot) {
+                emit(Update::Extension(wanted));
+            }
+            settings(&snapshot.settings)
+        }
         Feed::Event(event) => match &event.kind {
             EventKind::SettingsChanged { settings: changed } => settings(changed),
+            EventKind::MachineChannelWanted { environment } => {
+                Change::MachineWanted(environment.clone())
+            }
             EventKind::AppEvent(record) => Change::AppEvent(Box::new(record.clone())),
             _ => return,
         },
@@ -49,6 +73,7 @@ pub(in crate::runtime::bridge) enum Job {
     Terminal(Box<Opening>),
     Write(TerminalCommand),
     Ask(Asking),
+    Channel(EnvironmentName, Result<MachineChannel, String>),
 }
 
 impl Job {
@@ -66,6 +91,9 @@ impl Job {
             Self::Terminal(opening) => opening.run(client),
             Self::Write(command) => client.post(Command::Terminal(command)),
             Self::Ask(asking) => asking.start(client),
+            Self::Channel(environment, channel) => {
+                client.handle().hand_machine_channel(environment, channel);
+            }
         }
     }
 }
@@ -110,6 +138,16 @@ impl Bridge {
         };
         self.send_extension_job(Job::Reach(reaching))
             .then_some(receiver)
+    }
+
+    pub(crate) fn hand_machine_channel(
+        &self,
+        environment: EnvironmentName,
+        channel: Result<MachineChannel, String>,
+    ) {
+        if !self.send_extension_job(Job::Channel(environment, channel)) {
+            tracing::debug!("the runtime left before a machine's channel was handed to it");
+        }
     }
 
     pub(crate) fn watch_code_hosts(&self, watch: Switch) {

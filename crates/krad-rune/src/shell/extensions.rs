@@ -7,7 +7,7 @@ pub(super) mod popover;
 pub(super) mod terminals;
 pub(crate) mod toasts;
 
-use super::{Load, Menu, Model};
+use super::{workspace::machines, Load, Menu, Model};
 use crate::features::editor::UtilityTab;
 use crate::features::extension_view::{self, OpenId, SlideInput, Slot, View, ViewInput};
 use crate::features::palette;
@@ -293,6 +293,10 @@ impl Model {
                         self.bridge.ask_for_extension(spec, listener);
                     }
                 }
+                Effect::HandChannel {
+                    environment,
+                    channel,
+                } => self.bridge.hand_machine_channel(environment, channel),
                 Effect::WatchCodeHosts(watch) => {
                     let watch = if watch { Switch::On } else { Switch::Off };
                     self.bridge.watch_code_hosts(watch);
@@ -357,6 +361,21 @@ impl Model {
                 NO_COMMAND_SHORTCUT,
                 palette::Outcome::Extension(index),
             );
+        }
+        self.extension_machines = self.machine_kinds();
+        for (index, kind) in self.extension_machines.iter().enumerate() {
+            palette.add_control(
+                &machines::title(kind),
+                &machines::detail(kind),
+                NO_COMMAND_SHORTCUT,
+                palette::Outcome::NewMachine(index),
+            );
+        }
+    }
+
+    pub(super) fn choose_palette_machine(&mut self, index: usize, tx: &mut Tx) {
+        if let Some(kind) = self.extension_machines.get(index).cloned() {
+            self.choose_machine(kind, tx);
         }
     }
 

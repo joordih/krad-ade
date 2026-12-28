@@ -7,6 +7,7 @@ mod extension_terminals;
 pub(super) mod extensions;
 pub(crate) mod files;
 pub(super) mod folder;
+pub(super) mod machines;
 pub(super) mod question;
 pub(crate) mod remove_project;
 pub(super) mod rename;

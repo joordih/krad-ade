@@ -190,7 +190,8 @@ fn workspace(m: &Model, env: &Environment, available: f32, size: f32) -> El {
         .shrink()
         .child(icon(machine, 15., MUTED))
         .child(caption(&env.name, INK).min_w(0.).shrink().truncate_fade());
-    let detail = problem.or_else(|| (!env.local).then_some(env.host.as_str()));
+    let detail =
+        problem.or_else(|| (!env.local && env.host != env.name).then_some(env.host.as_str()));
     if let Some(detail) = detail.filter(|_| available >= HOST_LABEL) {
         let color = if problem.is_some() {
             ui::WAITING

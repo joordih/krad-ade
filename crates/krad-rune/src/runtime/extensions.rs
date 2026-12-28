@@ -2,6 +2,7 @@ mod calls;
 mod events;
 mod launch;
 mod lifecycle;
+mod machines;
 mod menus;
 mod questions;
 mod records;
@@ -27,7 +28,7 @@ use krad_extensions::api::protocol::{
 use krad_extensions::api::view::{Node, Tone};
 use krad_extensions::api::{QualifiedCommand, TerminalHandle};
 use krad_extensions::program::{CallId, ProgramConnection, ProgramEvent, RestartPolicy};
-use krad_host::HostLink;
+use krad_host::{HostLink, MachineChannel};
 use krad_runtime::Delegated;
 use krad_store::Secrets;
 use rune::Waker;
@@ -41,6 +42,7 @@ pub(crate) use launch::Program;
 use launch::{Failure, Programs, Start};
 use lifecycle::{slot_key, Slot};
 pub(crate) use lifecycle::{Activity, Phase, Status};
+pub(crate) use machines::{HostKind, MachineChoice};
 pub(crate) use menus::{MenuEntry, MenuPlace};
 pub(crate) use questions::{Listener, QuestionId};
 use records::Record;
@@ -107,6 +109,7 @@ pub(crate) enum Change {
     },
     AppEvent(Box<EventRecord>),
     AgentAsked(Box<Delegated>),
+    MachineWanted(EnvironmentName),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,6 +165,10 @@ pub(crate) enum Effect {
         spec: Box<PromptSpec>,
     },
     WatchCodeHosts(bool),
+    HandChannel {
+        environment: EnvironmentName,
+        channel: Result<MachineChannel, String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -224,6 +231,7 @@ enum Message {
 enum Work {
     Command(ExecuteCommandParams),
     Tool(tools::ToolCall),
+    Machine(machines::MachineCall),
 }
 
 #[derive(Clone)]
@@ -278,6 +286,7 @@ pub(crate) struct Host {
     questions: questions::Questions,
     terminals: terminals::Terminals,
     tools: tools::Tools,
+    machines: machines::Machines,
     toasted: HashMap<SlotKey, Instant>,
     effects: Vec<Effect>,
     has_more: bool,
@@ -322,6 +331,7 @@ impl Host {
             questions: questions::Questions::default(),
             terminals: terminals::Terminals::default(),
             tools: tools::Tools::default(),
+            machines: machines::Machines::default(),
             toasted: HashMap::new(),
             effects: Vec::new(),
             has_more: false,
@@ -353,6 +363,7 @@ impl Host {
             }
             Change::AppEvent(record) => self.announce_app_event(&record),
             Change::AgentAsked(asked) => self.tools.ask(*asked),
+            Change::MachineWanted(environment) => self.machines.want(environment),
         }
     }
 
@@ -361,7 +372,12 @@ impl Host {
             && self.slots.is_empty()
             && !self.is_stale
             && self.tools.is_quiet()
+            && self.machines.is_quiet()
             && self.loaded == self.load
+    }
+
+    fn is_loaded(&self) -> bool {
+        self.tools.are_settled() && !self.is_stale && self.loaded == self.load
     }
 
     pub(crate) fn poll(&mut self, now: Instant, world: World, reach: Reach) -> bool {
@@ -378,9 +394,11 @@ impl Host {
         }
         let moved = self.look_at(world);
         self.answer_tools();
+        self.connect_machines();
         let changed = self.reconcile(now, reach) | moved | changed;
         let changed = self.settle_views() | changed;
         self.settle_terminals();
+        self.hand_channels();
         self.advance_views(now);
         changed
     }
@@ -564,6 +582,7 @@ impl Host {
         match work {
             Work::Command(params) => self.execute(key, connection, params),
             Work::Tool(call) => call.run(connection),
+            Work::Machine(call) => call.run(connection),
         }
     }
 
@@ -571,6 +590,7 @@ impl Host {
         match work {
             Work::Command(_) => self.toast(&key.extension, Tone::Error, reason),
             Work::Tool(call) => call.refuse(&reason),
+            Work::Machine(call) => call.refuse(&reason),
         }
     }
 

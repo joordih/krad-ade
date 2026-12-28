@@ -216,11 +216,7 @@ fn sessions_page(
         } else if m.bridge.read_only() {
             Some("Read only · You can draft a message. Reconnect with ⌘R to send.")
         } else if m.bridge.ssh_state(env).is_some() {
-            Some(if m.bridge.workspace_host(&env.id).distro().is_some() {
-                "Connect to WSL to send a message."
-            } else {
-                "Connect via SSH to send a message."
-            })
+            Some(super::ssh::connect_hint(m.bridge.workspace_host(&env.id)))
         } else if !env.local || !krad_domain::is_rooted(&group.root) {
             Some("Choose a local project to send a message.")
         } else {

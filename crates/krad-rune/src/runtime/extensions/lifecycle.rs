@@ -18,7 +18,7 @@ const SHOWN_LOG_LINES: usize = 200;
 const TOO_MANY_WAITING: &str = "It is still starting and has too many requests waiting.";
 const GAVE_UP: &str = "It stopped too often and was not started again.";
 const RETRY_HINT: &str = "Open Settings › Extensions to try again.";
-const FEATURES: [Feature; 10] = [
+const FEATURES: [Feature; 11] = [
     Feature::Views,
     Feature::Commands,
     Feature::Window,
@@ -29,6 +29,7 @@ const FEATURES: [Feature; 10] = [
     Feature::Secrets,
     Feature::Tools,
     Feature::Events,
+    Feature::HostKinds,
 ];
 
 type Deferred = Vec<Work>;
@@ -158,10 +159,12 @@ pub(crate) struct Status {
     pub(crate) shortcuts: Vec<String>,
 }
 
-fn refuse_tools(deferred: Deferred, reason: &str) {
+fn refuse_all(deferred: Deferred, reason: &str) {
     for work in deferred {
-        if let Work::Tool(call) = work {
-            call.refuse(reason);
+        match work {
+            Work::Command(_) => {}
+            Work::Tool(call) => call.refuse(reason),
+            Work::Machine(call) => call.refuse(reason),
         }
     }
 }
@@ -431,7 +434,7 @@ impl Host {
         }
         let message = format!("{} {RETRY_HINT}", failure.message);
         let deferred = self.slots.get_mut(key).map(Slot::take_deferred);
-        refuse_tools(deferred.unwrap_or_default(), &message);
+        refuse_all(deferred.unwrap_or_default(), &message);
         self.stop(key);
         self.fail_views(key, &message);
         self.toast(&key.extension, Tone::Error, message);
@@ -452,7 +455,7 @@ impl Host {
             }
         } else {
             let message = format!("{GAVE_UP} {RETRY_HINT}");
-            refuse_tools(deferred, &message);
+            refuse_all(deferred, &message);
             self.fail_views(key, &message);
             self.toast(&key.extension, Tone::Error, message);
             Slot::Failed(Failure::from(GAVE_UP.to_owned()))

@@ -279,3 +279,5 @@ fn a_wsl_form_offers_distributions_and_keeps_linux_paths() -> Result<(), Box<dyn
     );
     Ok(())
 }
+
+mod machines;

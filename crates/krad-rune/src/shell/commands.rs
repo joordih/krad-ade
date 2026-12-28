@@ -40,6 +40,7 @@ fn select(s: &mut State, outcome: Outcome, tx: &mut Tx) {
         Outcome::FindInChat => find_chat(s, tx),
         Outcome::FindInFiles => home.find_in_files(tx),
         Outcome::OpenFolder(action) => home.choose_folder(action, tx),
+        Outcome::NewMachine(index) => home.choose_palette_machine(index, tx),
         Outcome::Agent => home.open_agent(tx),
         Outcome::Templates => home.open_templates(false, tx),
         Outcome::Issues => home.open_templates(true, tx),

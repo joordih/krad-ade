@@ -58,7 +58,9 @@ fn snapshot(
     }
     match &data.host {
         krad_domain::Host::Local => {}
-        krad_domain::Host::Ssh { .. } | krad_domain::Host::Wsl { .. }
+        krad_domain::Host::Ssh { .. }
+        | krad_domain::Host::Wsl { .. }
+        | krad_domain::Host::Extension { .. }
             if state
                 .hosts
                 .hosts

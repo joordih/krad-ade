@@ -1,5 +1,6 @@
 use super::launch::{Failure, Launch, Program, Start, Started};
 mod asks;
+mod machines;
 mod tools;
 mod zones;
 

@@ -313,6 +313,7 @@ pub(crate) enum Outcome {
     Issues,
     RemoveWorktree,
     OpenFolder(crate::shell::FolderAction),
+    NewMachine(usize),
     TextSize(crate::shell::text_size::Step, krad_domain::TerminalId),
     ToggleSidePanel,
     ReviewChanges,

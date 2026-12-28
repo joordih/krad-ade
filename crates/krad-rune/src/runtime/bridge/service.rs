@@ -335,6 +335,7 @@ fn dispatch(
             Ok(Request::Transfer(job)) => workspace_watch.transfer(client, *job),
             Ok(Request::Checkout(job)) => workspace_watch.checkout.start(client, *job),
             Ok(Request::OpenFolder(job)) => job.run(client, &mut environments),
+            Ok(Request::NewMachine(job)) => job.run(client, &mut environments),
             Ok(Request::Activation(job)) => job.run(client, &mut environments),
             Ok(Request::Toolchain(job)) => job.run(client),
             Ok(Request::Prepare(job)) => job.start(client.clone()),

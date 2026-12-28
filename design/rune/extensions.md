@@ -1,12 +1,12 @@
 # Extensiones en Rune: draft del port
 
-Estado: F0, F1 y F2 hechas y probadas en la app. F3 hecha y probada con Docker en la app, con un perfil aparte. Es la parte de extensiones de la fila V12 de [views.md](views.md).
+Estado: F0 a F5 hechas y probadas en la app; desde F3, con Docker y un perfil aparte. Quedan las dos decisiones de Jordi. Es la parte de extensiones de la fila V12 de [views.md](views.md).
 
 ## Resumen
 
 El motor de extensiones ya está en este repo. Lo que se perdió es la capa de la ventana: vivía en `krad-ui` (GPUI) y se borró en `a449c10c` ("Remove the GPUI interface") sin equivalente en `krad-rune`.
 
-Hoy funcionan las extensiones con solo manifiestos (lenguajes, servidores, toolchains) y los programas que usan comandos, botones, avisos, eventos, vistas, menús, preguntas, terminales y herramientas para agentes. Faltan los contenedores como entorno.
+Hoy funcionan las extensiones con solo manifiestos (lenguajes, servidores, toolchains) y los programas que usan comandos, botones, avisos, eventos, vistas, menús, preguntas, terminales, herramientas para agentes y contenedores como entorno.
 
 No hace falta traer nada de `krad-ade`: su `main` (`ec3e5fc8`) es ancestro de este repo. El código antiguo se lee con `git show ec3e5fc8:crates/krad-ui/src/environment_shell/extensions/…`.
 
@@ -30,8 +30,8 @@ No hace falta traer nada de `krad-ade`: su `main` (`ec3e5fc8`) es ancestro de es
 | Toasts y progreso | Hecho en F1 | `krad-rune/src/shell/extensions/toasts.rs` |
 | Terminales y preguntas | Hecho en F3 | `runtime/extensions/{terminals,questions}.rs`, `runtime/bridge/workspace/extension_terminals.rs` |
 | Eventos de la app hacia los programas | Hecho en F1 | `krad-rune/src/runtime/extensions/events.rs` |
-| Herramientas para agentes | Falta. La ventana responde un catálogo vacío | `runtime/connection/delegations.rs` |
-| Host kinds (contenedores) | Falta. El runtime emite `MachineChannelWanted` y nadie contesta | |
+| Herramientas para agentes | Hecho en F4 | `runtime/extensions/tools.rs`, `runtime/connection/delegations.rs` |
+| Host kinds (contenedores) | Hecho en F5 | `runtime/extensions/machines.rs`, `runtime/bridge/workspace/machines.rs`, `shell/dialogs/workspace/machines.rs` |
 
 El código antiguo son 11.459 líneas en 49 ficheros, tests incluidos. No se copia: el estado se reescribe sin tipos de UI y el dibujo se hace con `El`.
 
@@ -121,13 +121,17 @@ Quedan dos cosas para Jordi, en «Decisiones pendientes».
 
 Comprobado en macOS con tests y, con la extensión Docker en una ventana real, desde una terminal de Krad con el servidor `krad-ade-agents mcp`, el mismo que usa Claude Code: listar contenedores, reiniciar uno, fallar con uno que no existe y, con el ajuste apagado, no ver ni poder usar ninguna. Falta verlo en un chat de Claude Code. Los chats en un runner no las tienen: la ventana no recoge las peticiones de los runners.
 
-### F5. Host kinds
+### F5. Host kinds (hecha)
 
-- Escuchar `MachineChannelWanted`, pedir `ConnectMachine` a la extensión y contestar con `hand_machine_channel`, también con error.
-- Diálogo para elegir máquina y crear el entorno.
-- `Environment::matches_workspace` devuelve `false` para `Host::Extension`; hay que admitirlo.
+- `runtime/extensions/machines.rs` contesta a `MachineChannelWanted`: pide `ConnectMachine` a la extensión y entrega el canal o el motivo por el que no se puede (no instalada, desactivada, sin confianza, ya no ofrece ese tipo, el programa falló o se paró). Si las extensiones aún no se han leído, espera.
+- El menú de espacios, la paleta y la pantalla vacía ofrecen «New … workspace» por cada tipo de máquina. El diálogo lista las máquinas, con las paradas al final y sin poder elegirse.
+- El espacio se crea sin proyecto, igual que en la app antigua, y se conecta al mostrarse. «Add project» pide la ruta y la comprueba dentro de la máquina.
+- Los espacios de una máquina admiten chats, terminales y ficheros como los de WSL (`is_remote_shell`, `matches_workspace`).
+- Un build de desarrollo necesita el CLI de Linux (`just agents-linux`) para conectar; una versión publicada ya lo lleva.
 
 **Hecho cuando** se abre un entorno en un contenedor con chat, terminal y ficheros, y desactivar Docker da un error claro en vez de dejarlo conectando.
+
+Comprobado en macOS con tests y, con la extensión Docker en una ventana real y un contenedor Alpine arm64: crear el espacio, añadir un proyecto (y rechazar una ruta que no existe o que es un fichero), editar y guardar, un terminal, un chat y volver a conectar solo tras parar y arrancar el contenedor. Con Docker desactivada, el espacio dice «docker is disabled; enable it in Settings to reach this machine». El chat se probó con el `claude` falso de los tests, no con uno real.
 
 F4 y F5 solo dependen de F1. Se pueden adelantar o repartir.
 

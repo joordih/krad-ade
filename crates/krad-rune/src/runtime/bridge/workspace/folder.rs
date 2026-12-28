@@ -14,15 +14,50 @@ use std::{
 };
 
 pub(in crate::runtime::bridge) const WAIT: Duration = Duration::from_secs(10);
-const OFFLINE: &str = "Runtime unavailable";
-const FOLDER_THREAD: &str = "rune-wsl-folder";
+pub(super) const OFFLINE: &str = "Runtime unavailable";
+const FOLDER_THREAD: &str = "rune-remote-folder";
 pub(super) const MISSING: &str = "The workspace is unavailable. Reload and try again.";
 
+type FolderReply = Sender<Result<(Environment, PathBuf), String>>;
+
 pub(in crate::runtime::bridge) struct Job {
-    workspace: Option<String>,
-    path: PathBuf,
-    host: Host,
-    reply: Sender<Result<(Environment, PathBuf), String>>,
+    pub(super) workspace: Option<String>,
+    pub(super) path: PathBuf,
+    pub(super) host: Host,
+    pub(super) reply: FolderReply,
+}
+
+pub(super) fn new_name(open: &[EnvironmentData]) -> Result<EnvironmentName, String> {
+    let name = EnvironmentName::new(format!("environment-{}", new_uuid()));
+    if open.iter().any(|env| env.name == name) {
+        return Err("Could not allocate a workspace. Try again.".into());
+    }
+    Ok(name)
+}
+
+pub(super) fn spawn(
+    send: Sender<Request>,
+    find: impl FnOnce(FolderReply) -> Result<Job, String> + Send + 'static,
+) -> Load<(Environment, PathBuf)> {
+    let (reply, result) = channel();
+    let started = thread::Builder::new()
+        .name(FOLDER_THREAD.to_owned())
+        .spawn(move || {
+            let problem = match find(reply.clone()) {
+                Ok(job) => match send.send(Request::OpenFolder(job)) {
+                    Ok(()) => return,
+                    Err(_) => OFFLINE.to_owned(),
+                },
+                Err(problem) => problem,
+            };
+            if reply.send(Err(problem)).is_err() {
+                tracing::debug!("the form closed before its folder was checked");
+            }
+        });
+    match started {
+        Ok(_) => Load::Pending(result),
+        Err(error) => Load::Failed(error.to_string()),
+    }
 }
 
 fn local_root(path: &Path) -> Result<PathBuf, String> {
@@ -95,10 +130,7 @@ impl Job {
                 Command::from((env.name.clone(), EnvironmentEdit::from(edit))),
             )
         } else {
-            let name = EnvironmentName::new(format!("environment-{}", new_uuid()));
-            if all.iter().any(|e| e.name == name) {
-                return Err("Could not allocate a workspace. Try again.".into());
-            }
+            let name = new_name(&all)?;
             let mut env = EnvironmentData::empty(name.clone());
             env.host = self.host.clone();
             let group = env.add_group(root.clone(), None);
@@ -184,31 +216,18 @@ impl Bridge {
         else {
             return Load::Failed(OFFLINE.into());
         };
-        let (reply, result) = channel();
-        let started = thread::Builder::new()
-            .name(FOLDER_THREAD.to_owned())
-            .spawn(move || {
-                let job = match wsl_folder(&distro, &path) {
-                    Ok(path) => Job {
-                        workspace,
-                        path,
-                        host: Host::Wsl { distro },
-                        reply: reply.clone(),
-                    },
-                    Err(error) => return drop(reply.send(Err(folder_problem(error)))),
-                };
-                if send.send(Request::OpenFolder(job)).is_err() {
-                    drop(reply.send(Err(OFFLINE.into())));
-                }
-            });
-        match started {
-            Ok(_) => Load::Pending(result),
-            Err(error) => Load::Failed(error.to_string()),
-        }
+        spawn(send, move |reply| {
+            Ok(Job {
+                workspace,
+                path: wsl_folder(&distro, &path).map_err(folder_problem)?,
+                host: Host::Wsl { distro },
+                reply,
+            })
+        })
     }
 }
 
-fn folder_problem(error: HostError) -> String {
+pub(super) fn folder_problem(error: HostError) -> String {
     match error {
         HostError::Remote { stderr, .. } if !stderr.is_empty() => stderr,
         other => other.to_string(),

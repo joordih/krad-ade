@@ -95,6 +95,7 @@ enum Request {
     Scale(text_size::Job),
     Panes(Box<panes::Job>),
     OpenFolder(workspace::Job),
+    NewMachine(Box<workspace::machines::Creating>),
     Checkout(Box<workspace::worktree::Checkout>),
     VariantTasks(crate::features::variants::TaskQuery),
     Variant(crate::features::variants::Request),
