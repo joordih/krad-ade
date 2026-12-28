@@ -1,6 +1,6 @@
 use super::super::{Bridge, Request, Update};
 use crate::{
-    features::chat::Messages,
+    features::chat::{Messages, ModelChoice},
     runtime::chat::feed::{self, SharedChat},
     runtime::profile::{Transcript, TranscriptPage},
     ui::Load,
@@ -28,14 +28,23 @@ impl Observers {
         }
     }
 
+    pub(in crate::runtime::bridge) fn watch(&mut self, key: &AgentRef) -> Option<&mut feed::Watch> {
+        self.0.get_mut(key)
+    }
+
     pub(in crate::runtime::bridge) fn poll(&mut self, client: &InProcess, emit: &impl Fn(Update)) {
-        self.0.retain(|_, watch| match watch.poll(client) {
-            Ok(Some(chat)) => {
-                emit(Update::Neighbor(Box::new(chat)));
-                true
+        self.0.retain(|key, watch| {
+            if let Some((end, result)) = watch.sought() {
+                emit(Update::Page(key.clone(), end, result));
             }
-            Ok(None) => true,
-            Err(_) => false,
+            match watch.poll(client) {
+                Ok(Some(chat)) => {
+                    emit(Update::Neighbor(Box::new(chat)));
+                    true
+                }
+                Ok(None) => true,
+                Err(_) => false,
+            }
         });
     }
 }
@@ -43,7 +52,9 @@ impl Observers {
 #[derive(Default)]
 pub(in crate::runtime::bridge) struct Neighbor {
     observing: bool,
-    live: Option<Arc<SharedChat>>,
+    pub(super) live: Option<Arc<SharedChat>>,
+    pub(super) models: Vec<ModelChoice>,
+    pub(super) page: Option<(usize, Result<krad_protocol::ChatPage, String>)>,
     saved: Load<TranscriptPage>,
 }
 
@@ -84,6 +95,14 @@ impl Bridge {
 
     pub(in crate::runtime::bridge) fn update_neighbor(&mut self, chat: SharedChat) {
         if let Some(neighbor) = self.neighbors.get_mut(&chat.tail.chat) {
+            let harness = chat.state.harness;
+            if neighbor
+                .live
+                .as_ref()
+                .is_none_or(|live| live.state.harness != harness)
+            {
+                neighbor.models = self.composer.catalog.models(&chat.tail.chat, harness);
+            }
             neighbor.live = Some(Arc::new(chat));
         }
     }

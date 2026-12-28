@@ -134,7 +134,7 @@ fn skip(request: &ChatAsk) -> El {
 fn review(request: &ChatAsk, name: &'static str, active: bool) -> El {
     let id = target(request);
     button(request, name, active).on_press(move |s: &mut State| {
-        s.home.chat.response.bind(&id).reviewing = active;
+        s.home.asked_chat(&id.0).response.bind(&id).reviewing = active;
     })
 }
 
@@ -172,7 +172,7 @@ impl Response {
             .on_edit(move |s: &mut State| {
                 let field = s
                     .home
-                    .chat
+                    .asked_chat(&id.0)
                     .response
                     .bind(&id)
                     .fields

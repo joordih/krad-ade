@@ -17,7 +17,7 @@ mod markdown;
 mod mentioned;
 mod references;
 mod tools;
-use super::{Messages, ReplyId};
+use super::{Messages, ReplyId, Seat};
 use crate::ui::text_scale::chat as factor;
 #[cfg(test)]
 pub(super) use tools::tool_group_summary;
@@ -349,6 +349,7 @@ fn copy_control(
     copy: impl Fn(&mut Tx) + 'static,
 ) -> El {
     let copied = model.is_copied(id);
+    let seat = model.seat;
     let name = match id {
         ReplyId::Live(i) => format!("reply-{i}"),
         ReplyId::Restored(i) => format!("restored-reply-{i}"),
@@ -374,7 +375,7 @@ fn copy_control(
         })
         .on_press(move |s: &mut State, tx: &mut Tx| {
             copy(tx);
-            s.home.chat.copied = Some((id, Instant::now()));
+            seat.chat_mut(s).copied = Some((id, Instant::now()));
             tx.wake_after(COPY_FEEDBACK);
         })
 }
@@ -405,7 +406,7 @@ fn active_tool_label(source: &super::Messages) -> String {
     }
 }
 
-fn earlier_row(local: bool, earlier: Earlier) -> Option<El> {
+fn earlier_row(seat: Seat, local: bool, earlier: Earlier) -> Option<El> {
     let shown = if local { Earlier::Available } else { earlier };
     let row = row().key("chat-earlier").center().min_h(32.).radius(6.);
     match shown {
@@ -418,8 +419,7 @@ fn earlier_row(local: bool, earlier: Earlier) -> Option<El> {
                 .hover_fill(crate::ui::theme::wash().alpha(0.06))
                 .child(label(SHOW_EARLIER, 13., SOFT))
                 .on_press(move |s: &mut State| {
-                    s.home
-                        .chat
+                    seat.chat_mut(s)
                         .show_earlier(if local { Earlier::None } else { earlier });
                 }),
         ),
@@ -466,7 +466,7 @@ pub(crate) fn timeline(
         .pt(12.)
         .pb(24.)
         .gap(16.);
-    if let Some(row) = earlier_row(first > 0, earlier) {
+    if let Some(row) = earlier_row(m.seat, first > 0, earlier) {
         list = list.child(row);
     }
     if count == 0 && !busy {
@@ -478,7 +478,7 @@ pub(crate) fn timeline(
     }
     let working = busy.then(|| active_tool_label(&source));
     if first < count {
-        list = list.child(rows::list(source, first, reduced));
+        list = list.child(rows::list(m.seat, source, first, reduced));
     }
     if let Some(status) = working {
         list = list.child(
@@ -492,7 +492,7 @@ pub(crate) fn timeline(
         );
     }
     rows::viewport(m)
-        .key(HISTORY)
+        .key(m.seat.key(HISTORY))
         .grow(1.)
         .min_h(0.)
         .w_full()

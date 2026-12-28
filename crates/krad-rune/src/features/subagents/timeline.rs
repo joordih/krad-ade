@@ -237,6 +237,7 @@ fn group(model: &Model, index: usize, started: &[Started<'_>], now: SystemTime) 
     let first = started.first().map_or(0, |started| started.part);
     let key = (index, first);
     let is_open = model.is_output_expanded(key);
+    let seat = model.seat;
     let agents: Vec<_> = started.iter().map(|started| started.agent).collect();
     let title = headcount(agents.len());
     let counts = tally(&agents);
@@ -269,7 +270,7 @@ fn group(model: &Model, index: usize, started: &[Started<'_>], now: SystemTime) 
                 .rotate(if is_open { FRAC_PI_2 } else { 0. })
                 .rotate_motion(motion::FOLD),
         )
-        .on_press(move |s: &mut State| s.home.chat.toggle_output(key));
+        .on_press(move |s: &mut State| seat.chat_mut(s).toggle_output(key));
     let body = col().w_full().child(head);
     if !is_open {
         return body;

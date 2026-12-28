@@ -1,4 +1,4 @@
-use super::{label, mono, SURFACE};
+use super::{label, mono, Seat, SURFACE};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     runtime::bridge::Bridge,
@@ -12,7 +12,7 @@ use krad_domain::{
 };
 use krad_protocol::{Answer, ChatCommand, Command, RepoAsk, RepoCommand};
 use rune::{col, row, Color, El, Key, KeyEvent, Mods, ScrollSpec, Shadow, TextEdit, Tx};
-use std::{ops::Range, path::PathBuf};
+use std::{borrow::Cow, ops::Range, path::PathBuf};
 
 const MENTION: char = '@';
 const COMMAND: char = '/';
@@ -33,29 +33,32 @@ pub(crate) type Place = (String, PathBuf);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Surface {
-    Chat,
+    Chat(Seat),
     NewChat,
 }
 
 impl Surface {
     fn parts(self, s: &mut State) -> (&mut Suggest, &mut TextEdit) {
         match self {
-            Self::Chat => (&mut s.home.chat.suggest, &mut s.home.chat.draft),
+            Self::Chat(seat) => {
+                let chat = seat.chat_mut(s);
+                (&mut chat.suggest, &mut chat.draft)
+            }
             Self::NewChat => (&mut s.home.start_chat.suggest, &mut s.home.start_chat.draft),
         }
     }
 
-    const fn draft(self) -> &'static str {
+    fn draft(self) -> Cow<'static, str> {
         match self {
-            Self::Chat => super::DRAFT,
-            Self::NewChat => super::start::DRAFT,
+            Self::Chat(seat) => seat.key(super::DRAFT),
+            Self::NewChat => Cow::Borrowed(super::start::DRAFT),
         }
     }
 
-    const fn anchor(self) -> &'static str {
+    fn anchor(self) -> Cow<'static, str> {
         match self {
-            Self::Chat => "chat-composer",
-            Self::NewChat => "new-chat-composer",
+            Self::Chat(seat) => seat.key("chat-composer"),
+            Self::NewChat => Cow::Borrowed("new-chat-composer"),
         }
     }
 }
@@ -438,30 +441,33 @@ pub(super) fn menu(suggest: &Suggest, surface: Surface, width: f32) -> Option<El
     for (index, item) in suggest.rows.iter().enumerate() {
         list = list.child(line(item, index, index == suggest.selected, surface));
     }
-    Some(
-        col()
-            .key(MENU)
-            .label(match open.kind {
-                Kind::Mention => "Files and folders",
-                Kind::Command => "Commands and skills",
-            })
-            .anchored_fit(surface.anchor(), rune::Side::Top, rune::Align::Start, GAP)
-            .anchored_in(crate::features::editor::CHAT_PANEL)
-            .w(width)
-            .padding(PADDING)
-            .radius(10.)
-            .fill(ink(SURFACE))
-            .border(1., crate::ui::theme::wash().alpha(0.1))
-            .hit()
-            .box_shadow(Shadow {
-                y: 16.,
-                blur: 48.,
-                spread: -6.,
-                color: Color::BLACK.alpha(0.60),
-                ..Shadow::default()
-            })
-            .child(list),
-    )
+    let menu = col()
+        .key(MENU)
+        .label(match open.kind {
+            Kind::Mention => "Files and folders",
+            Kind::Command => "Commands and skills",
+        })
+        .anchored_fit(surface.anchor(), rune::Side::Top, rune::Align::Start, GAP)
+        .w(width)
+        .padding(PADDING)
+        .radius(10.)
+        .fill(ink(SURFACE))
+        .border(1., crate::ui::theme::wash().alpha(0.1))
+        .hit()
+        .box_shadow(Shadow {
+            y: 16.,
+            blur: 48.,
+            spread: -6.,
+            color: Color::BLACK.alpha(0.60),
+            ..Shadow::default()
+        })
+        .child(list);
+    Some(match surface {
+        Surface::Chat(Seat::Subagent) => menu,
+        Surface::Chat(Seat::Main) | Surface::NewChat => {
+            menu.anchored_in(crate::features::editor::CHAT_PANEL)
+        }
+    })
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 use super::*;
 use krad_domain::{
-    AgentTool, AnswerPart, ChatMessage, EnvironmentName, ShownOutput, Speaker, ToolCall, ToolKind,
-    ToolUseId,
+    AgentTool, AnswerPart, ChatMessage, EnvironmentName, ShownOutput, Speaker, TerminalId,
+    ToolCall, ToolKind, ToolUseId,
 };
 use std::{sync::Arc, time::Duration};
 

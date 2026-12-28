@@ -173,7 +173,7 @@ impl super::Model {
     pub(crate) fn advance_text(&mut self, tx: &mut Tx) -> bool {
         let changed = self.stream.advance(Instant::now());
         if std::mem::take(&mut self.stream.has_news) && self.reading.position.is_none() {
-            tx.grow_visible_tail_with_ink(super::conversation::ROWS);
+            tx.grow_visible_tail_with_ink(self.seat.key(super::conversation::ROWS));
         }
         if self.stream.is_active() {
             tx.wake_after(STEP);

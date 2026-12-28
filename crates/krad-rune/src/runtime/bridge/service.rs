@@ -127,9 +127,13 @@ fn tell_chat(
     client: &krad_client::InProcess,
     environments: &[krad_domain::EnvironmentData],
     key: AgentRef,
-    text: &str,
+    super::chat::subagents::Said { text, images }: super::chat::subagents::Said,
 ) -> Update {
-    let result = submit_text(client, environments, &key, text);
+    let result = if images.is_empty() {
+        submit_text(client, environments, &key, &text)
+    } else {
+        images::send(client, environments, key.clone(), &text, images)
+    };
     Update::Told(key, result)
 }
 
@@ -153,7 +157,10 @@ fn submit_text(
 fn configure_chat(
     client: &krad_client::InProcess,
     environments: &mut [krad_domain::EnvironmentData],
-    watch: &mut Option<(AgentRef, chat_feed::Watch)>,
+    (watch, neighbors): (
+        &mut Option<(AgentRef, chat_feed::Watch)>,
+        &mut super::neighbors::Observers,
+    ),
     key: AgentRef,
     command: ChatCommand,
 ) -> Update {
@@ -161,6 +168,8 @@ fn configure_chat(
     let result = chat_commands::configure(client, environments, command);
     if earlier && result.is_ok() {
         if let Some((_, stream)) = watch.as_mut().filter(|(active, _)| *active == key) {
+            stream.more();
+        } else if let Some(stream) = neighbors.watch(&key) {
             stream.more();
         }
     }
@@ -295,7 +304,7 @@ fn dispatch(
                 watch = workspace_watch.select(client, next, &mut environments, &emit);
             }
             Ok(request @ (Request::Seek(..) | Request::Window(..))) => {
-                earlier::read(client, &mut watch, request);
+                earlier::read(client, &mut watch, &mut neighbors, request);
             }
             Ok(Request::Appearance(command)) => emit(settings::appearance(client, command)),
             Ok(Request::Mark(job)) => job.run(client),
@@ -319,7 +328,7 @@ fn dispatch(
             Ok(Request::Configure(key, command)) => emit(configure_chat(
                 client,
                 &mut environments,
-                &mut watch,
+                (&mut watch, &mut neighbors),
                 key,
                 *command,
             )),
@@ -330,7 +339,7 @@ fn dispatch(
             }
             Ok(Request::Handoff(change)) => emit(handoff(client, &mut environments, *change)),
             Ok(Request::Send(key, text)) => emit(send_chat(client, &environments, key, &text)),
-            Ok(Request::Tell(key, text)) => emit(tell_chat(client, &environments, key, &text)),
+            Ok(Request::Tell(key, said)) => emit(tell_chat(client, &environments, key, said)),
             Ok(Request::Images(job)) => job.run(client, &environments, &emit),
             Ok(Request::Models(spot, key)) => list_models(client, spot, key, &emit),
             Err(RecvTimeoutError::Disconnected) => return Ok(()),

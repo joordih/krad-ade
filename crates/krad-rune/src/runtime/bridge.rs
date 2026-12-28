@@ -109,7 +109,7 @@ enum Request {
     Seek(AgentRef, usize),
     Handoff(Box<krad_runtime::ChatHandoff>),
     Send(AgentRef, String),
-    Tell(AgentRef, String),
+    Tell(AgentRef, chat::subagents::Said),
     Images(images::Job),
     Interrupt(AgentRef),
     Configure(AgentRef, Box<ChatCommand>),
@@ -191,7 +191,7 @@ pub(crate) struct Bridge {
     errors: HashMap<AgentRef, String>,
     tells: chat::subagents::Tells,
     composer: composer::Shown,
-    reading: Option<earlier::Reading>,
+    reading: Vec<earlier::Reading>,
     attached: HashMap<AgentRef, images::Attached>,
     images_supported: bool,
     #[cfg(test)]
@@ -387,6 +387,7 @@ impl Bridge {
     }
 }
 
+pub(crate) use chat::beside::Shown as Beside;
 use chat::creation;
 #[cfg(test)]
 pub(crate) use chat::subagents::Told;

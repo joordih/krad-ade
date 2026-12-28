@@ -65,7 +65,7 @@ pub(super) struct Shown {
     usage_changed: bool,
     usage_environment: Option<String>,
     placed: Option<usage::Target>,
-    catalog: Catalog,
+    pub(super) catalog: Catalog,
     generation: Arc<()>,
     pending_fonts: Option<(String, String)>,
     chat: Option<(AgentRef, AgentPreset)>,
@@ -211,7 +211,7 @@ impl super::Bridge {
     }
 
     pub(crate) fn chat_model_listing(&self, key: &AgentRef) -> ModelListing<'_> {
-        let Some(chat) = self.summary.as_ref().filter(|chat| &chat.tail.chat == key) else {
+        let Some(chat) = self.live_chat(key) else {
             return ModelListing::Unavailable;
         };
         self.composer
@@ -227,10 +227,7 @@ impl super::Bridge {
         self.ask_models(HarnessSpot::default(), (Host::Local, harness));
     }
 
-    pub(super) fn request_chat_models(&mut self) {
-        let Some(chat) = self.summary.as_ref() else {
-            return;
-        };
+    pub(super) fn request_models_of(&mut self, chat: &SharedChat) {
         let environment = chat.tail.chat.environment.clone();
         let harness = chat.state.harness;
         let Some(host) = self.composer.catalog.hosts.get(&environment).cloned() else {
@@ -458,7 +455,7 @@ impl Catalog {
         }
     }
 
-    fn models(&self, chat: &AgentRef, harness: AgentPreset) -> Vec<ModelChoice> {
+    pub(super) fn models(&self, chat: &AgentRef, harness: AgentPreset) -> Vec<ModelChoice> {
         let Some(host) = self.hosts.get(&chat.environment) else {
             return Vec::new();
         };
