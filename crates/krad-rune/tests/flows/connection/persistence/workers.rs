@@ -23,6 +23,7 @@ fn restored_workers_stay_idle_and_linked_across_restart() -> Result<(), Box<dyn 
         task: "Check parser".into(),
         session: None,
         reports_to: None,
+        led_by: None,
         reopen: Some(WorkerReopen {
             group: Some(group),
             harness: worker.harness,

@@ -160,6 +160,7 @@ mod tests {
         let lead = Caller::Lead(LeadHandle {
             environment: "main".to_owned(),
             session: 2,
+            chat: None,
         });
         assert!(close.directs_workers());
         assert!(matches!(

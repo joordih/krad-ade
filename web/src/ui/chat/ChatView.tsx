@@ -142,7 +142,7 @@ export function ChatView({
   const permissions = store.client(runtime)?.permissions ?? [];
   const landing = shown.messages.length === 0 && shown.from === 0;
   const leadSession = environment ? sessionLedBy(environment, chat.terminal) : undefined;
-  const workers = environment ? workerItems(environment, leadSession, view.asks, view.chats) : [];
+  const workers = environment ? workerItems(environment, leadSession, view.asks, view.chats, chat.terminal) : [];
   const actions =
     environment && leadSession
       ? workerActions({ store, runtime, environment, lead: leadSession, settings: view.snapshot?.settings, onPick })

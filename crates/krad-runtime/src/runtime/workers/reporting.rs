@@ -11,6 +11,8 @@ use crate::workers::{lead_terminal, OwedReport, OwedSince};
 
 const RAN_ON_GAP: &str = " · ";
 const CLOSED_EARLY: &str = "It was closed before it finished.";
+const STOPPED: &str = "It was stopped before it finished. Do not start it again unless the user \
+                       asks: its conversation is kept, so send it a message to have it go on.";
 const CUT_OFF: &str = "Krad was closed before its result arrived. Its conversation is kept: send \
                        it a message to have it go on or repeat its result.";
 
@@ -72,14 +74,18 @@ impl Runtime {
                 let here = data
                     .owed_reports()
                     .map(|(worker, to)| (agent(&data.name, worker.terminal), to, &worker.task));
-                let away = data.sessions.iter().filter_map(|session| {
-                    let lead = session.lead.as_ref()?;
-                    Some((lead.terminal?, &lead.away))
-                });
-                let away = away.flat_map(|(to, away)| {
-                    away.iter()
+                let leads = data
+                    .sessions
+                    .iter()
+                    .filter_map(|session| session.lead.as_ref());
+                let away = leads.flat_map(|lead| {
+                    lead.away
+                        .iter()
                         .filter(|away| away.owes_report)
-                        .map(move |away| (agent(&away.environment, away.terminal), to, &away.task))
+                        .filter_map(|away| {
+                            let to = lead.chat_of(away.led_by)?;
+                            Some((agent(&away.environment, away.terminal), to, &away.task))
+                        })
                 });
                 here.chain(away).map(|(worker, to, task)| OwedReport {
                     worker,
@@ -154,7 +160,10 @@ impl Runtime {
             Caller::Lead(lead) => {
                 let environment = EnvironmentName::new(lead.environment.clone());
                 let data = self.environments.data(&environment)?;
-                let terminal = lead_terminal(data, SessionId(lead.session))?;
+                let terminal = lead
+                    .chat
+                    .map(TerminalId)
+                    .or_else(|| lead_terminal(data, SessionId(lead.session)))?;
                 Some(agent(&environment, terminal))
             }
             Caller::Git(_) | Caller::Client => None,
@@ -187,6 +196,9 @@ impl Runtime {
             return None;
         }
         let ran_on = self.ran_on(worker);
+        if self.chats.was_stopped(worker) {
+            return Some(told(WorkerOutcome::Stopped, ran_on, STOPPED));
+        }
         if let Some(error) = messages.last().and_then(|message| message.error.as_deref()) {
             return Some(told(WorkerOutcome::Failed, ran_on, error));
         }

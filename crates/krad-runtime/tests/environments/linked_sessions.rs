@@ -38,6 +38,7 @@ fn work_under(data: &mut EnvironmentData, chat: TerminalId, owner: Option<Sessio
         chat,
         WorkerSpawn {
             lead: owner,
+            led_by: None,
             task: TASK.to_owned(),
         },
     );

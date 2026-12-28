@@ -9,7 +9,7 @@ use crate::{
 use branch::{Branch, Depth};
 use krad_domain::AttentionKind;
 use krad_protocol::AttentionNotice;
-use rail::Rail;
+use rail::{Listed, Place, Rail};
 use rune::{col, el, row, Current, El, GrowthSpec, ScrollSpec, TextStyle, Tx};
 use std::f32::consts::FRAC_PI_2;
 
@@ -184,8 +184,9 @@ fn chevron(index: usize, group: &Group, is_folded: bool) -> El {
         .on_press(move |s: &mut State| s.home.toggle_project(index))
 }
 
-fn project(m: &Model, env: &Environment, index: usize, group: &Group) -> El {
-    let current = index == m.group;
+fn project(m: &Model, env: &Environment, (index, group): (usize, &Group), sessions: &Listed) -> El {
+    let open = m.selected().map(|at| (m.group, at));
+    let current = index == m.group || open.is_some_and(|open| sessions.holds(open));
     let target = group.id;
     let is_folded = m.folds.is_folded(env, group);
     let header = marked(entry(false), current, Current::Location)
@@ -204,13 +205,13 @@ fn project(m: &Model, env: &Environment, index: usize, group: &Group) -> El {
                 .truncate_fade(),
         );
     let header = if is_folded {
-        let status = group
-            .sessions
-            .iter()
+        let status = sessions
+            .places()
+            .filter_map(|(group, at)| env.groups.get(group)?.sessions.get(at))
             .filter_map(|item| status(m, env, item))
             .min_by_key(|kind| urgency(*kind));
         described(header, status)
-            .child(label(group.sessions.len().to_string(), ROW_TEXT, DIM))
+            .child(label(sessions.len().to_string(), ROW_TEXT, DIM))
             .children(status.map(|kind| dot(&format!("project-{index}"), kind)))
     } else {
         header
@@ -322,7 +323,17 @@ fn session_key(group: usize, index: usize) -> String {
     format!("rail-session-{group}-{index}")
 }
 
-fn session_row(m: &Model, env: &Environment, group_index: usize, index: usize) -> El {
+fn is_worker(m: &Model, env: &Environment, (group, at): Place) -> bool {
+    env.groups
+        .get(group)
+        .and_then(|group| group.sessions.get(at)?.id)
+        .is_some_and(|id| m.bridge.worker_session(&env.id, id))
+}
+
+fn session_row(m: &Model, env: &Environment, sessions: &Listed, at: usize) -> El {
+    let Some((group_index, index)) = sessions.get(at) else {
+        return el();
+    };
     let (Some(group), selected) = (env.groups.get(group_index), m.selected()) else {
         return el();
     };
@@ -334,10 +345,10 @@ fn session_row(m: &Model, env: &Environment, group_index: usize, index: usize) -
     let notice = notice(m, env, item).cloned();
     let target = group.id.zip(item.id);
     let key = session_key(group_index, index);
-    let branch = Branch::of(index, group.sessions.len(), |at| {
-        group.sessions[at]
-            .id
-            .is_some_and(|id| m.bridge.worker_session(&env.id, id))
+    let branch = Branch::of(at, sessions.len(), |at| {
+        sessions
+            .get(at)
+            .is_some_and(|place| is_worker(m, env, place))
     });
     let line = match branch.depth {
         Depth::Session => branch.view(),
@@ -420,7 +431,9 @@ fn empty(group: usize) -> El {
 }
 
 fn rows(m: &Model, env: &Environment) -> El {
-    let rail = Rail::new(env, |group| m.folds.is_folded(env, group));
+    let rail = Rail::new(env, m.bridge.worker_nest(&env.id), |group| {
+        m.folds.is_folded(env, group)
+    });
     let keys = rail.clone();
     let build = rail.clone();
     col()

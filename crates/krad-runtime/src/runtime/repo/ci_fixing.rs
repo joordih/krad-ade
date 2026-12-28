@@ -144,6 +144,7 @@ impl Runtime {
                 session,
                 spawn: WorkerSpawn {
                     lead: None,
+                    led_by: None,
                     task: fix_task(&read.branch),
                 },
                 cloud: None,

@@ -246,7 +246,11 @@ impl Runtime {
             node: Box::new(worker_node(terminal, &label, spec.harness, Some(group))),
             place: NodePlace::Worker {
                 session,
-                spawn: WorkerSpawn { lead: None, task },
+                spawn: WorkerSpawn {
+                    lead: None,
+                    led_by: None,
+                    task,
+                },
                 cloud: None,
             },
         };

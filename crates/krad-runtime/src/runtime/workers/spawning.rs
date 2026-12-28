@@ -164,6 +164,7 @@ impl Runtime {
         Some(LeadHandle {
             environment: caller.environment.as_str().to_owned(),
             session: session.as_u64(),
+            chat: None,
         })
     }
 

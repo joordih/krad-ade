@@ -14,6 +14,7 @@ mod session_memory;
 mod tab_closing;
 mod worker;
 mod worker_mode;
+mod worker_nest;
 pub use closing::*;
 pub use diff_comment::*;
 pub use extension_tab::*;
@@ -28,6 +29,7 @@ pub use session_memory::*;
 pub use tab_closing::*;
 pub use worker::*;
 pub use worker_mode::worker_mode;
+pub use worker_nest::WorkerNest;
 
 use crate::environment::EnvironmentData;
 use crate::ids::{GroupId, TerminalId};
@@ -198,6 +200,7 @@ mod tests {
                     choice: ChatChoice::default(),
                 }),
                 reports_to: None,
+                led_by: None,
                 spent: Spend::default(),
             })
             .into();

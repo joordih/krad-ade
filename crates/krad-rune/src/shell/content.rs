@@ -55,7 +55,13 @@ fn rail(m: &Model, env: &Environment, overlay: bool) -> El {
         .gap(2.)
         .scroll(ScrollSpec::default())
         .child(ui::label("Projects", MUTED).padding(10.));
-    for (index, group) in env.groups.iter().enumerate() {
+    let nest = m.bridge.worker_nest(&env.id);
+    let is_project = |group: &Group| {
+        let for_workers = nest.zip(group.id);
+        !for_workers.is_some_and(|(nest, id)| nest.groups.contains(&id))
+    };
+    let projects = env.groups.iter().enumerate();
+    for (index, group) in projects.filter(|(_, group)| is_project(group)) {
         list = list.child(
             item(index == m.group)
                 .key(format!("project-{index}"))

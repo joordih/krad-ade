@@ -265,6 +265,7 @@ mod tests {
             worker,
             WorkerSpawn {
                 lead: Some(lead),
+                led_by: None,
                 task: "Write the tests".to_owned(),
             },
         );

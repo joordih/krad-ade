@@ -111,7 +111,15 @@ export function leadTerminal(session: Session | undefined): number | undefined {
 }
 
 export function sessionLedBy(environment: EnvironmentData | undefined, terminal: number): Session | undefined {
-  return (environment?.sessions ?? []).find((session) => leadTerminal(session) === terminal);
+  return (environment?.sessions ?? []).find((session) => {
+    const lead = leadOf(session);
+    if (!lead) return false;
+    return lead.terminal === terminal || [...(lead.workers ?? []), ...(lead.away ?? [])].some((led) => led.led_by === terminal);
+  });
+}
+
+export function isLedBy(session: Session | undefined, led: { led_by?: number | null }, terminal: number): boolean {
+  return (led.led_by ?? leadTerminal(session)) === terminal;
 }
 
 export function workersOf(session: Session | undefined): Worker[] {
@@ -233,9 +241,11 @@ export function workerItems(
   session: Session | undefined,
   asks: readonly PendingAsk[],
   chats?: Record<string, ChatView>,
+  lead?: number,
 ): WorkerItem[] {
   if (!environment || !session) return [];
-  return workersOf(session).map((worker) => {
+  const workers = workersOf(session).filter((worker) => lead === undefined || isLedBy(session, worker, lead));
+  return workers.map((worker) => {
     const item = workerItem(environment, worker, asks);
     return chats ? withActivity(item, environment, chats) : item;
   });

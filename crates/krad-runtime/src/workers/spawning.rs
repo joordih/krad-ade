@@ -91,6 +91,7 @@ fn lead_plan(
         group,
         spawn: WorkerSpawn {
             lead: Some(lead),
+            led_by: None,
             task: wish.name().to_owned(),
         },
         brief: chat_worker_brief(wish.task),
@@ -117,15 +118,21 @@ fn caller_plan(
         let in_wsl = parse_wsl_path(&group.root).is_some();
         worker_brief(caller.as_u64(), cli_name(in_wsl), wish.task)
     };
-    let cloud = data
+    let session = data
         .session_of(caller)
-        .and_then(|session| data.session(session))
-        .and_then(|session| session.cloud.clone());
+        .and_then(|session| data.session(session));
+    let cloud = session.and_then(|session| session.cloud.clone());
+    let led = session.filter(|session| from_chat && session.lead.is_some());
+    let task = match led {
+        Some(_) => wish.name().to_owned(),
+        None => wish.title.map_or_default(str::to_owned),
+    };
     Ok(SpawnPlan {
         group: group.id,
         spawn: WorkerSpawn {
-            lead: None,
-            task: wish.title.map_or_default(str::to_owned),
+            lead: led.map(|session| session.id),
+            led_by: led.map(|_| caller),
+            task,
         },
         brief,
         mode_of: Some(caller),

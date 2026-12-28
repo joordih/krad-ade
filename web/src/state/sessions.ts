@@ -4,6 +4,7 @@ import type { Session } from "../protocol/Session";
 import type { TerminalGroup } from "../protocol/TerminalGroup";
 import type { TerminalNode } from "../protocol/TerminalNode";
 import { environmentNamed, sessionIn } from "./environments";
+import { workerNest } from "./workerNest";
 import { LOCAL, runnerKey, type RuntimeKey } from "./runtimes";
 import type { AppState } from "./store";
 
@@ -67,6 +68,7 @@ export function groupsOf(state: AppState, environment: string): GroupItem[] {
       .map(([key]) => key),
   );
   const groups: GroupItem[] = local.groups.map((group) => ({ environment, group, sessions: [] }));
+  const nest = workerNest(local);
   const ungrouped: GroupItem = { environment, group: undefined, sessions: [] };
   const cloud: GroupItem = { environment, group: undefined, cloud: true, sessions: [] };
   const place = (id: number | null | undefined, placed: SessionItem) => {
@@ -75,7 +77,7 @@ export function groupsOf(state: AppState, environment: string): GroupItem[] {
   };
   for (const session of local.sessions ?? []) {
     if (session.cloud && reached.has(runnerKey(session.cloud.runner))) continue;
-    place(session.group, item(LOCAL, local, session, session.cloud != null));
+    place(nest.homes.get(session.id) ?? session.group, item(LOCAL, local, session, session.cloud != null));
   }
   for (const [key, view] of Object.entries(state.views)) {
     if (key === LOCAL || !view.snapshot) continue;
@@ -87,7 +89,8 @@ export function groupsOf(state: AppState, environment: string): GroupItem[] {
       place(hosted.origin?.group, item(key, runnerEnvironment, session, true));
     }
   }
-  return [...groups, ...[ungrouped, cloud].filter((loose) => loose.sessions.length > 0)];
+  const projects = groups.filter(({ group, sessions }) => sessions.length > 0 || !group || !nest.groups.has(group.id));
+  return [...projects, ...[ungrouped, cloud].filter((loose) => loose.sessions.length > 0)];
 }
 
 export function groupTitle({ group, cloud }: Pick<GroupItem, "group" | "cloud">): string {

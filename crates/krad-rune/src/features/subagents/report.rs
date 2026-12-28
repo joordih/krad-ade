@@ -12,7 +12,9 @@ const PREVIEW_CHARS: usize = 220;
 
 const fn kind(outcome: WorkerOutcome) -> WorkerKind {
     match outcome {
-        WorkerOutcome::Finished | WorkerOutcome::Closed => WorkerKind::Done,
+        WorkerOutcome::Finished | WorkerOutcome::Stopped | WorkerOutcome::Closed => {
+            WorkerKind::Done
+        }
         WorkerOutcome::Failed => WorkerKind::Error,
     }
 }
