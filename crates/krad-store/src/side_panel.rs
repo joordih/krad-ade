@@ -13,6 +13,7 @@ pub enum SideTab {
     Changes,
     Terminal,
     Agents,
+    Artifacts,
     Context,
     Files,
 }

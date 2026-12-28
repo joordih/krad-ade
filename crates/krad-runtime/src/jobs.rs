@@ -26,7 +26,8 @@ use crate::repo::code_hosts::Observed;
 use crate::repo::git::GitJob;
 use crate::repo::reviews::ReviewDone;
 use crate::runtime::{
-    AcpAuthDone, AnswerSink, AttachedLine, ChatImageDone, LinesCounted, SignInEnvRead,
+    AcpAuthDone, AnswerSink, ArtifactSaved, AttachedLine, ChatImageDone, LinesCounted,
+    SignInEnvRead,
 };
 use crate::variants::VariantJob;
 
@@ -82,6 +83,7 @@ pub(crate) enum JobDone {
     ChatEarlier(ChatEarlier),
     ChatCheckpoint(ChatCheckpoint),
     ChatImage(ChatImageDone),
+    Artifact(ArtifactSaved),
     FilesIndexed(FilesIndexed),
     GatewayChecked(GatewayRead),
     GatewayForgotten(GatewayForgotten),

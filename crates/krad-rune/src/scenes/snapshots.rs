@@ -10,11 +10,12 @@ use crate::{
     State,
 };
 use krad_domain::{
-    AgentPreset, AgentTool, AnswerPart, AskKind, ChatImage, ChatMessage, ContextOrigin,
-    ContextSource, Effort, EnvironmentName, ImageFormat, McpServer, McpServerState, McpTransport,
-    Mention, NodeKind, PairedDevice, PairingPermissions, PromptAsker, PromptForm, PromptItem,
-    PromptSpec, RunnerCli, RunnerLogin, SessionId, Settings, ShownOutput, Speaker, TerminalId,
-    ToolCall, ToolKind, ToolUseId, WhenNobody, WorkerOutcome, WorkerReport,
+    AgentPreset, AgentTool, AnswerPart, ArtifactId, ArtifactInfo, ArtifactTool, ArtifactVersion,
+    AskKind, ChatImage, ChatMessage, ContextOrigin, ContextSource, Effort, EnvironmentName,
+    ImageFormat, McpServer, McpServerState, McpTransport, Mention, NodeKind, PairedDevice,
+    PairingPermissions, PromptAsker, PromptForm, PromptItem, PromptSpec, RunnerCli, RunnerLogin,
+    SavedArtifact, SessionId, Settings, ShownOutput, Speaker, TerminalId, ToolCall, ToolKind,
+    ToolUseId, WhenNobody, WorkerOutcome, WorkerReport,
 };
 use krad_protocol::{
     AgentRef, ChatAsk, ChatAskId, ChatContext, ChatState, CliLogin, PendingPrompt, PromptId,
@@ -48,6 +49,7 @@ pub(crate) const SCENES: &[Scene] = &[
             terminal: TerminalId(8),
         });
     }),
+    ("artifacts", artifacts),
     ("chat-markdown", super::answer::show),
     ("question", question),
     ("settings-runners", runners),
@@ -298,6 +300,54 @@ pub(crate) fn subagents(s: &mut State, has_report: bool) {
     }
     s.home.bridge.snapshot_neighbor(chat);
     s.home.bridge.snapshot_subagents(agents, vec![ask]);
+}
+
+pub(crate) fn artifacts(s: &mut State) {
+    show(s, false);
+    s.home.detail.close_context();
+    let saved: Vec<ArtifactInfo> = [(1, "Sales dashboard", 3), (2, "Login flow", 1)]
+        .into_iter()
+        .filter_map(|(id, title, latest)| {
+            Some(ArtifactInfo {
+                id: ArtifactId(id),
+                title: title.parse().ok()?,
+                latest: ArtifactVersion(latest),
+            })
+        })
+        .collect();
+    if let Some(lead) = s.home.bridge.context_chat().cloned() {
+        let mut lead = SharedChat::clone(&lead);
+        let mut answer = ChatMessage::new(Speaker::Assistant, "Both pages are ready.".into());
+        for info in &saved {
+            let id = ToolUseId::from(info.title.as_str());
+            answer.parts.push(AnswerPart::Tool(ToolCall {
+                id: Some(id.clone()),
+                name: ArtifactTool::Create.name().into(),
+                kind: ToolKind::Other,
+                summary: String::new(),
+                edits: Vec::new(),
+            }));
+            answer.tool_outputs.insert(
+                id,
+                ShownOutput {
+                    text: SavedArtifact(info.clone()).to_string(),
+                    failure: None,
+                },
+            );
+        }
+        answer.parts.push(AnswerPart::Text(answer.text.clone()));
+        lead.tail.messages = [
+            ChatMessage::new(Speaker::User, "Draw the sales and the login flow".into()),
+            answer,
+        ]
+        .into_iter()
+        .collect();
+        lead.tail.len = 2;
+        s.home.bridge.snapshot_chat(&mut s.home.chat, lead);
+    }
+    let chat = s.home.selected_chat_key();
+    s.home.artifacts.snapshot(chat, saved);
+    s.home.detail.snapshot_side(SideTab::Artifacts, false);
 }
 
 fn chat_images(s: &mut State) {

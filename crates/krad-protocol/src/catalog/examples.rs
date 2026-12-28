@@ -421,6 +421,14 @@ fn workspace_commands() -> Vec<(&'static str, Value)> {
 fn repo_commands() -> Vec<(&'static str, Value)> {
     vec![
         (
+            "artifact_list",
+            json!({ "area": "artifact", "verb": "list", "chat": chat() }),
+        ),
+        (
+            "artifact_read",
+            json!({ "area": "artifact", "verb": "read", "chat": chat(), "artifact": 1, "version": 2 }),
+        ),
+        (
             "repo_commit_log",
             json!({ "area": "repo", "environment": ENVIRONMENT, "ask": { "verb": "commit_log", "repo": "/home/dev/app", "revisions": ["HEAD"], "limit": 400 } }),
         ),
@@ -477,6 +485,10 @@ pub(crate) fn events() -> Vec<(&'static str, Value)> {
         (
             "session_changes_read",
             json!({ "feed": "event", "seq": 48, "kind": { "type": "session_changes_read", "request": 14, "environment": ENVIRONMENT, "session": 2, "read": { "read": "no_repository" } } }),
+        ),
+        (
+            "artifact_saved",
+            json!({ "feed": "event", "seq": 48, "kind": { "type": "artifact_saved", "chat": chat(), "artifact": { "id": 1, "title": "Sales", "latest": 2 } } }),
         ),
         (
             "problem",

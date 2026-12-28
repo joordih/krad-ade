@@ -3,6 +3,7 @@ use crate::extension_tools::{ExtensionToolAnswer, ExtensionToolEffect, Extension
 use crate::protocol::{MemoryEntryInfo, MemoryHitInfo};
 use std::cell::RefCell;
 
+const ARTIFACT_TOOLS: usize = 3;
 const MOVE_TOOLS: usize = 1;
 const WORKER_TOOLS: usize = 6;
 
@@ -52,6 +53,13 @@ impl Bus for FakeBus {
             Request::Spawn { .. } => Ok(Response::Spawned { terminal: 7 }),
             Request::Wait { .. } => Ok(Response::TimedOut),
             Request::ProposeMove { .. } => Ok(Response::Noted),
+            Request::CreateArtifact { title, .. } => {
+                Ok(Response::ArtifactSaved(krad_domain::ArtifactInfo {
+                    id: krad_domain::ArtifactId::FIRST,
+                    title,
+                    latest: krad_domain::ArtifactVersion::FIRST,
+                }))
+            }
             _ => Err(OUTSIDE_KRAD.to_owned()),
         }
     }
@@ -98,7 +106,10 @@ fn without_the_app_every_code_tool_is_listed_with_its_schema() {
         .as_array()
         .cloned()
         .unwrap_or_default();
-    assert_eq!(tools.len(), CodeTool::ALL.len() + WORKER_TOOLS + MOVE_TOOLS);
+    assert_eq!(
+        tools.len(),
+        CodeTool::ALL.len() + WORKER_TOOLS + MOVE_TOOLS + ARTIFACT_TOOLS
+    );
     let rename = tools
         .iter()
         .find(|tool| tool["name"] == "code_rename")
@@ -117,7 +128,7 @@ fn extension_tools_are_listed_beside_code_tools_with_their_annotations() {
     let names = listed_names(&listed);
     assert_eq!(
         names.len(),
-        CodeTool::ALL.len() + WORKER_TOOLS + MOVE_TOOLS + 1
+        CodeTool::ALL.len() + WORKER_TOOLS + MOVE_TOOLS + ARTIFACT_TOOLS + 1
     );
     let docker = listed["result"]["tools"]
         .as_array()
@@ -398,4 +409,36 @@ fn a_move_is_asked_and_the_agent_is_told_to_end_its_turn() {
         moved["result"]["content"][0]["text"],
         json!(crate::cli::MOVE_PROPOSED)
     );
+}
+
+#[test]
+fn an_artifact_is_created_and_its_number_told_to_the_agent() {
+    let bus = FakeBus::new(Some(docker_catalog(CodeTools::On)));
+    let created = called(
+        &bus,
+        "create_artifact",
+        &json!({"title": "Sales", "files": {"index.html": "<h1>Sales</h1>"}}),
+    );
+    assert_eq!(created["result"]["isError"], json!(false));
+    assert_eq!(
+        created["result"]["content"][0]["text"],
+        json!("Saved artifact 1 \"Sales\", version 1")
+    );
+}
+
+#[test]
+fn an_artifact_that_leaves_its_folder_never_reaches_the_bus() {
+    let bus = FakeBus::new(Some(docker_catalog(CodeTools::On)));
+    for files in [
+        json!({"index.html": "hi", "../../.zshrc": "no"}),
+        json!({"main.js": "no page"}),
+    ] {
+        let refused = called(
+            &bus,
+            "create_artifact",
+            &json!({"title": "Sales", "files": files}),
+        );
+        assert_eq!(refused["error"]["code"], json!(INVALID_PARAMS));
+    }
+    assert_eq!(bus.asked.borrow().len(), 0);
 }

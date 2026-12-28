@@ -75,6 +75,7 @@ pub(crate) fn connect_with_shelf(dir: &Path, companions: bool) -> io::Result<Opt
         terminals_on_demand: true,
         save_after_client_edits: true,
         chat_images: Some(krad_store::ChatImages::attachments_only(dir.to_owned())),
+        artifacts: Some(krad_store::Artifacts::new(dir.to_owned())),
         settings: SettingsSetup {
             settings,
             file: Some(settings_file_in(dir)),

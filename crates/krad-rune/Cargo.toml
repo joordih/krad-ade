@@ -9,6 +9,7 @@ publish = false
 chrono = { workspace = true, features = ["clock"] }
 rune-notify.workspace = true
 futures.workspace = true
+krad-artifacts.workspace = true
 krad-chat.workspace = true
 krad-host.workspace = true
 krad-palette.workspace = true

@@ -1,8 +1,8 @@
 use krad_domain::agents_api::WorktreeOutcome;
 use krad_domain::{
-    AcpAgentId, AcpPackageState, CheckpointChange, CommitFile, HistoryCommit, IndexEntry,
-    LibrarySkill, ProjectTask, RestoredCheckpoint, SourceEntry, StoredTemplate, Worktree,
-    WorktreeState,
+    AcpAgentId, AcpPackageState, ArtifactContent, ArtifactInfo, CheckpointChange, CommitFile,
+    HistoryCommit, IndexEntry, LibrarySkill, ProjectTask, RestoredCheckpoint, SourceEntry,
+    StoredTemplate, Worktree, WorktreeState,
 };
 use krad_domain::{
     DirEntry, FileStat, ImageFormat, ProjectMatches, ReplacedFile, Skill, TextMatch, UndoOutcome,
@@ -127,6 +127,12 @@ pub enum Answer {
     ImageBytes {
         format: ImageFormat,
         bytes: Vec<u8>,
+    },
+    Artifacts {
+        artifacts: Vec<ArtifactInfo>,
+    },
+    Artifact {
+        content: Box<ArtifactContent>,
     },
     Stat {
         stat: Option<FileStat>,

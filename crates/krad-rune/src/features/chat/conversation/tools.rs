@@ -2,8 +2,26 @@ use super::{
     chevron_turn, factor, icon, label, mono, Messages, Model, State, CHEVRON_RIGHT, DIM, ERROR,
     GREEN, SOFT,
 };
-use krad_domain::{AgentTool, AnswerPart, ChatMessage, ShownOutput, ToolCall, ToolKind};
+use crate::features::artifacts;
+use krad_domain::{
+    AgentTool, AnswerPart, ArtifactTool, ChatMessage, ShownOutput, ToolCall, ToolKind,
+};
 use rune::{col, el, row, El};
+use std::collections::BTreeMap;
+
+const fn artifact_tool_label(tool: ArtifactTool) -> &'static str {
+    match tool {
+        ArtifactTool::Create => "Create artifact",
+        ArtifactTool::Update => "Update artifact",
+        ArtifactTool::Read => "Read artifact",
+    }
+}
+
+fn krad_tool_label(name: &str) -> Option<&'static str> {
+    AgentTool::called(name)
+        .map(agent_tool_label)
+        .or_else(|| ArtifactTool::called(name).map(artifact_tool_label))
+}
 
 const fn agent_tool_label(tool: AgentTool) -> &'static str {
     match tool {
@@ -17,8 +35,8 @@ const fn agent_tool_label(tool: AgentTool) -> &'static str {
 }
 
 pub(super) fn tool_verb(call: &ToolCall) -> &str {
-    if let Some(tool) = AgentTool::called(&call.name) {
-        return agent_tool_label(tool);
+    if let Some(label) = krad_tool_label(&call.name) {
+        return label;
     }
     match call.kind {
         ToolKind::Read => "Read",
@@ -44,10 +62,7 @@ fn plural_files(count: usize) -> String {
 
 pub(in crate::features::chat) fn tool_group_summary(calls: &[(usize, &ToolCall)]) -> String {
     if let [(_, single)] = calls {
-        return AgentTool::called(&single.name).map_or_else(
-            || single.name.clone(),
-            |tool| agent_tool_label(tool).to_owned(),
-        );
+        return krad_tool_label(&single.name).map_or_else(|| single.name.clone(), str::to_owned);
     }
     let mut explored = 0usize;
     let mut edited = 0usize;
@@ -226,6 +241,23 @@ fn tool_group(m: &Model, source: &Messages, local: usize, calls: &[(usize, &Tool
     )
 }
 
+fn artifact_cards(source: &Messages, local: usize, calls: &[(usize, &ToolCall)]) -> Vec<El> {
+    let message = source.at(local);
+    let index = source.from() + local;
+    let mut latest = BTreeMap::new();
+    for (_, call) in calls {
+        let Some(id) = &call.id else { continue };
+        let output = message.tool_outputs.get(id);
+        if let Some(info) = artifacts::saved(call, output) {
+            latest.insert(info.id, (id, info));
+        }
+    }
+    latest
+        .values()
+        .map(|(id, info)| artifacts::card(index, id, info))
+        .collect()
+}
+
 pub(super) fn flush_tools(
     body: El,
     m: &Model,
@@ -237,8 +269,9 @@ pub(super) fn flush_tools(
         return body;
     }
     let group = tool_group(m, source, local, pending_tools);
+    let cards = artifact_cards(source, local, pending_tools);
     pending_tools.clear();
-    body.child(group)
+    body.child(group).children(cards)
 }
 
 // Keep small groups in the message row so they can use the normal scroll fast path.

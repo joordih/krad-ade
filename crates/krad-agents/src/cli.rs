@@ -1,6 +1,7 @@
 mod agents;
 mod api_calls;
 mod api_info;
+mod artifacts;
 mod ask_user;
 mod completion;
 mod exit;
@@ -13,6 +14,7 @@ mod variants;
 mod verb;
 mod watch;
 
+pub(crate) use artifacts::{render_artifact, render_saved};
 pub(crate) use exit::exit_codes_help;
 pub(crate) use render::MOVE_PROPOSED;
 pub(crate) use request::{elsewhere, DEFAULT_READ_LINES};

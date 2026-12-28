@@ -1,7 +1,7 @@
 # Artifacts in Rune
 
 **Status:** decided: artifacts are built with CEF, the way opencode does it. A macOS prototype works and
-has been [measured](#prototype-results). The integration into Krad has started.
+has been [measured](#prototype-results). The first version inside Krad works on macOS with an engine built locally.
 
 **Reference:** [how opencode builds its integrated browser](opencode-browser.md).
 
@@ -64,8 +64,8 @@ flowchart LR
 | Tools | `krad-runtime` | `create_artifact`, `update_artifact` and `read_artifact` for the agents |
 | Storage | `krad-runtime`, `krad-store` | The files and versions of each artifact |
 | Card and tab | `krad-rune` | Showing, opening and changing version |
-| Client | New crate, without Rune | Starting the engine, input, frames, serving files |
-| Engine | Outside the workspace | CEF, painting and isolation |
+| Client | `krad-artifacts`, without Rune | Starting the engine, input, frames, serving files |
+| Engine | `artifact-engine`, outside the workspace | CEF, painting and isolation |
 
 - **The engine is small and our own.** opencode's is a full browser, about 46,000 lines of engine and
   39,000 of client. Only painting, input and isolation would be copied, keeping the MIT notice.
@@ -93,8 +93,8 @@ The layers are explained in the
 - **Releases:** the engine has to be built, hosted, signed and updated for each system.
 - **Upkeep:** Chromium's security updates have to be followed.
 
-To limit them, the engine starts with the first artifact and stops after the last one. Hidden artifacts
-are slowed down and then closed, and only one or two stay alive at a time.
+To limit them, the engine starts with the first artifact and stops after the last one. A hidden artifact
+is paused, the engine stops five minutes later, and only the page on screen is alive.
 
 ## Plan
 
@@ -106,7 +106,8 @@ are slowed down and then closed, and only one or two stay alive at a time.
 | 4. Systems | Windows and Linux, signed downloads and updates | |
 | 5. Later | A button in an artifact that answers the chat | |
 
-Steps 1 and 2 are done on macOS, in a prototype outside the repository.
+Steps 1 and 2 were done on macOS in a prototype outside the repository. Step 3 is written: tools, versions,
+card and tab. opencode chats do not have the tools yet, because they do not get Krad's MCP server.
 
 ## Prototype results
 

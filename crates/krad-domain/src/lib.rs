@@ -1,5 +1,6 @@
 mod agent;
 pub mod agents_api;
+mod artifacts;
 mod attention;
 mod chat;
 mod event;
@@ -28,6 +29,7 @@ pub use agents_api::target::{
     complete_target, resolve_target, CompletionForm, EmptyTargetQuery, Resolution, TargetCandidate,
     TargetCompletion, TargetId, TargetKind, TargetQuery,
 };
+pub use artifacts::*;
 pub use attention::*;
 pub use chat::*;
 pub use event::*;

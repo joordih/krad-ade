@@ -326,6 +326,7 @@ pub(crate) struct Frame<'a> {
     pub(crate) file: Option<&'a dyn Fn(&krad_domain::OpenFile) -> El>,
     pub(crate) mark: Option<&'a dyn Fn() -> Option<El>>,
     pub(crate) agents: Option<&'a dyn Fn() -> El>,
+    pub(crate) artifacts: Option<&'a dyn Fn() -> El>,
     pub(crate) files: Option<&'a dyn Fn(f32) -> El>,
     pub(crate) tools: Option<header::tools::Offer<'a>>,
     pub(crate) terminal_offer: Option<&'a dyn Fn() -> Option<El>>,

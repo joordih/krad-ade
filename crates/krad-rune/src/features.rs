@@ -1,4 +1,5 @@
 pub(crate) mod arcade;
+pub(crate) mod artifacts;
 pub(crate) mod attention;
 pub(crate) mod chat;
 pub(crate) mod drafts;
