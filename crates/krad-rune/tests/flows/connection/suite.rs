@@ -510,7 +510,6 @@ fn only_a_manual_save_adds_a_kraddie_to_the_profile() -> Result<(), Box<dyn std:
     Ok(())
 }
 
-#[cfg(unix)]
 #[test]
 fn a_served_phone_connection_lets_the_runtime_stop() -> Result<(), Box<dyn std::error::Error>> {
     use crate::runtime::connect::{Host, Order, Place, Reach, Update};
@@ -550,7 +549,6 @@ fn a_served_phone_connection_lets_the_runtime_stop() -> Result<(), Box<dyn std::
     Ok(dir.wait_for_shutdown()?)
 }
 
-#[cfg(unix)]
 #[test]
 fn a_browser_on_this_computer_is_served_on_loopback_only() -> Result<(), Box<dyn std::error::Error>>
 {

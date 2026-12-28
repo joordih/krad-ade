@@ -79,7 +79,7 @@ fn a_phone_is_paired_with_a_code_and_removed() -> TestResult {
         actions(&mut rt),
         [Action::Connect(Order::TurnOn(Place::Tailnet))]
     );
-    press(&mut rt, TAILNET_KEY);
+    press(&mut rt, LOCAL_KEY);
     assert_eq!(actions(&mut rt), []);
     hear(&mut rt, serving(Vec::new()));
     press(&mut rt, "connect-pair");
@@ -130,9 +130,8 @@ fn an_expired_code_and_a_failure_are_explained() -> TestResult {
 }
 
 #[test]
-fn a_computer_that_cannot_be_served_offers_no_switch() {
+fn nothing_is_switched_before_the_status_is_known() {
     let mut rt = page();
-    hear(&mut rt, Update::Status(Status::default()));
     press(&mut rt, TAILNET_KEY);
     press(&mut rt, LOCAL_KEY);
     assert_eq!(actions(&mut rt), []);
@@ -184,6 +183,24 @@ fn one_place_replaces_the_other_and_a_refusal_keeps_it() {
     assert!(rt.find("connect-address").is_some());
     press(&mut rt, LOCAL_KEY);
     assert_eq!(actions(&mut rt), [Action::Connect(Order::TurnOff)]);
+}
+
+#[test]
+fn waiting_for_tailscale_survives_other_news_and_can_be_cancelled() {
+    let mut rt = page();
+    hear(&mut rt, status(Reach::Off, Vec::new()));
+    press(&mut rt, TAILNET_KEY);
+    let turn_on = Action::Connect(Order::TurnOn(Place::Tailnet));
+    assert_eq!(actions(&mut rt), [turn_on]);
+    hear(&mut rt, status(Reach::Off, Vec::new()));
+    press(&mut rt, LOCAL_KEY);
+    assert_eq!(actions(&mut rt), []);
+    press(&mut rt, TAILNET_KEY);
+    assert_eq!(actions(&mut rt), [Action::Connect(Order::TurnOff)]);
+    hear(&mut rt, status(Reach::Off, Vec::new()));
+    press(&mut rt, LOCAL_KEY);
+    let turn_on_local = Action::Connect(Order::TurnOn(Place::ThisComputer));
+    assert_eq!(actions(&mut rt), [turn_on_local]);
 }
 
 #[test]

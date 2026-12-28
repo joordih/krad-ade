@@ -25,7 +25,8 @@ import {
   type FileClipboard,
 } from "./clipboard";
 import type { UploadState } from "./uploadProgress";
-import { canMoveInto, entryNameError, joinPath, parentOf, relativePath } from "./treeRows";
+import { canMoveInto, joinPath, parentOf, relativePath } from "../../state/paths";
+import { entryNameError } from "./treeRows";
 
 const NEW_FILE_TITLE = "New file";
 const NEW_FOLDER_TITLE = "New folder";

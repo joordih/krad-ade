@@ -1,8 +1,16 @@
+import { isAbsolutePath, joinPath, normalizePath } from "../../state/paths";
+
 export type FileLink = { text: string; path: string; line: number; column?: number; start: number; end: number };
 export type WebLink = { text: string; start: number; end: number };
 
-const FILE_LINK =
-  /(?<![\w./:-])((?:\.{1,2}\/|\/)?(?:[\w@.+-]+\/)*[\w@.+-]+\.[A-Za-z][\w.-]*):(\d+)(?::(\d+))?(?![\w/])/g;
+const LINK_START = /(?<![\w./\\:-])/.source;
+const LINE_AND_COLUMN = /:(\d+)(?::(\d+))?(?![\w\\/])/.source;
+const EXTENSION = /\.[A-Za-z][\w.-]*/.source;
+const WINDOWS_NAME = /[^\\/:*?"<>|\s][^\\/:*?"<>|\r\n\t]*/.source;
+const WINDOWS_ROOT = String.raw`(?:(?:\\\\[?.]\\)?[A-Za-z]:|\\\\(?:[?.]\\)?${WINDOWS_NAME})[\\/]+`;
+const WINDOWS_FILE = String.raw`${WINDOWS_ROOT}(?:${WINDOWS_NAME}[\\/]+)*${WINDOWS_NAME}${EXTENSION}`;
+const PLAIN_FILE = `${/(?:\.{1,2}[\\/]|\/)?(?:[\w@.+-]+[\\/])*[\w@.+-]+/.source}${EXTENSION}`;
+const FILE_LINK = new RegExp(`${LINK_START}(${WINDOWS_FILE}|${PLAIN_FILE})${LINE_AND_COLUMN}`, "g");
 const WEB_LINK = /\bhttps?:\/\/[^\s<>"'`]+/g;
 const TRAILING_WEB_PUNCTUATION = /[.,;:!?)\]}>]+$/;
 
@@ -43,26 +51,8 @@ export function webLinksIn(text: string): WebLink[] {
   return links;
 }
 
-export function normalizePath(path: string): string {
-  const absolute = path.startsWith("/");
-  const parts: string[] = [];
-  for (const part of path.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      if (parts.length > 0 && parts.at(-1) !== "..") parts.pop();
-      else if (!absolute) parts.push(part);
-      continue;
-    }
-    parts.push(part);
-  }
-  const joined = parts.join("/");
-  if (absolute) return `/${joined}`;
-  return joined === "" ? "." : joined;
-}
-
 export function resolveFileLink(root: string | null | undefined, path: string): string {
-  if (path.startsWith("/")) return normalizePath(path);
-  return root ? normalizePath(`${root}/${path}`) : normalizePath(path);
+  return normalizePath(root && !isAbsolutePath(path) ? joinPath(root, path) : path);
 }
 
 export function linkAt<T extends { start: number; end: number }>(links: readonly T[], column: number): T | undefined {

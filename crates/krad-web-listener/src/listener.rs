@@ -1,4 +1,4 @@
-use krad_runner::{Listener, RuntimeServer, Transport};
+use krad_runner::{Listener, RuntimeServer};
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
@@ -68,7 +68,7 @@ struct Acceptor {
     stopping: Stopping,
 }
 
-pub(crate) struct Admitted(Arc<AtomicUsize>);
+pub(crate) struct Admitted(pub(crate) Arc<AtomicUsize>);
 
 impl Drop for Admitted {
     fn drop(&mut self) {
@@ -227,12 +227,4 @@ pub fn start_web_access(
         return Ok(None);
     };
     Ok(Some(serve_web_access(&access, server)?.address))
-}
-
-pub fn web_transport() -> Transport {
-    Box::new(|root, server| {
-        if let Err(error) = start_web_access(root, server) {
-            tracing::warn!(%error, "web access did not start");
-        }
-    })
 }

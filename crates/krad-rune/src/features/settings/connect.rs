@@ -17,13 +17,12 @@ const SUBTITLE: &str = "Use the agents of this computer from Krad on your phone 
 const TAILNET_SWITCH: &str = "Let your phone connect";
 const LOCAL_SWITCH: &str = "Open Krad in a browser on this computer";
 const TAILNET_OFF: &str = "Needs Tailscale on this computer and on your phone. Turning it on asks Tailscale for an HTTPS certificate and serves this computer to your private network only.";
-const TAILNET_ON: &str = "Your private network can reach this computer while Krad is open. It stays awake while an agent works, and for two hours while one waits for you. A Mac with its lid closed and no display still sleeps.";
+const TAILNET_ON: &str = "Your private network can reach this computer while Krad is open. It stays awake while an agent works, and for two hours while one waits for you. A laptop with its lid closed can still sleep.";
 const TAILNET_INSTEAD: &str = "Needs Tailscale on this computer and on your phone. Turning it on replaces the address for this computer only.";
 const LOCAL_OFF: &str = "Serves Krad Web to browsers on this computer only. It needs no Tailscale, and no other device can reach it.";
 const LOCAL_ON: &str = "Only browsers on this computer can reach Krad, while Krad is open. It stays awake while an agent works, and for two hours while one waits for you.";
 const LOCAL_INSTEAD: &str = "Browsers on this computer can already use the address of your private network. Turning this on disconnects your phones and serves this computer only.";
-const UNAVAILABLE: &str = "Krad Connect is not available on Windows yet.";
-const TAILNET_STARTING: &str = "Asking Tailscale for a certificate…";
+const TAILNET_STARTING: &str = "Asking Tailscale for a certificate… Turn it off to cancel.";
 const LOCAL_STARTING: &str = "Starting Krad Web on this computer…";
 const TAILNET_STOPPING: &str = "Disconnecting your phones…";
 const LOCAL_STOPPING: &str = "Disconnecting your browsers…";
@@ -71,7 +70,10 @@ impl Phones {
                 if paired || changed || !matches!(status.reach, Reach::Serving(..)) {
                     self.shown = None;
                 }
-                self.switching = None;
+                self.switching = self.switching.filter(|switching| {
+                    *switching == Switching::On(Place::Tailnet)
+                        && status.reach.place() != Some(Place::Tailnet)
+                });
                 self.status = Some(status);
             }
             Update::Invited(invite) => {
@@ -116,9 +118,6 @@ impl Phones {
         let Some(status) = &self.status else {
             return LOADING;
         };
-        if status.reach == Reach::Unavailable {
-            return UNAVAILABLE;
-        }
         match (place, status.reach.place()) {
             (Tailnet, None) => TAILNET_OFF,
             (Tailnet, Some(Tailnet)) => TAILNET_ON,
@@ -129,12 +128,10 @@ impl Phones {
         }
     }
 
-    fn can_switch(&self) -> bool {
-        self.switching.is_none()
-            && self
-                .status
-                .as_ref()
-                .is_some_and(|status| status.reach != Reach::Unavailable)
+    fn can_switch(&self, place: Place) -> bool {
+        let cancels =
+            place == Place::Tailnet && self.switching == Some(Switching::On(Place::Tailnet));
+        self.status.is_some() && (self.switching.is_none() || cancels)
     }
 }
 
@@ -145,7 +142,7 @@ impl Model {
     }
 
     fn switch_connect(&mut self, place: Place) {
-        if !self.live() || !self.connect.can_switch() {
+        if !self.live() || !self.connect.can_switch(place) {
             return;
         }
         let (switching, order) = if self.connect.is_on(place) {
@@ -170,7 +167,7 @@ fn switch_row(m: &Model, place: Place) -> El {
         .role("switch")
         .checked(is_on)
         .label(title);
-    let control = if m.live() && m.connect.can_switch() {
+    let control = if m.live() && m.connect.can_switch(place) {
         control
             .focusable(true)
             .press_on_return()
@@ -275,7 +272,7 @@ fn reach_rows(m: &Model, reach: &Reach, now: SystemTime) -> Vec<El> {
             let text = format!("{problem}. {RETRYING}");
             vec![label(&text, 13., BAD).key("connect-waiting").wrap().pb(16.)]
         }
-        Reach::Off | Reach::Unavailable => Vec::new(),
+        Reach::Off => Vec::new(),
     }
 }
 
@@ -299,9 +296,7 @@ pub(super) fn view(m: &Model) -> El {
         .problem
         .as_ref()
         .map(|problem| label(problem, 13., BAD).key("connect-problem").wrap());
-    let devices = status
-        .filter(|status| status.reach != Reach::Unavailable)
-        .map(|status| devices_view(m, &status.devices, now));
+    let devices = status.map(|status| devices_view(m, &status.devices, now));
     col()
         .grow(1.)
         .min_w(0.)

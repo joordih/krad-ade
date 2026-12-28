@@ -2,6 +2,7 @@ use krad_domain::{
     AgentPreset, CloudPlacement, CloudProcessId, CloudRunnerId, NodeKind, Session, TerminalId,
     TerminalNode, DEFAULT_CHAT_HARNESS,
 };
+use std::io;
 use std::path::Path;
 
 const REPOS_DIR: &str = "repos";
@@ -15,7 +16,6 @@ const NAME_SLUG_MAX: usize = 24;
 const SESSION_SLUG_MAX: usize = 32;
 const SUFFIX_LEN: usize = 8;
 const PROCESS_SUFFIX_LEN: usize = 6;
-const SUFFIX_FALLBACK: &str = "0";
 const FNV_OFFSET: u32 = 0x811c_9dc5;
 const FNV_PRIME: u32 = 0x0100_0193;
 const SESSION_NAME_PREFIX: &str = "Cloud · ";
@@ -112,10 +112,11 @@ pub fn node_process_id(
     .ok()
 }
 
-#[must_use]
-pub fn new_nonce() -> String {
-    krad_host::new_install_id()
-        .map_or_else(|| SUFFIX_FALLBACK.to_owned(), |id| id.as_str().to_owned())
+/// # Errors
+///
+/// Fails when the system random source fails.
+pub fn new_nonce() -> io::Result<String> {
+    krad_host::new_install_id().map(|id| id.as_str().to_owned())
 }
 
 fn suffix_of(raw: &str, length: usize) -> String {
@@ -220,19 +221,20 @@ mod tests {
     }
 
     #[test]
-    fn each_node_of_a_cloud_session_gets_its_own_process() -> Result<(), String> {
+    fn each_node_of_a_cloud_session_gets_its_own_process() -> Result<(), Box<dyn std::error::Error>>
+    {
         let placement = placement_for(CloudRunnerId(1), Path::new("/r"), "api-1", "api-a1b2c3d4");
         let chat = node_process_id(&placement, TerminalId(7), "F00Dbeef").ok_or("no id")?;
         let shell = node_process_id(&placement, TerminalId(8), "f00dbeef").ok_or("no id")?;
         assert_eq!(chat.as_str(), "api-a1b2c3d4-7-f00dbe");
         assert_ne!(chat, shell);
-        let again = node_process_id(&placement, TerminalId(7), &new_nonce()).ok_or("no id")?;
+        let again = node_process_id(&placement, TerminalId(7), &new_nonce()?).ok_or("no id")?;
         assert_ne!(
             again, chat,
             "a restarted process never reuses an old journal"
         );
         let long = placement_for(CloudRunnerId(1), Path::new("/r"), "x", &"s".repeat(90));
-        let longest = node_process_id(&long, TerminalId(u64::MAX), &new_nonce());
+        let longest = node_process_id(&long, TerminalId(u64::MAX), &new_nonce()?);
         assert!(longest.is_some());
         Ok(())
     }

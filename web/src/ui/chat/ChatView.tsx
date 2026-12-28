@@ -26,7 +26,7 @@ import type { AppState, AppStore, RuntimeKey } from "../../state/store";
 import { sessionLedBy, workerItems } from "../../state/workers";
 import { spawnSource } from "../../state/workerSpawns";
 import { removableWorktree } from "../../state/workerWorktrees";
-import { baseName } from "../files/treeRows";
+import { baseName } from "../../state/paths";
 import { Icon } from "../primitives/Icon";
 import { sendCommand } from "../primitives/send";
 import { AskCard } from "./ask/AskCard";

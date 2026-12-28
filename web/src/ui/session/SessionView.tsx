@@ -25,6 +25,7 @@ import {
   workersOf,
 } from "../../state/workers";
 import { confirmDialog } from "../../state/dialogs";
+import { baseName } from "../../state/paths";
 import type { AppState, AppStore } from "../../state/store";
 import { ChatView } from "../chat/ChatView";
 import { FileTabBody } from "../files/FileTabBody";
@@ -380,7 +381,7 @@ export function SessionView({
     }
     const fileId = fileIdOf(activeKey);
     const tab = fileId === undefined ? undefined : fileTabs.tabs.find((known) => fileTabId(known) === fileId);
-    return tab ? tab.path.split("/").at(-1) ?? tab.path : "Empty pane";
+    return tab ? baseName(tab.path) : "Empty pane";
   }
 
   function mobile() {

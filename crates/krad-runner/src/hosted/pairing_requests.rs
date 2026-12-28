@@ -57,10 +57,13 @@ pub(crate) fn answer_pairing(
                 return no(ErrorCode::Forbidden, MORE_THAN_HELD);
             }
             match server.codes.offer(permissions) {
-                Some((code, expires)) => {
+                Ok((code, expires)) => {
                     PairingOutcome::Answered(PairingAnswer::Code { code, expires })
                 }
-                None => no(ErrorCode::Failed, NO_CODE),
+                Err(error) => {
+                    tracing::warn!(%error, "no pairing code could be made");
+                    no(ErrorCode::Failed, NO_CODE)
+                }
             }
         }
         PairingCommand::RedeemPairingCode {

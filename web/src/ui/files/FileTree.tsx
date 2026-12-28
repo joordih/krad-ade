@@ -1,3 +1,4 @@
+import { pathKey } from "../../state/paths";
 import { useState, type DragEvent, type KeyboardEvent } from "react";
 import { diagnosticsOf, listingOf } from "../../state/files";
 import { changeMark, changeTone, type ChangeMarks } from "../../state/git";
@@ -143,7 +144,7 @@ export function FileTree({
           const problem = view
             ? problemSeverity(diagnosticsOf(view.diagnostics, environment, row.entry.path))
             : undefined;
-          const change = marks.files.get(row.entry.path);
+          const change = marks.files.get(pathKey(row.entry.path));
           return (
             <FileTreeRow
               key={`${row.entry.path}/${row.label ?? ""}`}
@@ -153,7 +154,7 @@ export function FileTree({
               palette={palette}
               problem={problem}
               mark={change ? { text: changeMark(change), tone: changeTone(change) } : undefined}
-              folderChanged={directory && marks.folders.has(row.entry.path)}
+              folderChanged={directory && marks.folders.has(pathKey(row.entry.path))}
               selection={selection.entries}
               clipboard={clipboard}
               cut={clipboard?.mode === "cut" && clipboard.entries.some((entry) => entry.path === row.entry.path)}

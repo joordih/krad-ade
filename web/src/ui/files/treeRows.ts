@@ -1,20 +1,14 @@
 import type { DirEntry } from "../../protocol/DirEntry";
+import { segmentsOf } from "../../state/paths";
 
 export type TreeRow = { entry: DirEntry; depth: number; expanded: boolean; label?: string };
 
-export type ParentFolder = { label: string; path: string };
-
 const MAX_TREE_DEPTH = 64;
 const PATH_SEPARATOR = "/";
-const TRAILING_SEPARATORS = /\/+$/;
 const MIN_GUTTER_DIGITS = 2;
 const PACKAGE_SEPARATOR = ".";
 const SOURCE_FOLDER = "src";
 const PACKAGE_SOURCES: ReadonlySet<string> = new Set(["java", "kotlin", "scala", "groovy"]);
-
-function segmentsOf(path: string): string[] {
-  return path.replace(TRAILING_SEPARATORS, "").split(PATH_SEPARATOR).filter(Boolean);
-}
 
 function onlyFolder(entries: readonly DirEntry[] | undefined): DirEntry | undefined {
   if (!entries || entries.length !== 1) return undefined;
@@ -98,46 +92,6 @@ function withinSourceRoot(path: string): boolean {
   const parts = segmentsOf(path);
   const source = parts.lastIndexOf(SOURCE_FOLDER);
   return source >= 0 && parts.length - source - 1 <= 2;
-}
-
-export function relativePath(root: string, path: string): string {
-  const prefix = root.endsWith(PATH_SEPARATOR) ? root : `${root}${PATH_SEPARATOR}`;
-  return path.startsWith(prefix) ? path.slice(prefix.length) : path;
-}
-
-export function baseName(path: string): string {
-  return path.slice(path.lastIndexOf(PATH_SEPARATOR) + 1);
-}
-
-export function folderLabel(path: string): string {
-  return baseName(path.replace(TRAILING_SEPARATORS, "")) || PATH_SEPARATOR;
-}
-
-export function parentOf(path: string): string | undefined {
-  const trimmed = path.replace(TRAILING_SEPARATORS, "");
-  if (trimmed === "" || trimmed === PATH_SEPARATOR) return undefined;
-  const cut = trimmed.lastIndexOf(PATH_SEPARATOR);
-  return cut <= 0 ? PATH_SEPARATOR : trimmed.slice(0, cut);
-}
-
-export function parentFolders(path: string): ParentFolder[] {
-  const parents: ParentFolder[] = [];
-  let parent = parentOf(path);
-  while (parent) {
-    parents.push({ label: folderLabel(parent), path: parent });
-    parent = parentOf(parent);
-  }
-  return parents;
-}
-
-export function joinPath(dir: string, name: string): string {
-  return dir.endsWith(PATH_SEPARATOR) ? `${dir}${name}` : `${dir}${PATH_SEPARATOR}${name}`;
-}
-
-export function canMoveInto(source: string, target: string): boolean {
-  if (source === target || source === PATH_SEPARATOR) return false;
-  if (parentOf(source) === target) return false;
-  return !target.startsWith(`${source}${PATH_SEPARATOR}`);
 }
 
 export function entryNameError(name: string): string | undefined {

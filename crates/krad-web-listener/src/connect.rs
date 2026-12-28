@@ -1,4 +1,5 @@
 mod awake;
+mod cancellation;
 mod tailnet;
 
 use krad_domain::{
@@ -11,7 +12,9 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::config::{read_web_access, turn_off_web_access, WebAccess};
+pub use cancellation::Cancellation;
+
+use crate::config::{read_web_access, turn_off_web_access, write_web_access, WebAccess};
 use crate::listener::{serve_web_access, ServedWebAccess};
 use awake::{keep_awake_for_agents, KeptAwake};
 use tailnet::{tailnet_web_access, CertRenewer};
@@ -19,7 +22,6 @@ use tailnet::{tailnet_web_access, CertRenewer};
 const WEB_PORT: u16 = 7421;
 const FOLDER: &str = "runtime";
 const IS_OFF: &str = "Krad Connect is off";
-const NO_CODE: &str = "no pairing code could be made";
 const PHONE_PERMISSIONS: [PairingPermission; 3] = [
     PairingPermission::Read,
     PairingPermission::Answer,
@@ -93,13 +95,19 @@ impl Connect {
         self.problem = resumed.err().map(|error| error.to_string());
     }
 
+    pub fn tailnet(
+        &self,
+    ) -> impl Fn(&Cancellation) -> io::Result<WebAccess> + Clone + Send + 'static {
+        let root = self.server.root().to_owned();
+        move |cancel| tailnet_web_access(&root, cancel)
+    }
+
     /// # Errors
     ///
-    /// Fails when Tailscale gives this computer no name or certificate, or its address cannot be
-    /// served.
-    pub fn turn_on(&mut self) -> io::Result<()> {
-        let access = tailnet_web_access(self.server.root())?;
-        self.activate(&access)
+    /// Fails when the address cannot be saved or served.
+    pub fn turn_on(&mut self, access: &WebAccess) -> io::Result<()> {
+        write_web_access(self.server.root(), access).map_err(io::Error::other)?;
+        self.activate(access)
     }
 
     fn activate(&mut self, access: &WebAccess) -> io::Result<()> {
@@ -126,8 +134,7 @@ impl Connect {
             tls: None,
             names: Vec::new(),
         };
-        crate::config::write_web_access(self.server.root(), &access).map_err(io::Error::other)?;
-        self.activate(&access)
+        self.turn_on(&access)
     }
 
     /// # Errors
@@ -149,7 +156,6 @@ impl Connect {
         }
         self.server
             .offer_pairing_code(PairingPermissions::from_iter(PHONE_PERMISSIONS))
-            .ok_or_else(|| io::Error::other(NO_CODE))
     }
 
     #[must_use]

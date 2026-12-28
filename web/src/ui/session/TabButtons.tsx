@@ -1,7 +1,7 @@
 import type { TerminalNode } from "../../protocol/TerminalNode";
 import { type FileTab } from "../../state/fileTabs";
 import { type TabKey } from "../../state/panes";
-import { baseName } from "../files/treeRows";
+import { baseName } from "../../state/paths";
 import { Glyph } from "../primitives/Glyph";
 import { Icon } from "../primitives/Icon";
 import { useLongPress } from "../primitives/longPress";
