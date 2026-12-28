@@ -1,6 +1,6 @@
 use super::labels::LabelText;
 use super::motion::{KeyMove, SliderMotion};
-use super::{key_of, SlideInput};
+use super::{key_of, OpenId, SlideInput};
 use crate::ui::text_scale::label_offset;
 use crate::ui::theme;
 use crate::ui::widgets::{c, font, FAINT, MUTED};
@@ -106,7 +106,7 @@ impl SliderState {
         shown.into_iter().flatten().collect::<Vec<_>>().join(" ")
     }
 
-    pub(super) fn view(&self, key: &NodeKey) -> El {
+    pub(super) fn view(&self, view: OpenId, key: &NodeKey) -> El {
         let spec = &self.motion.spec;
         let is_enabled = self.motion.is_enabled();
         let fill = theme::color(if is_enabled { ACCENT } else { FAINT });
@@ -124,7 +124,7 @@ impl SliderState {
                     .fill(fill),
             );
         let mut hit = el()
-            .key(key_of(key))
+            .key(key_of(view, key))
             .w_full()
             .h(HIT_HEIGHT)
             .role("slider")
@@ -135,19 +135,19 @@ impl SliderState {
             .disabled(!is_enabled)
             .child(track);
         if is_enabled {
-            hit = operated(hit.child(self.knob()), key);
+            hit = operated(hit.child(self.knob()), view, key);
         }
         let measured = key.clone();
         let hit = hit.on_layout_tx(move |s: &mut State, [_, _, width, _], tx| {
             s.home
-                .slide_extension(&measured, SlideInput::Width(width), tx);
+                .slide_extension(view, &measured, SlideInput::Width(width), tx);
         });
         if spec.labels == SliderLabels::None {
             return hit;
         }
         let ink = if is_enabled { MUTED } else { FAINT };
         col()
-            .key(format!("{}-labelled", key_of(key)))
+            .key(format!("{}-labelled", key_of(view, key)))
             .w_full()
             .min_w(0.)
             .child(hit)
@@ -185,18 +185,19 @@ fn reading(shown: &LiveText, ink: u32) -> El {
         .live_text_reflow(shown)
 }
 
-fn operated(track: El, key: &NodeKey) -> El {
+fn operated(track: El, view: OpenId, key: &NodeKey) -> El {
     let (stepped, limited, dragged) = (key.clone(), key.clone(), key.clone());
     track
         .focusable(true)
         .range_step(1.)
         .on_step(move |s: &mut State, steps, tx| {
             let input = SlideInput::Key(KeyMove::Steps(steps));
-            s.home.slide_extension(&stepped, input, tx);
+            s.home.slide_extension(view, &stepped, input, tx);
         })
         .on_step_limit(move |s: &mut State, is_end, tx| {
             let end = if is_end { KeyMove::End } else { KeyMove::Start };
-            s.home.slide_extension(&limited, SlideInput::Key(end), tx);
+            s.home
+                .slide_extension(view, &limited, SlideInput::Key(end), tx);
         })
         .on_drag(move |s: &mut State, drag: &mut Drag, tx: &mut Tx| {
             let share = f64::from(drag.x / drag.w.max(1.));
@@ -206,6 +207,6 @@ fn operated(track: El, key: &NodeKey) -> El {
                 Phase::Move => SlideInput::Move(share),
                 Phase::Up => SlideInput::Release(share),
             };
-            s.home.slide_extension(&dragged, input, tx);
+            s.home.slide_extension(view, &dragged, input, tx);
         })
 }

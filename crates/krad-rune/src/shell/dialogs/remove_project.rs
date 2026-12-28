@@ -243,6 +243,10 @@ pub(in crate::shell) fn group_actions(m: &Model, popup: El) -> El {
     let Some(group) = m.removal_group() else {
         return popup.child(caption("Group no longer available", ui::MUTED));
     };
+    let place = crate::runtime::extensions::MenuPlace::Group {
+        name: group.name.clone(),
+        root: group.root.clone(),
+    };
     popup
         .child(
             caption(&group.name, ui::MUTED)
@@ -262,6 +266,7 @@ pub(in crate::shell) fn group_actions(m: &Model, popup: El) -> El {
                     tx.focus(CANCEL, true);
                 }),
         )
+        .children(super::super::extensions::menus::entries(m, &place))
 }
 
 pub(in crate::shell) fn form(m: &Model) -> El {

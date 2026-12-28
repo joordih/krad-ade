@@ -29,9 +29,15 @@ fn sources<'a>(node: &'a Node, found: &mut Vec<(&'a NodeKey, &'a str)>) {
 }
 
 impl Pictures {
-    pub(super) fn keep(&mut self, root: &Node, received: &HashSet<NodeKey>) {
+    pub(super) fn keep<'a>(
+        &mut self,
+        nodes: impl Iterator<Item = &'a Node>,
+        received: &HashSet<NodeKey>,
+    ) {
         let mut found = Vec::new();
-        sources(root, &mut found);
+        for node in nodes {
+            sources(node, &mut found);
+        }
         let mut known = std::mem::take(&mut self.0);
         for (key, encoded) in found {
             let bytes = known
@@ -65,12 +71,15 @@ mod tests {
         let second = [PNG_SIGNATURE, b"second"].concat();
         let key: NodeKey = "cover".parse()?;
         let mut pictures = Pictures::default();
-        pictures.keep(&cover(&first)?, &HashSet::new());
+        pictures.keep(std::iter::once(&cover(&first)?), &HashSet::new());
         let kept = Arc::clone(pictures.get(&key).ok_or("no picture")?);
         assert_eq!(*kept, *first);
-        pictures.keep(&cover(&first)?, &HashSet::new());
+        pictures.keep(std::iter::once(&cover(&first)?), &HashSet::new());
         assert!(Arc::ptr_eq(&kept, pictures.get(&key).ok_or("no picture")?));
-        pictures.keep(&cover(&second)?, &HashSet::from([key.clone()]));
+        pictures.keep(
+            std::iter::once(&cover(&second)?),
+            &HashSet::from([key.clone()]),
+        );
         assert_eq!(**pictures.get(&key).ok_or("no picture")?, *second);
         Ok(())
     }
@@ -78,7 +87,7 @@ mod tests {
     #[test]
     fn bytes_that_are_not_a_png_are_never_drawn() -> TestResult {
         let mut pictures = Pictures::default();
-        pictures.keep(&cover(b"<svg/>")?, &HashSet::new());
+        pictures.keep(std::iter::once(&cover(b"<svg/>")?), &HashSet::new());
         assert!(pictures.get(&"cover".parse()?).is_none());
         assert!(decoded("not base64!").is_none());
         Ok(())

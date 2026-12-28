@@ -1,7 +1,7 @@
 //! Offscreen-only fixtures. Use the session view without polling a profile or starting a runtime.
 use super::Scene;
 use crate::runtime::connect::{Invite, Reach, Status};
-use crate::runtime::extensions::{Activity, Phase, Status as ProgramStatus};
+use crate::runtime::extensions::{Activity, Dock, Phase, Status as ProgramStatus};
 use crate::{
     features::{chat::WorkerKind, settings::Model as Preferences, subagents::Subagent},
     runtime::chat::feed::{SharedChat, SharedPage},
@@ -47,7 +47,18 @@ const SAMPLE_MANIFEST: &str = r#"{
         "view": [{"id": "player", "title": "Player", "zone": "popover", "icon": "play"}]
     }
 }"#;
+const SAMPLE_ROOT: &str = "/sample";
 const SAMPLE_VIEW: &str = include_str!("extension_popover.json");
+const SAMPLE_TREE: &str = include_str!("extension_tree.json");
+const SAMPLE_PARTS: &str = include_str!("extension_parts.json");
+const SAMPLE_ROWS: &str = include_str!("extension_rows.json");
+const SAMPLE_SIDEBAR: &str = r#"{
+    "id": "docker", "name": "Docker", "version": "0.1.0", "api": "1.0",
+    "program": {"placement": "app", "runtime": "node", "args": ["main.js"]},
+    "contributes": {
+        "view": [{"id": "containers", "title": "Containers", "zone": "sidebar", "icon": "layers"}]
+    }
+}"#;
 const SAMPLE_INDEX: &str = r#"{"extensions":[
     {"id":"docker","name":"Docker","description":"Containers, images and Compose projects from the Docker CLI.",
      "repository":"https://example.com/docker.git","commit":"2222222222222222222222222222222222222222",
@@ -95,6 +106,18 @@ pub(crate) const SCENES: &[Scene] = &[
     ("settings-extension-program", extension_program),
     ("extensions", running_extension),
     ("extension-popover", extension_popover),
+    ("extension-tree", |s| {
+        extension_dock(s, SAMPLE_TREE, Dock::Sidebar);
+    }),
+    ("extension-parts", |s| {
+        extension_dock(s, SAMPLE_PARTS, Dock::Sidebar);
+    }),
+    ("extension-side", |s| {
+        extension_dock(s, SAMPLE_TREE, Dock::SidePanel);
+    }),
+    ("extension-utilities", |s| {
+        extension_dock(s, SAMPLE_TREE, Dock::Utilities);
+    }),
     ("settings-skills", |s| preferences(s, SettingsPage::Skills)),
     ("settings-mcp", |s| {
         preferences(s, SettingsPage::McpServers { is_adding: true });
@@ -246,7 +269,27 @@ fn running_extension(s: &mut State) {
 fn extension_popover(s: &mut State) {
     sample_extension(s);
     if let Ok(root) = serde_json::from_str(SAMPLE_VIEW) {
-        s.home.extensions.sample_view(root);
+        s.home.extensions.sample_view(root, None);
+    }
+}
+
+fn extension_dock(s: &mut State, sample: &str, dock: Dock) {
+    show(s, false);
+    if let (Ok(mut manifest), Ok(root)) = (
+        serde_json::from_str::<ExtensionManifest>(SAMPLE_SIDEBAR),
+        serde_json::from_str(sample),
+    ) {
+        for view in &mut manifest.contributes.views {
+            view.zone = dock.zone();
+        }
+        let home = &mut s.home;
+        home.extensions.sample(manifest);
+        home.extensions
+            .sample_view(root, serde_json::from_str(SAMPLE_ROWS).ok().as_ref());
+        home.editor
+            .offer_extensions(home.extensions.dock_items(Dock::Utilities));
+        home.show_extension_dock(dock);
+        home.show_sidebar();
     }
 }
 
@@ -535,6 +578,7 @@ fn pane(id: TerminalId, title: &str, kind: NodeKind) -> Pane {
         lines: std::sync::Arc::default(),
         file: None,
         transcript: None,
+        extension: None,
         text_scale: krad_domain::TextScale::default(),
     }
 }
@@ -561,6 +605,7 @@ fn show(s: &mut State, raw: bool) {
             host: "this Mac".into(),
             groups: vec![Group {
                 name: "Proyecto".into(),
+                root: SAMPLE_ROOT.into(),
                 sessions: vec![session],
                 ..Group::default()
             }],

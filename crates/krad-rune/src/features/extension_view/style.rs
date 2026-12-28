@@ -81,7 +81,7 @@ pub(super) fn color(token: ColorToken) -> Color {
     }
 }
 
-pub(super) fn tone(tone: Tone) -> Color {
+pub(crate) fn tone(tone: Tone) -> Color {
     color(match tone {
         Tone::Neutral => ColorToken::TextDefault,
         Tone::Info => ColorToken::Info,

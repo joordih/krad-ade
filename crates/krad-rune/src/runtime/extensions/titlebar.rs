@@ -88,7 +88,7 @@ impl Host {
                     icon: state.icon.unwrap_or(item.icon),
                     title: state.title.unwrap_or_else(|| item.title.clone()),
                     is_active: state.is_active,
-                    is_open: self.popover.as_ref().is_some_and(|open| open.is_of(&id)),
+                    is_open: self.is_popover_of(&id),
                     id,
                 });
             }
@@ -97,10 +97,7 @@ impl Host {
     }
 
     pub(crate) fn press(&mut self, pressed: &ItemId) -> Result<(), &'static str> {
-        let is_open = self
-            .popover
-            .as_ref()
-            .is_some_and(|open| open.is_of(pressed));
+        let is_open = self.is_popover_of(pressed);
         self.close_popover();
         if is_open {
             return Ok(());

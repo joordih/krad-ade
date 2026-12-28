@@ -36,6 +36,7 @@ pub(crate) fn pane(id: u64, title: &str, kind: NodeKind) -> Pane {
         lines: std::sync::Arc::default(),
         file: None,
         transcript: None,
+        extension: None,
     }
 }
 

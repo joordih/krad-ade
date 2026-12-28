@@ -1,6 +1,6 @@
 mod archive;
 mod empty;
-mod fold;
+pub(super) mod fold;
 mod overview;
 mod switcher;
 mod templates;
@@ -9,6 +9,7 @@ mod tests;
 pub(super) mod views;
 
 use super::{Load, Menu, Model};
+use crate::runtime::extensions::Dock;
 use crate::{
     features::kraddies as live_kraddies,
     features::notes as live_notes,
@@ -20,7 +21,7 @@ use crate::{
     ui::{self, INK, MUTED, SECONDARY, SELECTED, SURFACE},
     Page, State,
 };
-use fold::Fold;
+pub(super) use fold::Fold;
 pub(super) use overview::SessionSearch;
 use rune::{col, el, row, text, Cx, El, ScrollSpec, TextStyle, Tx};
 pub(super) fn caption(value: &str, color: u32) -> El {
@@ -125,6 +126,9 @@ fn body(m: &Model, width: f32, height: f32, fold: Fold, reduced: bool) -> El {
     let Some(group) = m.group() else {
         return empty::view(m, width, height);
     };
+    if m.page == Page::Extension {
+        return super::extensions::page::view(m, env, width, fold);
+    }
     if matches!(m.page, Page::Session | Page::NewChat) {
         return sessions_page(m, env, group, width, height, fold, reduced);
     }
@@ -240,6 +244,12 @@ fn sessions_page(
         .key("home-composer")
     } else if let Some(session) = m.selected().and_then(|i| group.sessions.get(i)) {
         let key = m.selected_chat_key();
+        let shown_view = || super::extensions::page::docked(m, Dock::SidePanel);
+        let aside = live_session::Aside {
+            items: m.extensions.dock_items(Dock::SidePanel),
+            shown: super::extensions::page::docked_title(m, Dock::SidePanel)
+                .map(|title| (title, &shown_view as &dyn Fn() -> El)),
+        };
         live_session::view(
             &m.detail,
             &m.chat,
@@ -251,6 +261,8 @@ fn sessions_page(
                     .then_some((m, &env.id, height)),
                 split: m.can_split().then_some(Model::split_terminal),
                 file: Some(&|path| m.session_file.view(&group.root, path, m)),
+                extension: Some(&|id| super::extensions::page::tab(m, id)),
+                aside: Some(&aside),
                 mark: Some(&|| m.mark_control()),
                 rename: m.can_rename().then_some(Model::begin_rename),
                 metrics: m.bridge.chat_metrics(key.as_ref()),
@@ -336,6 +348,9 @@ fn popup(m: &Model, cx: &rune::Cx<State>, height: f32) -> El {
     match m.menu {
         Menu::Rail { x, y } | Menu::GroupRail { x, y } => {
             return overlay(super::sidebar::menu(m, x, y, width, height))
+        }
+        Menu::ExtensionFile { x, y } => {
+            return overlay(super::extensions::menus::view(m, (x, y), width, height))
         }
         Menu::Tab { x, .. } => return overlay(super::tab_menu::view(m, x, width, height)),
         Menu::Transfer => return overlay(super::cloud::transfer::view(m, width, height)),
@@ -496,7 +511,7 @@ pub(crate) fn view(s: &State, cx: &Cx<State>) -> El {
         Page::Settings => 760.,
         Page::Session if m.selected().is_some() => rail + 400.,
         Page::Session => rail + if m.can_create() { 452. } else { 400. },
-        Page::NewChat => rail + 384.,
+        Page::NewChat | Page::Extension => rail + 384.,
         _ => 0.,
     };
     let content = if available < minimum {

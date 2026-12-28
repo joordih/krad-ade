@@ -2,6 +2,8 @@ pub(crate) mod activation;
 pub(super) mod archive;
 pub(crate) mod close;
 pub(crate) mod cloud;
+pub(crate) mod extension_tabs;
+mod extension_terminals;
 pub(super) mod extensions;
 pub(crate) mod files;
 pub(super) mod folder;

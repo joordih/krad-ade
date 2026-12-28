@@ -1,10 +1,12 @@
-use super::super::{Bridge, Request, Update};
+use super::super::{Bridge, Update};
+use super::extension_tabs;
+use super::extension_terminals::{Asking, Opening};
 use crate::runtime::extensions::{Change, LinkReply};
 use crate::runtime::files;
 use krad_client::{InProcess, RuntimeClient};
 use krad_domain::{EnvironmentData, EnvironmentName, Host, Settings, Switch};
 use krad_host::HostLink;
-use krad_protocol::{Command, EventKind, EventsCommand, Feed};
+use krad_protocol::{Command, EventKind, EventsCommand, Feed, TerminalCommand};
 use std::sync::mpsc::{channel, Sender};
 
 fn settings(settings: &Settings) -> Change {
@@ -26,6 +28,34 @@ pub(in crate::runtime::bridge) fn observe(feed: &Feed, emit: &impl Fn(Update)) {
     emit(Update::Extension(change));
 }
 
+pub(in crate::runtime::bridge) enum Job {
+    Reach(Reaching),
+    WatchCodeHosts(Switch),
+    Views(Box<extension_tabs::Job>),
+    Terminal(Box<Opening>),
+    Write(TerminalCommand),
+    Ask(Asking),
+}
+
+impl Job {
+    pub(in crate::runtime::bridge) fn run(
+        self,
+        client: &InProcess,
+        environments: &[EnvironmentData],
+    ) {
+        match self {
+            Self::Reach(reaching) => reaching.run(client, environments),
+            Self::WatchCodeHosts(watch) => {
+                client.post(Command::Events(EventsCommand::WatchCodeHosts { watch }));
+            }
+            Self::Views(job) => job.run(client),
+            Self::Terminal(opening) => opening.run(client),
+            Self::Write(command) => client.post(Command::Terminal(command)),
+            Self::Ask(asking) => asking.start(client),
+        }
+    }
+}
+
 pub(in crate::runtime::bridge) struct Reaching {
     environment: EnvironmentName,
     host: Host,
@@ -33,11 +63,7 @@ pub(in crate::runtime::bridge) struct Reaching {
 }
 
 impl Reaching {
-    pub(in crate::runtime::bridge) fn run(
-        self,
-        client: &InProcess,
-        environments: &[EnvironmentData],
-    ) {
+    fn run(self, client: &InProcess, environments: &[EnvironmentData]) {
         let link = environments
             .iter()
             .find(|env| env.name == self.environment && env.host == self.host)
@@ -47,10 +73,6 @@ impl Reaching {
             tracing::debug!("the extension stopped before its host answered");
         }
     }
-}
-
-pub(in crate::runtime::bridge) fn watch_code_hosts(client: &InProcess, watch: Switch) {
-    client.post(Command::Events(EventsCommand::WatchCodeHosts { watch }));
 }
 
 impl Bridge {
@@ -63,27 +85,21 @@ impl Bridge {
         environment: &EnvironmentName,
         host: &Host,
     ) -> Option<LinkReply> {
-        if !self.connected() || self.read_only() || !host.is_remote_shell() {
+        if !host.is_remote_shell() {
             return None;
         }
         let (reply, receiver) = channel();
-        let request = Request::ReachHost(Box::new(Reaching {
+        let reaching = Reaching {
             environment: environment.clone(),
             host: host.clone(),
             reply,
-        }));
-        self.link
-            .as_ref()
-            .is_some_and(|link| link.send.send(request).is_ok())
+        };
+        self.send_extension_job(Job::Reach(reaching))
             .then_some(receiver)
     }
 
     pub(crate) fn watch_code_hosts(&self, watch: Switch) {
-        let is_sent = self
-            .link
-            .as_ref()
-            .is_some_and(|link| link.send.send(Request::WatchCodeHosts(watch)).is_ok());
-        if !is_sent {
+        if !self.send_extension_job(Job::WatchCodeHosts(watch)) {
             tracing::debug!("code host events were not asked for");
         }
     }

@@ -56,6 +56,7 @@ mod attention;
 use attention as notices;
 pub(crate) use rename::Target as RenameTarget;
 pub(crate) use workspace::activation;
+pub(crate) use workspace::extension_tabs;
 pub(crate) use workspace::remove_project;
 use workspace::rename;
 pub(crate) use workspace::sessions::Changed as SessionsChanged;
@@ -116,8 +117,7 @@ enum Request {
     Interrupt(AgentRef),
     Configure(AgentRef, Box<ChatCommand>),
     ProjectFiles(Box<files::Open>),
-    ReachHost(Box<extensions::Reaching>),
-    WatchCodeHosts(krad_domain::Switch),
+    Extension(extensions::Job),
     Save(Box<crate::features::drafts::Save>),
     Prepare(Box<creation::templates::Prepare>),
     Create(Box<creation::Job>),

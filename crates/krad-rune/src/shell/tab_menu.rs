@@ -2,7 +2,10 @@ use super::{
     content::{caption, item},
     Menu, Model, OpenTab, Page, TabItem,
 };
-use crate::{runtime::profile::Session, ui, State};
+use crate::{
+    runtime::{extensions::MenuPlace, profile::Session},
+    ui, State,
+};
 use krad_domain::{TabClosing, TerminalId};
 use rune::{El, ScrollSpec, Tx};
 
@@ -144,5 +147,9 @@ pub(super) fn view(m: &Model, x: f32, width: f32, height: f32) -> El {
             }));
         }
     }
-    menu
+    let place = MenuPlace::Tab {
+        title: session.panes[index].title.clone(),
+        terminal: id,
+    };
+    menu.children(super::extensions::menus::entries(m, &place))
 }

@@ -16,10 +16,11 @@ const SHOWN_LOG_LINES: usize = 200;
 const TOO_MANY_WAITING: &str = "It is still starting and has too many commands waiting.";
 const GAVE_UP: &str = "It stopped too often and was not started again.";
 const RETRY_HINT: &str = "Open Settings › Extensions to try again.";
-const FEATURES: [Feature; 8] = [
+const FEATURES: [Feature; 9] = [
     Feature::Views,
     Feature::Commands,
     Feature::Window,
+    Feature::Terminals,
     Feature::Files,
     Feature::Workspace,
     Feature::Settings,
@@ -398,7 +399,7 @@ impl Host {
         for params in deferred {
             self.execute(key, connection.clone(), params);
         }
-        self.render_view(key);
+        self.render_views(key);
     }
 
     pub(super) fn refused(&mut self, key: &SlotKey, run: RunId, failure: Failure) {
@@ -407,7 +408,7 @@ impl Host {
         }
         self.stop(key);
         let message = format!("{} {RETRY_HINT}", failure.message);
-        self.fail_view(key, &message);
+        self.fail_views(key, &message);
         self.toast(&key.extension, Tone::Error, message);
         self.slots.insert(key.clone(), Slot::Failed(failure));
     }
@@ -426,7 +427,7 @@ impl Host {
             }
         } else {
             let message = format!("{GAVE_UP} {RETRY_HINT}");
-            self.fail_view(key, &message);
+            self.fail_views(key, &message);
             self.toast(&key.extension, Tone::Error, message);
             Slot::Failed(Failure::from(GAVE_UP.to_owned()))
         };
@@ -438,7 +439,9 @@ impl Host {
         self.subscriptions.remove(key);
         self.titlebar.forget(key);
         self.toasted.remove(key);
-        self.view_lost(key);
+        self.views_lost(key);
+        self.questions.forget(key);
+        self.terminals.forget(key);
         self.effects.push(Effect::Stopped(key.clone()));
         self.sync_code_host_watch();
         slot.into_program()
@@ -459,7 +462,7 @@ impl Host {
     pub(crate) fn shut_down(&mut self) -> Vec<Program> {
         self.wanted.clear();
         self.records.clear();
-        self.popover = None;
+        self.views.clear();
         self.slots
             .drain()
             .filter_map(|(_, slot)| slot.into_program())

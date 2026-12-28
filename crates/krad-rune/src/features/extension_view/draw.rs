@@ -1,5 +1,6 @@
 use super::style::{fixed, flex, sized, space, styled, tone, words};
-use super::{icons, key_of, style, View};
+use super::text::{details, markdown};
+use super::{icons, key_of, style, OpenId, View, ViewInput};
 use crate::ui::theme;
 use crate::ui::thumbnail;
 use crate::ui::tokens::{BODY, DARK, FAINT, MUTED, RED, WHITE};
@@ -13,7 +14,7 @@ use krad_extensions::api::{ActionId, Icon, NodeKey};
 use krad_palette::tokens::{
     BUTTON_H, CHIP_H, ICON, RADIUS_XS, SPACE_1_5, SPACE_3, TEXT_2XS, TEXT_SM,
 };
-use rune::{el, icon, row, Beat, Easing, El, GridTrack, ScrollSpec, Sequence, SurfaceFit};
+use rune::{el, icon, row, Beat, Easing, El, GridTrack, ScrollSpec, Sequence, SurfaceFit, Tx};
 use std::f32::consts::TAU;
 use std::path::{Component, Path, PathBuf};
 
@@ -54,13 +55,13 @@ impl View {
         base.children(children.iter().map(|child| self.element(child)))
     }
 
-    fn element(&self, node: &Node) -> El {
+    pub(super) fn element(&self, node: &Node) -> El {
         match &node.element {
             Element::Slider(_) => self
                 .sliders
                 .get(&node.key)
-                .map_or_else(el, |slider| slider.view(&node.key)),
-            _ => self.part(node).key(key_of(&node.key)),
+                .map_or_else(el, |slider| slider.view(self.id, &node.key)),
+            _ => self.part(node).key(key_of(self.id, &node.key)),
         }
     }
 
@@ -86,7 +87,7 @@ impl View {
             }
             Element::Stack { style, children } => {
                 styled(el(), style).children(children.iter().map(|child| {
-                    el().key(format!("{}-layer", key_of(&child.key)))
+                    el().key(format!("{}-layer", key_of(self.id, &child.key)))
                         .absolute(0., 0.)
                         .w_full()
                         .h_full()
@@ -120,6 +121,25 @@ impl View {
                 width,
                 height,
             } => self.image(&node.key, source, *width, *height),
+            Element::Button { .. } => button(self.id, node),
+            Element::Input { .. } | Element::Toggle { .. } | Element::Select { .. } => {
+                self.control(node)
+            }
+            Element::Form {
+                fields,
+                submit_label,
+                ..
+            } => self.form(node, fields, submit_label.as_deref()),
+            Element::Tree { .. } => self.tree(node),
+            Element::List { count, .. } => self.list(node, *count),
+            Element::Table {
+                columns,
+                count,
+                sort,
+            } => self.table(node, columns, *count, sort.as_ref()),
+            Element::Details { entries } => details(entries),
+            Element::Markdown { text } => markdown(key_of(self.id, &node.key), text),
+            Element::Stream { lines, .. } => self.stream(node, lines),
             _ => plain(node),
         }
     }
@@ -159,7 +179,16 @@ fn points(pixels: u32) -> f32 {
 
 fn gives_way(node: &Node) -> bool {
     match &node.element {
-        Element::Text { .. } | Element::Slider(_) => true,
+        Element::Text { .. }
+        | Element::Slider(_)
+        | Element::Input { .. }
+        | Element::Form { .. }
+        | Element::Tree { .. }
+        | Element::List { .. }
+        | Element::Table { .. }
+        | Element::Details { .. }
+        | Element::Markdown { .. }
+        | Element::Stream { .. } => true,
         Element::Flex { style, .. }
         | Element::Stack { style, .. }
         | Element::Grid { style, .. }
@@ -187,18 +216,17 @@ fn plain(node: &Node) -> El {
             .size(ICON, ICON)
             .child(glyph(Icon::Loading).color(c(MUTED)))
             .sequence(Sequence::new(SPIN).repeating()),
-        Element::Button { .. } => button(node),
         _ => label(NOT_AVAILABLE, TEXT_SM, MUTED)
             .wrap()
             .padding(space(Space::Xs)),
     }
 }
 
-fn glyph(named: Icon) -> El {
+pub(crate) fn glyph(named: Icon) -> El {
     icon(icons::shape(named), ICON)
 }
 
-fn badge(shown: &str, meaning: Tone) -> El {
+pub(super) fn badge(shown: &str, meaning: Tone) -> El {
     row()
         .h(CHIP_H)
         .px(SPACE_1_5)
@@ -229,7 +257,7 @@ const fn look(variant: ButtonVariant, enabled: Enabled) -> Look {
     }
 }
 
-fn button(node: &Node) -> El {
+fn button(view: OpenId, node: &Node) -> El {
     let Element::Button {
         action,
         label: title,
@@ -272,12 +300,12 @@ fn button(node: &Node) -> El {
                 .nowrap()
         }));
     match enabled {
-        Enabled::Yes => pressed(shown, action, look.is_filled),
+        Enabled::Yes => pressed(view, shown, action, look.is_filled),
         Enabled::No => shown.disabled(true),
     }
 }
 
-fn pressed(shown: El, action: &ActionId, is_filled: bool) -> El {
+fn pressed(view: OpenId, shown: El, action: &ActionId, is_filled: bool) -> El {
     let action = action.clone();
     let shown = if is_filled {
         shown
@@ -287,8 +315,9 @@ fn pressed(shown: El, action: &ActionId, is_filled: bool) -> El {
     shown
         .focusable(true)
         .press_on_return()
-        .on_press(move |s: &mut State| {
+        .on_press(move |s: &mut State, tx: &mut Tx| {
             let action = action.clone();
-            s.home.send_extension_event(ViewEvent::Click { action });
+            let input = ViewInput::Send(ViewEvent::Click { action });
+            s.home.extension_input(view, input, tx);
         })
 }

@@ -1,5 +1,8 @@
 use super::Model;
+use crate::features::extension_view::shape;
+use crate::runtime::extensions::{Dock, DockItem};
 use crate::ui::glyphs::{Glyph, Mark};
+use crate::ui::plain_text::plain_title;
 use crate::{
     runtime::profile::{Environment, Group, Session},
     ui::tokens::{button, icon, ink, label, FG, RAISED, SOFT},
@@ -136,6 +139,27 @@ fn action(name: &'static str, path: Mark, selected: bool) -> El {
     }
 }
 
+fn extension_item(item: &DockItem) -> El {
+    let title = plain_title(&item.title);
+    let color = ink_for(item.is_shown);
+    let (extension, view) = (item.extension.clone(), item.view.clone());
+    let shown = entry(item.is_shown)
+        .key(format!("sidebar-extension-{extension}-{view}"))
+        .label(title.clone())
+        .press_on_return()
+        .hover_fill(crate::ui::theme::wash().alpha(HOVER))
+        .child(rune::icon(shape(item.icon), ICON).color(ink(color)))
+        .child(
+            label(title, ACTION_TEXT, color)
+                .font(TextStyle::new(ACTION_TEXT, REGULAR).lh(LINE))
+                .grow(1.)
+                .min_w(0.)
+                .truncate(),
+        )
+        .on_press(move |s: &mut State| s.home.press_extension_item(&extension, &view));
+    marked(shown, item.is_shown, Current::Page)
+}
+
 fn actions(m: &Model) -> El {
     let home = m.page == crate::Page::NewChat && !m.inline_draft();
     let mut list = col()
@@ -159,7 +183,8 @@ fn actions(m: &Model) -> El {
                 .on_press(|s: &mut State, tx: &mut Tx| s.home.new_chat(tx)),
         );
     }
-    list
+    let items = m.extensions.dock_items(Dock::Sidebar);
+    list.children(items.iter().map(extension_item))
 }
 
 fn chevron(index: usize, group: &Group, is_folded: bool) -> El {

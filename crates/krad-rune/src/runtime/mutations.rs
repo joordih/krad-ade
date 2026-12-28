@@ -5,7 +5,7 @@ mod tests;
 use krad_client::InProcess;
 use krad_domain::{
     AgentPreset, AgentState, ChatBookmarks, ChatCheckpoints, ChatChoice, ChatUsage,
-    EnvironmentData, EnvironmentEdit, GroupId, NodeEdit, NodeKind, NodePlace, ResumeId,
+    EnvironmentData, EnvironmentEdit, GroupId, NodeEdit, NodeField, NodeKind, NodePlace, ResumeId,
     SessionEdit, SessionId, TerminalId, TerminalNode, TextScale, NEW_CHAT_LABEL,
 };
 use krad_protocol::{Command, Reply, Scope};
@@ -415,9 +415,42 @@ pub(crate) fn add_terminal<'a>(
 }
 
 #[derive(Clone, Copy)]
-enum Placement {
+enum Placement<'a> {
     Tab(Option<TerminalId>),
     Wsl(TerminalId),
+    Titled(&'a str),
+}
+
+pub(crate) fn add_titled(
+    client: &InProcess,
+    environment: Destination<'_>,
+    root: &Path,
+    preferred: Option<SessionId>,
+    title: &str,
+) -> Result<TerminalId, String> {
+    local_root(environment.environment, root)?;
+    let data = snapshot(client, environment, AgentPreset::Shell)?;
+    let group = project(&data, root)?;
+    let is_usable = |id: &SessionId| local_tiles(&data, *id, group).is_ok();
+    let session = preferred
+        .or(data.active_session)
+        .filter(is_usable)
+        .or_else(|| {
+            let sessions = data.sessions_of(Some(group)).map(|session| session.id);
+            sessions.filter(is_usable).last()
+        });
+    let choice = ChatChoice::default();
+    let Some(session) = session else {
+        let (data, id) = first_node(client, environment, root, None, choice, String::new(), None)?;
+        let named = NodeEdit::Set {
+            terminal: id,
+            field: NodeField::Title(title.to_owned()),
+        };
+        edit(client, &data, named)?;
+        return Ok(id);
+    };
+    let place = Placement::Titled(title);
+    add_node(client, environment, root, session, None, choice, place).map(|(_, id)| id)
 }
 
 pub(crate) fn add_wsl(
@@ -458,11 +491,12 @@ fn add_node(
     session: SessionId,
     provider: Option<AgentPreset>,
     choice: ChatChoice,
-    placement: Placement,
+    placement: Placement<'_>,
 ) -> Result<(EnvironmentData, TerminalId), String> {
     let anchor = match placement {
         Placement::Tab(anchor) => anchor,
         Placement::Wsl(id) => Some(id),
+        Placement::Titled(_) => None,
     };
     let harness = provider.unwrap_or(AgentPreset::Shell);
     let mut data = snapshot(client, environment, harness)?;
@@ -472,7 +506,7 @@ fn add_node(
         return Err(CHANGED.to_owned());
     }
     if provider.is_none()
-        && anchor.is_none()
+        && matches!(placement, Placement::Tab(None))
         && data.nodes.iter().any(|node| {
             siblings.contains(&node.id) && node.kind == NodeKind::Terminal && node.harness.is_none()
         })
@@ -494,8 +528,10 @@ fn add_node(
     }
     let id = TerminalId(data.next_id);
     let mut node = pane_node(id, group, provider, choice, None);
-    if matches!(placement, Placement::Wsl(_)) {
-        node.title = TerminalNode::first_title("WSL", id);
+    match placement {
+        Placement::Tab(_) => {}
+        Placement::Wsl(_) => node.title = TerminalNode::first_title("WSL", id),
+        Placement::Titled(title) => title.clone_into(&mut node.title),
     }
     let kind = node.kind;
     edit(

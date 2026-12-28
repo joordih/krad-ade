@@ -1,5 +1,9 @@
 use super::launch::{Failure, Launch, Program, Start, Started};
+mod asks;
+mod zones;
+
 use super::*;
+use crate::features::extension_view::ViewInput;
 use krad_domain::{AppEvent, ExtensionSettingValue, ExtensionSource, Host as Machine, TerminalId};
 use krad_extensions::api::manifest::TitlebarSide;
 use krad_extensions::api::view::ViewEvent;
@@ -190,6 +194,9 @@ fn place(name: &str, host: Machine) -> Place {
             name: "api".into(),
             root: PathBuf::from("/code/api"),
         }],
+        tabs: Vec::new(),
+        terminals: Vec::new(),
+        shown: ShownExtensionViews::default(),
     }
 }
 
@@ -223,6 +230,7 @@ impl Rig {
             world: World {
                 active: Some(EnvironmentName::new("main".into())),
                 places: vec![place("main", Machine::Local)],
+                active_root: None,
                 active_file: None,
             },
             programs,
@@ -651,7 +659,9 @@ fn a_button_opens_its_view_and_keeps_the_changes_sent_while_it_loads() -> TestRe
     program.tell("view/patch", &patch("newest"))?;
     rig.until("the last change", |rig| body(rig) == "shown newest")?;
     let action = "next".parse()?;
-    rig.host.send_view_event(ViewEvent::Click { action });
+    let id = rig.host.shown_popover().ok_or("no popover")?;
+    rig.host
+        .take_input(id, ViewInput::Send(ViewEvent::Click { action }));
     let event = program.read_method("view/event")?;
     assert_eq!(event["params"]["view"], "player");
     assert_eq!(event["params"]["event"]["action"], "next");

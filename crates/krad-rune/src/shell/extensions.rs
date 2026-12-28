@@ -1,21 +1,30 @@
+pub(super) mod edits;
 mod keys;
+pub(super) mod menu;
+pub(super) mod menus;
+pub(super) mod page;
 pub(super) mod popover;
+pub(super) mod terminals;
 pub(crate) mod toasts;
 
 use super::{Load, Menu, Model};
-use crate::features::extension_view::{self, SlideInput};
+use crate::features::editor::UtilityTab;
+use crate::features::extension_view::{self, OpenId, SlideInput, Slot, View, ViewInput};
 use crate::features::palette;
 use crate::features::settings::ProgramAsk;
-use crate::runtime::extensions::{Button, Effect, ItemId, Place, SlotKey, Status, World};
+use crate::runtime::extensions::{
+    Button, Dock, Effect, ItemId, Place, SlotKey, Status, TabPlace, World,
+};
+use crate::runtime::profile::Environment;
 use crate::ui::plain_text::plain_title;
 use crate::ui::{self, INK, SECONDARY, SELECTED};
 use crate::{Page, State};
-use krad_domain::{EnvironmentName, ExtensionId, Host, Switch};
+use krad_domain::{EnvironmentName, ExtensionId, Host, NodeKind, Switch, TerminalId};
 use krad_extensions::api::manifest::TitlebarSide;
 use krad_extensions::api::protocol::{FilePosition, GroupInfo};
-use krad_extensions::api::view::ViewEvent;
-use krad_extensions::api::NodeKey;
-use rune::{el, icon, row, El, Tx};
+use krad_extensions::api::{NodeKey, ViewId};
+use rune::{el, icon, row, El, SecretInput, TextEdit, Tx};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -49,6 +58,29 @@ fn group_info(group: &crate::runtime::profile::Group) -> Option<GroupInfo> {
         name: group.name.clone(),
         root: group.root.clone(),
     })
+}
+
+fn tabs(env: &Environment) -> Vec<TabPlace> {
+    let sessions = env.groups.iter().flat_map(|group| &group.sessions);
+    let panes = sessions.flat_map(|session| &session.panes);
+    panes
+        .filter_map(|pane| {
+            Some(TabPlace {
+                terminal: pane.id,
+                tab: pane.extension.as_deref()?.clone(),
+                title: pane.title.clone(),
+            })
+        })
+        .collect()
+}
+
+fn terminals(env: &Environment) -> Vec<TerminalId> {
+    let sessions = env.groups.iter().flat_map(|group| &group.sessions);
+    let panes = sessions.flat_map(|session| &session.panes);
+    panes
+        .filter(|pane| pane.kind == NodeKind::Terminal)
+        .map(|pane| pane.id)
+        .collect()
 }
 
 fn line_of(position: FilePosition) -> usize {
@@ -90,12 +122,16 @@ impl Model {
                 is_ready: env.local || (host.is_remote_shell() && self.ssh_ready(env)),
                 host,
                 groups: env.groups.iter().filter_map(group_info).collect(),
+                tabs: tabs(env),
+                terminals: terminals(env),
+                shown: env.extension_views.clone(),
             })
         });
         World {
             active: self
                 .environment()
                 .map(|env| EnvironmentName::new(env.id.clone())),
+            active_root: self.group().map(|group| group.root.clone()),
             places: places.collect(),
             active_file: self.active_file(),
         }
@@ -119,7 +155,11 @@ impl Model {
         if self.extensions.is_idle() {
             return is_faded | is_shown;
         }
+        let is_answered = self.apply_extension_effects(now, tx);
         let world = self.extension_world();
+        if self.page != Page::Extension && self.extensions.is_on(world.active.as_ref()) {
+            self.extensions.hide_docked(Dock::Sidebar);
+        }
         let bridge = &self.bridge;
         let changed = self.extensions.poll(now, world, &|place| {
             bridge.reach_host(&place.name, &place.host)
@@ -130,7 +170,16 @@ impl Model {
         if let Some(due) = self.extensions.due(now) {
             tx.wake_after(due);
         }
-        self.apply_extension_effects(now, tx) | changed | is_faded | is_shown
+        let is_applied = self.apply_extension_effects(now, tx) | is_answered;
+        self.detail
+            .keep_extension(self.extensions.docked_view(Dock::SidePanel).is_some());
+        self.editor
+            .offer_extensions(self.extensions.dock_items(Dock::Utilities));
+        if self.page == Page::Extension && self.extensions.docked_view(Dock::Sidebar).is_none() {
+            self.navigate(Page::Session);
+        }
+        let is_opened = self.poll_extension_terminals(tx);
+        self.poll_extension_edits(now, tx) | is_opened | is_applied | changed | is_faded | is_shown
     }
 
     fn sync_program_settings(&mut self, tx: &mut Tx) -> bool {
@@ -180,6 +229,29 @@ impl Model {
                     self.menu = Menu::Closed;
                     tx.focus(popover::KEY, false);
                 }
+                Effect::ShowDocked(dock, environment) => {
+                    if self.extensions.is_on(Some(&environment)) {
+                        self.show_extension_dock(dock);
+                    }
+                }
+                Effect::OpenTab {
+                    environment,
+                    tab,
+                    title,
+                } => self.open_extension_tab(environment, tab, title),
+                Effect::ShowTab {
+                    environment,
+                    terminal,
+                } => {
+                    self.show_extension_tab(&environment, terminal);
+                }
+                Effect::CloseTab {
+                    environment,
+                    terminal,
+                } => self.close_extension_tab(environment, terminal),
+                Effect::RememberViews { environment, shown } => {
+                    self.remember_extension_views(environment, shown);
+                }
                 Effect::OpenFile {
                     key,
                     call,
@@ -188,6 +260,23 @@ impl Model {
                 } => {
                     let opened = self.open_extension_file(&key, &path, position);
                     self.extensions.answer_open(&key, call, opened);
+                }
+                Effect::OpenTerminal {
+                    handle,
+                    request,
+                    spot,
+                } => self.open_extension_terminal(handle, *request, spot),
+                Effect::WriteTerminal {
+                    environment,
+                    terminal,
+                    text,
+                } => self
+                    .bridge
+                    .write_extension_terminal(environment, terminal, text),
+                Effect::Ask { question, spec } => {
+                    if let Some(listener) = self.extensions.listener(question) {
+                        self.bridge.ask_for_extension(spec, listener);
+                    }
                 }
                 Effect::WatchCodeHosts(watch) => {
                     let watch = if watch { Switch::On } else { Switch::Off };
@@ -274,13 +363,72 @@ impl Model {
         }
     }
 
-    pub(crate) fn send_extension_event(&self, event: ViewEvent) {
-        self.extensions.send_view_event(event);
+    pub(crate) fn show_extension_dock(&mut self, dock: Dock) {
+        match dock {
+            Dock::Sidebar => self.navigate(Page::Extension),
+            Dock::SidePanel => {
+                if self.page != Page::Session {
+                    self.navigate(Page::Session);
+                }
+                self.detail.show_extension();
+            }
+            Dock::Utilities => {
+                if self.page != Page::Editor {
+                    self.navigate(Page::Editor);
+                }
+                self.editor.set_utility_tab(UtilityTab::Extension);
+            }
+        }
     }
 
-    pub(crate) fn slide_extension(&mut self, node: &NodeKey, input: SlideInput, tx: &mut Tx) {
+    pub(crate) fn close_extension_aside(&mut self) {
+        self.extensions.hide_docked(Dock::SidePanel);
+    }
+
+    pub(crate) fn press_extension_item(&mut self, extension: &ExtensionId, view: &ViewId) {
+        if let Err(reason) = self.extensions.press_item(extension, view) {
+            tracing::debug!(reason, "extension view not opened");
+        }
+    }
+
+    pub(crate) fn extension_view(&self, id: OpenId) -> Option<&View> {
+        self.extensions.view(id)
+    }
+
+    pub(crate) fn extension_input(&mut self, id: OpenId, input: ViewInput, _: &mut Tx) {
+        self.extensions.take_input(id, input);
+    }
+
+    pub(crate) fn extension_typed(&mut self, id: OpenId) {
+        self.extensions.typed(id);
+    }
+
+    pub(crate) fn extension_text(&mut self, id: OpenId, slot: &Slot) -> Option<&mut TextEdit> {
+        self.extensions.text_field(id, slot)
+    }
+
+    pub(crate) fn extension_secret(&mut self, id: OpenId, slot: &Slot) -> Option<&mut SecretInput> {
+        self.extensions.secret_field(id, slot)
+    }
+
+    pub(crate) fn look_at_extension_rows(
+        &mut self,
+        id: OpenId,
+        node: &NodeKey,
+        on_screen: Range<u32>,
+    ) {
+        self.extensions.look_at_rows(id, node, on_screen);
+    }
+
+    pub(crate) fn slide_extension(
+        &mut self,
+        id: OpenId,
+        node: &NodeKey,
+        input: SlideInput,
+        tx: &mut Tx,
+    ) {
         let now = Instant::now();
-        self.extensions.slide(node, input, now);
+        self.extensions.slide(id, node, input, now);
         if let Some(due) = self.extensions.due(now) {
             tx.wake_after(due);
         }

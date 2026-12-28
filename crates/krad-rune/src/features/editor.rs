@@ -1,3 +1,4 @@
+use crate::runtime::extensions::DockItem;
 use crate::ui::Load;
 use krad_domain::{LineCount, Minimap, PatchStatus, ProblemLens, ProblemSeverity};
 use rune::{col, row, El, Tx};
@@ -66,6 +67,7 @@ pub(crate) enum UtilityTab {
     Terminal,
     Problems,
     Activity,
+    Extension,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,6 +136,7 @@ pub(crate) struct Model {
     terminal_width: crate::ui::split::Size,
     pub(crate) panel_hidden: bool,
     pub(crate) utility_tab: UtilityTab,
+    extension_tabs: Vec<DockItem>,
     pub(crate) problem_lens: ProblemLens,
     pub(crate) minimap: Minimap,
     pub(crate) font_size: Option<krad_domain::FontSize>,
@@ -227,6 +230,14 @@ impl Model {
     pub(crate) fn set_utility_tab(&mut self, tab: UtilityTab) {
         self.utility_tab = tab;
         self.panel_hidden = false;
+    }
+
+    pub(crate) fn offer_extensions(&mut self, items: Vec<DockItem>) {
+        self.extension_tabs = items;
+        let is_shown = self.extension_tabs.iter().any(|item| item.is_shown);
+        if !is_shown && self.utility_tab == UtilityTab::Extension {
+            self.utility_tab = UtilityTab::default();
+        }
     }
 
     fn branch_label(&self) -> String {

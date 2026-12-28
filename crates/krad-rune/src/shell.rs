@@ -92,6 +92,10 @@ enum Menu {
         x: f32,
         y: f32,
     },
+    ExtensionFile {
+        x: f32,
+        y: f32,
+    },
     Rail {
         x: f32,
         y: f32,
@@ -165,6 +169,9 @@ pub(crate) struct Model {
     pub(crate) bridge: crate::runtime::bridge::Bridge,
     pub(crate) extensions: Box<crate::runtime::extensions::Host>,
     pub(crate) extension_toasts: extensions::toasts::Toasts,
+    extension_edits: extensions::edits::Edits,
+    extension_terminals: extensions::terminals::Terminals,
+    extension_target: Option<crate::runtime::extensions::MenuPlace>,
     extension_commands: Vec<crate::runtime::extensions::PaletteCommand>,
     recording: Option<voice::Active>,
     whisper: voice::Engine,
@@ -189,7 +196,7 @@ pub(crate) struct Model {
 impl Model {
     fn docked(&self, width: f32) -> bool {
         match self.page {
-            Page::NewChat | Page::Session => {
+            Page::NewChat | Page::Session | Page::Extension => {
                 self.workspace_width(width) + content::FRAME_INSET * 2. >= 700.
             }
             _ => false,
@@ -314,6 +321,10 @@ impl Model {
         self.profile = Load::Ready(profile);
         self.session = Some(0);
         self.collapsed = true;
+    }
+    #[cfg(debug_assertions)]
+    pub(crate) fn show_sidebar(&mut self) {
+        self.collapsed = false;
     }
     fn local_chat_folder(&self) -> Option<&std::path::Path> {
         let (_, group) = self.local_project()?;

@@ -69,6 +69,7 @@ pub enum Page {
     Notes,
     Settings,
     NewChat,
+    Extension,
 }
 impl Page {
     pub(crate) const fn available(self) -> bool {
@@ -153,6 +154,7 @@ fn content(s: &State, cx: &mut Cx<State>) -> El {
         Page::Notes => notes::view(s, cx),
         Page::Settings => settings::view(s, cx),
         Page::NewChat => new_chat::view(s, cx),
+        Page::Extension => rune::el(),
     }
 }
 pub(crate) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {

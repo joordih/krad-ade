@@ -1,4 +1,5 @@
 use super::launch::announce_values;
+use super::questions::Question;
 use super::{in_background, wire, Effect, Host, SlotKey};
 use krad_domain::{ExtensionId, ExtensionSecret, ExtensionSecretKey, ExtensionSettings};
 use krad_extensions::api::limits::TOAST_INTERVAL;
@@ -13,7 +14,6 @@ use std::time::Instant;
 
 const NO_SUCH_SECRET: &str = "the extension declares no such secret";
 const SECRET_STORE_FAILED: &str = "the secret store failed";
-const NOT_OFFERED: &str = "this version of the app does not offer that yet";
 
 fn delivered(outcome: Result<(), ProgramError>) {
     if let Err(error) = outcome {
@@ -22,13 +22,13 @@ fn delivered(outcome: Result<(), ProgramError>) {
 }
 
 impl Host {
-    fn answer<R: Request>(&self, key: &SlotKey, id: CallId, result: &R::Result) {
+    pub(super) fn answer<R: Request>(&self, key: &SlotKey, id: CallId, result: &R::Result) {
         if let Some(connection) = self.connection(key) {
             delivered(connection.answer::<R>(id, result));
         }
     }
 
-    fn refuse(&self, key: &SlotKey, id: CallId, reason: &str) {
+    pub(super) fn refuse(&self, key: &SlotKey, id: CallId, reason: &str) {
         if let Some(connection) = self.connection(key) {
             delivered(connection.refuse(id, reason));
         }
@@ -90,10 +90,14 @@ impl Host {
                 self.close_view(key, &view);
                 self.answer::<CloseView>(key, id, &Empty {});
             }
-            AppCall::Confirm(_)
-            | AppCall::Pick(_)
-            | AppCall::InputBox(_)
-            | AppCall::OpenTerminal(_) => self.refuse(key, id, NOT_OFFERED),
+            AppCall::Confirm(params) => self.ask(key, id, Question::Confirm(params)),
+            AppCall::Pick(params) => self.ask(key, id, Question::Pick(params)),
+            AppCall::InputBox(params) => self.ask(key, id, Question::Input(params)),
+            AppCall::OpenTerminal(params) => {
+                if let Err((id, reason)) = self.open_terminal(key, id, params) {
+                    self.refuse(key, id, reason);
+                }
+            }
         }
     }
 
@@ -134,10 +138,8 @@ impl Host {
                     self.titlebar.apply(key, params.bounded());
                 }
             }
-            AppNotice::PatchView(params) => self.patch_view(key, params, now),
-            AppNotice::SendTerminal(_) => {
-                tracing::debug!(extension = %key.extension, "extension notice not offered");
-            }
+            AppNotice::PatchView(params) => self.patch_view(key, &params, now),
+            AppNotice::SendTerminal(params) => self.send_terminal(key, params),
         }
     }
 

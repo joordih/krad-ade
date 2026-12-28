@@ -1,5 +1,3 @@
-use crate::features::extension_view;
-use crate::runtime::extensions::Content;
 use crate::shell::content::menu_surface;
 use crate::shell::Model;
 use crate::ui::plain_text::plain_title;
@@ -9,7 +7,6 @@ use rune::{el, Align, Cx, El, ScrollSpec, Side};
 
 pub(super) const KEY: &str = "extension-popover";
 const BACKDROP: &str = "extension-popover-backdrop";
-const LOADING: &str = "Loading…";
 const MIN_WIDTH: f32 = 220.;
 const MAX_WIDTH: f32 = 420.;
 const MIN_HEIGHT: f32 = 48.;
@@ -28,11 +25,7 @@ fn close(s: &mut State) {
 pub(in crate::shell) fn view(m: &Model, cx: &Cx<State>) -> Option<El> {
     let open = m.extensions.popover()?;
     let (width, height) = cx.window_size();
-    let content = match open.content {
-        Content::Loading => extension_view::message(LOADING),
-        Content::Shown(view) => extension_view::view(view),
-        Content::Failed(problem) => extension_view::message(problem),
-    };
+    let content = super::page::body(&open.content);
     let panel = menu_surface()
         .key(KEY)
         .role("dialog")

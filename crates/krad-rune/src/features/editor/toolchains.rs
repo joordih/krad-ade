@@ -51,6 +51,22 @@ pub(crate) fn preferences(dir: &Path) -> Result<(serde_json::Value, ToolchainCho
     Ok((value, view.toolchains))
 }
 
+pub(crate) fn write_preferences(dir: &Path, value: &serde_json::Value) -> Result<(), String> {
+    let (errors, reported) = std::sync::mpsc::channel();
+    let writer = krad_store::LayoutWriter::spawn_reporting(
+        krad_store::LayoutFile::View.path_in(dir),
+        move |error| {
+            let _ = errors.send(error);
+        },
+    )
+    .ok_or("Could not start the view writer")?;
+    writer.persist(value);
+    drop(writer);
+    reported.try_recv().map_or(Ok(()), |error| {
+        Err(format!("Cannot save view.json: {error}"))
+    })
+}
+
 pub(crate) struct Options {
     pub(crate) scope: ToolchainScope,
     pub(crate) name: String,

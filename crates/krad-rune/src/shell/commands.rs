@@ -307,6 +307,7 @@ pub(crate) fn view(s: &State, cx: &Cx<State>) -> El {
     let root = s.fps.overlay(super::view(s, cx), cx.window_size().0);
     let root = root
         .children(super::extensions::popover::view(&s.home, cx))
+        .children(super::extensions::menu::view(&s.home, cx))
         .children(super::extensions::toasts::view(
             &s.home.extension_toasts,
             cx.window_size().0,

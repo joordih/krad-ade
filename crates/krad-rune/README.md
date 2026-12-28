@@ -215,7 +215,11 @@ An extension starts out untrusted. Choose **Manage** to see its files, what its 
 
 The program of a trusted extension starts when it is first needed, or with Krad when its manifest asks for that. Its commands are in the command palette and its buttons in the title bar, which hides them when the window is narrow. Its messages and progress appear at the bottom right. A button can also open the extension's own view in a popover under it. Press the button again, press Escape or click outside to close it. An extension may bring its own shortcuts. Krad's shortcuts win over them, and the first extension keeps a shortcut that two of them want. **Manage** lists the shortcuts and says which ones do not work. It also shows whether the program is running and its latest log lines. If it failed, **Try again** starts it again, and **Install what it needs** appears when a runtime such as Node.js is missing. A program stops when you turn off, remove or stop trusting its extension, when its files change, and when you close Krad.
 
-Languages, language servers and toolchains from extensions work too. Extension views outside the title bar, lists, tables and forms, terminals, questions and agent tools are not available yet. A popover shows a short note in place of a part it cannot draw. The [port plan](../../design/rune/extensions.md) lists what comes next.
+An extension can also add a page to the sidebar, a tab to a session's side panel, a tab beside Terminal, Problems and Activity in the editor, and tabs among a session's chats. Choose **+** in the side panel to open its views there. Krad opens the last sidebar page, side panel view and session tabs again when it starts. An extension can add entries to the menus of files, folders, tabs and projects. Right-click a file in the editor's tree to see them.
+
+With the terminals permission, an extension can open a terminal in the session or in the editor, inside your open projects, and type only into the terminals it opened. It can ask you to confirm, choose or type something. The question shows which extension asks and goes away if its program stops. It cannot ask for a secret this way, open a file outside your open projects, or show a terminal inside its own view.
+
+Languages, language servers and toolchains from extensions work too. Agent tools and workspaces inside containers are not available yet. A view shows a short note in place of a part it cannot draw. The [port plan](../../design/rune/extensions.md) lists what comes next.
 
 ## Appearance
 

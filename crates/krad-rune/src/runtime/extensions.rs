@@ -2,25 +2,29 @@ mod calls;
 mod events;
 mod launch;
 mod lifecycle;
-mod popover;
+mod menus;
+mod questions;
 mod records;
+mod terminals;
 #[cfg(test)]
 mod tests;
 mod titlebar;
+mod views;
 pub(crate) mod wire;
 
+use crate::features::extension_view::{OpenId, RowsWanted};
 use futures::executor::block_on;
 use krad_domain::{
-    EnvironmentName, EventRecord, ExtensionEntry, ExtensionId, ExtensionSettings,
-    ServerRuntimePaths,
+    EnvironmentName, EventRecord, ExtensionEntry, ExtensionId, ExtensionSettings, ExtensionTab,
+    PromptReply, PromptSpec, ServerRuntimePaths, ShownExtensionViews, TerminalId,
 };
 use krad_extensions::api::manifest::{ExtensionManifest, KeybindingContribution};
 use krad_extensions::api::protocol::{
     AppEventKind, CommandTarget, ExecuteCommand, ExecuteCommandParams, FilePosition, GroupInfo,
-    ProgressParams,
+    ProgressParams, RowsResult,
 };
 use krad_extensions::api::view::{Node, Tone};
-use krad_extensions::api::QualifiedCommand;
+use krad_extensions::api::{QualifiedCommand, TerminalHandle};
 use krad_extensions::program::{CallId, ProgramConnection, ProgramEvent, RestartPolicy};
 use krad_host::HostLink;
 use krad_store::Secrets;
@@ -35,10 +39,13 @@ pub(crate) use launch::Program;
 use launch::{Failure, Programs, Start};
 use lifecycle::{slot_key, Slot};
 pub(crate) use lifecycle::{Activity, Phase, Status};
-pub(crate) use popover::Content;
-use popover::{Popover, PopoverId};
+pub(crate) use menus::{MenuEntry, MenuPlace};
+pub(crate) use questions::{Listener, QuestionId};
 use records::Record;
+pub(crate) use terminals::{TerminalRequest, TerminalSpot};
 pub(crate) use titlebar::{Button, ItemId};
+use views::Views;
+pub(crate) use views::{Content, Dock, DockItem, TabPlace};
 
 const MESSAGE_QUEUE: usize = 256;
 const MESSAGES_PER_POLL: usize = 128;
@@ -62,11 +69,15 @@ pub(crate) struct Place {
     pub(crate) host: krad_domain::Host,
     pub(crate) is_ready: bool,
     pub(crate) groups: Vec<GroupInfo>,
+    pub(crate) tabs: Vec<TabPlace>,
+    pub(crate) terminals: Vec<TerminalId>,
+    pub(crate) shown: ShownExtensionViews,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct World {
     pub(crate) active: Option<EnvironmentName>,
+    pub(crate) active_root: Option<PathBuf>,
     pub(crate) places: Vec<Place>,
     pub(crate) active_file: Option<PathBuf>,
 }
@@ -106,11 +117,43 @@ pub(crate) enum Effect {
     },
     Stopped(SlotKey),
     ViewOpened,
+    ShowDocked(Dock, EnvironmentName),
+    OpenTab {
+        environment: EnvironmentName,
+        tab: ExtensionTab,
+        title: String,
+    },
+    ShowTab {
+        environment: EnvironmentName,
+        terminal: TerminalId,
+    },
+    CloseTab {
+        environment: EnvironmentName,
+        terminal: TerminalId,
+    },
+    RememberViews {
+        environment: EnvironmentName,
+        shown: ShownExtensionViews,
+    },
     OpenFile {
         key: SlotKey,
         call: CallId,
         path: PathBuf,
         position: Option<FilePosition>,
+    },
+    OpenTerminal {
+        handle: TerminalHandle,
+        request: Box<TerminalRequest>,
+        spot: TerminalSpot,
+    },
+    WriteTerminal {
+        environment: EnvironmentName,
+        terminal: TerminalId,
+        text: String,
+    },
+    Ask {
+        question: QuestionId,
+        spec: Box<PromptSpec>,
     },
     WatchCodeHosts(bool),
 }
@@ -153,8 +196,17 @@ enum Message {
         problem: String,
     },
     Rendered {
-        id: PopoverId,
+        id: OpenId,
         result: Result<Box<Node>, String>,
+    },
+    Rows {
+        id: OpenId,
+        wanted: RowsWanted,
+        result: Option<RowsResult>,
+    },
+    Answered {
+        id: QuestionId,
+        reply: Option<PromptReply>,
     },
     Installed {
         key: SlotKey,
@@ -211,8 +263,9 @@ pub(crate) struct Host {
     subscriptions: HashMap<SlotKey, BTreeSet<AppEventKind>>,
     watches_code_hosts: bool,
     titlebar: titlebar::Titlebar,
-    popover: Option<Popover>,
-    last_popover: PopoverId,
+    views: Views,
+    questions: questions::Questions,
+    terminals: terminals::Terminals,
     toasted: HashMap<SlotKey, Instant>,
     effects: Vec<Effect>,
     has_more: bool,
@@ -253,8 +306,9 @@ impl Host {
             subscriptions: HashMap::new(),
             watches_code_hosts: false,
             titlebar: titlebar::Titlebar::default(),
-            popover: None,
-            last_popover: PopoverId::default(),
+            views: Views::default(),
+            questions: questions::Questions::default(),
+            terminals: terminals::Terminals::default(),
             toasted: HashMap::new(),
             effects: Vec::new(),
             has_more: false,
@@ -304,8 +358,10 @@ impl Host {
         }
         let moved = self.look_at(world);
         let changed = self.reconcile(now, reach) | moved | changed;
-        self.advance_view(now);
-        self.drop_unanchored_popover() | changed
+        let changed = self.settle_views() | changed;
+        self.settle_terminals();
+        self.advance_views(now);
+        changed
     }
 
     pub(crate) fn due(&self, now: Instant) -> Option<Duration> {
@@ -357,6 +413,8 @@ impl Host {
                 self.toast(&extension, Tone::Error, problem);
             }
             Message::Rendered { id, result } => self.show_view(id, result, now),
+            Message::Rows { id, wanted, result } => self.show_rows(id, &wanted, result, now),
+            Message::Answered { id, reply } => self.answered(id, reply),
             Message::Installed { key, run, result } => self.installed(&key, run, result),
         }
     }

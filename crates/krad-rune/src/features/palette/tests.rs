@@ -28,6 +28,7 @@ fn sample_env() -> Environment {
                             lines: std::sync::Arc::default(),
                             file: None,
                             transcript: None,
+                            extension: None,
                         }],
                         ..Session::default()
                     },

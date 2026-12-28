@@ -297,8 +297,7 @@ fn dispatch(
             Ok(Request::Prepare(job)) => job.start(client.clone()),
             Ok(Request::Create(job)) => job.run(client, &mut environments),
             Ok(Request::ProjectFiles(job)) => job.run(client, &environments),
-            Ok(Request::ReachHost(job)) => job.run(client, &environments),
-            Ok(Request::WatchCodeHosts(watch)) => extensions::watch_code_hosts(client, watch),
+            Ok(Request::Extension(job)) => job.run(client, &environments),
             Ok(Request::Save(job)) => files::save(client, &environments, *job),
             Ok(Request::Configure(key, command)) => emit(configure_chat(
                 client,

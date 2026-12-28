@@ -9,6 +9,8 @@ use rune::{col, el, row, Cursor, Drag, El, Phase, ScrollSpec, Tx};
 
 const MIN_WIDTH: f32 = 384.;
 const MIN_HEIGHT: f32 = 300.;
+const TITLE_HEIGHT: f32 = 44.;
+const TITLE_INSET: f32 = 18.;
 
 impl Model {
     pub(crate) fn fits_layout(
@@ -35,6 +37,21 @@ fn fits(root: &PaneNode, width: f32, height: f32) -> bool {
     width >= minimum(root, Axis::Row) && height >= minimum(root, Axis::Column)
 }
 
+fn titled(key: String, pane: &Pane, body: El) -> El {
+    let title = row()
+        .h(TITLE_HEIGHT)
+        .items_center()
+        .px(TITLE_INSET)
+        .child(label(title(pane), 14., BODY).truncate());
+    panel()
+        .key(key)
+        .grow(1.)
+        .min_w(0.)
+        .w(0.)
+        .child(title)
+        .child(body)
+}
+
 pub(super) fn arrange(
     model: &Model,
     session: &Session,
@@ -54,8 +71,10 @@ pub(super) fn arrange(
     };
     let width = chat_width(room, placement);
     let rectangles = layout.layout();
-    if !matches!(active.kind, NodeKind::Chat | NodeKind::Terminal)
-        || active.cloud
+    if !matches!(
+        active.kind,
+        NodeKind::Chat | NodeKind::Terminal | NodeKind::Extension
+    ) || active.cloud
         || rectangles.len() < 2
         || !fits(&layout.root, width, height)
     {
@@ -80,26 +99,27 @@ pub(super) fn arrange(
         };
         let view = match pane.kind {
             NodeKind::Chat => neighbor(&home.bridge, env, at, pane),
+            NodeKind::Extension => {
+                let Some(shown) = frame.extension else {
+                    return content;
+                };
+                titled(
+                    format!("extension-pane-{}", pane.id.0),
+                    pane,
+                    shown(pane.id),
+                )
+            }
             NodeKind::Terminal
                 if model.shell(session) == Some(at)
                     && !(model.terminal_tab()
                         && matches!(placement, Some(Placement::Beside(_)))) =>
             {
-                panel()
-                    .key(format!("shell-pane-{}", pane.id.0))
-                    .grow(1.)
-                    .min_w(0.)
-                    .w(0.)
-                    .child(
-                        row()
-                            .h(44.)
-                            .items_center()
-                            .px(18.)
-                            .child(label(title(pane), 14., BODY).truncate()),
-                    )
-                    .child(
-                        super::terminal::view(&model.terminal, Some(pane)).key("terminal-content"),
-                    )
+                let shell = super::terminal::view(&model.terminal, Some(pane));
+                titled(
+                    format!("shell-pane-{}", pane.id.0),
+                    pane,
+                    shell.key("terminal-content"),
+                )
             }
             _ => return content,
         };

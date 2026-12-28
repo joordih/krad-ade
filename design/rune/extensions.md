@@ -1,12 +1,12 @@
 # Extensiones en Rune: draft del port
 
-Estado: F0, F1 y F2 hechas y probadas en la app. Sigue F3. Es la parte de extensiones de la fila V12 de [views.md](views.md).
+Estado: F0, F1 y F2 hechas y probadas en la app. F3 hecha y probada con Docker en la app, con un perfil aparte. Es la parte de extensiones de la fila V12 de [views.md](views.md).
 
 ## Resumen
 
 El motor de extensiones ya está en este repo. Lo que se perdió es la capa de la ventana: vivía en `krad-ui` (GPUI) y se borró en `a449c10c` ("Remove the GPUI interface") sin equivalente en `krad-rune`.
 
-Hoy funcionan las extensiones con solo manifiestos (lenguajes, servidores, toolchains) y los programas que usan comandos, botones, avisos y eventos. Lo que pide vistas, preguntas o terminales recibe un error que lo dice.
+Hoy funcionan las extensiones con solo manifiestos (lenguajes, servidores, toolchains) y los programas que usan comandos, botones, avisos, eventos, vistas, menús, preguntas y terminales. Faltan las herramientas para agentes y los contenedores como entorno.
 
 No hace falta traer nada de `krad-ade`: su `main` (`ec3e5fc8`) es ancestro de este repo. El código antiguo se lee con `git show ec3e5fc8:crates/krad-ui/src/environment_shell/extensions/…`.
 
@@ -24,11 +24,11 @@ No hace falta traer nada de `krad-ade`: su `main` (`ec3e5fc8`) es ancestro de es
 | Ciclo de vida de los programas | Hecho en F1 | `krad-rune/src/runtime/extensions/` |
 | Comandos en la paleta y botones de la barra de título | Hecho en F1 | `krad-rune/src/shell/extensions.rs` |
 | Popovers y atajos | Hecho en F2 | `krad-rune/src/shell/extensions/{popover,keys}.rs` |
-| Menús contextuales | Falta | |
-| Dibujo de vistas | En parte, en F2: los elementos que usa Spotify | `krad-rune/src/features/extension_view/` |
-| Zonas fuera del popover | Falta | |
+| Menús contextuales | Hecho en F3: ficheros, carpetas, pestañas y proyectos | `krad-rune/src/{runtime,shell}/extensions/menus.rs` |
+| Dibujo de vistas | Hecho en F2 y F3, menos `Terminal` | `krad-rune/src/features/extension_view/` |
+| Zonas fuera del popover | Hecho en F3 | `runtime/extensions/views/zones.rs`, `shell/extensions/page.rs` |
 | Toasts y progreso | Hecho en F1 | `krad-rune/src/shell/extensions/toasts.rs` |
-| Terminales y preguntas | Falta | |
+| Terminales y preguntas | Hecho en F3 | `runtime/extensions/{terminals,questions}.rs`, `runtime/bridge/workspace/extension_terminals.rs` |
 | Eventos de la app hacia los programas | Hecho en F1 | `krad-rune/src/runtime/extensions/events.rs` |
 | Herramientas para agentes | Falta. La ventana responde un catálogo vacío | `runtime/connection/delegations.rs` |
 | Host kinds (contenedores) | Falta. El runtime emite `MachineChannelWanted` y nadie contesta | |
@@ -87,18 +87,28 @@ Comprobado en macOS con tests: abrir, dibujar, parches que llegan durante la car
 
 Las imágenes llegan como fichero de la carpeta de la extensión (`Bundled`) o dentro del mensaje (`Png`, en base64). Solo se dibujan las que son PNG de verdad.
 
-### F3. Vistas completas, terminales y preguntas: Docker
+### F3. Vistas completas, terminales y preguntas: Docker (hecha)
 
 - `List`, `Tree` y `Table` con filas bajo demanda (`virtual_rows`), `Form`, `Input`, `Toggle`, `Select`, `Details`, `Stream`, `Markdown`, `Terminal`.
 - Zonas: barra lateral, panel lateral, utilidades del editor y pestaña de fichero.
-  - `ui/side_tabs.rs` elige pestaña con un `bool`. Pasa a un enum.
-  - `NodeKind::Extension` hoy solo enseña "No saved extension output" y no entra en los paneles.
-- Restaurar vistas al abrir (`ShownExtensionViews` ya se guarda).
+- Restaurar vistas al abrir: barra lateral, panel lateral y pestañas. La de utilidades no se guarda, porque `ShownExtensionViews` no la tiene.
 - Terminales de extensión, limitados a las carpetas permitidas y a su dueña.
 - Menús contextuales.
-- Confirmar, elegir y pedir texto a través de `PromptCommand::Raise`. El runtime y `dialogs/question.rs` ya conocen `PromptAsker::Extension`, así que no se porta `prompts.rs`. Dos huecos: el runtime rechaza secretos que no pida la propia app (`SecretFromOutside`) y `PromptForm::Text` no tiene multilínea, y la API ofrece ambos en `InputKind`.
+- Confirmar, elegir y pedir texto a través de `PromptCommand::Raise`. El runtime y `dialogs/question.rs` ya conocen `PromptAsker::Extension`, así que no se porta `prompts.rs`. El texto multilínea se pide en una línea.
 
 **Hecho cuando** Docker lista contenedores, sigue logs, abre un shell y sobrevive a un reinicio de Krad.
+
+Se rechaza con un error que lo dice:
+
+- Un terminal dentro de una vista (zona `View`). El elemento `Terminal` enseña una nota.
+- Pedir un secreto. El runtime no admite secretos que no pida la propia app (`SecretFromOutside`).
+- Abrir un fichero fuera de los proyectos abiertos. La app antigua lo permitía, y Docker lo usa para enseñar la copia de un fichero del contenedor.
+
+Comprobado en macOS con tests: zonas, menús, preguntas y terminales, estos contra un runtime real en proceso. Las escenas `extension-tree`, `extension-parts`, `extension-side` y `extension-utilities` se han visto en oscuro. Linux y Windows, sin compilar ni probar.
+
+Con la extensión Docker del índice, en una ventana real y un perfil aparte: instalar, confiar, listar, seguir logs, abrir un shell, recorrer ficheros, construir una imagen desde el menú de un Dockerfile, cancelar y confirmar un borrado, y reabrir la página y las pestañas tras reiniciar.
+
+Quedan dos cosas para Jordi, en «Decisiones pendientes».
 
 ### F4. Herramientas para agentes
 
@@ -123,6 +133,13 @@ F4 y F5 solo dependen de F1. Se pueden adelantar o repartir.
 2. **API 1.3 con `wsl` en `HostInfo`.** A los programas de una API anterior se les manda el contexto sin entorno, porque un valor desconocido les rompería la lectura. Entra en F1, con `WorkspaceContext`.
 3. **Zonas en F3:** primero barra lateral y pestaña de fichero, las que usa Docker. Panel lateral y utilidades del editor, al final de la fase.
 4. **`extension-settings.json` lo escribe la ventana**, igual que antes. La lista de extensiones sigue en `settings.json` y solo cambia con comandos del runtime.
+
+## Decisiones pendientes
+
+Las decide Jordi. Mientras tanto, el código se queda como está.
+
+1. **Abrir ficheros fuera de los proyectos.** La app antigua abría cualquier ruta que pidiera una extensión. Ahora se rechaza, y por eso falla «Open a copy» de Docker, que deja la copia en la carpeta temporal. Opciones: seguir rechazando, permitir también la carpeta temporal (la propuesta) o permitir cualquier ruta, como antes.
+2. **Un terminal que abrió una extensión, tras reiniciar.** Se reabre como un shell local con el mismo título, igual que en la app antigua, porque el nodo guardado no recuerda el comando. El de un contenedor parece seguir dentro y no lo está. Opciones: dejarlo así o guardar una marca para enseñarlo como terminado (la propuesta), que toca `krad-domain` y `krad-runtime`.
 
 ## Visto de paso, fuera del port
 
