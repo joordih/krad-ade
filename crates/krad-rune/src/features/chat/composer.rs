@@ -267,22 +267,21 @@ fn model_control(m: &Model, meta: &Meta<'_>) -> Option<El> {
     if !pickable {
         return Some(caption(pill(control(seat.key("chat-model")))));
     }
-    let initial = selected.unwrap_or_default();
     let listed = !meta.models.is_empty();
     Some(
         caption(toolbar_button(
             seat.key("chat-model"),
             "Model",
-            matches!(m.picker, Some(Picker::Model(_))),
+            matches!(m.picker, Some(Picker::Model)),
         ))
         .child(icon(CARET_DOWN, 10., DIM))
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            let open = !matches!(seat.chat_mut(s).picker, Some(Picker::Model(_)));
+            let open = !matches!(seat.chat_mut(s).picker, Some(Picker::Model));
             seat.chat_mut(s).close_popovers();
             if !open {
                 return;
             }
-            seat.chat_mut(s).picker = Some(Picker::Model(initial));
+            seat.chat_mut(s).picker = Some(Picker::Model);
             if !listed {
                 tx.focus(seat.key(picker::CUSTOM_MODEL), false);
             }
@@ -392,13 +391,23 @@ fn composer_height(meta: &Meta<'_>) -> f32 {
     COMPOSER_HEIGHT - toolbar + attach::tray_height(meta)
 }
 
-fn agent_control(mut bar: El, m: &Model, busy: bool, meta: &Meta<'_>) -> El {
+fn switch_block(m: &Model, meta: &Meta<'_>) -> Option<&'static str> {
+    if m.sending() {
+        return Some("Wait until the message is sent");
+    }
+    (!meta.images.is_empty() || meta.attaching > 0).then_some("Remove the images first")
+}
+
+fn agent_control(mut bar: El, m: &Model, meta: &Meta<'_>) -> El {
     let compact = is_compact(meta);
     let seat = m.seat;
     if let Some(harness) = meta.harness.filter(|_| seat == Seat::Main) {
         let title = harness.display_name();
-        let enabled = !busy && !m.sending() && meta.images.is_empty() && meta.attaching == 0;
-        let mut agent = if enabled {
+        let block = switch_block(m, meta);
+        let mut agent = if let Some(reason) = block {
+            pill(control(seat.key("chat-harness")))
+                .help(format!("{title} · {reason} to continue with another agent"))
+        } else {
             toolbar_button(
                 seat.key("chat-harness"),
                 "Continue with another agent",
@@ -408,15 +417,13 @@ fn agent_control(mut bar: El, m: &Model, busy: bool, meta: &Meta<'_>) -> El {
                 "{title} · Continue with another agent in this session"
             ))
             .press_on_return()
-            .on_press(|s: &mut State, tx: &mut Tx| s.home.switch_agent(tx))
-        } else {
-            pill(control(seat.key("chat-harness"))).help(title)
+            .on_press(|s: &mut State, tx: &mut Tx| s.home.switch_agent(None, tx))
         };
         if compact {
             agent = agent.px(3.).child(crate::ui::provider::mark(title));
         } else {
             agent = agent.child(label(title, 14., CONTROL_INK).max_w(96.).truncate_fade());
-            if enabled {
+            if block.is_none() {
                 agent = agent.child(icon(CARET_DOWN, 10., DIM));
             }
         }
@@ -435,7 +442,7 @@ fn composer_toolbar(m: &Model, busy: bool, meta: &Meta<'_>) -> El {
     if meta.can_attach {
         bar = bar.child(attach::attach_button(m));
     }
-    bar = agent_control(bar, m, busy, meta);
+    bar = agent_control(bar, m, meta);
     if let Some(model) = model_control(m, meta) {
         bar = bar.child(if compact { model.px(6.).gap(4.) } else { model });
     }

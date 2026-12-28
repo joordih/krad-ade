@@ -1,8 +1,9 @@
-use super::{can_pick_model, modes, Picker, DRAFT};
+use super::{can_pick_model, modes, selected_model, switch_block, Picker, DRAFT};
 use crate::{
     features::chat::{
         count_f32,
         effort::slider::{Change, Slider},
+        start::deck,
         ComposerAction, Meta, Model, ModelChoice, Seat, DARK, DISABLED, ERROR, LIGHT, SURFACE,
     },
     runtime::model_id::CustomRule,
@@ -25,7 +26,6 @@ const HOVER_ITEM: u32 = 0x2e_2e2e;
 const CUSTOM_INPUT_HEIGHT: f32 = 28.;
 const CUSTOM_NOTE_HEIGHT: f32 = 18.;
 const CUSTOM_GAP: f32 = 4.;
-const CUSTOM_HEIGHT: f32 = CUSTOM_INPUT_HEIGHT + CUSTOM_NOTE_HEIGHT + 2. * CUSTOM_GAP;
 const CUSTOM_PLACEHOLDER: &str = "Custom model ID";
 const CUSTOM_NOTE: &str = "Enter to use this ID";
 const CUSTOM_USE: &str = "Use";
@@ -182,42 +182,73 @@ fn custom_entry(m: &Model, rule: CustomRule) -> El {
         .child(custom_note(m, rule))
 }
 
-fn model_popover(m: &Model, models: &[ModelChoice], hover: usize, rule: Option<CustomRule>) -> El {
-    let seat = m.seat;
-    let mut menu = popover_shell("chat-model-picker", PICKER_WIDTH, models.len());
-    if rule.is_some() && models.len() > PICKER_MAX_VISIBLE {
-        menu = menu.max_h(popover_height(models.len()) + CUSTOM_HEIGHT);
+fn agent_rail(m: &Model, meta: &Meta<'_>) -> Option<El> {
+    if m.seat != Seat::Main || meta.agents.is_empty() || switch_block(m, meta).is_some() {
+        return None;
     }
-    if !models.is_empty() {
-        let clamped = hover.min(models.len() - 1);
-        menu = menu.child(highlight("chat-model-selection", PICKER_WIDTH, clamped));
+    let current = meta.harness;
+    Some(deck::rail(meta.agents.iter().enumerate().map(
+        move |(index, (agent, name))| {
+            let agent = *agent;
+            let is_on = current == Some(agent);
+            let chip = deck::chip(format!("chat-agent-{index}"), name, is_on);
+            if is_on {
+                return chip;
+            }
+            chip.on_press(move |s: &mut State, tx: &mut Tx| {
+                s.home.chat.close_popovers();
+                s.home.switch_agent(Some(agent), tx);
+            })
+        },
+    )))
+}
+
+fn model_option(seat: Seat, index: usize, choice: &ModelChoice, is_selected: bool) -> El {
+    let id = choice.id.clone();
+    option(
+        format!("chat-model-option-{index}"),
+        format!("{} · {}", choice.provider, choice.name),
+    )
+    .fill(if is_selected {
+        ink(HOVER_ITEM)
+    } else {
+        Color::TRANSPARENT
+    })
+    .group_fill(Color::TRANSPARENT)
+    .child(crate::ui::provider::mark(&choice.provider))
+    .child(
+        label(&choice.name, 14., FG)
+            .grow(1.)
+            .min_w(0.)
+            .shrink()
+            .truncate_fade(),
+    )
+    .child(mono(&choice.context, 12., DIM))
+    .on_press(move |s: &mut State| {
+        seat.chat_mut(s).close_popovers();
+        seat.chat_mut(s).pending_action = Some(ComposerAction::SetModel(id.clone()));
+    })
+}
+
+fn model_popover(m: &Model, meta: &Meta<'_>, rule: Option<CustomRule>) -> El {
+    let selected = selected_model(meta);
+    let mut models = col().hover_group_pointer().children(
+        meta.models
+            .iter()
+            .enumerate()
+            .map(|(index, choice)| model_option(m.seat, index, choice, selected == Some(index))),
+    );
+    if meta.models.len() > PICKER_MAX_VISIBLE {
+        models = models
+            .max_h(count_f32(PICKER_MAX_VISIBLE) * PICKER_ITEM_HEIGHT)
+            .scroll(ScrollSpec::default());
     }
-    for (index, choice) in models.iter().enumerate() {
-        let id = choice.id.clone();
-        menu = menu.child(
-            option(
-                format!("chat-model-option-{index}"),
-                format!("{} · {}", choice.provider, choice.name),
-            )
-            .child(crate::ui::provider::mark(&choice.provider))
-            .child(
-                label(&choice.name, 14., FG)
-                    .grow(1.)
-                    .min_w(0.)
-                    .shrink()
-                    .truncate_fade(),
-            )
-            .child(mono(&choice.context, 12., DIM))
-            .on_press(move |s: &mut State| {
-                seat.chat_mut(s).close_popovers();
-                seat.chat_mut(s).pending_action = Some(ComposerAction::SetModel(id.clone()));
-            }),
-        );
+    let mut menu = popover_shell("chat-model-picker", PICKER_WIDTH, 0);
+    if let Some(rail) = agent_rail(m, meta) {
+        menu = menu.gap(CUSTOM_GAP).child(rail).child(deck::divider());
     }
-    if let Some(rule) = rule {
-        menu = menu.child(custom_entry(m, rule));
-    }
-    menu
+    menu.child(models)
+        .children(rule.map(|rule| custom_entry(m, rule)))
 }
 
 pub(super) const fn effort_track(seat: Seat) -> &'static str {
@@ -252,13 +283,8 @@ fn effort_popover(m: &Model, meta: &Meta<'_>) -> El {
 
 pub(super) fn picker(m: &Model, meta: &Meta<'_>) -> Option<El> {
     let (popup, control) = match m.picker? {
-        Picker::Model(hover) if can_pick_model(meta) => (
-            model_popover(
-                m,
-                meta.models,
-                hover,
-                meta.harness.and_then(CustomRule::for_harness),
-            ),
+        Picker::Model if can_pick_model(meta) => (
+            model_popover(m, meta, meta.harness.and_then(CustomRule::for_harness)),
             "chat-model",
         ),
         Picker::Effort if !meta.efforts.is_empty() => (effort_popover(m, meta), "chat-effort"),

@@ -92,6 +92,7 @@ pub(crate) struct Meta<'a> {
     pub(crate) reduced: bool,
     pub(crate) panel_width: Option<f32>,
     pub(crate) harness: Option<krad_domain::AgentPreset>,
+    pub(crate) agents: &'a [(krad_domain::AgentPreset, String)],
     pub(crate) model_id: Option<&'a ModelId>,
     pub(crate) model_label: &'a str,
     pub(crate) models: &'a [ModelChoice],
@@ -112,7 +113,7 @@ pub(crate) struct Meta<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Picker {
-    Model(usize),
+    Model,
     Effort,
     Mode(usize),
 }
@@ -307,6 +308,10 @@ impl Model {
         if earlier == Earlier::Available {
             self.wants_earlier = true;
         }
+    }
+
+    pub(crate) fn is_picking_model(&self) -> bool {
+        matches!(self.picker, Some(Picker::Model))
     }
 
     pub(crate) fn close_popovers(&mut self) -> bool {
@@ -564,7 +569,7 @@ pub(crate) fn live_view(
     }
     if let Some(hint) = meta
         .listing_hint
-        .filter(|_| matches!(m.picker, Some(Picker::Model(_))))
+        .filter(|_| matches!(m.picker, Some(Picker::Model)))
     {
         body = body.child(label(hint, 13., SOFT).max_w(COMPOSER_WIDTH).truncate_fade());
     }

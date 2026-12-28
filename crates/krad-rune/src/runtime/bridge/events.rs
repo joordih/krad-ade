@@ -318,6 +318,11 @@ impl Bridge {
         let images = self.shown_images(key, &model.pictures());
         let acp = chat.state.acp.as_ref();
         let (effort, efforts) = self.composer.effort(chat);
+        let agents = if model.is_picking_model() {
+            self.offered_agents(key.environment.as_str(), chat.state.harness)
+        } else {
+            Vec::new()
+        };
         (
             "Live",
             Some(chat_view::live_view(
@@ -330,6 +335,7 @@ impl Bridge {
                     panel_width,
                     reduced,
                     harness: Some(chat.state.harness),
+                    agents: &agents,
                     model_id: chat.state.chosen_model.as_ref(),
                     model_label: chat.state.model.as_deref().unwrap_or_default(),
                     effort,

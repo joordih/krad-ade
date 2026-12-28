@@ -24,6 +24,8 @@ const BOTTOM_SHARE: f32 = 2.;
 const PILL_ALPHA: f32 = 0.06;
 const NAME_WIDTH: f32 = 220.;
 const NARROW_NAME_WIDTH: f32 = 96.;
+const NARROW_CONTROLS: f32 = 200.;
+const LEAST_NAME_WIDTH: f32 = 24.;
 const MEDIUM_NAME_WIDTH: f32 = 140.;
 const WIDE: f32 = 720.;
 const PERMISSION_WIDTH: f32 = 130.;
@@ -57,7 +59,7 @@ fn headline(model: &Model, project: &str) -> El {
 
 fn name_width(width: f32) -> f32 {
     if width < NARROW {
-        NARROW_NAME_WIDTH
+        (width - NARROW_CONTROLS).clamp(LEAST_NAME_WIDTH, NARROW_NAME_WIDTH)
     } else if width < WIDE {
         MEDIUM_NAME_WIDTH
     } else {
@@ -70,6 +72,20 @@ fn pill(item: El, is_open: bool) -> El {
         item
     } else {
         item.fill(crate::ui::theme::wash().alpha(PILL_ALPHA))
+    }
+}
+
+impl<'a> Home<'a> {
+    pub(super) const fn handoff(model: &'a Model, offers: &'a [ModelOffer]) -> Self {
+        Self {
+            model,
+            project: "",
+            offers,
+            hint: None,
+            pending: false,
+            problem: None,
+            connected: true,
+        }
     }
 }
 
@@ -157,7 +173,7 @@ impl Home<'_> {
             .child(toolbar::send_button(enabled))
     }
 
-    fn composer(&self, width: f32) -> El {
+    pub(super) fn composer(&self, width: f32) -> El {
         let model = self.model;
         let mut face = col()
             .key("new-chat-composer")
