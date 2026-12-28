@@ -1,5 +1,6 @@
 use krad_domain::TargetKind;
 
+use super::artifacts::ARTIFACT_FLAGS;
 use super::request::FLAGS;
 use super::variants::VARIANT_FLAGS;
 use super::verb::Verb;
@@ -45,6 +46,7 @@ const fn actions_of(verb: &str) -> &'static [&'static str] {
         ],
         b"automation" => &["list", "run", "enable", "disable"],
         b"variants" => &["run", "status", "pick"],
+        b"artifact" => &["create", "update", "read"],
         b"integration" => &["setup", "status", "remove"],
         b"completion" => &SHELLS,
         _ => &[],
@@ -111,6 +113,9 @@ pub(super) fn completions(words: &[String], api_file: Option<&ApiFile>) -> Vec<S
         if verb == super::ask_user::ASK_USER_VERB {
             return starting(super::ask_user::ASK_USER_FLAGS, current);
         }
+        if verb == Verb::Artifact.name() {
+            return starting(ARTIFACT_FLAGS, current);
+        }
         return starting(FLAGS.into_iter().chain(VARIANT_FLAGS), current);
     }
     let positional = before
@@ -158,6 +163,10 @@ mod tests {
         assert_eq!(
             completions(&words(&["close", "--remove"]), None),
             ["--remove-worktree"]
+        );
+        assert_eq!(
+            completions(&words(&["artifact", "update", "1", "--re"]), None),
+            ["--remove"]
         );
         assert_eq!(completions(&words(&["completion", "z"]), None), ["zsh"]);
         assert_eq!(

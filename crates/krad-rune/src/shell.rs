@@ -28,6 +28,7 @@ pub(crate) use workspace::FolderAction;
 #[path = "../tests/flows/shell/suite.rs"]
 mod tests;
 
+mod artifacts;
 pub(crate) mod commands;
 mod input;
 mod live_sessions;
@@ -190,6 +191,7 @@ pub(crate) struct Model {
     side_panel: side_panel::Memory,
     folds: sidebar::fold::Folds,
     subagents: Box<subagents::Panel>,
+    pub(crate) artifacts: Box<crate::features::artifacts::Model>,
     search: Option<content::SessionSearch>,
 }
 impl Model {

@@ -57,6 +57,7 @@ impl Bridge {
             Update::Variant(update) => self.variants.updates.push(update),
             Update::Worktree(opened) => self.variants.opened = Some(*opened),
             Update::Kraddie(change) => self.companions.push(*change),
+            Update::Artifact(news) => self.artifacts.push(news),
             Update::Settings(update) => self.settings.push(update),
             Update::Inbox(inbox) => self.replace_inbox(inbox),
             Update::ProfileDir(dir) => self.profile_dir = Some(dir),

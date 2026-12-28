@@ -1863,6 +1863,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "krad-artifacts"
+version = "0.5.3"
+dependencies = [
+ "krad-domain",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "krad-chat"
 version = "0.5.3"
 dependencies = [
@@ -2033,6 +2044,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "futures",
+ "krad-artifacts",
  "krad-chat",
  "krad-client",
  "krad-domain",

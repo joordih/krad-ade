@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agents::AgentCommand;
 use crate::app_events::EventsCommand;
+use crate::artifacts::ArtifactCommand;
 use crate::attention::AttentionCommand;
 use crate::bus::BusCommand;
 use crate::chats::ChatCommand;
@@ -60,6 +61,7 @@ pub enum Command {
     Cloud(CloudCommand),
     Repo(RepoCommand),
     File(FileCommand),
+    Artifact(ArtifactCommand),
     Target(TargetCommand),
     Prompt(PromptCommand),
     Client(ClientCommand),

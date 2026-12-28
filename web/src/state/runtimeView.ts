@@ -492,6 +492,7 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
       return closeChat(view, kind.chat);
     case "pong":
     case "agent_hooked":
+    case "artifact_saved":
     case "app_event":
     case "webhook_tested":
     case "opencode_terminal_state":

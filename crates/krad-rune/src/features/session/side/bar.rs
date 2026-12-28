@@ -1,6 +1,7 @@
 use super::{show, CLOSE, CLOSE_ICON, CONTROL, REFRESH_ICON};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
+    features::artifacts,
     features::extension_view::shape,
     features::session::{context, in_side_panel, title as pane_title, Frame, Model},
     runtime::extensions::DockItem,
@@ -31,11 +32,12 @@ const NEW_SHELL: &str = "New terminal";
 const EXTENSION: &str = "side-extension";
 const EMPTY: &str = "Choose what to keep here";
 
-const TABS: [SideTab; 5] = [
+const TABS: [SideTab; 6] = [
     SideTab::Changes,
     SideTab::Files,
     SideTab::Terminal,
     SideTab::Agents,
+    SideTab::Artifacts,
     SideTab::Context,
 ];
 
@@ -45,6 +47,7 @@ pub(super) const fn title(tab: SideTab) -> &'static str {
         SideTab::Files => "Project files",
         SideTab::Terminal => "Terminal",
         SideTab::Agents => "Subagents",
+        SideTab::Artifacts => "Artifacts",
         SideTab::Context => context::TAB,
     }
 }
@@ -53,7 +56,7 @@ const fn short(tab: SideTab) -> &'static str {
     match tab {
         SideTab::Changes => "Changes",
         SideTab::Files => "Files",
-        SideTab::Terminal | SideTab::Agents | SideTab::Context => title(tab),
+        SideTab::Terminal | SideTab::Agents | SideTab::Artifacts | SideTab::Context => title(tab),
     }
 }
 
@@ -66,6 +69,7 @@ const fn mark(tab: SideTab) -> Mark {
             Glyph::Graph,
             "M8 5v3M3.5 11V8h9v3M6 1.5h4V5H6zM1.5 11h4v3.5h-4zM10.5 11h4v3.5h-4z",
         ),
+        SideTab::Artifacts => artifacts::MARK,
         SideTab::Context => Mark::new(Glyph::Context, "M8 2a6 6 0 1 0 6 6M8 2v6h6"),
     }
 }
@@ -76,6 +80,7 @@ const fn letter(tab: SideTab) -> &'static str {
         SideTab::Files => "F",
         SideTab::Terminal => "T",
         SideTab::Agents => "A",
+        SideTab::Artifacts => "P",
         SideTab::Context => "C",
     }
 }
@@ -106,7 +111,7 @@ fn chip(tab: SideTab, count: Option<usize>, width: f32, selected: bool) -> El {
                 .shrink()
                 .truncate_fade(),
         )
-        .on_press(move |s: &mut App| s.home.detail.side.choice.show(tab));
+        .on_press(move |s: &mut App| s.home.detail.side.show(tab));
     let mut chip = crate::ui::island::tab(chip, selected);
     if let Some(value) = count {
         chip = chip
@@ -262,7 +267,7 @@ fn offered(model: &Model, session: &Session) -> Vec<SideTab> {
         .and_then(|index| session.panes.get(index))
         .is_some_and(|pane| pane.kind == krad_domain::NodeKind::Chat);
     TABS.into_iter()
-        .filter(|tab| *tab != SideTab::Context || has_chat)
+        .filter(|tab| !matches!(tab, SideTab::Context | SideTab::Artifacts) || has_chat)
         .collect()
 }
 

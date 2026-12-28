@@ -1,6 +1,6 @@
 use super::{
-    cloud, composer, earlier, extensions, files, images, kraddies, marks, notices, question,
-    settings, sign_in, variants, workspace, Request, Update, BUSY_PACE, IDLE_PACE,
+    artifacts, cloud, composer, earlier, extensions, files, images, kraddies, marks, notices,
+    question, settings, sign_in, variants, workspace, Request, Update, BUSY_PACE, IDLE_PACE,
 };
 use crate::{
     features::session::terminal, features::variants::run as run_variant,
@@ -227,6 +227,7 @@ impl<'a> WorkspaceWatch<'a> {
         if let Some(items) = self.inbox.poll_with(|feed| {
             sign_in::observe(feed, emit);
             question::observe(feed, emit);
+            artifacts::observe(feed, emit);
             extensions::observe(feed, emit);
             self.checkout.observe(feed);
             self.cloud.observe(feed);

@@ -49,6 +49,9 @@ fn the_catalog_names_who_may_call_and_how_long_it_waits() {
         entry("Describe").map(|entry| entry.since),
         Some(DESCRIBE_SINCE)
     );
+    for name in ["CreateArtifact", "UpdateArtifact", "ReadArtifact"] {
+        assert_eq!(entry(name).map(|entry| entry.since), Some(ARTIFACTS_SINCE));
+    }
     assert!(entry("Nothing").is_none());
 }
 

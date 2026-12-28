@@ -274,6 +274,7 @@ pub fn run() {
         ..AppSpec::new("Krad · Rune", WINDOW, State::default, view)
     })
     .on_frame_drawn(|rt| rt.state.fps.drawn())
+    .on_ime(crate::features::artifacts::compose)
     .on_quit_cleanup(QUIT_CLEANUP_TIMEOUT, quit_cleanup)
     .font_smoothing(rune::FontSmoothing::Windfoil)
     .chrome(rune::Chrome {

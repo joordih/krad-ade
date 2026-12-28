@@ -264,6 +264,7 @@ fn sessions_page(
                 samples: m.chat.context.samples(),
                 can_create: m.can_create_chat(),
                 agents: Some(&|width| m.subagents_panel(width, reduced)),
+                artifacts: Some(&|| m.artifacts_panel()),
                 files: Some(&|width| crate::features::editor::browse::view(m, width)),
                 tools: m
                     .settings_ref()

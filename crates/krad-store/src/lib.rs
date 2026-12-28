@@ -2,6 +2,7 @@ mod acp_secret;
 mod acp_transcript;
 mod arcade;
 mod archive;
+mod artifacts;
 mod backdrop_image;
 mod chat_digests;
 mod chat_images;
@@ -35,6 +36,7 @@ pub use acp_transcript::{
 };
 pub use arcade::{read_arcade_scores, write_arcade_scores};
 pub use archive::ArchiveStoreError;
+pub use artifacts::{ArtifactError, Artifacts};
 pub use backdrop_image::{
     backdrop_image_dir, forget_backdrop_image, import_backdrop_image, BackdropImageError,
 };

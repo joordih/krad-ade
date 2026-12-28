@@ -35,7 +35,7 @@ const ERROR_CODES: [ErrorCode; 8] = [
 
 const SCOPES: [Scope; 1] = [Scope::Runtime];
 
-const AREAS: [&str; 32] = [
+const AREAS: [&str; 33] = [
     "runtime",
     "bus",
     "events",
@@ -64,6 +64,7 @@ const AREAS: [&str; 32] = [
     "cloud",
     "repo",
     "file",
+    "artifact",
     "target",
     "prompt",
     "client",
@@ -114,6 +115,7 @@ const fn area(command: &Command) -> Option<&'static str> {
         Command::Cloud(_) => "cloud",
         Command::Repo(_) => "repo",
         Command::File(_) => "file",
+        Command::Artifact(_) => "artifact",
         Command::Target(_) => "target",
         Command::Prompt(_) => "prompt",
         Command::Client(_) => "client",

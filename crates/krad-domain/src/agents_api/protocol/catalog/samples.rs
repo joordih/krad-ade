@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use super::super::{
@@ -6,8 +7,9 @@ use super::super::{
 };
 use crate::agents_api::code::{CodeRequest, CodeTool};
 use crate::{
-    AgentPreset, AgentStatus, CommandOrigin, PromptForm, PromptItem, Switch, TargetKind,
-    VariantSpec, WhenNobody, WhenWorking, WinnerOutcome, WorktreeFate,
+    AgentPreset, AgentStatus, ArtifactChange, ArtifactFileMap, ArtifactId, ArtifactVersion,
+    CommandOrigin, InvalidArtifact, PromptForm, PromptItem, Switch, TargetKind, VariantSpec,
+    WhenNobody, WhenWorking, WinnerOutcome, WorktreeFate, ARTIFACT_ENTRY,
 };
 
 const TERMINAL: u64 = 4;
@@ -19,7 +21,36 @@ const AUTOMATION: &str = "owl/Docs";
 const TASK: &str = "Fix the login redirect. Done when the tests pass";
 
 pub(super) fn all() -> Vec<Request> {
-    [agents(), workspace(), kraddies(), integration()].concat()
+    [
+        agents(),
+        workspace(),
+        kraddies(),
+        artifacts().unwrap_or_default(),
+        integration(),
+    ]
+    .concat()
+}
+
+fn artifacts() -> Result<Vec<Request>, InvalidArtifact> {
+    let page = |text: &str| -> Result<ArtifactFileMap, InvalidArtifact> {
+        Ok(BTreeMap::from([(ARTIFACT_ENTRY.parse()?, text.to_owned())]))
+    };
+    Ok(vec![
+        Request::CreateArtifact {
+            title: "Sales".parse()?,
+            files: page("<h1>Sales</h1>")?.try_into()?,
+        },
+        Request::UpdateArtifact(ArtifactChange {
+            artifact: ArtifactId::FIRST,
+            title: None,
+            files: page("<h1>Sales by month</h1>")?,
+            remove: Vec::new(),
+        }),
+        Request::ReadArtifact {
+            artifact: ArtifactId::FIRST,
+            version: Some(ArtifactVersion::FIRST),
+        },
+    ])
 }
 
 fn agents() -> Vec<Request> {

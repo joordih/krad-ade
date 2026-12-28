@@ -15,6 +15,7 @@ impl Command {
             Self::Runtime(_)
             | Self::Target(_)
             | Self::Terminal(TerminalCommand::Watch { .. } | TerminalCommand::Unwatch { .. })
+            | Self::Artifact(_)
             | Self::Chat(ChatCommand::ReadImage { .. }) => PairingPermission::Read,
             Self::Bus(BusCommand::AnswerAsk { .. } | BusCommand::Answer { .. })
             | Self::Chat(

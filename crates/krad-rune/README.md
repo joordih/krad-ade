@@ -207,6 +207,19 @@ A subagent that has not run since Krad started shows its saved conversation. Sen
 
 A chat gets these tools when it starts. Reopen Krad to give them to a chat that was already running.
 
+### Artifacts
+
+Ask the chat for a page, such as a dashboard, a diagram or a mockup. Claude Code, Codex, Gateway and ACP agents make it with Krad's `create_artifact` tool; the other chats, such as opencode and ACP agents on a cloud runner, save it with `krad-ade-agents artifact create`, which may ask for permission first. In the main chat, click the card in the conversation to open the page in the **Artifacts** tab of the side panel, where it can be scrolled, clicked and typed in. When the agent changes the page, the tab shows the new version. The arrows go back to earlier versions, and an earlier version stays put until you return to the latest.
+
+A page cannot reach the internet, the computer or other artifacts, and it can load at most 128 files at once. What is typed in it is not kept: it starts again when it is reopened, when its version changes and five minutes after the tab is hidden, when the engine stops to return its memory.
+
+Only macOS has the engine for now, and it is not downloaded yet. Build it with `artifact-engine/bundle-macos.sh` and copy `artifact-engine/dist/Krad Artifact Engine.app` into `artifact-engine` under Krad's config folder, or name its program in `KRAD_ARTIFACT_ENGINE`. The tests with the real engine are ignored unless asked for:
+
+```sh
+KRAD_ARTIFACT_ENGINE="$PWD/artifact-engine/dist/Krad Artifact Engine.app/Contents/MacOS/krad-artifact-engine" \
+  cargo test -p krad-artifacts -p krad-rune artifact -- --include-ignored
+```
+
 ## Extensions
 
 Settings → Extensions lists the installed extensions and the ones in the extension index. **Install** adds one from the index, **Add** clones a git address, and **Add folder** uses a local folder in place. Installing, updating and removing are saved at once and leave your other pending edits waiting for Apply.

@@ -76,6 +76,7 @@ impl Runtime {
             ) => self.execute_host_ask(ask, sink),
             Command::Repo(command) => self.execute_repo(command, sink),
             Command::File(command) => self.execute_file(id, command, sink),
+            Command::Artifact(command) => self.execute_artifact(command, sink),
             Command::Host(command) => self
                 .execute_host(command)
                 .unwrap_or_else(|| refused(ErrorCode::Unsupported, UNSUPPORTED_COMMAND)),
@@ -313,6 +314,7 @@ impl Runtime {
             .and_then(|incoming| self.answer_prompt_requests(incoming))
             .and_then(|incoming| self.answer_app_commands(incoming))
             .and_then(|incoming| self.answer_kraddie_requests(incoming))
+            .and_then(|incoming| self.answer_artifact_requests(incoming))
             .and_then(|incoming| self.answer_git_requests(incoming))
             .and_then(|incoming| self.answer_variant_requests(incoming))
             .and_then(|incoming| self.answer_session_asks(incoming))

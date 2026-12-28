@@ -410,6 +410,10 @@ _Avoid_: candidate, branch, fork
 Helper a harness starts inside its own turn, such as one Claude Code or the Gateway's agent runs through its agent tool, with a fresh context; it has no terminal and the bus does not know it. The agent's chat shows it as a card the user can go into to read its whole conversation.
 _Avoid_: worker, child agent
 
+**Artifact**:
+Small web page an agent makes for its chat, such as a dashboard, a diagram or a mockup, that the user opens beside the chat and can click and type in. It belongs to one chat, carries every file it needs and reaches neither the internet nor the computer; each change is a new version and the earlier ones stay available.
+_Avoid_: canvas, preview, widget
+
 **Lead**:
 The chat of a session the user turns into its orchestrator from the composer: only it starts and directs Workers through the agents bus.
 _Avoid_: orchestrator, master, coordinator

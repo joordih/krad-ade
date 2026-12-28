@@ -49,6 +49,10 @@ impl Model {
     pub(crate) fn poll(&mut self, tx: &mut Tx) -> bool {
         self.poll_with_search(tx, false)
     }
+    fn poll_panels(&mut self, tx: &mut Tx) -> bool {
+        self.poll_subagents(tx) | self.poll_artifacts(tx)
+    }
+
     pub(crate) fn poll_with_search(&mut self, tx: &mut Tx, searching: bool) -> bool {
         if matches!(self.profile, Load::Idle) {
             self.profile.start(profile::load);
@@ -82,7 +86,7 @@ impl Model {
             | self.chat.expire_copy(std::time::Instant::now())
             | self.poll_voice(tx)
             | self.poll_suggest(tx)
-            | self.poll_subagents(tx)
+            | self.poll_panels(tx)
             | self.poll_message_edit()
             | self.poll_fork(tx)
             || live_changed;

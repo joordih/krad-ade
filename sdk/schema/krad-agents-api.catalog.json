@@ -1,6 +1,6 @@
 {
   "api_version": 1,
-  "revision": 7,
+  "revision": 8,
   "min_revision": 0,
   "requests": [
     {
@@ -584,6 +584,55 @@
       "example": {
         "MemoryRead": {
           "id": "kraddie/fox/keepsake/2"
+        }
+      }
+    },
+    {
+      "name": "CreateArtifact",
+      "summary": "Creates a small web page the user opens beside the calling chat.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 8,
+      "example": {
+        "CreateArtifact": {
+          "title": "Sales",
+          "files": {
+            "index.html": "<h1>Sales</h1>"
+          }
+        }
+      }
+    },
+    {
+      "name": "UpdateArtifact",
+      "summary": "Saves a new version of an artifact of the calling chat; files it leaves out stay as they were.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 8,
+      "example": {
+        "UpdateArtifact": {
+          "artifact": 1,
+          "files": {
+            "index.html": "<h1>Sales by month</h1>"
+          }
+        }
+      }
+    },
+    {
+      "name": "ReadArtifact",
+      "summary": "Reads the files of an artifact of the calling chat, the latest version unless one is named.",
+      "callers": "terminals",
+      "lead_only": false,
+      "deadline_secs": 10,
+      "stability": "stable",
+      "since": 8,
+      "example": {
+        "ReadArtifact": {
+          "artifact": 1,
+          "version": 1
         }
       }
     },

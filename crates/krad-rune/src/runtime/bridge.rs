@@ -1,3 +1,4 @@
+mod artifacts;
 mod events;
 use chat::neighbors;
 use chat::panes;
@@ -136,6 +137,7 @@ enum Update {
     Variant(crate::features::variants::Update),
     Worktree(Box<variants::Opened>),
     Kraddie(Box<kraddies::Change>),
+    Artifact(crate::features::artifacts::News),
     Settings(adapter::Update),
     Inbox(notices::Inbox),
     Connected,
@@ -178,6 +180,7 @@ pub(crate) struct Bridge {
     pub(crate) sessions: Vec<SessionsChanged>,
     variants: variants::Pending,
     companions: Vec<kraddies::Change>,
+    pub(crate) artifacts: Vec<crate::features::artifacts::News>,
     settings: Vec<adapter::Update>,
     settings_offline: bool,
     appearance_error: Option<String>,

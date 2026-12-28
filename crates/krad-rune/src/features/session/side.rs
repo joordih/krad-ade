@@ -293,6 +293,18 @@ impl Model {
         self.side.layout.show(false, true);
     }
 
+    pub(crate) fn show_artifacts(&mut self, tx: &mut Tx) {
+        self.side.adding = false;
+        self.side.show(SideTab::Artifacts);
+        self.side.layout.show(true, true);
+        self.side.layout.show(false, true);
+        tx.focus(bar::title(SideTab::Artifacts), false);
+    }
+
+    pub(crate) fn artifacts_open(&self) -> bool {
+        self.shows(SideTab::Artifacts)
+    }
+
     #[cfg(test)]
     pub(crate) fn hide_side(&mut self) {
         self.side.layout.show(true, false);
@@ -513,6 +525,10 @@ fn side(
                 .agents
                 .map_or_else(|| super::empty("No subagents yet"), |render| render(width)),
         )
+    } else if tab == Some(SideTab::Artifacts) {
+        frame
+            .artifacts
+            .map_or_else(|| super::empty("No artifacts yet"), |render| render())
     } else if tab == Some(SideTab::Files) {
         frame.files.map_or_else(
             || super::empty("Project files unavailable"),
