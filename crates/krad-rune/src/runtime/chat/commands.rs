@@ -40,7 +40,9 @@ fn runtime_node(env: &EnvironmentData, id: TerminalId) -> Result<&TerminalNode, 
         .ok_or(MISSING)?;
     match &env.host {
         krad_domain::Host::Local if node.cloud.is_none() || placement(env, id).is_some() => {}
-        krad_domain::Host::Ssh { .. } | krad_domain::Host::Wsl { .. }
+        krad_domain::Host::Ssh { .. }
+        | krad_domain::Host::Wsl { .. }
+        | krad_domain::Host::Extension { .. }
             if node.cloud.is_none() && placement(env, id).is_none() => {}
         _ => return Err(LOCAL_ONLY.into()),
     }

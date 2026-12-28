@@ -4,6 +4,7 @@ pub(crate) mod attention;
 pub(crate) mod chat;
 pub(crate) mod drafts;
 pub(crate) mod editor;
+pub(crate) mod extension_view;
 pub(crate) mod kraddies;
 pub(crate) mod notes;
 pub(crate) mod palette;

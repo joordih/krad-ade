@@ -135,6 +135,43 @@ fn a_card_of_the_chat_opens_its_artifact() {
 }
 
 #[test]
+fn opening_an_artifact_switches_away_from_an_extension() {
+    let mut rt = scene();
+    rt.update(|s, tx| {
+        s.home.detail.show_extension();
+        assert!(!s.home.detail.artifacts_open());
+        s.home.open_artifact(ArtifactId(1), tx);
+        assert!(s.home.detail.artifacts_open());
+    });
+}
+
+#[test]
+fn subagent_tool_output_cannot_open_a_main_chat_artifact() {
+    let mut state = State::default();
+    crate::scenes::snapshots::artifacts(&mut state);
+    let mut rt = Runtime::new(
+        state,
+        |s, _| {
+            let messages = s
+                .home
+                .bridge
+                .context_chat()
+                .and_then(|chat| chat.tail.messages.last())
+                .map_or(&[][..], std::slice::from_ref);
+            crate::features::chat::view(s.home.subagent_chat(), messages, false, None, &[])
+        },
+        crate::WINDOW,
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    rt.settle_all();
+    rt.frame(0.);
+    assert!(rt.find("chat-tool-0-0").is_some());
+    let id = ToolUseId::from("Sales dashboard");
+    assert!(rt.find(&card_key(0, &id, ArtifactId(1))).is_none());
+}
+
+#[test]
 fn a_problem_offers_to_try_again() {
     let mut rt = scene();
     rt.update(|s, _| {

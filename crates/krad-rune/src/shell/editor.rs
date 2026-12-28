@@ -1,4 +1,5 @@
 use super::{content::caption, Load, Model};
+use crate::runtime::extensions::Dock;
 use crate::{
     features::editor::{self as live_editor, LanguageSetup, UtilityTab},
     features::session as live_session,
@@ -202,6 +203,12 @@ impl Model {
     }
 }
 
+fn extension_drawer(m: &Model) -> Option<live_editor::TerminalBody> {
+    m.editor
+        .shows_utility(UtilityTab::Extension)
+        .then(|| super::extensions::page::docked(m, Dock::Utilities).into())
+}
+
 fn drawer_contents(
     m: &Model,
     session: &Session,
@@ -231,7 +238,7 @@ fn drawer_contents(
                     }),
             })
     } else {
-        None
+        extension_drawer(m)
     };
     let activity = if m.editor.shows_utility(UtilityTab::Activity) {
         m.editor_activity(session)
@@ -246,7 +253,9 @@ pub(super) fn view(m: &Model, reduced: bool, width: f32, height: f32) -> El {
         return live_editor::view_full(
             &m.editor,
             &m.drafts,
-            super::editor_terminals::empty(m).map(Into::into),
+            super::editor_terminals::empty(m)
+                .map(Into::into)
+                .or_else(|| extension_drawer(m)),
             super::editor_chat::empty_panel(m),
             &[],
             (width, height),
@@ -307,6 +316,7 @@ mod tests {
             kind,
             file: None,
             transcript: None,
+            extension: None,
             lines: std::sync::Arc::default(),
         }
     }

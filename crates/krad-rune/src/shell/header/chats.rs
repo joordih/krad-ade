@@ -288,6 +288,7 @@ impl Model {
             Ok(planned) => planned,
             Err(reason) => return self.refuse_closing(reason),
         };
+        self.close_extension_tabs(closing);
         self.hide_open_tabs(closing, next, tx);
         self.close_for_good(planned);
     }

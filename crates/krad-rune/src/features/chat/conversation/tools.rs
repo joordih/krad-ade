@@ -285,7 +285,10 @@ pub(super) fn flush_tools(
         return body;
     }
     let group = tool_group(m, source, local, pending_tools);
-    let cards = artifact_cards(source, local, pending_tools);
+    let cards = match m.seat {
+        super::Seat::Main => artifact_cards(source, local, pending_tools),
+        super::Seat::Subagent => Vec::new(),
+    };
     pending_tools.clear();
     body.child(group).children(cards)
 }

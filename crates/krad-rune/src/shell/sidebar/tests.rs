@@ -160,6 +160,7 @@ fn notices_match_the_workspace_and_pane_and_prioritize_questions() {
                 lines: std::sync::Arc::default(),
                 file: None,
                 transcript: None,
+                extension: None,
             })
             .into(),
         ..Default::default()

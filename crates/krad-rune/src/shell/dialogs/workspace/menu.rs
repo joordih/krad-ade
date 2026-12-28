@@ -1,4 +1,4 @@
-use super::{FolderAction, Model, NEW, NEW_WSL};
+use super::{machines, FolderAction, Model, NEW, NEW_WSL};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     runtime::profile::{Environment, Profile},
@@ -21,6 +21,7 @@ pub(in crate::shell) const LOCAL: Mark =
     Mark::new(Glyph::Monitor, "M2 2.5h12v8H2zM8 11v2.5M5 13.5h6");
 pub(in crate::shell) const REMOTE: Mark =
     Mark::new(Glyph::Server, "M2 2h12v5H2zM2 9h12v5H2zM4 4.5h1M4 11.5h1");
+const NAME_TEXT: f32 = 13.;
 const PLUS: Mark = Mark::new(Glyph::Add, "M3 8h10M8 3v10");
 const CHECK: Mark = Mark::new(Glyph::Check, "M3 8l3 3 7-7");
 const FOLDER: Mark = Mark::new(Glyph::FolderAdd, "M1.5 3h5l2 2h6v8h-13zM6 9h4M8 7v4");
@@ -86,15 +87,15 @@ fn choice(index: usize, env: &Environment, active: bool) -> El {
     })
 }
 
-fn command(name: &'static str, path: Mark) -> El {
+fn command(name: &str, path: Mark) -> El {
     item(false)
-        .key(name)
+        .key(name.to_owned())
         .role("menuitem")
-        .label(name)
+        .label(name.to_owned())
         .press_on_return()
         .h(28.)
         .child(icon(path, 16., SECONDARY))
-        .child(ui::label(name, INK).min_w(0.).shrink().truncate())
+        .child(label(name, NAME_TEXT, INK).min_w(0.).shrink().truncate())
 }
 
 fn section(menu: El, name: &'static str) -> El {
@@ -121,6 +122,12 @@ pub(in crate::shell) fn picker(m: &Model, menu: El, profile: &Profile) -> El {
                 s.home.choose_folder(FolderAction::NewWslWorkspace, tx);
             }),
         );
+    }
+    for kind in m.machine_kinds() {
+        menu =
+            menu.child(command(&machines::title(&kind), REMOTE).on_press(
+                move |s: &mut State, tx: &mut Tx| s.home.choose_machine(kind.clone(), tx),
+            ));
     }
     let mut projects = m
         .folder_actions()

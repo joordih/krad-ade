@@ -50,19 +50,7 @@ impl Job {
             None => choices.forget(&self.scope),
         }
         value["toolchains"] = serde_json::to_value(choices).map_err(|e| e.to_string())?;
-        let (errors, reported) = channel();
-        let writer = krad_store::LayoutWriter::spawn_reporting(
-            krad_store::LayoutFile::View.path_in(&self.dir),
-            move |error| {
-                let _ = errors.send(error);
-            },
-        )
-        .ok_or("Could not start the view writer")?;
-        writer.persist(&value);
-        drop(writer);
-        reported
-            .try_recv()
-            .map_or(Ok(()), |e| Err(format!("Cannot save view.json: {e}")))
+        toolchains::write_preferences(&self.dir, &value)
     }
 }
 

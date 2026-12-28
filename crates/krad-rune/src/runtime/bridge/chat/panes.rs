@@ -41,7 +41,10 @@ impl Job {
         if ids.iter().any(|id| {
             !env.nodes.iter().any(|n| {
                 n.id == *id
-                    && matches!(n.kind, NodeKind::Chat | NodeKind::Terminal)
+                    && matches!(
+                        n.kind,
+                        NodeKind::Chat | NodeKind::Terminal | NodeKind::Extension
+                    )
                     && n.cloud.is_none()
             })
         }) || session

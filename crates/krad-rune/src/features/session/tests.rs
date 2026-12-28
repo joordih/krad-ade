@@ -18,6 +18,7 @@ fn session() -> Session {
                 kind: NodeKind::Terminal,
                 file: None,
                 transcript: None,
+                extension: None,
                 lines: ["hello".into()].into(),
             },
             Pane {
@@ -28,6 +29,7 @@ fn session() -> Session {
                 kind: NodeKind::Chat,
                 file: None,
                 transcript: None,
+                extension: None,
                 lines: std::sync::Arc::default(),
             },
         ],

@@ -209,7 +209,7 @@ A chat gets these tools when it starts. Reopen Krad to give them to a chat that 
 
 ### Artifacts
 
-Ask the chat for a page, such as a dashboard, a diagram or a mockup. Claude Code, Codex, Gateway and ACP agents make it with Krad's `create_artifact` tool; the other chats, such as opencode and ACP agents on a cloud runner, save it with `krad-ade-agents artifact create`, which may ask for permission first. A card appears in the conversation: click it to open the page in the **Artifacts** tab of the side panel, where it can be scrolled, clicked and typed in. When the agent changes the page, the tab shows the new version. The arrows go back to earlier versions, and an earlier version stays put until you return to the latest.
+Ask the chat for a page, such as a dashboard, a diagram or a mockup. Claude Code, Codex, Gateway and ACP agents make it with Krad's `create_artifact` tool; the other chats, such as opencode and ACP agents on a cloud runner, save it with `krad-ade-agents artifact create`, which may ask for permission first. In the main chat, click the card in the conversation to open the page in the **Artifacts** tab of the side panel, where it can be scrolled, clicked and typed in. When the agent changes the page, the tab shows the new version. The arrows go back to earlier versions, and an earlier version stays put until you return to the latest.
 
 A page cannot reach the internet, the computer or other artifacts, and it can load at most 128 files at once. What is typed in it is not kept: it starts again when it is reopened, when its version changes and five minutes after the tab is hidden, when the engine stops to return its memory.
 
@@ -219,6 +219,24 @@ Only macOS has the engine for now, and it is not downloaded yet. Build it with `
 KRAD_ARTIFACT_ENGINE="$PWD/artifact-engine/dist/Krad Artifact Engine.app/Contents/MacOS/krad-artifact-engine" \
   cargo test -p krad-artifacts -p krad-rune artifact -- --include-ignored
 ```
+
+## Extensions
+
+Settings → Extensions lists the installed extensions and the ones in the extension index. **Install** adds one from the index, **Add** clones a git address, and **Add folder** uses a local folder in place. Installing, updating and removing are saved at once and leave your other pending edits waiting for Apply.
+
+An extension starts out untrusted. Choose **Manage** to see its files, what its program may do and what it adds to Krad, then **Trust these files** and Apply. When its files change it needs your trust again. The same page changes its settings and secrets, updates it and removes it. Setting values go to `extension-settings.json` as you change them, and secrets go to the system keyring, or to the configuration folder when there is none. Removing an extension deletes its values, its secrets and the files Krad cloned. A local folder stays on disk.
+
+The program of a trusted extension starts when it is first needed, or with Krad when its manifest asks for that. Its commands are in the command palette and its buttons in the title bar, which hides them when the window is narrow. Its messages and progress appear at the bottom right. A button can also open the extension's own view in a popover under it. Press the button again, press Escape or click outside to close it. An extension may bring its own shortcuts. Krad's shortcuts win over them, and the first extension keeps a shortcut that two of them want. **Manage** lists the shortcuts and says which ones do not work. It also shows whether the program is running and its latest log lines. If it failed, **Try again** starts it again, and **Install what it needs** appears when a runtime such as Node.js is missing. A program stops when you turn off, remove or stop trusting its extension, when its files change, and when you close Krad.
+
+An extension can also add a page to the sidebar, a tab to a session's side panel, a tab beside Terminal, Problems and Activity in the editor, and tabs among a session's chats. Choose **+** in the side panel to open its views there. Krad opens the last sidebar page, side panel view and session tabs again when it starts. An extension can add entries to the menus of files, folders, tabs and projects. Right-click a file in the editor's tree to see them.
+
+With the terminals permission, an extension can open a terminal in the session or in the editor, inside your open projects, and type only into the terminals it opened. It can ask you to confirm, choose or type something. The question shows which extension asks and goes away if its program stops. It cannot ask for a secret this way, open a file outside your open projects, or show a terminal inside its own view.
+
+An extension can offer tools to your agents, such as listing or restarting containers. Agents get the tools of trusted extensions through the MCP server Krad gives them, and a call starts the extension's program if it is not running. Turn off **Extension tools** in Settings → Extensions and Apply to stop offering and running them. Chats on a cloud runner do not get them.
+
+An extension can also offer machines to work in, such as Docker containers. Choose **New Docker container workspace** in the workspace menu, pick a running container and then **Add project** with the path of a folder inside it. Its chats, terminals and files live in the container, so the agent you chat with must be installed there. Krad connects when you open the workspace. If the extension is missing, disabled or not trusted, the workspace says so and offers **Reconnect**. A development build also needs the Linux command line tool from `just agents-linux`.
+
+Languages, language servers and toolchains from extensions work too. A view shows a short note in place of a part it cannot draw. The [port plan](../../design/rune/extensions.md) lists what comes next.
 
 ## Appearance
 

@@ -1,12 +1,17 @@
 use super::{Environment, Model, State, SURFACE};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
-    shell::{sidebar::FOLDER_PLUS, workspace::FolderAction},
+    runtime::extensions::HostKind,
+    shell::{
+        sidebar::FOLDER_PLUS,
+        workspace::{machines, FolderAction},
+    },
     ui::{
         theme::{color, wash},
         tokens::{icon, ink, label, FG, HOME, MUTED, RAISED, SOFT},
     },
 };
+use krad_domain::Host;
 use rune::{col, row, text, El, ScrollSpec, TextStyle, Tx};
 
 const TERMINAL: Mark = Mark::new(Glyph::Command, "M2.5 3h11v10h-11zM5 6l2 2-2 2M8.5 10h2.5");
@@ -31,7 +36,7 @@ const DETAIL_TEXT: f32 = 12.;
 const KEY: &str = "workspace-empty";
 const STATUS: &str = "workspace-empty-status";
 
-fn message(environment: Option<&Environment>, is_wsl: bool) -> (String, &'static str) {
+fn message(environment: Option<&Environment>, host: &Host) -> (String, &'static str) {
     match environment {
         None => (
             "Create your first workspace".to_owned(),
@@ -41,9 +46,13 @@ fn message(environment: Option<&Environment>, is_wsl: bool) -> (String, &'static
             format!("Add a project to {}", env.name),
             "A project is a folder on this computer. Its chats, terminals and changes stay together.",
         ),
-        Some(env) if is_wsl => (
+        Some(env) if matches!(host, Host::Wsl { .. }) => (
             format!("Add a project to {}", env.name),
             "A project is a folder inside this WSL distribution. Its chats and terminals run there.",
+        ),
+        Some(env) if matches!(host, Host::Extension { .. }) => (
+            format!("Add a project to {}", env.name),
+            "A project is a folder inside this machine. Its chats and terminals run there.",
         ),
         Some(env) => (
             format!("No projects in {}", env.name),
@@ -62,15 +71,25 @@ fn status(m: &Model) -> Option<&'static str> {
     }
 }
 
+fn machine_action(kind: HostKind) -> El {
+    entry(TERMINAL, &machines::title(&kind), &machines::detail(&kind))
+        .on_press(move |s: &mut State, tx: &mut Tx| s.home.choose_machine(kind.clone(), tx))
+}
+
 fn action(kind: FolderAction) -> El {
     let shape = match kind {
         FolderAction::NewWorkspace => HOME,
         FolderAction::NewWslWorkspace => TERMINAL,
         FolderAction::AddProject | FolderAction::NewWorktree => FOLDER_PLUS,
     };
+    entry(shape, kind.title(), kind.detail())
+        .on_press(move |s: &mut State, tx: &mut Tx| s.home.choose_folder(kind, tx))
+}
+
+fn entry(shape: Mark, title: &str, detail: &str) -> El {
     row()
-        .key(kind.title())
-        .label(kind.title())
+        .key(title.to_owned())
+        .label(title.to_owned())
         .role("button")
         .focusable(true)
         .press_on_return()
@@ -93,16 +112,18 @@ fn action(kind: FolderAction) -> El {
             col()
                 .grow(1.)
                 .min_w(0.)
-                .child(label(kind.title(), BODY_TEXT, FG))
-                .child(label(kind.detail(), DETAIL_TEXT, MUTED).wrap()),
+                .child(label(title, BODY_TEXT, FG))
+                .child(label(detail, DETAIL_TEXT, MUTED).wrap()),
         )
-        .on_press(move |s: &mut State, tx: &mut Tx| s.home.choose_folder(kind, tx))
 }
 
 pub(super) fn view(m: &Model, width: f32, height: f32) -> El {
     let environment = m.environment();
-    let is_wsl = environment.is_some_and(|env| m.distro_of(env).is_some());
-    let (title, detail) = message(environment, is_wsl);
+    let host = environment.map_or(&Host::Local, |env| m.bridge.workspace_host(&env.id));
+    let (title, detail) = message(environment, host);
+    let banner = environment
+        .filter(|_| host.machine().is_some())
+        .and_then(|env| m.ssh_banner(env));
     let heading = col()
         .w_full()
         .gap(TEXT_GAP)
@@ -116,12 +137,14 @@ pub(super) fn view(m: &Model, width: f32, height: f32) -> El {
     let actions = col()
         .w_full()
         .gap(ACTION_GAP)
-        .children(m.folder_actions().map(action));
+        .children(m.folder_actions().map(action))
+        .children(m.machine_kinds().into_iter().map(machine_action));
     let content = col()
         .key(KEY)
         .w((width - 2. * PADDING).clamp(0., WIDTH))
         .gap(SECTION_GAP)
         .child(heading)
+        .children(banner)
         .child(actions)
         .children(status(m).map(|text| label(text, BODY_TEXT, MUTED).wrap().key(STATUS)));
     col()
@@ -216,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn the_message_names_what_is_missing() {
+    fn the_message_names_what_is_missing() -> Result<(), Box<dyn std::error::Error>> {
         let local = Environment {
             name: NAME.to_owned(),
             local: true,
@@ -226,9 +249,29 @@ mod tests {
             local: false,
             ..local.clone()
         };
-        assert_eq!(message(None, false).0, "Create your first workspace");
-        assert_eq!(message(Some(&local), false).0, "Add a project to workspace");
-        assert_eq!(message(Some(&remote), false).0, "No projects in workspace");
-        assert_eq!(message(Some(&remote), true).0, "Add a project to workspace");
+        let ssh = Host::Ssh {
+            destination: "build@example.com".parse()?,
+        };
+        let wsl = Host::Wsl {
+            distro: "Ubuntu".parse()?,
+        };
+        let machine = Host::Extension {
+            machine: krad_domain::ExtensionMachine {
+                extension: "docker".into(),
+                kind: "container".into(),
+                id: "web".into(),
+                label: "web".into(),
+            },
+        };
+        let title = |env, host| message(env, host).0;
+        assert_eq!(title(None, &Host::Local), "Create your first workspace");
+        assert_eq!(
+            title(Some(&local), &Host::Local),
+            "Add a project to workspace"
+        );
+        assert_eq!(title(Some(&remote), &ssh), "No projects in workspace");
+        assert_eq!(title(Some(&remote), &wsl), "Add a project to workspace");
+        assert_eq!(title(Some(&remote), &machine), "Add a project to workspace");
+        Ok(())
     }
 }

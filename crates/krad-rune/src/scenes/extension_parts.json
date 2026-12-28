@@ -1,0 +1,244 @@
+{
+  "key": "root",
+  "type": "flex",
+  "direction": "row",
+  "align": "stretch",
+  "style": {
+    "height": "fill",
+    "gap": "lg",
+    "padding": "md"
+  },
+  "children": [
+    {
+      "key": "left",
+      "type": "flex",
+      "direction": "column",
+      "align": "stretch",
+      "style": {
+        "width": {
+          "fixed": 320
+        },
+        "gap": "md"
+      },
+      "children": [
+        {
+          "key": "filter",
+          "type": "input",
+          "action": "filter",
+          "value": "",
+          "placeholder": "Filter"
+        },
+        {
+          "key": "stopped",
+          "type": "toggle",
+          "action": "stopped",
+          "value": true,
+          "label": "Show stopped containers"
+        },
+        {
+          "key": "sort",
+          "type": "select",
+          "action": "sort",
+          "value": "name",
+          "options": [
+            {
+              "value": "name",
+              "label": "Name"
+            },
+            {
+              "value": "age",
+              "label": "Age"
+            }
+          ]
+        },
+        {
+          "key": "form",
+          "type": "form",
+          "submit": "create",
+          "submit_label": "Create and start",
+          "fields": [
+            {
+              "key": "image",
+              "label": "Image",
+              "type": "text",
+              "value": "nginx:alpine"
+            },
+            {
+              "key": "token",
+              "label": "Registry token",
+              "type": "text",
+              "kind": "secret",
+              "value": "secret"
+            },
+            {
+              "key": "env",
+              "label": "Environment",
+              "type": "text",
+              "kind": "multiline",
+              "placeholder": "NAME=value"
+            },
+            {
+              "key": "replicas",
+              "label": "Replicas",
+              "type": "number",
+              "value": 2
+            },
+            {
+              "key": "detach",
+              "label": "Run in the background",
+              "type": "toggle",
+              "value": true
+            },
+            {
+              "key": "restart",
+              "label": "Restart",
+              "type": "select",
+              "value": "no",
+              "options": [
+                {
+                  "value": "no",
+                  "label": "no"
+                },
+                {
+                  "value": "always",
+                  "label": "always"
+                },
+                {
+                  "value": "unless-stopped",
+                  "label": "unless-stopped"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "right",
+      "type": "flex",
+      "direction": "column",
+      "align": "stretch",
+      "style": {
+        "height": "fill",
+        "gap": "md"
+      },
+      "children": [
+        {
+          "key": "about",
+          "type": "markdown",
+          "text": "## shop-web-1\nServes **the shop** on `8080`. See the [docs](https://example.com)."
+        },
+        {
+          "key": "details",
+          "type": "details",
+          "entries": [
+            {
+              "label": "Image",
+              "value": "nginx:alpine"
+            },
+            {
+              "label": "Ports",
+              "value": "0.0.0.0:8080->80/tcp\n0.0.0.0:8443->443/tcp",
+              "style": {
+                "font": "mono"
+              }
+            }
+          ]
+        },
+        {
+          "key": "ports",
+          "type": "table",
+          "count": 3,
+          "sort": {
+            "column": "name",
+            "order": "ascending"
+          },
+          "columns": [
+            {
+              "key": "name",
+              "title": "Name",
+              "sortable": "yes"
+            },
+            {
+              "key": "port",
+              "title": "Port",
+              "width": {
+                "fixed": 90
+              }
+            }
+          ]
+        },
+        {
+          "key": "logs",
+          "type": "stream",
+          "lines": [
+            {
+              "text": "2026-12-28T10:00:00 GET /cart/0 200"
+            },
+            {
+              "text": "2026-12-28T10:00:01 GET /cart/1 200"
+            },
+            {
+              "text": "2026-12-28T10:00:02 GET /cart/2 200"
+            },
+            {
+              "text": "2026-12-28T10:00:03 GET /cart/3 200"
+            },
+            {
+              "text": "2026-12-28T10:00:04 GET /cart/4 200"
+            },
+            {
+              "text": "2026-12-28T10:00:05 GET /cart/5 200"
+            },
+            {
+              "text": "2026-12-28T10:00:06 GET /cart/6 200"
+            },
+            {
+              "text": "2026-12-28T10:00:07 GET /cart/7 200"
+            },
+            {
+              "text": "2026-12-28T10:00:08 GET /cart/8 200"
+            },
+            {
+              "text": "2026-12-28T10:00:09 GET /cart/9 200"
+            },
+            {
+              "text": "2026-12-28T10:00:10 GET /cart/10 200"
+            },
+            {
+              "text": "2026-12-28T10:00:11 GET /cart/11 200"
+            },
+            {
+              "text": "2026-12-28T10:00:12 GET /cart/12 200"
+            },
+            {
+              "text": "2026-12-28T10:00:13 GET /cart/13 200"
+            },
+            {
+              "text": "2026-12-28T10:00:14 GET /cart/14 200"
+            },
+            {
+              "text": "2026-12-28T10:00:15 GET /cart/15 200"
+            },
+            {
+              "text": "2026-12-28T10:00:16 GET /cart/16 200"
+            },
+            {
+              "text": "2026-12-28T10:00:17 GET /cart/17 200"
+            },
+            {
+              "text": "2026-12-28T10:00:18 GET /cart/18 200"
+            },
+            {
+              "text": "2026-12-28T10:00:19 GET /cart/19 200"
+            },
+            {
+              "text": "upstream timed out while connecting to upstream",
+              "tone": "error"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

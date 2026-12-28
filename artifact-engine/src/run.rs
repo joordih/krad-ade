@@ -1,5 +1,6 @@
 mod connection;
 mod input;
+mod profile;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -53,13 +54,12 @@ struct Engine {
 }
 
 struct TemporaryFiles {
-    profile: PathBuf,
+    profile: profile::Profile,
     socket: PathBuf,
 }
 
 impl Drop for TemporaryFiles {
     fn drop(&mut self) {
-        drop(std::fs::remove_dir_all(&self.profile));
         drop(std::fs::remove_file(&self.socket));
     }
 }
@@ -91,14 +91,13 @@ pub fn run() -> ExitCode {
 fn serve(socket: &Path) -> Result<(), String> {
     let (events, inbox) = mpsc::channel();
     let (out, outbox) = mpsc::channel();
+    let profile = profile::Profile::new().map_err(|error| error.to_string())?;
     connection::accept(socket, events.clone(), outbox).map_err(|error| error.to_string())?;
-    let profile = std::env::temp_dir().join(format!("krad-artifacts-{}", std::process::id()));
-    std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
     let temporary = TemporaryFiles {
-        profile: profile.canonicalize().map_err(|error| error.to_string())?,
+        profile,
         socket: socket.to_owned(),
     };
-    autoreleasepool(|_| paint(&temporary.profile, &events, &inbox, &out))
+    autoreleasepool(|_| paint(&temporary.profile.0, &events, &inbox, &out))
 }
 
 fn paint(

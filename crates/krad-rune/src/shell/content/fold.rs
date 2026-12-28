@@ -13,7 +13,7 @@ pub(super) const RAIL: &str = "session-rail";
 pub(super) const RAIL_CONTENT: &str = "session-rail-content";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Fold {
+pub(in crate::shell) enum Fold {
     Drawer,
     Open,
     Folded,
@@ -41,7 +41,12 @@ impl Fold {
     }
 }
 
-pub(super) fn rail(m: &Model, env: &Environment, fold: Fold, available: f32) -> Option<El> {
+pub(in crate::shell) fn rail(
+    m: &Model,
+    env: &Environment,
+    fold: Fold,
+    available: f32,
+) -> Option<El> {
     if fold == Fold::Drawer {
         return None;
     }

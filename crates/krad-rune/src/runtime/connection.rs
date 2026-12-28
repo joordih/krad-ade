@@ -1,10 +1,13 @@
 use krad_client::InProcess;
 use krad_domain::{LocalMoment, Settings};
-use krad_runtime::{Clock, EnvironmentsSetup, KraddiesSetup, Runtime, RuntimeSetup, SettingsSetup};
+use krad_runtime::{
+    Clock, Delegated, EnvironmentsSetup, KraddiesSetup, Runtime, RuntimeSetup, SettingsSetup,
+};
 use krad_store::settings_file_in;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
 use std::path::Path;
+use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -16,6 +19,7 @@ pub(crate) const SETTLE_TIMEOUT: Duration = Duration::from_secs(3);
 pub(crate) struct Connection {
     pub(crate) client: InProcess,
     pub(crate) dir: std::path::PathBuf,
+    pub(crate) tool_asks: Receiver<Delegated>,
     _lock: Arc<File>,
 }
 
@@ -93,10 +97,11 @@ pub(crate) fn connect_with_shelf(dir: &Path, companions: bool) -> io::Result<Opt
         host_tools: krad_runtime::HostTools::existing_profile(dir),
         ..RuntimeSetup::default()
     })?;
-    delegations::answer(&handle)?;
+    let tool_asks = delegations::answer(&handle)?;
     Ok(Some(Connection {
         client: InProcess::new(handle),
         dir: dir.to_owned(),
+        tool_asks,
         _lock: lock,
     }))
 }

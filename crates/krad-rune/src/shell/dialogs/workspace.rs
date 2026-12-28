@@ -1,3 +1,4 @@
+pub(in crate::shell) mod machines;
 pub(in crate::shell) mod menu;
 use super::super::{Load, Menu, Model};
 use crate::{
@@ -6,7 +7,9 @@ use crate::{
     ui::{self, INK, MUTED, SELECTED},
     Page, State,
 };
-use krad_domain::{parse_wsl_path, wsl_linux_path, wsl_unc_path, WslDistro};
+use krad_domain::{
+    parse_wsl_path, wsl_linux_path, wsl_unc_path, ExtensionMachine, Host, WslDistro,
+};
 pub(in crate::shell) use menu::picker;
 use rune::{col, row, text_input, El, Key, TextEdit, TextStyle, Tx};
 use std::{path::PathBuf, sync::Arc};
@@ -32,6 +35,8 @@ enum Place {
         distros: Load<Vec<WslDistro>>,
         chosen: Option<WslDistro>,
     },
+    Machine(Box<machines::Machines>),
+    Connected(Host),
 }
 
 #[derive(Default)]
@@ -47,17 +52,22 @@ pub(in crate::shell) struct Folder {
 impl Folder {
     pub(in crate::shell) fn pending(&self) -> bool {
         matches!(self.result, Load::Pending(_))
+            || matches!(&self.place, Place::Machine(machines) if machines.is_pending())
     }
 
     fn distro(&self) -> Option<&WslDistro> {
         match &self.place {
-            Place::Here => None,
+            Place::Here | Place::Machine(_) | Place::Connected(_) => None,
             Place::Wsl { chosen, .. } => chosen.as_ref(),
         }
     }
 
     const fn is_wsl(&self) -> bool {
         matches!(self.place, Place::Wsl { .. })
+    }
+
+    const fn is_local(&self) -> bool {
+        matches!(self.place, Place::Here)
     }
 
     fn poll_distros(&mut self, tx: &mut Tx) -> bool {
@@ -136,9 +146,11 @@ impl Model {
                 && match action {
                     FolderAction::NewWorkspace => true,
                     FolderAction::NewWslWorkspace => cfg!(windows),
-                    FolderAction::AddProject => self
-                        .environment()
-                        .is_some_and(|env| env.local || self.distro_of(env).is_some()),
+                    FolderAction::AddProject => self.environment().is_some_and(|env| {
+                        env.local
+                            || self.distro_of(env).is_some()
+                            || (self.machine_of(env).is_some() && self.ssh_ready(env))
+                    }),
                     FolderAction::NewWorktree => {
                         self.local_project().is_some_and(|(env, group)| {
                             krad_domain::parse_wsl_path(&group.root).is_none()
@@ -170,20 +182,21 @@ impl Model {
             }
             FolderAction::NewWorkspace | FolderAction::NewWslWorkspace => None,
         };
-        let project_distro = self
+        let project_host = self
             .environment()
             .filter(|_| action == FolderAction::AddProject)
-            .and_then(|env| self.distro_of(env));
-        let place = match (action, project_distro) {
+            .map(|env| self.bridge.workspace_host(&env.id));
+        let place = match (action, project_host) {
             (FolderAction::NewWslWorkspace, _) => Place::Wsl {
                 distros: self.bridge.wsl_distros(),
                 chosen: None,
             },
-            (_, Some(distro)) => Place::Wsl {
+            (_, Some(Host::Wsl { distro })) => Place::Wsl {
                 distros: Load::Idle,
                 chosen: Some(distro.clone()),
             },
-            (_, None) => Place::Here,
+            (_, Some(host @ Host::Extension { .. })) => Place::Connected(host.clone()),
+            (_, Some(Host::Local | Host::Ssh { .. }) | None) => Place::Here,
         };
         self.folder = Folder {
             workspace,
@@ -200,6 +213,10 @@ impl Model {
 
     pub(in crate::shell) fn distro_of(&self, env: &Environment) -> Option<&WslDistro> {
         self.bridge.workspace_host(&env.id).distro()
+    }
+
+    pub(in crate::shell) fn machine_of(&self, env: &Environment) -> Option<&ExtensionMachine> {
+        self.bridge.workspace_host(&env.id).machine()
     }
 
     fn browse_start(&self) -> Option<PathBuf> {
@@ -283,6 +300,17 @@ impl Model {
             self.submit_wsl_folder();
             return;
         }
+        if let Place::Connected(host) = &self.folder.place {
+            let Some(workspace) = self.folder.workspace.clone() else {
+                return;
+            };
+            self.folder.result = self.bridge.open_machine_folder(
+                workspace,
+                host.clone(),
+                self.folder.path.text.trim().to_owned(),
+            );
+            return;
+        }
         self.folder.result = self.bridge.open_folder(
             self.folder.workspace.clone(),
             PathBuf::from(&self.folder.path.text),
@@ -307,7 +335,7 @@ impl Model {
     }
 
     pub(in crate::shell) fn poll_folder(&mut self, tx: &mut Tx) -> bool {
-        let listed = self.folder.poll_distros(tx);
+        let listed = self.folder.poll_distros(tx) | self.poll_machines(tx);
         if !self.folder.result.poll(tx) {
             return listed;
         }
@@ -369,6 +397,30 @@ pub(in crate::shell) fn action(name: &'static str) -> El {
         .child(ui::label(name, INK))
 }
 
+fn choice(key: String, name: &str, is_chosen: bool) -> El {
+    let option = row()
+        .key(key)
+        .role("radio")
+        .label(name.to_owned())
+        .focusable(true)
+        .press_on_return()
+        .h(32.)
+        .px(10.)
+        .items_center()
+        .radius(6.)
+        .checked(is_chosen)
+        .hover_fill(crate::ui::theme::color(SELECTED))
+        .child(super::super::content::caption(
+            name,
+            if is_chosen { INK } else { MUTED },
+        ));
+    if is_chosen {
+        option.fill(crate::ui::theme::color(SELECTED))
+    } else {
+        option
+    }
+}
+
 fn distro_picker(folder: &Folder) -> Option<El> {
     let Place::Wsl { distros, chosen } = &folder.place else {
         return None;
@@ -387,34 +439,19 @@ fn distro_picker(folder: &Folder) -> Option<El> {
         .label("WSL distribution")
         .gap(4.);
     for distro in found {
-        let choice = distro.clone();
-        let is_chosen = chosen.as_ref() == Some(distro);
-        let mut option = row()
-            .key(format!("wsl-distro-{distro}"))
-            .role("radio")
-            .label(distro.to_string())
-            .focusable(true)
-            .press_on_return()
-            .h(32.)
-            .px(10.)
-            .items_center()
-            .radius(6.)
-            .checked(is_chosen)
-            .hover_fill(crate::ui::theme::color(SELECTED))
-            .child(super::super::content::caption(
-                distro.as_str(),
-                if is_chosen { INK } else { MUTED },
-            ));
-        if is_chosen {
-            option = option.fill(crate::ui::theme::color(SELECTED));
-        }
+        let distribution = distro.clone();
+        let option = choice(
+            format!("wsl-distro-{distro}"),
+            distro.as_str(),
+            chosen.as_ref() == Some(distro),
+        );
         picker = picker.child(option.on_press(move |s: &mut State| {
             let folder = &mut s.home.folder;
             if folder.pending() {
                 return;
             }
             if let Place::Wsl { chosen, .. } = &mut folder.place {
-                *chosen = Some(choice.clone());
+                *chosen = Some(distribution.clone());
                 folder.result = Load::Idle;
             }
         }));
@@ -435,46 +472,61 @@ fn folder_error(message: &str, worktree: bool) -> String {
     message.to_owned()
 }
 
+struct Wording {
+    title: &'static str,
+    label: &'static str,
+    placeholder: &'static str,
+}
+
+fn wording(folder: &Folder) -> Wording {
+    if folder.source.is_some() {
+        return Wording {
+            title: CREATE,
+            label: BRANCH,
+            placeholder: "feature-name",
+        };
+    }
+    let (new, label, placeholder) = match folder.place {
+        Place::Here | Place::Machine(_) => (NEW, "Local project folder", "Absolute path"),
+        Place::Wsl { .. } => (
+            NEW_WSL,
+            "Project folder in WSL",
+            "/home/you/project or ~/project",
+        ),
+        Place::Connected(_) => (NEW, "Project folder in the machine", "/home/you/project"),
+    };
+    let title = if folder.workspace.is_some() { ADD } else { new };
+    Wording {
+        title,
+        label,
+        placeholder,
+    }
+}
+
 pub(in crate::shell) fn form(m: &Model) -> El {
+    if let Place::Machine(machines) = &m.folder.place {
+        return machines::form(machines);
+    }
     let pending = m.folder.pending();
     let worktree = m.folder.source.is_some();
-    let label = if worktree {
-        BRANCH
-    } else if m.folder.is_wsl() {
-        "Project folder in WSL"
-    } else {
-        "Local project folder"
-    };
-    let placeholder = if worktree {
-        "feature-name"
-    } else if m.folder.is_wsl() {
-        "/home/you/project or ~/project"
-    } else {
-        "Absolute path"
-    };
+    let Wording {
+        title,
+        label,
+        placeholder,
+    } = wording(&m.folder);
+    let can_browse = !worktree && (m.folder.is_local() || m.folder.is_wsl());
     let mut body = col()
         .key("folder-form")
         .gap(10.)
         .padding(8.)
-        .child(ui::label(
-            if worktree {
-                CREATE
-            } else if m.folder.workspace.is_some() {
-                ADD
-            } else if m.folder.is_wsl() {
-                NEW_WSL
-            } else {
-                NEW
-            },
-            INK,
-        ))
+        .child(ui::label(title, INK))
         .children(distro_picker(&m.folder))
         .child(
             row()
                 .center_y()
                 .child(ui::label(label, MUTED))
                 .child(rune::spacer())
-                .children((!worktree && m.can_open_folder()).then(|| {
+                .children((can_browse && m.can_open_folder()).then(|| {
                     action(BROWSE).on_press(|s: &mut State, tx: &mut Tx| s.home.browse_folder(tx))
                 })),
         )

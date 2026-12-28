@@ -111,11 +111,25 @@ pub(crate) fn place_staged(
     Ok(target)
 }
 
+fn refuse_installed(
+    id: ExtensionId,
+    installed: &[ExtensionEntry],
+) -> Result<ExtensionId, ExtensionError> {
+    if installed.iter().any(|entry| entry.id == id) {
+        return Err(ExtensionError::AlreadyInstalled(id));
+    }
+    Ok(id)
+}
+
 /// # Errors
 ///
 /// Returns [`ExtensionError`] when the address is not one git may be given, git cannot clone
-/// it, or the clone names no valid extension id.
-pub fn add_git(config_dir: &Path, url: &str) -> Result<ExtensionEntry, ExtensionError> {
+/// it, or the clone names no valid extension id or that of an installed extension.
+pub fn add_git(
+    config_dir: &Path,
+    url: &str,
+    installed: &[ExtensionEntry],
+) -> Result<ExtensionEntry, ExtensionError> {
     let url = checked_address(url)?;
     let fallback = name_from(url).ok_or_else(|| ExtensionError::Missing(url.to_owned()))?;
     fs::create_dir_all(extensions_root(config_dir))?;
@@ -132,6 +146,7 @@ pub fn add_git(config_dir: &Path, url: &str) -> Result<ExtensionEntry, Extension
         None,
     )
     .and_then(|()| id_for(&staging, &fallback))
+    .and_then(|id| refuse_installed(id, installed))
     .and_then(|id| place_staged(config_dir, &staging, &id).map(|_| id));
     let id = match cloned {
         Ok(id) => id,
@@ -274,13 +289,11 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn updating_a_git_extension_asks_for_trust_again() -> TestResult {
-        let base = std::env::temp_dir().join(format!("krad-update-{}", std::process::id()));
+    fn origin_in(base: &Path) -> Result<PathBuf, ExtensionError> {
         if base.exists() {
-            fs::remove_dir_all(&base)?;
+            fs::remove_dir_all(base)?;
         }
-        let origin = base.join("origin");
+        let origin = base.join("zig");
         fs::create_dir_all(&origin)?;
         git(&["init", "--quiet"], Some(&origin))?;
         git(
@@ -297,6 +310,30 @@ mod tests {
             ],
             Some(&origin),
         )?;
+        Ok(origin)
+    }
+
+    #[test]
+    fn an_address_never_replaces_the_files_of_an_installed_extension() -> TestResult {
+        let base = std::env::temp_dir().join(format!("krad-twice-{}", std::process::id()));
+        let origin = origin_in(&base)?;
+        let config = base.join("config");
+        let entry = add_git(&config, &origin.to_string_lossy(), &[])?;
+        assert_eq!(entry.id.as_ref(), "zig");
+        let kept = folder_of(&config, &entry).join("kept");
+        fs::write(&kept, "kept")?;
+        let again = add_git(&config, &origin.to_string_lossy(), &[entry]);
+        assert!(matches!(again, Err(ExtensionError::AlreadyInstalled(_))));
+        assert!(kept.exists());
+        assert_eq!(fs::read_dir(extensions_root(&config))?.count(), 1);
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    #[test]
+    fn updating_a_git_extension_asks_for_trust_again() -> TestResult {
+        let base = std::env::temp_dir().join(format!("krad-update-{}", std::process::id()));
+        let origin = origin_in(&base)?;
         let config = base.join("config");
         let id: ExtensionId = "zig".parse()?;
         let dir = clone_dir(&config, &id);

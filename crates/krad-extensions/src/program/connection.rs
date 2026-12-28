@@ -5,7 +5,7 @@ use krad_extension_api::protocol::{Notification, Request};
 use serde_json::Value;
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -70,12 +70,15 @@ impl ProgramConnection {
     }
 
     fn send(&self, routed: Routed) -> Result<(), ProgramError> {
-        self.routed.send(routed).map_err(|_| ProgramError::Stopped)
+        self.routed.try_send(routed).map_err(|error| match error {
+            TrySendError::Full(_) => ProgramError::Busy,
+            TrySendError::Disconnected(_) => ProgramError::Stopped,
+        })
     }
 
     /// # Errors
     ///
-    /// Returns [`ProgramError`] when the program stops, refuses, answers late or answers with
+    /// Returns [`ProgramError`] when the program stops, is too busy, refuses, answers late or answers with
     /// data of another shape.
     pub async fn request<R: Request>(&self, params: &R::Params) -> Result<R::Result, ProgramError> {
         let (reply, answer) = oneshot::channel();
@@ -94,7 +97,7 @@ impl ProgramConnection {
 
     /// # Errors
     ///
-    /// Returns [`ProgramError`] when the program has stopped.
+    /// Returns [`ProgramError`] when the program has stopped or has too many messages waiting.
     pub fn notify<N: Notification>(&self, params: &N::Params) -> Result<(), ProgramError> {
         self.send(Routed::Out {
             message: Outgoing::Notification {
@@ -107,14 +110,14 @@ impl ProgramConnection {
 
     /// # Errors
     ///
-    /// Returns [`ProgramError`] when the program has stopped.
+    /// Returns [`ProgramError`] when the program has stopped or has too many messages waiting.
     pub fn answer<R: Request>(&self, id: CallId, result: &R::Result) -> Result<(), ProgramError> {
         self.reply(id, Ok(serde_json::to_value(result)?))
     }
 
     /// # Errors
     ///
-    /// Returns [`ProgramError`] when the program has stopped.
+    /// Returns [`ProgramError`] when the program has stopped or has too many messages waiting.
     pub fn refuse(&self, id: CallId, message: &str) -> Result<(), ProgramError> {
         self.reply(
             id,

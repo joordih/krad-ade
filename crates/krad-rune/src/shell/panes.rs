@@ -48,9 +48,12 @@ impl Model {
                 s.placement.is_none()
                     && s.id.is_some()
                     && s.panes.len() > 1
-                    && s.panes
-                        .iter()
-                        .all(|p| matches!(p.kind, NodeKind::Chat | NodeKind::Terminal) && !p.cloud)
+                    && s.panes.iter().all(|p| {
+                        matches!(
+                            p.kind,
+                            NodeKind::Chat | NodeKind::Terminal | NodeKind::Extension
+                        ) && !p.cloud
+                    })
                     && s.panes
                         .iter()
                         .filter(|p| p.kind == NodeKind::Terminal)

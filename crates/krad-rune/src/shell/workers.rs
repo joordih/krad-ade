@@ -106,6 +106,7 @@ mod tests {
             lines: std::sync::Arc::default(),
             file: None,
             transcript: None,
+            extension: None,
         }
     }
 
