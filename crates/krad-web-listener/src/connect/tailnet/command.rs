@@ -1,6 +1,12 @@
-use std::io::{self, Read};
-use std::process::{Child, Command, Output, Stdio};
-use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
+#[cfg(not(windows))]
+#[path = "command/unix.rs"]
+mod platform;
+#[cfg(windows)]
+#[path = "command/windows.rs"]
+mod platform;
+
+use std::io;
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -8,69 +14,102 @@ use crate::connect::cancellation::Cancellation;
 
 const POLL: Duration = Duration::from_millis(20);
 const KILL_WAIT: Duration = Duration::from_secs(2);
-const OUTPUT_THREAD: &str = "krad-tailscale-output";
+const CHUNK_BYTES: usize = 16 * 1024;
+const OUTPUT_LIMIT_BYTES: usize = 32 * 1024 * 1024;
 const CANCELLED: &str = "Tailscale was cancelled";
 const TIMED_OUT: &str = "Tailscale did not answer in time; open it and try again";
-const NO_OUTPUT: &str = "the output of Tailscale could not be read";
+const TOO_MUCH_OUTPUT: &str = "Tailscale answered with too much output";
 
-struct Running(Child);
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        if matches!(self.0.try_wait(), Ok(Some(_))) {
-            return;
-        }
-        if let Err(error) = self.0.kill() {
-            tracing::debug!(%error, "tailscale had already ended");
-        }
-        let deadline = Instant::now() + KILL_WAIT;
-        while matches!(self.0.try_wait(), Ok(None)) {
-            if Instant::now() >= deadline {
-                tracing::warn!("tailscale did not end after it was killed");
-                return;
-            }
-            thread::sleep(POLL);
-        }
-    }
+enum Arrived {
+    Nothing,
+    Bytes(usize),
+    End,
 }
 
 struct Collected {
-    arriving: Receiver<io::Result<Vec<u8>>>,
-    bytes: Option<Vec<u8>>,
+    output: platform::Output,
+    bytes: Vec<u8>,
+    ended: bool,
 }
 
 impl Collected {
-    fn start(pipe: Option<impl Read + Send + 'static>) -> io::Result<Self> {
-        let mut pipe = pipe.ok_or_else(|| io::Error::other(NO_OUTPUT))?;
-        let (send, arriving) = sync_channel(1);
-        thread::Builder::new()
-            .name(OUTPUT_THREAD.to_owned())
-            .spawn(move || {
-                let mut bytes = Vec::new();
-                let read = pipe.read_to_end(&mut bytes).map(|_| bytes);
-                if send.send(read).is_err() {
-                    tracing::debug!("the output of an abandoned tailscale was dropped");
-                }
-            })?;
-        Ok(Self {
-            arriving,
-            bytes: None,
-        })
-    }
-
-    fn complete(&mut self) -> io::Result<bool> {
-        if self.bytes.is_none() {
-            self.bytes = match self.arriving.try_recv() {
-                Ok(read) => Some(read?),
-                Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => return Err(io::Error::other(NO_OUTPUT)),
-            };
+    const fn new(output: platform::Output) -> Self {
+        Self {
+            output,
+            bytes: Vec::new(),
+            ended: false,
         }
-        Ok(self.bytes.is_some())
     }
 
-    fn into_bytes(self) -> Vec<u8> {
-        self.bytes.unwrap_or_default()
+    fn collect(&mut self) -> io::Result<bool> {
+        if self.ended {
+            return Ok(false);
+        }
+        let mut chunk = [0; CHUNK_BYTES];
+        match self.output.read(&mut chunk)? {
+            Arrived::Nothing => Ok(false),
+            Arrived::End => {
+                self.ended = true;
+                Ok(false)
+            }
+            Arrived::Bytes(length) => {
+                if self.bytes.len() + length > OUTPUT_LIMIT_BYTES {
+                    return Err(io::Error::other(TOO_MUCH_OUTPUT));
+                }
+                self.bytes.extend_from_slice(&chunk[..length]);
+                Ok(true)
+            }
+        }
+    }
+}
+
+fn ended_within(child: &mut Child, limit: Duration) -> io::Result<Option<ExitStatus>> {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        thread::sleep(POLL);
+    }
+}
+
+fn end_child(child: &mut Child) {
+    if let Err(error) = child.kill() {
+        tracing::debug!(%error, "a program had already ended");
+    }
+    match ended_within(child, KILL_WAIT) {
+        Ok(Some(_)) => {}
+        Ok(None) => tracing::warn!("a program did not end after it was killed"),
+        Err(error) => tracing::warn!(%error, "a killed program could not be waited for"),
+    }
+}
+
+struct Running {
+    child: Child,
+    family: platform::Family,
+    reaped: bool,
+}
+
+impl Running {
+    fn ended(&mut self) -> io::Result<Option<ExitStatus>> {
+        let status = self.child.try_wait()?;
+        self.reaped = status.is_some();
+        Ok(status)
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if self.reaped {
+            return;
+        }
+        if let Err(error) = self.family.end() {
+            tracing::warn!(%error, "the programs tailscale started could not be ended");
+        }
+        end_child(&mut self.child);
     }
 }
 
@@ -87,24 +126,25 @@ pub(super) fn run(
         return Err(cancelled());
     }
     let deadline = Instant::now() + limit;
-    let mut running = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map(Running)?;
-    let mut stdout = Collected::start(running.0.stdout.take())?;
-    let mut stderr = Collected::start(running.0.stderr.take())?;
+    let (child, family, outputs) = platform::start(command.stdin(Stdio::null()))?;
+    let mut running = Running {
+        child,
+        family,
+        reaped: false,
+    };
+    let [mut stdout, mut stderr] = outputs.map(Collected::new);
     loop {
-        let written = stdout.complete()? && stderr.complete()?;
-        if let Some(status) = running.0.try_wait()?.filter(|_| written) {
-            return Ok(Output {
-                status,
-                stdout: stdout.into_bytes(),
-                stderr: stderr.into_bytes(),
-            });
+        let arrived = [stdout.collect()?, stderr.collect()?].contains(&true);
+        if stdout.ended && stderr.ended {
+            if let Some(status) = running.ended()? {
+                return Ok(Output {
+                    status,
+                    stdout: stdout.bytes,
+                    stderr: stderr.bytes,
+                });
+            }
         }
-        if cancel.wait(POLL) {
+        if cancel.wait(if arrived { Duration::ZERO } else { POLL }) {
             return Err(cancelled());
         }
         if Instant::now() >= deadline {
@@ -131,6 +171,10 @@ pub(super) mod tests {
     ];
     #[cfg(not(windows))]
     const TALKATIVE: [&str; 3] = ["sh", "-c", "yes 0123456789 | head -n 20000; exit 3"];
+    #[cfg(windows)]
+    const ENDLESS: [&str; 3] = ["cmd", "/C", "for /L %i in (1,0,2) do @echo 0123456789"];
+    #[cfg(not(windows))]
+    const ENDLESS: [&str; 1] = ["yes"];
     const LINES: usize = 20_000;
     const LONG: Duration = Duration::from_mins(1);
     pub(in crate::connect::tailnet) const PROMPT: Duration = Duration::from_secs(10);
@@ -185,14 +229,15 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_dropped_program_is_really_gone() -> TestResult {
-        let mut child = slow_program().stdout(Stdio::piped()).spawn()?;
-        let mut output = child.stdout.take().ok_or("no output")?;
-        drop(Running(child));
+    fn a_program_that_floods_its_output_can_still_be_cancelled() {
+        let cancel = Cancellation::default();
+        let running = cancel.clone();
+        let runner = thread::spawn(move || run(&mut program(&ENDLESS), LONG, &running));
+        thread::sleep(Duration::from_millis(100));
         let start = Instant::now();
-        io::copy(&mut output, &mut io::sink())?;
+        cancel.cancel();
+        assert!(runner.join().is_ok_and(|ended| ended.is_err()));
         assert!(start.elapsed() < PROMPT);
-        Ok(())
     }
 
     #[test]
@@ -205,4 +250,6 @@ pub(super) mod tests {
         assert_eq!(output.status.code(), Some(3));
         Ok(())
     }
+
+    mod descendants;
 }

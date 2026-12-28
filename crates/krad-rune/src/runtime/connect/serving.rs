@@ -1,6 +1,6 @@
 mod preparation;
 
-use super::{Invite, Order, Place, Reach, Status, Update};
+use super::{Invite, Operation, Order, Place, Reach, Status, Update};
 use krad_client::InProcess;
 use krad_web_listener::{Cancellation, Connect, WebAccess};
 use preparation::{Preparation, Prepared};
@@ -45,6 +45,7 @@ impl Host {
                 connect,
                 answers,
                 preparing: None,
+                offered: None,
             };
             std::thread::Builder::new()
                 .name(THREAD.to_owned())
@@ -60,9 +61,12 @@ impl Host {
     }
 
     pub(crate) fn order(&self, order: &Order) -> Result<(), Update> {
+        if let Order::CancelTailnet(request) = order {
+            request.cancel();
+        }
         self.messages
             .send(Message::Order(order.clone()))
-            .map_err(|_| Update::Failed(STOPPED.to_owned()))
+            .map_err(|_| Update::Failed(Operation::Serving, STOPPED.to_owned()))
     }
 
     pub(crate) fn updates(&self) -> impl Iterator<Item = Update> + '_ {
@@ -108,9 +112,14 @@ fn invite(connect: &Connect) -> Update {
             code,
             expires,
         }),
-        (None, Ok(_)) => Update::Failed(STOPPED.to_owned()),
-        (_, Err(error)) => Update::Failed(error.to_string()),
+        (None, Ok(_)) => Update::Failed(Operation::Inviting, STOPPED.to_owned()),
+        (_, Err(error)) => Update::Failed(Operation::Inviting, error.to_string()),
     }
+}
+
+struct Offered {
+    request: Cancellation,
+    access: WebAccess,
 }
 
 struct Worker<P> {
@@ -118,15 +127,19 @@ struct Worker<P> {
     tailnet: P,
     answers: Sender<Message>,
     preparing: Option<Preparation>,
+    offered: Option<Offered>,
 }
 
 impl<P> Worker<P>
 where
     P: Fn(&Cancellation) -> io::Result<WebAccess> + Clone + Send + 'static,
 {
-    fn prepare_tailnet(&mut self) -> io::Result<()> {
+    fn prepare_tailnet(&mut self, request: Cancellation) -> io::Result<()> {
+        if request.is_cancelled() {
+            return Ok(());
+        }
         let answers = self.answers.clone();
-        let preparation = Preparation::start(self.tailnet.clone(), move |prepared| {
+        let preparation = Preparation::start(request, self.tailnet.clone(), move |prepared| {
             if answers.send(Message::Prepared(prepared)).is_err() {
                 tracing::debug!("Krad Connect stopped before Tailscale answered");
             }
@@ -135,31 +148,61 @@ where
         Ok(())
     }
 
-    fn follow(&mut self, order: Order) -> Option<Update> {
-        if matches!(order, Order::TurnOn(_) | Order::TurnOff) {
-            self.preparing = None;
+    fn cancel_tailnet(&mut self, request: &Cancellation) {
+        self.preparing.take_if(|asked| asked.request == *request);
+        self.offered.take_if(|offer| offer.request == *request);
+    }
+
+    fn serve_tailnet(&mut self, request: &Cancellation) -> io::Result<()> {
+        match self.offered.take_if(|offer| offer.request == *request) {
+            Some(offer) if !request.is_cancelled() => self.connect.turn_on(&offer.access),
+            _ => Ok(()),
         }
+    }
+
+    fn follow(&mut self, order: Order) -> Option<Update> {
+        if matches!(
+            order,
+            Order::TurnOnLocal | Order::TurnOnTailnet(_) | Order::TurnOff
+        ) {
+            self.preparing = None;
+            self.offered = None;
+        }
+        let operation = order.operation();
         let done = match order {
             Order::Report => Ok(()),
-            Order::TurnOn(Place::Tailnet) => self.prepare_tailnet(),
-            Order::TurnOn(Place::ThisComputer) => self.connect.turn_on_local(),
+            Order::TurnOnTailnet(request) => self.prepare_tailnet(request),
+            Order::ServeTailnet(request) => self.serve_tailnet(&request),
+            Order::CancelTailnet(request) => {
+                self.cancel_tailnet(&request);
+                Ok(())
+            }
+            Order::TurnOnLocal => self.connect.turn_on_local(),
             Order::TurnOff => self.connect.turn_off(),
             Order::Invite => return Some(invite(&self.connect)),
             Order::Forget(install) => self.connect.forget(&install),
         };
-        failure(done)
+        failure(operation, done)
     }
 
     fn finish(&mut self, prepared: Prepared) -> Option<Update> {
-        if prepared.cancel.is_cancelled() {
+        let Prepared { request, access } = prepared;
+        if request.is_cancelled() {
             return None;
         }
-        self.preparing = None;
-        failure(
-            prepared
-                .access
-                .and_then(|access| self.connect.turn_on(&access)),
-        )
+        if let Some(answered) = self.preparing.take_if(|asked| asked.request == request) {
+            answered.finish();
+        }
+        match access {
+            Ok(access) => {
+                self.offered = Some(Offered {
+                    request: request.clone(),
+                    access,
+                });
+                Some(Update::Ready(request))
+            }
+            Err(error) => failure(Operation::Serving, Err(error)),
+        }
     }
 
     fn work(mut self, messages: &Receiver<Message>, told: &Sender<Update>) {
@@ -172,7 +215,13 @@ where
             let pace = if pairing { PAIRING_PACE } else { QUIET_PACE };
             let answer = match messages.recv_timeout(pace) {
                 Ok(Message::Order(order)) => {
-                    if matches!(order, Order::Report | Order::TurnOff) {
+                    if matches!(
+                        order,
+                        Order::Report
+                            | Order::TurnOff
+                            | Order::ServeTailnet(_)
+                            | Order::CancelTailnet(_)
+                    ) {
                         shown = None;
                     }
                     self.follow(order)
@@ -208,8 +257,9 @@ where
     }
 }
 
-fn failure(done: io::Result<()>) -> Option<Update> {
-    done.err().map(|error| Update::Failed(error.to_string()))
+fn failure(operation: Operation, done: io::Result<()>) -> Option<Update> {
+    done.err()
+        .map(|error| Update::Failed(operation, error.to_string()))
 }
 
 #[cfg(test)]

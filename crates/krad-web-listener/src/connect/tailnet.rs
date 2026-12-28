@@ -8,10 +8,9 @@ mod programs;
 mod command;
 mod renewer;
 
-use krad_host::{hide_console_window, private_file_options};
+use krad_host::hide_console_window;
 use serde::Deserialize;
-use std::fs;
-use std::io::{self, Write as _};
+use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,6 +20,7 @@ use self::command::{cancelled, run};
 pub(super) use self::renewer::CertRenewer;
 use super::cancellation::Cancellation;
 use crate::config::{TlsFiles, WebAccess};
+use crate::private_file::write_private;
 
 const CERTIFICATE_FILE: &str = "web.crt";
 const KEY_FILE: &str = "web.key";
@@ -131,32 +131,6 @@ fn split_pem(output: &str) -> Option<(&str, &str)> {
     chain.contains(PEM_CERTIFICATE).then_some((chain, key))
 }
 
-fn write_private(path: &Path, contents: &str) -> io::Result<()> {
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("tls");
-    let temp = path.with_file_name(format!(".{name}.tmp.{}", std::process::id()));
-    let written = (|| {
-        let mut file = private_file_options()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&temp)?;
-        file.write_all(contents.as_bytes())?;
-        file.sync_all()
-    })();
-    if let Err(error) = written {
-        drop(fs::remove_file(&temp));
-        return Err(error);
-    }
-    if let Err(error) = fs::rename(&temp, path) {
-        drop(fs::remove_file(&temp));
-        return Err(error);
-    }
-    Ok(())
-}
-
 fn renew_certificate(root: &Path, expected_name: &str, cancel: &Cancellation) -> io::Result<()> {
     let tailnet = tailnet(&programs::tailscale_programs(), cancel)?;
     if tailnet.name != expected_name {
@@ -193,8 +167,8 @@ fn certificate(
     if cancel.is_cancelled() {
         return Err(cancelled());
     }
-    write_private(&files.certificate, chain)?;
-    write_private(&files.key, key)?;
+    write_private(&files.certificate, chain.as_bytes())?;
+    write_private(&files.key, key.as_bytes())?;
     Ok(files)
 }
 

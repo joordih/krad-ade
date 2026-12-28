@@ -3,14 +3,15 @@ mod invite;
 use super::{card, divider, edit_settings, heading_block, mcp::action, Action, Model};
 use crate::{
     features::attention::ago,
-    runtime::connect::{Invite, Order, Place, Reach, Status, Update},
+    runtime::connect::{Invite, Operation, Order, Place, Reach, Status, Update},
     ui::widgets::{dot, label, mono, strip, switch, BAD, GOOD, SUB, WHITE},
     State,
 };
 use invite::{invite_view, Shown};
 use krad_domain::PairedDevice;
+use krad_web_listener::Cancellation;
 use rune::{col, El};
-use std::time::SystemTime;
+use std::{collections::BTreeMap, time::SystemTime};
 
 const TITLE: &str = "Krad Connect";
 const SUBTITLE: &str = "Use the agents of this computer from Krad on your phone or in a browser";
@@ -23,6 +24,7 @@ const LOCAL_OFF: &str = "Serves Krad Web to browsers on this computer only. It n
 const LOCAL_ON: &str = "Only browsers on this computer can reach Krad, while Krad is open. It stays awake while an agent works, and for two hours while one waits for you.";
 const LOCAL_INSTEAD: &str = "Browsers on this computer can already use the address of your private network. Turning this on disconnects your phones and serves this computer only.";
 const TAILNET_STARTING: &str = "Asking Tailscale for a certificate… Turn it off to cancel.";
+const TAILNET_SERVING: &str = "Opening this computer to your private network…";
 const LOCAL_STARTING: &str = "Starting Krad Web on this computer…";
 const TAILNET_STOPPING: &str = "Disconnecting your phones…";
 const LOCAL_STOPPING: &str = "Disconnecting your browsers…";
@@ -37,23 +39,33 @@ const NEVER_USED: &str = "Not connected yet";
 const TAILNET_KEY: &str = "connect-switch";
 const LOCAL_KEY: &str = "connect-local-switch";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 enum Switching {
-    On(Place),
+    OnLocal,
+    OnTailnet(Cancellation),
+    ServingTailnet,
     Off(Place),
+    Cancelling,
 }
 
 #[derive(Default)]
 pub(super) struct Phones {
     status: Option<Status>,
     switching: Option<Switching>,
-    problem: Option<String>,
+    problems: BTreeMap<Operation, String>,
     shown: Option<Shown>,
 }
 
 impl Phones {
-    pub(super) fn apply(&mut self, update: Update) {
+    pub(super) fn apply(&mut self, update: Update) -> Option<Order> {
         match update {
+            Update::Ready(request) => {
+                let waited = Switching::OnTailnet(request.clone());
+                if self.switching.as_ref() == Some(&waited) {
+                    self.switching = Some(Switching::ServingTailnet);
+                    return Some(Order::ServeTailnet(request));
+                }
+            }
             Update::Status(status) => {
                 let paired = self.status.as_ref().is_some_and(|before| {
                     status.devices.iter().any(|device| {
@@ -70,10 +82,8 @@ impl Phones {
                 if paired || changed || !matches!(status.reach, Reach::Serving(..)) {
                     self.shown = None;
                 }
-                self.switching = self.switching.filter(|switching| {
-                    *switching == Switching::On(Place::Tailnet)
-                        && status.reach.place() != Some(Place::Tailnet)
-                });
+                self.switching
+                    .take_if(|switching| !matches!(switching, Switching::OnTailnet(_)));
                 self.status = Some(status);
             }
             Update::Invited(invite) => {
@@ -84,14 +94,21 @@ impl Phones {
                     self.shown = Some(Shown::from(invite));
                 }
             }
-            Update::Failed(problem) => {
-                self.switching = None;
+            Update::Failed(operation, problem) => {
+                if operation == Operation::Serving {
+                    self.switching = None;
+                }
                 let reach = self.status.as_ref().map(|status| &status.reach);
                 let reported =
                     matches!(reach, Some(Reach::Waiting(_, reason)) if reason == &problem);
-                self.problem = (!reported).then_some(problem);
+                if reported {
+                    self.problems.remove(&operation);
+                } else {
+                    self.problems.insert(operation, problem);
+                }
             }
         }
+        None
     }
 
     fn place(&self) -> Option<Place> {
@@ -99,18 +116,20 @@ impl Phones {
     }
 
     fn is_on(&self, place: Place) -> bool {
-        match self.switching {
-            Some(Switching::On(to)) => to == place,
+        match &self.switching {
+            Some(Switching::OnLocal) => place == Place::ThisComputer,
+            Some(Switching::OnTailnet(_) | Switching::ServingTailnet) => place == Place::Tailnet,
             Some(Switching::Off(_)) => false,
-            None => self.place() == Some(place),
+            Some(Switching::Cancelling) | None => self.place() == Some(place),
         }
     }
 
     fn detail(&self, place: Place) -> &'static str {
         use Place::{Tailnet, ThisComputer};
-        match (self.switching, place) {
-            (Some(Switching::On(Tailnet)), Tailnet) => return TAILNET_STARTING,
-            (Some(Switching::On(ThisComputer)), ThisComputer) => return LOCAL_STARTING,
+        match (&self.switching, place) {
+            (Some(Switching::OnTailnet(_)), Tailnet) => return TAILNET_STARTING,
+            (Some(Switching::ServingTailnet), Tailnet) => return TAILNET_SERVING,
+            (Some(Switching::OnLocal), ThisComputer) => return LOCAL_STARTING,
             (Some(Switching::Off(Tailnet)), Tailnet) => return TAILNET_STOPPING,
             (Some(Switching::Off(ThisComputer)), ThisComputer) => return LOCAL_STOPPING,
             _ => {}
@@ -129,15 +148,24 @@ impl Phones {
     }
 
     fn can_switch(&self, place: Place) -> bool {
-        let cancels =
-            place == Place::Tailnet && self.switching == Some(Switching::On(Place::Tailnet));
-        self.status.is_some() && (self.switching.is_none() || cancels)
+        self.status.is_some()
+            && match self.switching {
+                None => true,
+                Some(Switching::OnTailnet(_)) => place == Place::Tailnet,
+                Some(_) => false,
+            }
     }
 }
 
 impl Model {
+    pub(super) fn hear_connect(&mut self, update: Update) {
+        if let Some(order) = self.connect.apply(update) {
+            self.order_connect(order);
+        }
+    }
+
     fn order_connect(&mut self, order: Order) {
-        self.connect.problem = None;
+        self.connect.problems.remove(&order.operation());
         self.queue(Action::Connect(order));
     }
 
@@ -145,10 +173,19 @@ impl Model {
         if !self.live() || !self.connect.can_switch(place) {
             return;
         }
-        let (switching, order) = if self.connect.is_on(place) {
-            (Switching::Off(place), Order::TurnOff)
-        } else {
-            (Switching::On(place), Order::TurnOn(place))
+        let (switching, order) = match self.connect.switching.take() {
+            Some(Switching::OnTailnet(request)) => {
+                (Switching::Cancelling, Order::CancelTailnet(request))
+            }
+            _ if self.connect.is_on(place) => (Switching::Off(place), Order::TurnOff),
+            _ if place == Place::ThisComputer => (Switching::OnLocal, Order::TurnOnLocal),
+            _ => {
+                let request = Cancellation::default();
+                (
+                    Switching::OnTailnet(request.clone()),
+                    Order::TurnOnTailnet(request),
+                )
+            }
         };
         self.order_connect(order);
         self.connect.switching = Some(switching);
@@ -288,21 +325,28 @@ fn place_card(m: &Model, place: Place, now: SystemTime) -> El {
         .children(reach.map_or_default(|reach| reach_rows(m, reach, now)))
 }
 
+const fn problem_key(operation: Operation) -> &'static str {
+    match operation {
+        Operation::Serving => "connect-problem",
+        Operation::Inviting => "connect-invite-problem",
+        Operation::Removing => "connect-remove-problem",
+    }
+}
+
 pub(super) fn view(m: &Model) -> El {
     let now = SystemTime::now();
     let status = m.connect.status.as_ref();
-    let problem = m
-        .connect
-        .problem
-        .as_ref()
-        .map(|problem| label(problem, 13., BAD).key("connect-problem").wrap());
+    let problems =
+        m.connect.problems.iter().map(|(operation, problem)| {
+            label(problem, 13., BAD).key(problem_key(*operation)).wrap()
+        });
     let devices = status.map(|status| devices_view(m, &status.devices, now));
     col()
         .grow(1.)
         .min_w(0.)
         .gap(16.)
         .child(heading_block(TITLE, SUBTITLE))
-        .children(problem)
+        .children(problems)
         .child(place_card(m, Place::Tailnet, now))
         .child(place_card(m, Place::ThisComputer, now))
         .children(devices)
@@ -312,8 +356,8 @@ pub(super) fn view(m: &Model) -> El {
 impl Model {
     pub(crate) fn sample_connect(&mut self, status: Status, invite: Invite) {
         self.show(crate::shell::SettingsPage::Connect);
-        self.connect.apply(Update::Status(status));
-        self.connect.apply(Update::Invited(invite));
+        self.hear_connect(Update::Status(status));
+        self.hear_connect(Update::Invited(invite));
     }
 }
 

@@ -4,8 +4,11 @@ use krad_runtime::{Runtime, RuntimeSetup};
 use std::io::{Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+const FREED_LIMIT: Duration = Duration::from_secs(10);
 
 struct Config(PathBuf);
 
@@ -98,9 +101,58 @@ fn a_busy_address_is_reported_and_served_once_it_is_free() -> TestResult {
         .problem()
         .is_some_and(|problem| problem.starts_with("could not listen on")));
     drop(taken);
-    connect.resume();
+    let deadline = Instant::now() + FREED_LIMIT;
+    while connect.address().is_none() && Instant::now() < deadline {
+        connect.resume();
+    }
     assert!(connect.address().is_some());
     assert_eq!(connect.problem(), None);
+    Ok(())
+}
+
+#[test]
+fn settings_that_cannot_be_written_leave_the_earlier_ones_served() -> TestResult {
+    let config = Config::create("unwritable")?;
+    let mut connect = config.connect()?;
+    connect.turn_on(&loopback(0))?;
+    let address = connect.address().map(str::to_owned);
+    let blocked = config
+        .0
+        .join(FOLDER)
+        .join(format!(".web-access.json.tmp.{}", std::process::id()));
+    std::fs::create_dir(&blocked)?;
+    let mut other = loopback(0);
+    other.names = vec!["other.test".to_owned()];
+    assert!(connect.turn_on(&other).is_err());
+    assert_eq!(connect.address().map(str::to_owned), address);
+    assert_eq!(read_web_access(connect.server.root())?, Some(loopback(0)));
+    std::fs::remove_dir(&blocked)?;
+    connect.turn_on(&other)?;
+    assert_eq!(read_web_access(connect.server.root())?, Some(other));
+    Ok(())
+}
+
+#[test]
+fn settings_that_could_not_be_removed_are_removed_later_and_never_served() -> TestResult {
+    let config = Config::create("unremovable")?;
+    let mut connect = config.connect()?;
+    connect.turn_on(&loopback(0))?;
+    let file = web_access_file(connect.server.root());
+    let saved = std::fs::read(&file)?;
+    std::fs::remove_file(&file)?;
+    std::fs::create_dir(&file)?;
+    assert!(connect.turn_off().is_err());
+    assert_eq!(connect.address(), None);
+    std::fs::remove_dir(&file)?;
+    std::fs::write(&file, saved)?;
+    connect.resume();
+    assert_eq!((connect.address(), connect.problem()), (None, None));
+    assert!(!file.exists());
+    connect.turn_on(&loopback(0))?;
+    drop(connect);
+    let mut connect = config.connect()?;
+    connect.resume();
+    assert!(connect.address().is_some());
     Ok(())
 }
 

@@ -1,6 +1,7 @@
 mod serving;
 
 use krad_domain::{InstallId, PairedDevice, PairingCode, Timestamp};
+use krad_web_listener::Cancellation;
 pub(crate) use serving::Host;
 use std::net::IpAddr;
 
@@ -18,8 +19,11 @@ pub(crate) enum Place {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Order {
     Report,
-    TurnOn(Place),
+    TurnOnLocal,
+    TurnOnTailnet(Cancellation),
+    ServeTailnet(Cancellation),
     TurnOff,
+    CancelTailnet(Cancellation),
     Invite,
     Forget(InstallId),
 }
@@ -75,11 +79,34 @@ impl Invite {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Operation {
+    Serving,
+    Inviting,
+    Removing,
+}
+
+impl Order {
+    pub(crate) const fn operation(&self) -> Operation {
+        match self {
+            Self::Report
+            | Self::TurnOnLocal
+            | Self::TurnOnTailnet(_)
+            | Self::ServeTailnet(_)
+            | Self::TurnOff
+            | Self::CancelTailnet(_) => Operation::Serving,
+            Self::Invite => Operation::Inviting,
+            Self::Forget(_) => Operation::Removing,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Update {
     Status(Status),
+    Ready(Cancellation),
     Invited(Invite),
-    Failed(String),
+    Failed(Operation, String),
 }
 
 #[cfg(test)]

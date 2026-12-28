@@ -1,8 +1,16 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Cancellation(Arc<(Mutex<bool>, Condvar)>);
+
+impl PartialEq for Cancellation {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Cancellation {}
 
 impl Cancellation {
     fn cancelled(&self) -> MutexGuard<'_, bool> {
@@ -35,6 +43,16 @@ mod tests {
     use super::*;
     use std::thread;
     use std::time::Instant;
+
+    #[test]
+    fn only_the_same_request_is_equal_and_cancelled_with_it() {
+        let (first, second) = (Cancellation::default(), Cancellation::default());
+        assert_eq!(first, first.clone());
+        assert_ne!(first, second);
+        first.clone().cancel();
+        assert!(first.is_cancelled());
+        assert!(!second.is_cancelled());
+    }
 
     #[test]
     fn a_wait_ends_at_its_limit_or_as_soon_as_it_is_cancelled() {
