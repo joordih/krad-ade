@@ -18,12 +18,21 @@ pub(super) type TestResult = Result<(), Box<dyn Error>>;
 
 pub(super) const ENVIRONMENT: &str = "main";
 pub(super) const LEAD: TerminalId = TerminalId(1);
+pub(super) const BESIDE: TerminalId = TerminalId(2);
 const FAKE_CLAUDE: &str = "../krad-chat/tests/fixtures/fake-harness/claude";
 const FAKE_CODEX: &str = "../krad-chat/tests/fixtures/fake-harness/codex";
 const NEVER_ENDS: &str = r#"#!/bin/sh
 while IFS= read -r line; do
     case "$line" in
         *'"type":"user"'*) echo '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Looking."}]},"session_id":"0b7c3a52-9f1e-4d2a-8c6b-1f2e3d4c5b6a"}' ;;
+    esac
+done
+"#;
+const STOPS_WHEN_TOLD: &str = r#"#!/bin/sh
+while IFS= read -r line; do
+    case "$line" in
+        *'"subtype":"interrupt"'*) echo '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["[ede_diagnostic] result_type=user"],"session_id":"0b7c3a52-9f1e-4d2a-8c6b-1f2e3d4c5b6a"}' ;;
+        *'"type":"user"'*'Your role'* | *'"type":"user"'*'subagent'*) echo '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Looking."}]},"session_id":"0b7c3a52-9f1e-4d2a-8c6b-1f2e3d4c5b6a"}' ;;
     esac
 done
 "#;
@@ -85,6 +94,10 @@ fn never_ending(root: &Path) -> Result<String, Box<dyn Error>> {
     runnable(&root.join("claude"), NEVER_ENDS)
 }
 
+fn stopping(root: &Path) -> Result<String, Box<dyn Error>> {
+    runnable(&root.join("claude"), STOPS_WHEN_TOLD)
+}
+
 fn runnable(program: &Path, script: &str) -> Result<String, Box<dyn Error>> {
     std::fs::write(program, script)?;
     std::fs::set_permissions(program, std::fs::Permissions::from_mode(RUNNABLE))?;
@@ -106,6 +119,24 @@ impl Lead {
         })
     }
 
+    pub(super) fn start_stopping(name: &str) -> Result<Self, Box<dyn Error>> {
+        Self::start_on(name, |root| Ok((stopping(root)?, fixture(FAKE_CODEX)?)))
+    }
+
+    pub(super) fn start_beside(repo: &Path) -> Result<Self, Box<dyn Error>> {
+        let mut data = environment(repo)?;
+        let mut beside = data.nodes[0].clone();
+        beside.id = BESIDE;
+        "beside".clone_into(&mut beside.title);
+        data.nodes.push(beside);
+        data.next_id = BESIDE.0 + 1;
+        data.enter_sessions();
+        let programs = (fixture(FAKE_CLAUDE)?, fixture(FAKE_CODEX)?);
+        let lead = Self::start_with(repo.to_path_buf(), data, programs)?;
+        lead.open(BESIDE)?;
+        Ok(lead)
+    }
+
     fn start_on(
         name: &str,
         programs: impl FnOnce(&Path) -> Result<(String, String), Box<dyn Error>>,
@@ -115,7 +146,16 @@ impl Lead {
             new_session_id().as_str()
         ));
         std::fs::create_dir_all(&root)?;
-        let (claude, codex) = programs(&root)?;
+        let programs = programs(&root)?;
+        let data = environment(&root)?;
+        Self::start_with(root, data, programs)
+    }
+
+    fn start_with(
+        root: PathBuf,
+        data: EnvironmentData,
+        (claude, codex): (String, String),
+    ) -> Result<Self, Box<dyn Error>> {
         let mut settings = Settings::default();
         settings.harness_commands.extend([
             (AgentPreset::ClaudeCode, claude),
@@ -125,7 +165,7 @@ impl Lead {
             bus: Some(BusSetup::default()),
             environments: EnvironmentsSetup {
                 state: RuntimeState {
-                    environments: vec![environment(&root)?],
+                    environments: vec![data],
                     ..RuntimeState::default()
                 },
                 file: None,
@@ -142,13 +182,13 @@ impl Lead {
             events,
             root,
         };
-        lead.open()?;
+        lead.open(LEAD)?;
         Ok(lead)
     }
 
-    fn open(&self) -> TestResult {
+    fn open(&self, terminal: TerminalId) -> TestResult {
         self.accepted(Command::Chat(ChatCommand::Open {
-            chat: chat(LEAD),
+            chat: chat(terminal),
             start: Box::new(ChatOpen {
                 harness: AgentPreset::ClaudeCode,
                 model: None,
@@ -206,8 +246,12 @@ impl Lead {
     }
 
     pub(super) fn reports(&self) -> Result<Vec<WorkerReport>, Box<dyn Error>> {
+        self.reports_to(LEAD)
+    }
+
+    pub(super) fn reports_to(&self, chat: TerminalId) -> Result<Vec<WorkerReport>, Box<dyn Error>> {
         Ok(self
-            .messages(LEAD)?
+            .messages(chat)?
             .iter()
             .filter(|message| message.speaker == Speaker::User)
             .flat_map(|message| WorkerReport::parse(&message.text))
@@ -215,9 +259,13 @@ impl Lead {
     }
 
     pub(super) fn until_reported(&mut self, workers: &[u64]) -> TestResult {
+        self.until_reported_to(LEAD, workers)
+    }
+
+    pub(super) fn until_reported_to(&mut self, lead: TerminalId, workers: &[u64]) -> TestResult {
         let deadline = Instant::now() + WAIT;
         while Instant::now() < deadline {
-            let told = self.reports()?;
+            let told = self.reports_to(lead)?;
             if workers
                 .iter()
                 .all(|worker| told.iter().any(|report| report.worker.0 == *worker))
@@ -225,7 +273,7 @@ impl Lead {
                 return Ok(());
             }
             self.until(|kind| {
-                matches!(kind, EventKind::ChatMessageAdded { chat: at, .. } if *at == chat(LEAD))
+                matches!(kind, EventKind::ChatMessageAdded { chat: at, .. } if *at == chat(lead))
             })?;
         }
         Err(TIMED_OUT.into())

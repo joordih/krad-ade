@@ -2,6 +2,7 @@ use super::support::{TestResult, ENVIRONMENT, LEAD};
 use futures::executor::block_on;
 use futures::StreamExt as _;
 use krad_agents::{run_cli, terminal_env, Caller, Response, TerminalHandle, ToolCatalog};
+use krad_domain::TerminalId;
 use krad_runtime::RuntimeHandle;
 use serde_json::{json, Value};
 use std::error::Error;
@@ -50,9 +51,13 @@ impl Answer {
 
 impl Tools {
     pub(super) fn of_the_lead(runtime: &RuntimeHandle) -> Result<Self, Box<dyn Error>> {
+        Self::of(runtime, LEAD)
+    }
+
+    pub(super) fn of(runtime: &RuntimeHandle, chat: TerminalId) -> Result<Self, Box<dyn Error>> {
         let caller = Caller::Terminal(TerminalHandle {
             environment: ENVIRONMENT.to_owned(),
-            terminal: LEAD.0,
+            terminal: chat.0,
         });
         let bus = runtime.bus().ok_or(NO_BUS)?;
         let mut server = Command::new(std::env::current_exe()?)

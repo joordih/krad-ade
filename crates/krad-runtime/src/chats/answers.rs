@@ -80,6 +80,7 @@ impl Chats {
             return (refused(ErrorCode::NotFound, NOT_RUNNING), false);
         };
         live.interrupt();
+        chat.ask_stop();
         let changed = acp && chat.cancel_asks(outbox, false);
         (Reply::Accepted, changed)
     }

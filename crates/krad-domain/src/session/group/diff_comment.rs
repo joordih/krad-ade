@@ -415,6 +415,7 @@ mod tests {
         let worker = add_node(&mut env, NodeKind::Chat);
         let spawn = WorkerSpawn {
             lead: Some(lead_session),
+            led_by: None,
             task: "webhook".to_owned(),
         };
         let Some(worker_session) = env.open_worker_session(worker, spawn) else {

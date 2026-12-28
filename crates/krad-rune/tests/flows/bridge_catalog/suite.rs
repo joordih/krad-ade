@@ -28,6 +28,7 @@ fn worker(terminal: TerminalId, task: &str, open: bool) -> Worker {
         session: open.then_some(krad_domain::SessionId(9)),
         reopen: None,
         reports_to: None,
+        led_by: None,
         spent: krad_domain::Spend::default(),
     }
 }
@@ -219,6 +220,7 @@ fn a_subagent_in_another_environment_shows_with_its_place_and_its_own_state() {
         terminal: BUSY,
         task: "Run the migration".to_owned(),
         owes_report: true,
+        led_by: None,
     };
     for session in &mut home.sessions {
         if let Some(lead) = &mut session.lead {

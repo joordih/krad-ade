@@ -72,6 +72,7 @@ impl EnvironmentData {
             owner.terminal = terminal;
             let spawn = WorkerSpawn {
                 lead: Some(reopened.session),
+                led_by: None,
                 task: owner.task.clone(),
             };
             self.open_worker_session(terminal, spawn)?;

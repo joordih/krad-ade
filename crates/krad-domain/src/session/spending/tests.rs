@@ -51,6 +51,7 @@ fn led() -> Led {
         worker,
         WorkerSpawn {
             lead: Some(lead),
+            led_by: None,
             task: "Fix the retries".to_owned(),
         },
     );
@@ -139,6 +140,7 @@ fn a_reopened_worker_carries_on_from_its_spend_without_counting_it_twice() {
         worker,
         WorkerSpawn {
             lead: Some(lead),
+            led_by: None,
             task: "Fix the retries".to_owned(),
         },
     );

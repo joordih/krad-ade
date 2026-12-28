@@ -83,6 +83,7 @@ fn edits(bench: &Bench) -> Vec<EnvironmentEdit> {
                 session: fresh,
                 spawn: WorkerSpawn {
                     lead: Some(session),
+                    led_by: None,
                     task: "Fix the build".to_owned(),
                 },
                 cloud: None,

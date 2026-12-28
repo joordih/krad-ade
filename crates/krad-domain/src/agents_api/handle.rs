@@ -43,6 +43,8 @@ impl FromStr for TerminalHandle {
 pub struct LeadHandle {
     pub environment: String,
     pub session: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -92,6 +94,7 @@ impl FromStr for Caller {
         Ok(Self::Lead(LeadHandle {
             environment: environment.to_owned(),
             session,
+            chat: None,
         }))
     }
 }
@@ -112,6 +115,7 @@ mod tests {
         let lead = Caller::Lead(LeadHandle {
             environment: "main".to_owned(),
             session: 2,
+            chat: None,
         });
         assert_eq!(lead.to_string(), "main:lead-2");
         assert_eq!(lead.to_string().parse::<Caller>()?, lead);

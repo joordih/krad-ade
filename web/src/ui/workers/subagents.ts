@@ -10,7 +10,7 @@ import { environmentNamed } from "../../state/environments";
 import { harnessLabel } from "../../state/harnesses";
 import type { RuntimeView } from "../../state/runtimeView";
 import { sessionOfTerminal } from "../../state/sessions";
-import { sessionLedBy, shownActivity, workerItem, workerTitle, type WorkerItem } from "../../state/workers";
+import { isLedBy, sessionLedBy, shownActivity, workerItem, workerTitle, type WorkerItem } from "../../state/workers";
 import { offerSource } from "../chat/composer/chatModels";
 import { modelName } from "../chat/composer/models";
 
@@ -103,8 +103,9 @@ function subagentOf(source: SubagentSource, environment: EnvironmentData, worker
   };
 }
 
-function awaySubagents(source: SubagentSource, session: Session): Subagent[] {
-  return (session.lead?.away ?? []).flatMap((away) => {
+function awaySubagents(source: SubagentSource, session: Session, lead: number): Subagent[] {
+  const led = (session.lead?.away ?? []).filter((away) => isLedBy(session, away, lead));
+  return led.flatMap((away) => {
     const environment = environmentNamed(source.environments, away.environment);
     if (!environment) return [];
     const home = sessionOfTerminal(environment, away.terminal);
@@ -122,8 +123,10 @@ export function subagentsOf(source: SubagentSource, lead: AgentRef): Subagent[] 
   const session = sessionLedBy(environment, lead.terminal);
   if (!environment || !session) return [];
   const known = [
-    ...(session.lead?.workers ?? []).map((worker) => subagentOf(source, environment, worker)),
-    ...awaySubagents(source, session),
+    ...(session.lead?.workers ?? [])
+      .filter((worker) => isLedBy(session, worker, lead.terminal))
+      .map((worker) => subagentOf(source, environment, worker)),
+    ...awaySubagents(source, session, lead.terminal),
   ].reverse();
   return [...known.filter(isActive), ...known.filter((agent) => !isActive(agent))];
 }

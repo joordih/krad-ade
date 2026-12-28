@@ -44,6 +44,8 @@ pub struct AwayWorker {
     pub task: String,
     #[serde(default)]
     pub owes_report: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub led_by: Option<TerminalId>,
 }
 
 impl AwayWorker {
@@ -76,6 +78,58 @@ impl SessionLead {
             away: Vec::new(),
         }
     }
+
+    #[must_use]
+    pub fn chats(&self) -> Vec<TerminalId> {
+        let mut chats: Vec<TerminalId> = self.terminal.into_iter().collect();
+        for chat in self.other_chats() {
+            if !chats.contains(&chat) {
+                chats.push(chat);
+            }
+        }
+        chats
+    }
+
+    fn other_chats(&self) -> impl Iterator<Item = TerminalId> + '_ {
+        let workers = self.workers.iter().filter_map(|worker| worker.led_by);
+        workers.chain(self.away.iter().filter_map(|away| away.led_by))
+    }
+
+    #[must_use]
+    pub fn is_led_by(&self, chat: TerminalId) -> bool {
+        self.terminal == Some(chat) || self.other_chats().any(|other| other == chat)
+    }
+
+    #[must_use]
+    pub fn chat_of(&self, led_by: Option<TerminalId>) -> Option<TerminalId> {
+        led_by.or(self.terminal)
+    }
+
+    pub fn workers_of(&self, chat: TerminalId) -> impl Iterator<Item = &Worker> {
+        self.workers
+            .iter()
+            .filter(move |worker| self.chat_of(worker.led_by) == Some(chat))
+    }
+
+    pub fn away_of(&self, chat: TerminalId) -> impl Iterator<Item = &AwayWorker> {
+        self.away
+            .iter()
+            .filter(move |away| self.chat_of(away.led_by) == Some(chat))
+    }
+
+    fn without_chat(mut self, chat: TerminalId) -> Option<Self> {
+        self.workers.retain(|worker| worker.led_by != Some(chat));
+        self.away.retain(|away| away.led_by != Some(chat));
+        if self.terminal != Some(chat) {
+            return Some(self);
+        }
+        self.workers.retain(|worker| worker.led_by.is_some());
+        self.away.retain(|away| away.led_by.is_some());
+        let heir = self.other_chats().next()?;
+        self.terminal = Some(heir);
+        self.origin = LeadOrigin::Spawned;
+        Some(self)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +143,8 @@ pub struct Worker {
     pub reopen: Option<WorkerReopen>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reports_to: Option<TerminalId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub led_by: Option<TerminalId>,
     #[serde(default, skip_serializing_if = "Spend::is_empty")]
     pub spent: Spend,
 }
@@ -158,9 +214,17 @@ impl EnvironmentData {
                 session
                     .lead
                     .as_ref()
-                    .is_some_and(|lead| lead.terminal == Some(terminal))
+                    .is_some_and(|lead| lead.is_led_by(terminal))
             })
             .map(|session| session.id)
+    }
+
+    #[must_use]
+    pub fn session_to_lead(&self, chat: TerminalId) -> Option<SessionId> {
+        self.session_led_by(chat).or_else(|| {
+            let session = self.session_of(chat)?;
+            self.lead(session).map(|_| session)
+        })
     }
 
     #[must_use]
@@ -175,7 +239,7 @@ impl EnvironmentData {
                 .away
                 .iter()
                 .find(|away| away.is(environment, terminal))?;
-            Some((lead.terminal?, away))
+            Some((lead.chat_of(away.led_by)?, away))
         })
     }
 
@@ -210,13 +274,10 @@ impl EnvironmentData {
 
     pub(crate) fn drop_worker(&mut self, terminal: TerminalId) {
         for session in &mut self.sessions {
-            if session
+            session.lead = session
                 .lead
-                .as_ref()
-                .is_some_and(|lead| lead.terminal == Some(terminal))
-            {
-                session.lead = None;
-            }
+                .take()
+                .and_then(|lead| lead.without_chat(terminal));
             let workers = session.lead.iter_mut().flat_map(|lead| &mut lead.workers);
             for worker in workers.filter(|worker| worker.terminal == terminal) {
                 worker.session = None;
@@ -257,6 +318,7 @@ mod tests {
         let terminal = environment.nodes[0].id;
         let spawn = WorkerSpawn {
             lead: Some(id),
+            led_by: None,
             task: "webhook".to_owned(),
         };
         environment.open_worker_session(terminal, spawn);
@@ -270,6 +332,7 @@ mod tests {
                 session: None,
                 reopen: None,
                 reports_to: None,
+                led_by: None,
                 spent: Spend::default(),
             }])
         );

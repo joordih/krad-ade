@@ -113,6 +113,7 @@ fn lead() -> Caller {
     Caller::Lead(LeadHandle {
         environment: "main".to_owned(),
         session: 2,
+        chat: None,
     })
 }
 

@@ -129,7 +129,9 @@ impl LaunchFacts<'_> {
             .environments
             .data(&chat.environment)
             .and_then(|data| data.lead(data.session_led_by(chat.terminal)?))
-            .is_some_and(|lead| lead.origin == LeadOrigin::Chosen);
+            .is_some_and(|lead| {
+                lead.origin == LeadOrigin::Chosen && lead.terminal == Some(chat.terminal)
+            });
         if leads {
             AgentRole::Lead
         } else {

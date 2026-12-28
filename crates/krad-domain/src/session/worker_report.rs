@@ -12,17 +12,19 @@ const CUT: &str = "\n[…]\n";
 pub enum WorkerOutcome {
     Finished,
     Failed,
+    Stopped,
     Closed,
 }
 
 impl WorkerOutcome {
-    const ALL: [Self; 3] = [Self::Finished, Self::Failed, Self::Closed];
+    const ALL: [Self; 4] = [Self::Finished, Self::Failed, Self::Stopped, Self::Closed];
 
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
             Self::Finished => "finished",
             Self::Failed => "failed",
+            Self::Stopped => "stopped",
             Self::Closed => "closed",
         }
     }

@@ -51,6 +51,7 @@ pub(super) struct Catalog {
     hosts: HashMap<EnvironmentName, Host>,
     subagents: HashMap<AgentRef, Vec<Subagent>>,
     worker_sessions: HashMap<String, HashSet<krad_domain::SessionId>>,
+    nests: HashMap<String, krad_domain::WorkerNest>,
     linked: HashMap<LedSession, Vec<krad_domain::TerminalId>>,
     usage: usage::Readings,
     git: git::Reads,
@@ -82,6 +83,10 @@ impl super::Bridge {
             .worker_sessions
             .get(env)
             .is_some_and(|sessions| sessions.contains(&session))
+    }
+
+    pub(crate) fn worker_nest(&self, env: &str) -> Option<&krad_domain::WorkerNest> {
+        self.composer.catalog.nests.get(env)
     }
 
     pub(crate) fn linked_chats(
@@ -753,6 +758,12 @@ impl Fold {
         }
         Catalog {
             worker_sessions,
+            nests: self
+                .environments
+                .iter()
+                .map(|env| (env.name.as_str().to_owned(), env.worker_nest()))
+                .filter(|(_, nest)| !nest.leads.is_empty() || !nest.groups.is_empty())
+                .collect(),
             linked: self.linked(),
             ssh: self.ssh.clone(),
             listed: self.listed.clone(),
