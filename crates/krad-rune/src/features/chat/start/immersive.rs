@@ -7,7 +7,8 @@ use crate::{
     features::chat::{Seat, SHIELD},
     ui::{
         glyphs::{Glyph, Mark},
-        tokens::{button, icon, ink, keys, label, DIM, FG, PANEL, RAISED, SOFT},
+        island,
+        tokens::{button, icon, ink, keys, label, DIM, FG, RAISED, SOFT},
     },
     State,
 };
@@ -271,13 +272,11 @@ impl Home<'_> {
         let games = stage
             .games
             .and_then(|arcade| arcade.stage(stage.available, stage.height));
-        col()
+        island::surface(col())
             .grow(1.)
             .min_w(0.)
             .min_h(0.)
-            .radius(10.)
-            .fill(ink(PANEL))
-            .clip_rounded(10.)
+            .clip_rounded(island::PANEL_RADIUS)
             .scroll(ScrollSpec::default())
             .items_center()
             .children(games.map(|games| games.key("new-chat-arcade")))

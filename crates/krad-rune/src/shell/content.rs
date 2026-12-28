@@ -96,12 +96,10 @@ fn heading(title: &str) -> El {
         .py(8.)
 }
 fn panel(content: El) -> El {
-    col()
+    ui::island::surface(col())
         .grow(1.)
         .min_w(0.)
-        .radius(10.)
         .padding(16.)
-        .fill(crate::ui::theme::color(SURFACE))
         .scroll(ScrollSpec::default())
         .child(content)
 }
@@ -192,12 +190,7 @@ fn empty_project(m: &Model, group: &Group) -> El {
                 .on_press(|s: &mut State, tx: &mut Tx| s.home.new_chat(tx)),
         );
     }
-    col()
-        .grow(1.)
-        .min_w(0.)
-        .radius(10.)
-        .fill(crate::ui::theme::color(SURFACE))
-        .child(content)
+    ui::island::surface(col()).grow(1.).min_w(0.).child(content)
 }
 fn sessions_page(
     m: &Model,

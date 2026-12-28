@@ -351,7 +351,13 @@ pub(crate) fn view(m: &Model, p: &Profile, page: Page, width: f32) -> El {
         body = body
             .key("kraddies-body")
             .child(sidebar(m, records, sidebar_width))
-            .child(panel().grow(1.).min_w(0.).clip_rounded(10.).child(content));
+            .child(
+                panel()
+                    .grow(1.)
+                    .min_w(0.)
+                    .clip_rounded(crate::ui::island::PANEL_RADIUS)
+                    .child(content),
+            );
     }
     if let Some((owner, routine)) = m.detail(records) {
         body = body.child(sheet(m, owner, routine, width));

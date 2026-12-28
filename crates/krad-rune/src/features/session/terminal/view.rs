@@ -3,7 +3,7 @@ use super::{
     START_KEY, TERM_FONT, YELLOW,
 };
 use crate::{
-    ui::tokens::{ink, label, DIM, FG, PANEL, RAISED},
+    ui::tokens::{ink, label, DIM, FG, RAISED},
     State,
 };
 use rune::{col, rich, row, El, ScrollSpec, Span, TextStyle, Tx};
@@ -265,12 +265,7 @@ pub(super) fn scaled_view(model: &Model, fallback_lines: Option<&Arc<[String]>>,
         .and_then(find::Search::snapshot)
         .unwrap_or(lines);
     let surface = input_surface(model, lines, has_terminal, scale);
-    let mut panel = col()
-        .grow(1.)
-        .min_h(0.)
-        .min_w(0.)
-        .fill(ink(PANEL))
-        .child(surface);
+    let mut panel = col().grow(1.).min_h(0.).min_w(0.).child(surface);
 
     if !lines.is_empty() {
         if let Status::Error(error) = &model.status {

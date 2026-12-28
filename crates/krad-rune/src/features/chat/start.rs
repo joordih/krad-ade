@@ -1,6 +1,9 @@
 use super::suggest;
 use crate::{
-    ui::tokens::{button, icon, ink, keys, label, DIM, FG, PANEL, RAISED, SOFT},
+    ui::{
+        island,
+        tokens::{button, icon, ink, keys, label, DIM, FG, RAISED, SOFT},
+    },
     State,
 };
 use krad_domain::{
@@ -422,13 +425,11 @@ pub(crate) fn home_view(
         content = overlays(content, model, picker::view(model, models, width), width);
     }
     let room = (stage.height - model.composer_height()) / 2.;
-    let panel = col()
+    let panel = island::surface(col())
         .grow(1.)
         .min_w(0.)
         .min_h(0.)
-        .radius(10.)
-        .fill(ink(PANEL))
-        .clip_rounded(10.)
+        .clip_rounded(island::PANEL_RADIUS)
         .scroll(ScrollSpec::default())
         .items_center()
         .px(SIDE_PADDING)
