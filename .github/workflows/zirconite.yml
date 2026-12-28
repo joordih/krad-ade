@@ -97,7 +97,13 @@ jobs:
           name: agents-linux-aarch64
           path: target/aarch64-unknown-linux-musl/release
       - run: chmod +x target/*-unknown-linux-musl/release/krad-ade-agents
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
       - name: Build Krad Zirconite.app
+        env:
+          KRAD_WEB_REQUIRED: "1"
         run: |
           python3 -B design/rune/macos/bundle.py --release --target ${{ matrix.arch }}-apple-darwin \
             --name "Krad Zirconite" --identifier zirconite --brand "$KRAD_BRAND" --output dist
@@ -142,7 +148,13 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - run: just ghostty-libs ${{ matrix.target }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
       - run: cargo build --release --locked -p krad-rune -p krad-app --target ${{ matrix.target }}
+        env:
+          KRAD_WEB_REQUIRED: "1"
       - uses: actions/download-artifact@v4
         with:
           pattern: agents-*

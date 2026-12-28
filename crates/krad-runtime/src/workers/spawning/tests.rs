@@ -132,6 +132,11 @@ fn spawns_the_runtime_cannot_carry_are_answered_with_their_reason() -> TestResul
         refused_code(plan_worker(&data, &acp, &shell)),
         Some(ErrorCode::Unsupported)
     );
+    let gateway = WorkerOrder {
+        asker: WorkerAsker::Caller(CHAT),
+        wish: wish(AgentPreset::Gateway, None),
+    };
+    assert!(plan_worker(&data, &acp, &gateway).is_ok());
     let unknown = WorkerOrder {
         asker: WorkerAsker::Caller(SHELL),
         wish: wish(AgentPreset::Acp("nobody".parse::<AcpAgentId>()?), None),

@@ -4,6 +4,7 @@ import type { Mention } from "../../../protocol/Mention";
 import type { AppStore, RuntimeKey } from "../../../state/store";
 import { baseName } from "../../files/treeRows";
 import { Icon } from "../../primitives/Icon";
+import { Mark } from "../marks";
 import { mentionImages, mentionPaths } from "../images";
 import { useImageUrls } from "../useImageUrls";
 
@@ -27,10 +28,10 @@ export function UserMentions({ store, runtime, mentions }: { store: AppStore; ru
   const open = opened ? urls[opened.path] : undefined;
   return (
     <>
-      <div className="mention-chips">
+      <div className={images.length === 1 ? "mentions alone" : "mentions"}>
         {paths.map((path) => (
           <span key={path} className="mention-chip" title={path}>
-            <Icon name="file-01" size="xs" tone="muted" />
+            <Mark name="file" />
             <span className="mention-name">{baseName(path)}</span>
           </span>
         ))}

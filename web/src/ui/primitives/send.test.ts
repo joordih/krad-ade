@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Command } from "../../protocol/Command";
 import type { Reply } from "../../protocol/Reply";
+import { closeSessionCommands } from "../../state/commands/sessions";
 import { RuntimeClient, type SocketLike } from "../../runtime/client";
 import { AppStore, LOCAL } from "../../state/store";
 import { toasts } from "../../state/toasts";
@@ -47,5 +48,33 @@ describe("sendCommand and sendCommands", () => {
     expect(ok).toBe(false);
     expect(seen).toHaveLength(2);
     expect(toasts.snapshot().shown.map((toast) => toast.text)).toEqual(["try later"]);
+  });
+});
+
+describe("closing a session", () => {
+  beforeEach(() => toasts.clear());
+
+  const missingTerminals = (seen: string[]) =>
+    makeStore(async (command) => {
+      seen.push(command.area);
+      return command.area === "terminal"
+        ? { outcome: "refused", code: "not_found", message: "this runtime runs no terminal of that name" }
+        : { outcome: "accepted" };
+    });
+
+  it("closes one with only a chat without naming a terminal", async () => {
+    const seen: string[] = [];
+    const commands = closeSessionCommands("main", 1, [{ id: 1, kind: "Chat" }]);
+    expect(await sendCommands(missingTerminals(seen), LOCAL, commands)).toBe(true);
+    expect(seen).toEqual(["chat", "node", "session"]);
+    expect(toasts.snapshot().shown).toEqual([]);
+  });
+
+  it("goes on when a terminal is already gone", async () => {
+    const seen: string[] = [];
+    const commands = closeSessionCommands("main", 1, [{ id: 1, kind: "Terminal" }]);
+    expect(await sendCommands(missingTerminals(seen), LOCAL, commands)).toBe(true);
+    expect(seen).toEqual(["terminal", "node", "session"]);
+    expect(toasts.snapshot().shown).toEqual([]);
   });
 });

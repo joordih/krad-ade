@@ -19,6 +19,7 @@ impl Bridge {
         self.summary = None;
         self.composer = composer::Shown::default();
         self.images_offline();
+        self.tells.interrupted();
         model.submission_finished(false);
         for draft in self.drafts.values_mut() {
             draft.submission_finished(false);
@@ -76,6 +77,7 @@ impl Bridge {
                     self.errors.remove(&key);
                 }
             }
+            Update::Told(key, result) => self.told(&key, result),
             Update::Failed(key, error) if self.active.as_ref() == Some(&key) => {
                 self.earlier_failed(&key);
                 self.problem = Some(error);

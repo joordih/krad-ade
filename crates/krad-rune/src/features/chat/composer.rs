@@ -28,6 +28,12 @@ const EFFORT_BARS: [f32; 4] = [4., 7., 10., 13.];
 const CARET_DOWN: Mark = Mark::new(Glyph::ChevronDown, "m2.5 4 2.5 2.5L7.5 4");
 const PLUS: Mark = Mark::new(Glyph::Add, "M8 3v10M3 8h10");
 const SEND_ARROW: Mark = Mark::new(Glyph::ArrowUp, "M7 11.5v-9M3 6.5l4-4 4 4");
+const SUBAGENTS: &str = "composer-subagents";
+const SUBAGENTS_LABEL: &str = "Show subagents";
+const SUBAGENTS_MARK: Mark = Mark::new(
+    Glyph::Graph,
+    "M8 3v5M3 11V8h10v3M6 1h4v3H6zM1 11h4v3H1zM11 11h4v3h-4z",
+);
 const PLACEHOLDER: &str = "Ask anything, / for commands, @ for context...";
 pub(crate) const DRAFT: &str = "chat-draft";
 #[derive(Clone, Copy, Debug)]
@@ -178,8 +184,7 @@ fn model_control(m: &Model, meta: &Meta<'_>) -> Option<El> {
     let selected = selected_model(meta);
     let current = selected.and_then(|index| meta.models.get(index));
     let name = model_name(meta, selected);
-    let pickable =
-        can_pick_model(meta) && !matches!(m.team_status, Some(super::TeamStatus::Working(_)));
+    let pickable = can_pick_model(meta);
     if !pickable && meta.harness == Some(krad_domain::AgentPreset::Gateway) {
         return Some(
             toolbar_button("chat-model", "Gateway models", false)
@@ -399,8 +404,8 @@ fn composer_toolbar(m: &Model, busy: bool, meta: &Meta<'_>) -> El {
             picker
         });
     }
-    if meta.harness.is_some() {
-        bar = bar.child(team_control(m, compact, tight));
+    if meta.harness.is_some() && !compact {
+        bar = bar.child(subagents_control());
     }
     col().w_full().padding(8.).child(
         bar.child(spacer())
@@ -410,30 +415,12 @@ fn composer_toolbar(m: &Model, busy: bool, meta: &Meta<'_>) -> El {
     )
 }
 
-fn team_control(m: &Model, compact: bool, tight: bool) -> El {
-    let name = m
-        .team
-        .as_ref()
-        .map_or("Orchestrator", |profile| profile.name.as_str());
-    let team = toolbar_button("chat-team", "Orchestrator", m.team.is_some())
-        .help(name.to_owned())
+fn subagents_control() -> El {
+    toolbar_button(SUBAGENTS, SUBAGENTS_LABEL, false)
+        .help(SUBAGENTS_LABEL)
         .press_on_return()
-        .child(icon(
-            Mark::new(
-                Glyph::Graph,
-                "M8 3v5M3 11V8h10v3M6 1h4v3H6zM1 11h4v3H1zM11 11h4v3h-4z",
-            ),
-            16.,
-            SOFT,
-        ))
-        .on_press(|s: &mut State| s.home.open_team());
-    if tight {
-        return team.w(TIGHT_CONTROL).px(0.).center();
-    }
-    if m.team.is_some() && !compact {
-        return team.child(label(name, 13., SOFT).max_w(86.).truncate_fade());
-    }
-    team
+        .child(icon(SUBAGENTS_MARK, 16., SOFT))
+        .on_press(|s: &mut State| s.home.detail.show_agents())
 }
 
 fn composer(m: &Model, busy: bool, meta: &Meta<'_>) -> El {
@@ -588,11 +575,7 @@ pub(super) fn dock(m: &Model, busy: bool, asks: &[ChatAsk], meta: &Meta<'_>) -> 
     let face = if let Some(request) = asks.first() {
         permission(request, asks.len(), &m.response, height)
     } else {
-        composer(
-            m,
-            busy || matches!(m.team_status, Some(super::TeamStatus::Working(_))),
-            meta,
-        )
+        composer(m, busy, meta)
     };
     let mut container = col().w_full().max_w(COMPOSER_WIDTH);
     if let Some(ask) = meta.subagent_ask.filter(|_| asks.is_empty()) {

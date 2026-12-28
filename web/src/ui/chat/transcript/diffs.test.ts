@@ -20,10 +20,10 @@ function call(change: Partial<ToolCall> = {}): ToolCall {
 
 describe("edit diffs", () => {
   it("counts the added and removed lines of every edit", () => {
-    expect(editCounts([edit])).toBe("+2 -1");
-    expect(editCounts([edit, { path: "/r/a.rs", lines: [{ change: "Kept", text: "a" }] }])).toBe("+2 -1");
-    expect(editCounts([])).toBeNull();
-    expect(editCounts(undefined)).toBeNull();
+    expect(editCounts([edit])).toEqual({ added: 2, removed: 1 });
+    expect(editCounts([edit, { path: "/r/a.rs", lines: [{ change: "Kept", text: "a" }] }])).toEqual({ added: 2, removed: 1 });
+    expect(editCounts([])).toEqual({ added: 0, removed: 0 });
+    expect(editCounts(undefined)).toEqual({ added: 0, removed: 0 });
   });
 
   it("cuts long diffs and hides the rest", () => {

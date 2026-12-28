@@ -324,12 +324,6 @@ fn editor_chat_keeps_send_and_all_three_pickers_inside_the_panel() -> Result<(),
     let (send, lower) = rt.find("chat-send").ok_or("send")?;
     let (model, upper) = rt.find("chat-model").ok_or("model")?;
     assert!((lower - upper).abs() < 4. && send < 332. && model < 330.);
-    let (team, _) = rt.presented("chat-team").ok_or("orchestrator")?;
-    let (picker, _) = rt.presented("chat-model").ok_or("model")?;
-    assert!(
-        picker[0] + picker[2] <= team[0] && team[0] + team[2] <= 332.,
-        "{picker:?} {team:?}"
-    );
     for (trigger, option) in [
         ("chat-model", "chat-model-option-2"),
         ("chat-effort", "chat-effort-option-0"),
@@ -493,7 +487,6 @@ fn editor_toolbar_adapts_to_the_panel_and_model_name() -> Result<(), &'static st
             "chat-attach",
             "chat-harness",
             "chat-model",
-            "chat-team",
             if mode.is_some() {
                 "chat-mode"
             } else {

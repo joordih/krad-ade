@@ -33,6 +33,11 @@ pub(crate) fn runs_as_worker(agent: AgentPreset) -> bool {
 }
 
 #[must_use]
+pub(crate) fn runs_as_subagent(agent: AgentPreset) -> bool {
+    runs_as_worker(agent) || agent == AgentPreset::Gateway
+}
+
+#[must_use]
 pub(crate) fn worker_node(
     id: TerminalId,
     label: &str,

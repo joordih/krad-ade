@@ -1,9 +1,30 @@
+#[cfg(test)]
+use super::super::Update;
 use super::super::{Bridge, Request};
 use crate::features::{
     chat::{SubagentAsk, WorkerKind},
     subagents::Subagent,
 };
 use krad_protocol::{AgentRef, ChatAsk, ChatCommand};
+use std::collections::VecDeque;
+
+#[derive(Default)]
+pub(in crate::runtime::bridge) struct Tells {
+    waiting: VecDeque<(AgentRef, String)>,
+    refused: Vec<(AgentRef, String)>,
+}
+
+impl Tells {
+    fn settle(&mut self, chat: &AgentRef, is_accepted: bool) {
+        let first = self.waiting.iter().position(|(told, _)| told == chat);
+        let settled = first.and_then(|at| self.waiting.remove(at));
+        self.refused.extend(settled.filter(|_| !is_accepted));
+    }
+
+    pub(in crate::runtime::bridge) fn interrupted(&mut self) {
+        self.refused.extend(self.waiting.drain(..));
+    }
+}
 
 impl Bridge {
     pub(crate) fn subagents_lead(&self) -> Option<&AgentRef> {
@@ -54,11 +75,28 @@ impl Bridge {
 
     pub(crate) fn tell_subagent(&mut self, chat: &AgentRef, text: &str) -> bool {
         self.errors.remove(chat);
-        self.link.as_ref().is_some_and(|link| {
+        let is_sent = self.link.as_ref().is_some_and(|link| {
             link.send
-                .send(Request::Send(chat.clone(), text.to_owned()))
+                .send(Request::Tell(chat.clone(), text.to_owned()))
                 .is_ok()
-        })
+        });
+        if is_sent {
+            self.tells
+                .waiting
+                .push_back((chat.clone(), text.to_owned()));
+        }
+        is_sent
+    }
+
+    pub(in crate::runtime::bridge) fn told(&mut self, chat: &AgentRef, result: Result<(), String>) {
+        self.tells.settle(chat, result.is_ok());
+        if let Err(error) = result {
+            self.errors.insert(chat.clone(), error);
+        }
+    }
+
+    pub(crate) fn take_refused_tells(&mut self) -> Vec<(AgentRef, String)> {
+        std::mem::take(&mut self.tells.refused)
     }
 
     pub(crate) fn stop_subagent(&self, chat: AgentRef) {
@@ -91,7 +129,7 @@ impl Told {
         self.0
             .try_iter()
             .filter_map(|request| match request {
-                Request::Send(chat, text) => Some((chat.terminal, text)),
+                Request::Tell(chat, text) => Some((chat.terminal, text)),
                 _ => None,
             })
             .collect()
@@ -137,6 +175,26 @@ impl Bridge {
                 .any(|agent| agent.chat == ask.chat && agent.kind == WorkerKind::Waiting)
         });
         self.composer.subagents = agents;
+    }
+
+    pub(crate) fn acknowledge(&mut self, chat: &AgentRef, result: Result<(), String>) {
+        let mut model = crate::features::chat::Model::default();
+        self.apply(&mut model, Update::Told(chat.clone(), result));
+    }
+
+    pub(crate) fn fail_command(&mut self, chat: &AgentRef, error: &str) {
+        let mut model = crate::features::chat::Model::default();
+        self.apply(
+            &mut model,
+            Update::CommandFinished(chat.clone(), Err(error.to_owned())),
+        );
+    }
+
+    pub(crate) fn lose_runtime(&mut self) {
+        self.enter_read_only(
+            &mut crate::features::chat::Model::default(),
+            "Runtime disconnected".into(),
+        );
     }
 
     pub(crate) fn listen(&mut self) -> Told {

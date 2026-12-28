@@ -7,7 +7,7 @@ use krad_domain::{
 };
 use krad_protocol::AgentRef;
 
-use super::runs_as_worker;
+use super::runs_as_subagent;
 use crate::harnesses::launches::cli_name;
 
 const NOT_A_LEAD_ANYMORE: &str = "This chat is no longer its session's lead";
@@ -140,9 +140,13 @@ pub(crate) fn plan_worker(
 ) -> Result<SpawnPlan, Response> {
     can_work(acp, order.wish.preset)?;
     let wish = order.wish;
-    match order.asker {
+    let plan = match order.asker {
         WorkerAsker::Lead(lead) => lead_plan(data, lead, wish),
         WorkerAsker::Caller(caller) => caller_plan(data, caller, wish),
+    }?;
+    match wish.preset.unavailable_in_cloud() {
+        Some(reason) if plan.cloud.is_some() => Err(refused(ErrorCode::Unsupported, reason)),
+        _ => Ok(plan),
     }
 }
 
@@ -156,7 +160,7 @@ pub(crate) fn can_work(acp: &AcpSettings, preset: AgentPreset) -> Result<(), Res
             format!("{agent} {UNKNOWN_ACP_AGENT}"),
         ));
     }
-    if !runs_as_worker(preset) {
+    if !runs_as_subagent(preset) {
         return Err(refused(ErrorCode::Unsupported, NOT_A_WORKER));
     }
     Ok(())

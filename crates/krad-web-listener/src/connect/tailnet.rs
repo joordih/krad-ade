@@ -11,7 +11,6 @@ use std::time::{Duration, SystemTime};
 
 use crate::config::{write_web_access, TlsFiles, WebAccess};
 
-const WEB_PORT: u16 = 7421;
 const CERTIFICATE_FILE: &str = "web.crt";
 const KEY_FILE: &str = "web.key";
 const TAILSCALE_CANDIDATES: [&str; 4] = [
@@ -231,7 +230,7 @@ pub(super) fn tailnet_web_access(root: &Path) -> io::Result<WebAccess> {
     let tailnet = tailnet()?;
     let tls = certificate(&tailnet, root)?;
     let access = WebAccess {
-        bind: SocketAddr::new(tailnet.address, WEB_PORT),
+        bind: SocketAddr::new(tailnet.address, super::WEB_PORT),
         tls: Some(tls),
         names: vec![tailnet.name],
     };

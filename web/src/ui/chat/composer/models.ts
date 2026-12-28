@@ -63,15 +63,21 @@ const NO_RANK = -1;
 const PROVIDER_RANK = Number.MAX_SAFE_INTEGER - 1;
 const FREE_RANK = Number.MAX_SAFE_INTEGER;
 
+export type OfferSource = Pick<ModelSourceInput, "listed" | "host" | "gateway">;
+
 function answersTo(offer: ModelOffer, value: string): boolean {
   return offer.value === value || offer.aliases.includes(value);
+}
+
+export function modelName(source: OfferSource, harness: AgentPreset | undefined, id: string): string {
+  return offersFor(source, harness).find((offer) => answersTo(offer, id))?.name ?? id;
 }
 
 export function harnessEfforts(harness: AgentPreset | undefined): readonly Effort[] {
   return harness === "ClaudeCode" ? CLAUDE_EFFORTS : [];
 }
 
-export function offersFor(source: Pick<ModelSourceInput, "listed" | "host" | "gateway">, harness: AgentPreset | undefined): ModelOffer[] {
+export function offersFor(source: OfferSource, harness: AgentPreset | undefined): ModelOffer[] {
   if (!harness) return [];
   if (harness === "Gateway" && source.gateway?.length) return [...source.gateway];
   const own = source.listed.filter((group) => group.harness === harness);

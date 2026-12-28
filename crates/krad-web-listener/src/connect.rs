@@ -7,7 +7,7 @@ use krad_domain::{
 use krad_host::runner::ensure_private_dir;
 use krad_runner::{RuntimeHandle, RuntimeServer};
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -16,6 +16,7 @@ use crate::listener::{serve_web_access, ServedWebAccess};
 use awake::{keep_awake_for_agents, KeptAwake};
 use tailnet::{tailnet_web_access, CertRenewer};
 
+const WEB_PORT: u16 = 7421;
 const FOLDER: &str = "runtime";
 const IS_OFF: &str = "Krad Connect is off";
 const NO_CODE: &str = "no pairing code could be made";
@@ -36,6 +37,7 @@ pub struct Connect {
     server: Arc<RuntimeServer>,
     serving: Option<Serving>,
     problem: Option<String>,
+    configured: Option<IpAddr>,
 }
 
 fn address_of(access: &WebAccess, bound: SocketAddr) -> String {
@@ -56,6 +58,7 @@ impl Connect {
             server: RuntimeServer::new(runtime, &root),
             serving: None,
             problem: None,
+            configured: None,
         })
     }
 
@@ -83,6 +86,7 @@ impl Connect {
         if self.serving.is_some() {
             return;
         }
+        self.configured = None;
         let resumed = read_web_access(self.server.root())
             .map_err(io::Error::other)
             .and_then(|saved| saved.map_or(Ok(()), |access| self.serve(&access)));
@@ -95,9 +99,35 @@ impl Connect {
     /// served.
     pub fn turn_on(&mut self) -> io::Result<()> {
         let access = tailnet_web_access(self.server.root())?;
-        let served = self.serve(&access);
+        self.activate(&access)
+    }
+
+    fn activate(&mut self, access: &WebAccess) -> io::Result<()> {
+        let served = self.serve(access);
         self.problem = served.as_ref().err().map(ToString::to_string);
         served
+    }
+
+    #[must_use]
+    pub fn is_local(&self) -> bool {
+        self.configured.is_some_and(|ip| ip.is_loopback())
+    }
+
+    /// # Errors
+    ///
+    /// Fails when the local address cannot be saved or served.
+    pub fn turn_on_local(&mut self) -> io::Result<()> {
+        self.serve_local(WEB_PORT)
+    }
+
+    fn serve_local(&mut self, port: u16) -> io::Result<()> {
+        let access = WebAccess {
+            bind: SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            tls: None,
+            names: Vec::new(),
+        };
+        crate::config::write_web_access(self.server.root(), &access).map_err(io::Error::other)?;
+        self.activate(&access)
     }
 
     /// # Errors
@@ -105,6 +135,7 @@ impl Connect {
     /// Fails when the saved settings cannot be removed.
     pub fn turn_off(&mut self) -> io::Result<()> {
         self.stop();
+        self.configured = None;
         self.problem = None;
         turn_off_web_access(self.server.root()).map(drop)
     }
@@ -141,6 +172,7 @@ impl Connect {
 
     fn serve(&mut self, access: &WebAccess) -> io::Result<()> {
         self.stop();
+        self.configured = Some(access.bind.ip());
         let served = serve_web_access(access, &self.server).map_err(io::Error::other)?;
         let awake = match keep_awake_for_agents(self.server.handle.clone()) {
             Ok(awake) => awake,

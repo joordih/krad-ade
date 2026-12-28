@@ -1,4 +1,4 @@
-import { Icon } from "../../primitives/Icon";
+import { Mark } from "../marks";
 import type { SendState } from "./controls";
 
 const SEND_TOOLTIP = "Send to the agent";
@@ -9,7 +9,7 @@ export function SendButton({ state, onSend, onStop }: { state: SendState; onSend
   const title = stops ? STOP_TOOLTIP : SEND_TOOLTIP;
   return (
     <button className={`send-button ${state}`} title={title} aria-label={title} disabled={state === "idle"} onClick={stops ? onStop : onSend}>
-      <Icon name={stops ? "stop-circle" : "sent"} size="sm" />
+      {stops ? <span className="stop-mark" aria-hidden="true" /> : <Mark name="send" />}
     </button>
   );
 }

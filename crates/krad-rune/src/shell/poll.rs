@@ -74,7 +74,6 @@ impl Model {
             self.page == Page::Session && self.detail.poll_context(&self.bridge, tx);
         let live_changed = context_changed
             | self.sync_terminal_preferences()
-            | self.poll_teams(tx)
             | self.poll_mark(tx)
             | self.poll_sizes(tx)
             | self.poll_panes(tx)

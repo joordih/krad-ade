@@ -119,7 +119,27 @@ fn send_chat(
     key: AgentRef,
     text: &str,
 ) -> Update {
-    let result = lookup(environments, &key).and_then(|env| {
+    let result = submit_text(client, environments, &key, text);
+    Update::Delivered(key, result)
+}
+
+fn tell_chat(
+    client: &krad_client::InProcess,
+    environments: &[krad_domain::EnvironmentData],
+    key: AgentRef,
+    text: &str,
+) -> Update {
+    let result = submit_text(client, environments, &key, text);
+    Update::Told(key, result)
+}
+
+fn submit_text(
+    client: &krad_client::InProcess,
+    environments: &[krad_domain::EnvironmentData],
+    key: &AgentRef,
+    text: &str,
+) -> Result<(), String> {
+    lookup(environments, key).and_then(|env| {
         chat_commands::send(
             client,
             env,
@@ -127,8 +147,7 @@ fn send_chat(
             text,
             chat_commands::Conversation::Existing,
         )
-    });
-    Update::Delivered(key, result)
+    })
 }
 
 fn configure_chat(
@@ -310,8 +329,8 @@ fn dispatch(
                 emit(Update::Answered(key, ask, result));
             }
             Ok(Request::Handoff(change)) => emit(handoff(client, &mut environments, *change)),
-            Ok(Request::Team(job)) => job.run(client, &mut environments, &emit),
             Ok(Request::Send(key, text)) => emit(send_chat(client, &environments, key, &text)),
+            Ok(Request::Tell(key, text)) => emit(tell_chat(client, &environments, key, &text)),
             Ok(Request::Images(job)) => job.run(client, &environments, &emit),
             Ok(Request::Models(spot, key)) => list_models(client, spot, key, &emit),
             Err(RecvTimeoutError::Disconnected) => return Ok(()),

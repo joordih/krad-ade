@@ -20,10 +20,8 @@ import {
   leadEnding,
   shownActivity,
   spendCaption,
-  workerCardSpots,
   workerItem,
   workerState,
-  workerWorktree,
   workersOf,
 } from "./workers";
 
@@ -109,6 +107,13 @@ describe("workers of a lead", () => {
     expect(item.state).toBeUndefined();
   });
 
+  it("does not reopen a closed worker whose group is gone", () => {
+    const closed = worker({ session: null });
+    expect(workerItem({ ...environment([closed]), groups: [] }, closed, []).reopenable).toBe(false);
+    const groupless = worker({ session: null, reopen: { harness: "ClaudeCode", resume: "resume-1" } });
+    expect(workerItem({ ...environment([groupless]), groups: [] }, groupless, []).reopenable).toBe(true);
+  });
+
   it("shows an open worker's state and makes a pending ask wait for input", () => {
     const open = environment([worker()], [node(WORKER_TERMINAL, "Working")]);
     const idle = workerItem(open, worker(), []);
@@ -118,11 +123,6 @@ describe("workers of a lead", () => {
     const waiting = workerItem(open, worker(), [ask()]);
     expect(waiting.needsYou).toBe(true);
     expect(workerState(waiting)).toBe("WaitingForInput");
-  });
-
-  it("finds the group worktree of a worker", () => {
-    const found = workerWorktree(environment([worker()]), worker());
-    expect(found?.root).toBe("/repo");
   });
 
   it("knows whether workers are still working", () => {
@@ -167,36 +167,11 @@ describe("worker activity and spend", () => {
 describe("a lead ending", () => {
   it("warns only when a worker is still working", () => {
     const working = environment([worker()], [node(WORKER_TERMINAL, "Working")]);
-    const ending = leadEnding(working, working.sessions?.[0], "dismiss");
+    const ending = leadEnding(working, working.sessions?.[0], "close_tab");
     expect(ending.working).toBe(true);
     expect(ending.warning).toBe(STOP_WARNING);
     const idle = environment([worker()], [node(WORKER_TERMINAL, "Idle")]);
-    expect(leadEnding(idle, idle.sessions?.[0], "dismiss").warning).toBeNull();
-  });
-});
-
-describe("spawn rows in a lead's transcript", () => {
-  const cards = [workerItem(environment([worker()], [node(WORKER_TERMINAL, "Working")]), worker(), [])];
-
-  it("replaces the shell command that spawned a worker", () => {
-    const call = { id: "tool-1", name: "Bash", kind: "Shell" as const, summary: `krad-ade-agents spawn ${TASK}` };
-    const spots = workerCardSpots(message([{ tool: call }]), cards);
-    expect(spots.map((spot) => spot.item.terminal)).toEqual([WORKER_TERMINAL]);
-  });
-
-  it("keeps the latest successful spawn and ignores failed ones", () => {
-    const first = { id: "tool-1", name: "Bash", kind: "Shell" as const, summary: `krad-ade-agents spawn ${TASK}` };
-    const second = { id: "tool-2", name: "Bash", kind: "Shell" as const, summary: `krad-ade-agents spawn ${TASK}` };
-    const spots = workerCardSpots(message([{ tool: first }, { tool: second }]), cards);
-    expect(spots).toHaveLength(1);
-    expect(spots[0]?.call.id).toBe("tool-2");
-    const failed = workerCardSpots(message([{ tool: second }], { "tool-2": { text: "no", failure: "failed" } }), cards);
-    expect(failed).toEqual([]);
-  });
-
-  it("does not replace other shell commands", () => {
-    const call = { id: "tool-1", name: "Bash", kind: "Shell" as const, summary: "bun test" };
-    expect(workerCardSpots(message([{ tool: call }]), cards)).toEqual([]);
+    expect(leadEnding(idle, idle.sessions?.[0], "close_tab").warning).toBeNull();
   });
 });
 

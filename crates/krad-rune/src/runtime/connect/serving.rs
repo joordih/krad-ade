@@ -1,4 +1,4 @@
-use super::{Invite, Order, Reach, Status, Update};
+use super::{Invite, Order, Place, Reach, Status, Update};
 use krad_client::InProcess;
 use krad_web_listener::Connect;
 use std::path::Path;
@@ -59,8 +59,18 @@ impl Drop for Host {
 }
 
 fn status(connect: &Connect) -> Status {
+    let place = if connect.is_local() {
+        Place::ThisComputer
+    } else {
+        Place::Tailnet
+    };
+    let reach = match (connect.address(), connect.problem()) {
+        (Some(address), _) => Reach::Serving(place, address.to_owned()),
+        (None, Some(problem)) => Reach::Waiting(place, problem.to_owned()),
+        (None, None) => Reach::Off,
+    };
     Status {
-        reach: Reach::from((connect.address(), connect.problem())),
+        reach,
         devices: connect.devices(),
     }
 }
@@ -81,7 +91,8 @@ fn invite(connect: &Connect) -> Update {
 fn follow(connect: &mut Connect, order: Order) -> Option<Update> {
     let done = match order {
         Order::Report => Ok(()),
-        Order::TurnOn => connect.turn_on(),
+        Order::TurnOn(Place::Tailnet) => connect.turn_on(),
+        Order::TurnOn(Place::ThisComputer) => connect.turn_on_local(),
         Order::TurnOff => connect.turn_off(),
         Order::Invite => return Some(invite(connect)),
         Order::Forget(install) => connect.forget(&install),

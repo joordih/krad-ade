@@ -13,10 +13,16 @@ const MACHINE_FRAGMENT: &str = "&at=";
 const APP_SCHEME: &str = "krad://";
 const SCHEME_END: &str = "://";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    ThisComputer,
+    Tailnet,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Order {
     Report,
-    TurnOn,
+    TurnOn(Place),
     TurnOff,
     Invite,
     Forget(InstallId),
@@ -27,16 +33,15 @@ pub(crate) enum Reach {
     #[default]
     Unavailable,
     Off,
-    Waiting(String),
-    Serving(String),
+    Waiting(Place, String),
+    Serving(Place, String),
 }
 
-impl From<(Option<&str>, Option<&str>)> for Reach {
-    fn from((address, problem): (Option<&str>, Option<&str>)) -> Self {
-        match (address, problem) {
-            (Some(address), _) => Self::Serving(address.to_owned()),
-            (None, Some(problem)) => Self::Waiting(problem.to_owned()),
-            (None, None) => Self::Off,
+impl Reach {
+    pub(crate) fn place(&self) -> Option<Place> {
+        match self {
+            Self::Waiting(place, _) | Self::Serving(place, _) => Some(*place),
+            Self::Unavailable | Self::Off => None,
         }
     }
 }
@@ -56,6 +61,10 @@ pub(crate) struct Invite {
 }
 
 impl Invite {
+    pub(crate) fn web_link(&self) -> String {
+        format!("{}{PAIR_FRAGMENT}{}", self.address, self.code.expose())
+    }
+
     pub(crate) fn app_link(&self) -> String {
         let host = self
             .address

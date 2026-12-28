@@ -1,6 +1,6 @@
 //! Offscreen-only fixtures. Use the session view without polling a profile or starting a runtime.
 use super::Scene;
-use crate::runtime::connect::{Invite, Reach, Status};
+use crate::runtime::connect::{Invite, Place, Reach, Status};
 use crate::{
     features::{chat::WorkerKind, settings::Model as Preferences, subagents::Subagent},
     runtime::chat::feed::{SharedChat, SharedPage},
@@ -21,6 +21,7 @@ use krad_protocol::{
     RunnerLogins,
 };
 use krad_store::{FileView, SideTab};
+use std::net::IpAddr;
 
 const CODE_LIFETIME: std::time::Duration = std::time::Duration::from_mins(10);
 pub(crate) const SCENES: &[Scene] = &[
@@ -52,6 +53,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("question", question),
     ("settings-runners", runners),
     ("settings-connect", connect),
+    ("settings-connect-local", connect_local),
     ("settings-skills", |s| preferences(s, SettingsPage::Skills)),
     ("settings-mcp", |s| {
         preferences(s, SettingsPage::McpServers { is_adding: true });
@@ -89,6 +91,16 @@ fn question(s: &mut State) {
 }
 
 fn connect(s: &mut State) {
+    let address = "https://laptop.tailnet.ts.net:7421";
+    let machine = Some([100, 101, 102, 103].into());
+    served(s, Place::Tailnet, address, machine);
+}
+
+fn connect_local(s: &mut State) {
+    served(s, Place::ThisComputer, "http://127.0.0.1:7421", None);
+}
+
+fn served(s: &mut State, place: Place, address: &str, machine: Option<IpAddr>) {
     let (Ok(install), Ok(device), Ok(code)) = (
         "web-0123456789ab".parse(),
         "iPhone".parse(),
@@ -96,7 +108,6 @@ fn connect(s: &mut State) {
     ) else {
         return;
     };
-    let address = "https://laptop.tailnet.ts.net:7421";
     let now = std::time::SystemTime::now();
     let phone = PairedDevice {
         install,
@@ -106,12 +117,12 @@ fn connect(s: &mut State) {
         permissions: PairingPermissions::default(),
     };
     let status = Status {
-        reach: Reach::Serving(address.into()),
+        reach: Reach::Serving(place, address.into()),
         devices: vec![phone],
     };
     let invite = Invite {
         address: address.into(),
-        machine: Some([100, 101, 102, 103].into()),
+        machine,
         code,
         expires: (now + CODE_LIFETIME).into(),
     };

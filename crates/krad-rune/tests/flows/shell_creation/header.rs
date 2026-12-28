@@ -402,46 +402,20 @@ fn compact_draft_survives_settings_and_switches_through_history(
 mod handoff;
 
 #[test]
-fn team_orchestration_picker_applies_and_disables_without_sending(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn the_composer_opens_the_subagents_and_keeps_the_draft() -> Result<(), Box<dyn std::error::Error>>
+{
     use crate::test_support::press;
     let Setup { mut rt, .. } = setup()?;
     wait_for_chat(&mut rt);
     rt.set_strict_keys(true);
     rt.update(|s, _| s.home.chat.restore_draft("unchanged".into()));
-    press(&mut rt, "chat-team");
-    let (panel, _) = rt.presented("team-dialog").ok_or("missing dialog")?;
-    let (button, _) = rt.presented("Use in this chat").ok_or("missing action")?;
-    let margin = panel[1] + panel[3] - button[1] - button[3];
-    assert!((margin - 16.).abs() <= 1., "bottom padding {margin}");
-    press(&mut rt, "team-agent-1");
-    press(&mut rt, "team-agent-option-1-1");
-    press(&mut rt, "team-offer-1-0");
-    press(&mut rt, "team-effort-1");
-    press(&mut rt, "team-effort-option-1-3");
-    press(&mut rt, "team-effort-3");
-    press(&mut rt, "team-effort-option-3-1");
-    press(&mut rt, "Use in this chat");
-    let team = rt.state.home.chat.team.as_ref().ok_or("missing team")?;
-    assert_eq!(team.roles[0].0, AgentPreset::Gateway);
-    assert_eq!(team.roles[1].0, AgentPreset::Codex);
-    assert_eq!(
-        team.efforts,
-        [
-            None,
-            Some(krad_domain::Effort::High),
-            None,
-            Some(krad_domain::Effort::Low)
-        ]
-    );
-    press(&mut rt, "chat-team");
-    press(&mut rt, "Use solo");
-    assert!(rt.state.home.chat.team.is_none());
+    rt.frame(0.);
+    assert!(!rt.state.home.detail.agents_open());
+    press(&mut rt, "composer-subagents");
+    assert!(rt.state.home.detail.agents_open());
     assert_eq!(rt.state.home.chat.draft_text(), "unchanged");
     Ok(())
 }
-
-mod team;
 
 #[test]
 fn saved_columns_keep_their_positions_and_separate_drafts() -> Result<(), Box<dyn std::error::Error>>

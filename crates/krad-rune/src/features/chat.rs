@@ -116,12 +116,6 @@ enum Picker {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TeamStatus {
-    Working(&'static str),
-    Idle(&'static str),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum ReplyId {
     Live(usize),
     Restored(usize),
@@ -130,8 +124,6 @@ enum ReplyId {
 
 pub(crate) struct Model {
     pub(crate) folder: Option<std::path::PathBuf>,
-    pub(crate) team: Option<krad_store::TeamProfile>,
-    pub(crate) team_status: Option<TeamStatus>,
     pub(crate) voice: crate::shell::voice::Dictation,
     selection: Option<std::rc::Rc<str>>,
     response: permission::Response,
@@ -162,8 +154,6 @@ impl Default for Model {
         Self {
             selection: None,
             folder: None,
-            team: None,
-            team_status: None,
             response: permission::Response::default(),
             draft: TextEdit::new(""),
             editing: None,
@@ -541,9 +531,6 @@ pub(crate) fn live_view(
         .filter(|_| matches!(m.picker, Some(Picker::Model(_))))
     {
         body = body.child(label(hint, 13., SOFT).max_w(COMPOSER_WIDTH).truncate_fade());
-    }
-    if let Some(TeamStatus::Working(status) | TeamStatus::Idle(status)) = m.team_status {
-        body = body.child(label(status, 13., SOFT).wrap());
     }
     body.child(dock(m, busy, asks, meta))
 }

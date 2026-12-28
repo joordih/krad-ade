@@ -12,6 +12,8 @@ import { cloudNewsNotice, runnerNewsNotice, runnerRemovedNotice } from "./cloudN
 import { runnerName } from "./cloudRunners";
 import type { CloudRunnerId } from "../protocol/CloudRunnerId";
 import { delegations } from "./delegations";
+import { drafts } from "./drafts";
+import { hasTerminal } from "./environments";
 import { answeredPatch, applyFeed, EMPTY_VIEW, prependPage, withBuild, withFolderListing, type RuntimeView } from "./runtimeView";
 import { LOCAL, runnerKey, type RuntimeKey } from "./runtimes";
 import { messageOf, problemLevel, pushProblem, pushToast } from "./toasts";
@@ -47,7 +49,7 @@ export class AppStore {
       if (feed.feed === "event" && feed.kind.type === "settings_changed") reloadTheme();
       if (feed.feed === "event" && feed.kind.type === "problem") pushProblem(feed.kind);
       this.announce(LOCAL, feed);
-      this.setView(LOCAL, applyFeed(this.view(LOCAL), feed));
+      this.follow(LOCAL, feed);
       this.reachRunners();
     });
   }
@@ -175,7 +177,7 @@ export class AppStore {
       .snapshot()
       .then((snapshot) => {
         if (snapshot.seq < (this.view(key).seq ?? -1)) return;
-        this.setView(key, applyFeed(this.view(key), { feed: "snapshot", ...snapshot }));
+        this.follow(key, { feed: "snapshot", ...snapshot });
       })
       .catch(() => undefined);
   }
@@ -187,6 +189,15 @@ export class AppStore {
 
   private setView(key: RuntimeKey, view: RuntimeView): void {
     this.set({ ...this.state, views: { ...this.state.views, [key]: view } });
+  }
+
+  private follow(key: RuntimeKey, feed: Feed): void {
+    const known = this.view(key);
+    const next = applyFeed(known, feed);
+    if (feed.feed === "snapshot") {
+      drafts.keepAttached(key, Object.values(known.chats).filter(({ chat }) => hasTerminal(next.environments, chat)));
+    }
+    this.setView(key, next);
   }
 
   private announce(key: RuntimeKey, feed: Feed): void {
@@ -214,7 +225,7 @@ export class AppStore {
         this.handleKraddieEvent(feed);
         if (feed.feed === "event" && feed.kind.type === "problem") pushProblem(feed.kind);
         this.announce(key, feed);
-        this.setView(key, applyFeed(this.view(key), feed));
+        this.follow(key, feed);
       });
       client.onStatus((status) => {
         if (status.status === "open") this.setView(key, withBuild(this.view(key), status.welcome.build));
@@ -225,6 +236,7 @@ export class AppStore {
       if (active.has(key)) continue;
       client.close();
       this.runners.delete(key);
+      drafts.keepAttached(key, Object.values(this.view(key).chats));
       const { [key]: _removed, ...rest } = this.state.views;
       this.set({ ...this.state, views: rest });
     }

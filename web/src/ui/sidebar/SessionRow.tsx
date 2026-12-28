@@ -1,23 +1,22 @@
-import { closeNodeCommands, closeSessionCommands, renameSessionCommand } from "../../state/commands/sessions";
-import { confirmDialog } from "../../state/dialogs";
-import { environmentNamed } from "../../state/environments";
+import type { AttentionKind } from "../../protocol/AttentionKind";
+import { renameSessionCommand } from "../../state/commands/sessions";
 import type { SessionItem } from "../../state/sessions";
+import type { Twig } from "../../state/sessionTree";
 import type { AppStore } from "../../state/store";
-import { STOP_CANCEL, STOP_CONFIRM, STOP_TITLE, leadEnding, workersOf } from "../../state/workers";
+import { Glyph } from "../primitives/Glyph";
 import { Icon } from "../primitives/Icon";
 import { useLongPress } from "../primitives/longPress";
 import { MenuItem, MenuSeparator, MenuSurface, MenuTrigger, useMenu } from "../primitives/Menu";
 import { RenameField, useRename } from "../primitives/RenameField";
-import { sendCommand, sendCommands } from "../primitives/send";
+import { sendCommand } from "../primitives/send";
 import type { HarnessSource } from "../../state/harnesses";
+import { closeSession } from "./closeSession";
 import { CloudSessionActions } from "./CloudSessionActions";
-import { NEEDS_YOU, sessionCaption, statusLook } from "./sessionDetail";
+import { noticeDot, sessionCaption, sessionTooltip, statusLook } from "./sessionDetail";
 import { sessionGlyphClass, sessionIcon } from "./sessionLook";
 import { SessionLookPopover } from "./SessionLookPopover";
+import { TwigLines } from "./TwigLines";
 
-const CLOSE_QUESTION = "Close this session?";
-const CLOSE_DETAIL = "Its terminals and chats close with it.";
-const CLOSE_LABEL = "Close";
 const CLOSE_TOOLTIP = "Close session; its terminals and chats close with it";
 const MUTE_TOOLTIP = "Mute notifications and sounds from this session";
 const UNMUTE_TOOLTIP = "Notify again about this session";
@@ -25,21 +24,21 @@ const UNMUTE_TOOLTIP = "Notify again about this session";
 export function SessionRow({
   store,
   item,
+  twig,
   selected,
-  waiting,
+  notice,
   settings,
   wide,
-  indent = false,
   onSelect,
   onClosed,
 }: {
   store: AppStore;
   item: SessionItem;
+  twig: Twig;
   selected: boolean;
-  waiting: number;
+  notice: AttentionKind | undefined;
   settings: HarnessSource | undefined;
   wide: boolean;
-  indent?: boolean;
   onSelect: () => void;
   onClosed: () => void;
 }) {
@@ -53,52 +52,28 @@ export function SessionRow({
   });
 
   async function close() {
-    const found = environmentNamed(store.view(runtime).environments, environment);
-    const ending = leadEnding(found, session, "close_session");
-    const confirmed = await confirmDialog(
-      ending.working
-        ? {
-            title: STOP_TITLE,
-            detail: ending.warning ?? undefined,
-            confirmLabel: STOP_CONFIRM,
-            cancelLabel: STOP_CANCEL,
-            tone: "destructive",
-          }
-        : {
-            title: CLOSE_QUESTION,
-            detail: CLOSE_DETAIL,
-            confirmLabel: CLOSE_LABEL,
-            tone: "destructive",
-          },
-    );
-    if (!confirmed) return;
-    for (const worker of workersOf(session)) {
-      if (worker.session != null) sendCommands(store, runtime, closeNodeCommands(environment, worker.terminal));
-    }
-    sendCommands(store, runtime, closeSessionCommands(environment, session.id, item.nodes.map((node) => node.id)));
-    onClosed();
+    if (await closeSession(store, item)) onClosed();
   }
 
-  const needsYou = item.state === "WaitingForInput" || waiting > 0;
-  const status = statusLook(item.state);
+  const dot = noticeDot(notice);
+  const activity = !wide && !dot && item.state === "Working" ? statusLook(item.state) : undefined;
+  const caption = sessionCaption(item.nodes, settings);
   const toggleMute = () =>
     sendCommand(store, runtime, {
       area: "session",
       environment,
       edit: { verb: "toggle_attention", session: session.id },
     });
-  const classes = ["session-row"];
-  if (selected) classes.push("selected");
-  if (needsYou) classes.push("unread");
-  const rowClass = classes.join(" ");
-  const glyph = (
+  const rowClass = selected ? "session-row selected" : "session-row";
+  const glyph = (session.look?.icon || session.look?.color) && (
     <span className={sessionGlyphClass(session.look)}>
-      <Icon name={sessionIcon(session.look?.icon)} size="sm" />
+      <Icon name={sessionIcon(session.look.icon)} size="sm" />
     </span>
   );
 
   return (
-    <div className={indent ? "session-row-wrap indented" : "session-row-wrap"}>
+    <div className={twig.worker ? "session-row-wrap worker" : "session-row-wrap"}>
+      <TwigLines twig={twig} />
       {rename.renaming ? (
         <div className={`${rowClass} renaming`}>
           {glyph}
@@ -109,6 +84,8 @@ export function SessionRow({
           role="button"
           tabIndex={0}
           className={rowClass}
+          title={wide ? sessionTooltip(session.name, caption, item.state, dot) : undefined}
+          aria-current={selected ? "true" : undefined}
           onClick={() => {
             if (!longPress.consume()) onSelect();
           }}
@@ -124,7 +101,7 @@ export function SessionRow({
           {glyph}
           <span className="texts">
             <span className="name">{session.name}</span>
-            <span className="detail">{sessionCaption(item.nodes, settings)}</span>
+            {!wide && <span className="detail">{caption}</span>}
           </span>
           {item.cloud && <Icon name="cloud" size="sm" tone="muted" />}
           {wide && (
@@ -150,18 +127,18 @@ export function SessionRow({
                     close();
                   }}
                 >
-                  <Icon name="cancel-01" size="sm" />
+                  <Glyph name="close" />
                 </button>
               )}
             </span>
           )}
           {muted && <Icon name="notification-off-01" size="sm" tone="muted" />}
-          {needsYou && (
-            <span className="needs-you" title={waiting > 0 ? `${waiting} waiting for you` : undefined}>
-              {NEEDS_YOU}
+          {activity && (
+            <span role="img" aria-label="Working">
+              <Icon name={activity.icon} size="sm" tone={activity.tone} spins={activity.spins} />
             </span>
           )}
-          {status && <Icon name={status.icon} size="sm" tone={status.tone} spins={status.spins} />}
+          {dot && <span className={`notice-dot ${dot.tone}`} role="img" aria-label={dot.label} />}
         </div>
       )}
       {!wide && <MenuTrigger title={`${session.name} actions`} onClick={menu.show} />}

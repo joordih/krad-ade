@@ -74,6 +74,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_built_page_loads_its_bundled_script_and_styles() -> Result<(), Box<dyn std::error::Error>>
+    {
+        if WEB_ASSETS.is_empty() {
+            return Ok(());
+        }
+        let page = std::str::from_utf8(index().body)?;
+        for (attribute, extension) in [("src", ".js"), ("href", ".css")] {
+            let path = page
+                .split(&format!("{attribute}=\""))
+                .skip(1)
+                .filter_map(|part| part.split_once('"').map(|(path, _)| path))
+                .find(|path| path.starts_with("/assets/") && path.ends_with(extension))
+                .ok_or("missing web entry point")?;
+            assert!(
+                asset(path).is_some_and(|file| !file.body.is_empty()),
+                "{path}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn routes_of_the_app_fall_back_to_its_page_and_missing_files_do_not() {
         assert!(asset("/").is_some());
         assert!(asset("/sessions/12?tab=chat").is_some());

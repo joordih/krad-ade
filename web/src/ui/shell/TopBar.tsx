@@ -1,63 +1,90 @@
 import type { ReactNode } from "react";
 import type { ConnectionStatus } from "../../runtime/client";
 import { connectionCopy } from "../pairing/pairingState";
-import { Icon } from "../primitives/Icon";
-import { BackdropMenu } from "./BackdropMenu";
-import { SHELL_SECTIONS, type ShellSectionView, type ShellView } from "./shellViews";
+import { Glyph } from "../primitives/Glyph";
+import type { ShellView } from "./shellViews";
+import { ViewMenu } from "./ViewMenu";
+import { WorkspacePicker } from "./WorkspacePicker";
+import type { WorkspaceEntry } from "./workspaces";
 
-const ATTENTION_TITLE = "Jump to what needs attention";
-const INBOX_TITLE = "Agents waiting for you";
+const ATTENTION = "Attention";
+const WAITING_FOR_YOU = "waiting for you";
 const HIDE_SIDEBAR = "Hide sidebar";
 const SHOW_SIDEBAR = "Show sidebar";
-const TOGGLE_PANEL_TITLE = "Files and terminals";
+const ALL_SESSIONS = "All sessions";
+const SEARCH_SESSIONS = "Search sessions";
+const OPEN_SETTINGS = "Open settings";
 
 export function TopBar({
-  context,
   status,
   attentionCount,
-  onJump,
   inboxOpen,
   onInbox,
   attentionInbox,
   collapsed,
   onCollapse,
+  onAllSessions,
+  onSearch,
   view,
   onView,
+  usageShown,
+  onUsage,
+  workspaces,
+  environment,
+  onEnvironment,
+  onTabSlot,
+  mac,
   wide,
-  backdropImage,
-  onBackdropChoose,
-  onBackdropClear,
-  panelOpen,
-  onPanel,
 }: {
-  context: string;
   status: ConnectionStatus;
   attentionCount: number;
-  onJump: () => void;
   inboxOpen: boolean;
   onInbox: () => void;
   attentionInbox?: ReactNode;
   collapsed: boolean;
   onCollapse: () => void;
+  onAllSessions: () => void;
+  onSearch: () => void;
   view: ShellView;
-  onView: (view: ShellSectionView) => void;
+  onView: (view: ShellView) => void;
+  usageShown: boolean;
+  onUsage: () => void;
+  workspaces: readonly WorkspaceEntry[];
+  environment: string | undefined;
+  onEnvironment: (name: string) => void;
+  onTabSlot: (slot: HTMLElement | null) => void;
+  mac: boolean;
   wide: boolean;
-  backdropImage?: string;
-  onBackdropChoose: (file: File) => void;
-  onBackdropClear: () => void;
-  panelOpen: boolean;
-  onPanel: () => void;
 }) {
   const connection = connectionCopy(status);
   const sidebarTitle = collapsed ? SHOW_SIDEBAR : HIDE_SIDEBAR;
+  const attentionTitle = attentionCount > 0 ? `${ATTENTION}, ${attentionCount} ${WAITING_FOR_YOU}` : ATTENTION;
   return (
     <header className="top-bar">
-      <div className="top-context" title={context}>
-        <Icon name="layers-01" size="sm" tone="muted" />
-        <span className="top-context-name">{context}</span>
-      </div>
+      {wide && (
+        <button
+          className="top-button"
+          type="button"
+          title={sidebarTitle}
+          aria-label={sidebarTitle}
+          aria-expanded={!collapsed}
+          onClick={onCollapse}
+        >
+          <Glyph name="menu" />
+        </button>
+      )}
+      {(collapsed || !wide) && (
+        <button className="top-button" type="button" title={ALL_SESSIONS} aria-label={ALL_SESSIONS} onClick={onAllSessions}>
+          <Glyph name="grid" />
+        </button>
+      )}
+      <button className="top-button" type="button" title={SEARCH_SESSIONS} aria-label={SEARCH_SESSIONS} onClick={onSearch}>
+        <Glyph name="search" />
+      </button>
+      <ViewMenu view={view} mac={mac} wide={wide} usageShown={usageShown} onView={onView} onUsage={onUsage} />
+      <div className="top-tabs" ref={onTabSlot} />
       <span
-        className={`status-pill ${connection.tone}`}
+        className={`status-pill top-status ${connection.tone}`}
         role="status"
         aria-live="polite"
         aria-label={connection.label}
@@ -66,73 +93,35 @@ export function TopBar({
         <span className="status-dot" />
         <span className="status-pill-label">{connection.label}</span>
       </span>
-      <div className="top-actions">
+      {environment !== undefined && (
+        <WorkspacePicker entries={workspaces} current={environment} wide={wide} onPick={onEnvironment} />
+      )}
+      {wide && (
         <button
-          className="top-button top-inbox"
+          className="top-button"
           type="button"
-          title={INBOX_TITLE}
-          aria-label={INBOX_TITLE}
-          aria-pressed={inboxOpen}
+          title={OPEN_SETTINGS}
+          aria-label={OPEN_SETTINGS}
+          aria-pressed={view === "settings"}
+          onClick={() => onView("settings")}
+        >
+          <Glyph name="settings" />
+        </button>
+      )}
+      <span className="top-menu">
+        <button
+          className="top-button top-attention"
+          type="button"
+          title={attentionTitle}
+          aria-label={attentionTitle}
+          aria-expanded={inboxOpen}
           onClick={onInbox}
         >
-          <Icon name="notification-01" size="sm" tone={attentionCount > 0 ? "attention" : undefined} />
+          <Glyph name="bell" />
+          {attentionCount > 0 && <span className="notice-dot waiting" />}
         </button>
-        {attentionCount > 0 && (
-          <button
-            className="top-button top-attention"
-            type="button"
-            title={ATTENTION_TITLE}
-            aria-label={`${ATTENTION_TITLE} (${attentionCount})`}
-            onClick={onJump}
-          >
-            <Icon name="target-02" size="sm" tone="attention" />
-            <span className="attention-badge">{attentionCount}</span>
-          </button>
-        )}
-        {view === "sessions" && (
-          <button
-            className="top-button"
-            type="button"
-            title={TOGGLE_PANEL_TITLE}
-            aria-label={TOGGLE_PANEL_TITLE}
-            aria-pressed={panelOpen}
-            onClick={onPanel}
-          >
-            <Icon name="sidebar-right" size="sm" />
-          </button>
-        )}
-        <BackdropMenu image={backdropImage} wide={wide} onChoose={onBackdropChoose} onClear={onBackdropClear} />
-        {SHELL_SECTIONS.map((section) => {
-          const active = view === section.view;
-          const title = active ? section.close : section.open;
-          return (
-            <button
-              key={section.view}
-              className="top-button"
-              type="button"
-              title={title}
-              aria-label={title}
-              aria-pressed={active}
-              onClick={() => onView(section.view)}
-            >
-              <Icon name={section.icon} size="sm" />
-            </button>
-          );
-        })}
-        {wide && (
-          <button
-            className="top-button"
-            type="button"
-            title={sidebarTitle}
-            aria-label={sidebarTitle}
-            aria-pressed={collapsed}
-            onClick={onCollapse}
-          >
-            <Icon name="sidebar-left" size="sm" />
-          </button>
-        )}
         {attentionInbox}
-      </div>
+      </span>
     </header>
   );
 }

@@ -1,0 +1,193 @@
+:root {
+  --krad-web-subagents-w: 400px;
+  --krad-web-subagents-max-w: 45%;
+  --krad-web-subagent-logo: 28px;
+  --krad-web-subagent-dot: 10px;
+  --krad-web-subagent-dot-rim: 2px;
+  --krad-web-subagent-status-max-w: 180px;
+}
+.subagents-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--krad-web-subagents-w);
+  max-width: var(--krad-web-subagents-max-w);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--krad-radius-md);
+  background: var(--krad-bg-surface);
+}
+.subagents-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--krad-space-1-5);
+  min-height: var(--krad-web-side-header-h);
+  padding: var(--krad-space-1) var(--krad-space-2);
+}
+.subagents-title {
+  flex: 1;
+  margin: 0;
+  padding: 0 var(--krad-space-2);
+  color: var(--krad-text-strong);
+  font-size: var(--krad-text-base);
+  line-height: var(--krad-line-base);
+  font-weight: 500;
+}
+.subagents-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.subagents-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--krad-space-2);
+  overflow-y: auto;
+  list-style: none;
+}
+.subagents-foot {
+  flex: none;
+  padding: var(--krad-space-2) calc(var(--krad-space-2) * 2);
+  border-top: var(--krad-web-hairline) solid var(--krad-web-wash-strong);
+  color: var(--krad-text-muted);
+  font-size: var(--krad-text-xs);
+  line-height: var(--krad-line-xs);
+}
+.subagents-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--krad-space-2);
+  padding: var(--krad-space-6);
+  color: var(--krad-text-muted);
+  text-align: center;
+}
+.subagent-row {
+  display: flex;
+  align-items: center;
+  gap: var(--krad-space-2);
+  width: 100%;
+  min-width: 0;
+  padding: var(--krad-space-2);
+  border-radius: var(--krad-radius-sm);
+  text-align: left;
+}
+.subagent-row:hover {
+  background: var(--krad-web-wash);
+}
+.subagent-row:focus-visible {
+  outline: var(--krad-web-hairline) solid var(--krad-accent);
+}
+.subagent-logo {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--krad-web-subagent-logo);
+  height: var(--krad-web-subagent-logo);
+}
+.subagent-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--krad-web-subagent-dot);
+  height: var(--krad-web-subagent-dot);
+  border: var(--krad-web-subagent-dot-rim) solid var(--krad-bg-surface);
+  border-radius: 50%;
+}
+.subagent-dot.running {
+  background: var(--krad-info);
+}
+.subagent-dot.waiting {
+  background: var(--krad-attention);
+}
+.subagent-dot.done {
+  background: var(--krad-success);
+}
+.subagent-dot.failed {
+  background: var(--krad-error);
+}
+.subagent-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.subagent-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--krad-space-2);
+  min-width: 0;
+}
+.subagent-title,
+.subagent-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subagent-title {
+  color: var(--krad-text-strong);
+  font-size: var(--krad-text-base);
+  line-height: var(--krad-line-base);
+}
+.subagent-detail,
+.subagent-time {
+  color: var(--krad-text-muted);
+  font-size: var(--krad-text-xs);
+  line-height: var(--krad-line-xs);
+}
+.subagent-time {
+  display: inline-flex;
+  flex: none;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.subagent-status {
+  max-width: var(--krad-web-subagent-status-max-w);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.subagent-status.running {
+  color: var(--krad-info);
+}
+.subagent-status.waiting {
+  color: var(--krad-attention-text);
+}
+.subagent-status.failed {
+  color: var(--krad-error);
+}
+.subagents-count {
+  color: var(--krad-accent);
+  font-size: var(--krad-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 899px) {
+  .subagents-panel.sheet {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 41;
+    width: auto;
+    max-width: none;
+    height: var(--krad-web-files-sheet-h);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: var(--krad-radius-xl) var(--krad-radius-xl) 0 0;
+    box-shadow: var(--krad-shadow-floating);
+  }
+  .subagents-head .round {
+    width: var(--krad-web-touch);
+    height: var(--krad-web-touch);
+  }
+  .subagent-row {
+    min-height: var(--krad-web-touch);
+  }
+}

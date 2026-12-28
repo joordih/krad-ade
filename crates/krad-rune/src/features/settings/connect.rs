@@ -1,49 +1,47 @@
+mod invite;
+
 use super::{card, divider, edit_settings, heading_block, mcp::action, Action, Model};
 use crate::{
     features::attention::ago,
-    runtime::connect::{Invite, Order, Reach, Status, Update},
-    ui::widgets::{dot, label, mono, pixel_art, strip, switch, BAD, GOOD, MUTED, SUB, WHITE},
+    runtime::connect::{Invite, Order, Place, Reach, Status, Update},
+    ui::widgets::{dot, label, mono, strip, switch, BAD, GOOD, SUB, WHITE},
     State,
 };
+use invite::{invite_view, Shown};
 use krad_domain::PairedDevice;
-use qrcode::{Color, QrCode};
-use rune::{col, El, Tx};
+use rune::{col, El};
 use std::time::SystemTime;
 
 const TITLE: &str = "Krad Connect";
-const SUBTITLE: &str = "Use the agents of this computer from Krad on your phone";
-const SWITCH: &str = "Let your phone connect";
-const OFF: &str = "Needs Tailscale on this computer and on your phone. Turning it on asks Tailscale for an HTTPS certificate and serves this computer to your private network only.";
-const ON: &str = "Your private network can reach this computer while Krad is open. It stays awake while an agent works, and for two hours while one waits for you. A Mac with its lid closed and no display still sleeps.";
+const SUBTITLE: &str = "Use the agents of this computer from Krad on your phone or in a browser";
+const TAILNET_SWITCH: &str = "Let your phone connect";
+const LOCAL_SWITCH: &str = "Open Krad in a browser on this computer";
+const TAILNET_OFF: &str = "Needs Tailscale on this computer and on your phone. Turning it on asks Tailscale for an HTTPS certificate and serves this computer to your private network only.";
+const TAILNET_ON: &str = "Your private network can reach this computer while Krad is open. It stays awake while an agent works, and for two hours while one waits for you. A Mac with its lid closed and no display still sleeps.";
+const TAILNET_INSTEAD: &str = "Needs Tailscale on this computer and on your phone. Turning it on replaces the address for this computer only.";
+const LOCAL_OFF: &str = "Serves Krad Web to browsers on this computer only. It needs no Tailscale, and no other device can reach it.";
+const LOCAL_ON: &str = "Only browsers on this computer can reach Krad, while Krad is open. It stays awake while an agent works, and for two hours while one waits for you.";
+const LOCAL_INSTEAD: &str = "Browsers on this computer can already use the address of your private network. Turning this on disconnects your phones and serves this computer only.";
 const UNAVAILABLE: &str = "Krad Connect is not available on Windows yet.";
-const STARTING: &str = "Asking Tailscale for a certificate…";
-const STOPPING: &str = "Disconnecting your phones…";
+const TAILNET_STARTING: &str = "Asking Tailscale for a certificate…";
+const LOCAL_STARTING: &str = "Starting Krad Web on this computer…";
+const TAILNET_STOPPING: &str = "Disconnecting your phones…";
+const LOCAL_STOPPING: &str = "Disconnecting your browsers…";
 const LOADING: &str = "Checking Krad Connect…";
 const RETRYING: &str = "Krad keeps trying to connect.";
-const PAIR: &str = "Pair a phone";
+const PAIR_PHONE: &str = "Pair a phone";
+const PAIR_BROWSER: &str = "Pair a browser";
 const NEW_CODE: &str = "New code";
-const SCAN: &str = "Scan it with the camera of your phone, or in Krad for iOS. You can also type the address and the code there.";
-const EXPIRES: &str = "The code works once, for ten minutes.";
-const EXPIRED: &str = "This code expired. Ask for a new one.";
-const COPY_CODE: &str = "Copy code";
-const NO_PHONES: &str = "No phones paired yet.";
+const NO_PHONES: &str = "No phones or browsers paired yet.";
 const PHONES: &str = "Paired phones and browsers";
 const NEVER_USED: &str = "Not connected yet";
-const SWITCH_KEY: &str = "connect-switch";
-const QR_SIZE: f32 = 232.;
-const QR_QUIET: u8 = 4;
-const QR_DARK: u32 = 0x00_00_00;
-const QR_LIGHT: u32 = 0xff_ff_ff;
+const TAILNET_KEY: &str = "connect-switch";
+const LOCAL_KEY: &str = "connect-local-switch";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Switching {
-    On,
-    Off,
-}
-
-struct Shown {
-    invite: Invite,
-    code: Option<QrCode>,
+    On(Place),
+    Off(Place),
 }
 
 #[derive(Default)]
@@ -66,40 +64,68 @@ impl Phones {
                         })
                     })
                 });
-                if paired || !matches!(status.reach, Reach::Serving(_)) {
+                let changed = self
+                    .status
+                    .as_ref()
+                    .is_none_or(|before| before.reach != status.reach);
+                if paired || changed || !matches!(status.reach, Reach::Serving(..)) {
                     self.shown = None;
                 }
                 self.switching = None;
                 self.status = Some(status);
             }
             Update::Invited(invite) => {
-                let code = QrCode::new(invite.app_link()).ok();
-                self.shown = Some(Shown { invite, code });
+                if self.switching.is_none()
+                    && matches!(self.status.as_ref().map(|status| &status.reach),
+                        Some(Reach::Serving(_, address)) if *address == invite.address)
+                {
+                    self.shown = Some(Shown::from(invite));
+                }
             }
             Update::Failed(problem) => {
                 self.switching = None;
-                self.problem = Some(problem);
+                let reach = self.status.as_ref().map(|status| &status.reach);
+                let reported =
+                    matches!(reach, Some(Reach::Waiting(_, reason)) if reason == &problem);
+                self.problem = (!reported).then_some(problem);
             }
         }
     }
 
-    fn is_on(&self) -> bool {
+    fn place(&self) -> Option<Place> {
+        self.status.as_ref().and_then(|status| status.reach.place())
+    }
+
+    fn is_on(&self, place: Place) -> bool {
         match self.switching {
-            Some(switching) => switching == Switching::On,
-            None => self.status.as_ref().is_some_and(|status| {
-                matches!(status.reach, Reach::Serving(_) | Reach::Waiting(_))
-            }),
+            Some(Switching::On(to)) => to == place,
+            Some(Switching::Off(_)) => false,
+            None => self.place() == Some(place),
         }
     }
 
-    fn detail(&self) -> &str {
-        match (self.switching, self.status.as_ref().map(|s| &s.reach)) {
-            (Some(Switching::On), _) => STARTING,
-            (Some(Switching::Off), _) => STOPPING,
-            (None, None) => LOADING,
-            (None, Some(Reach::Unavailable)) => UNAVAILABLE,
-            (None, Some(Reach::Off)) => OFF,
-            (None, Some(Reach::Waiting(_) | Reach::Serving(_))) => ON,
+    fn detail(&self, place: Place) -> &'static str {
+        use Place::{Tailnet, ThisComputer};
+        match (self.switching, place) {
+            (Some(Switching::On(Tailnet)), Tailnet) => return TAILNET_STARTING,
+            (Some(Switching::On(ThisComputer)), ThisComputer) => return LOCAL_STARTING,
+            (Some(Switching::Off(Tailnet)), Tailnet) => return TAILNET_STOPPING,
+            (Some(Switching::Off(ThisComputer)), ThisComputer) => return LOCAL_STOPPING,
+            _ => {}
+        }
+        let Some(status) = &self.status else {
+            return LOADING;
+        };
+        if status.reach == Reach::Unavailable {
+            return UNAVAILABLE;
+        }
+        match (place, status.reach.place()) {
+            (Tailnet, None) => TAILNET_OFF,
+            (Tailnet, Some(Tailnet)) => TAILNET_ON,
+            (Tailnet, Some(ThisComputer)) => TAILNET_INSTEAD,
+            (ThisComputer, None) => LOCAL_OFF,
+            (ThisComputer, Some(ThisComputer)) => LOCAL_ON,
+            (ThisComputer, Some(Tailnet)) => LOCAL_INSTEAD,
         }
     }
 
@@ -118,14 +144,14 @@ impl Model {
         self.queue(Action::Connect(order));
     }
 
-    fn switch_connect(&mut self) {
+    fn switch_connect(&mut self, place: Place) {
         if !self.live() || !self.connect.can_switch() {
             return;
         }
-        let (switching, order) = if self.connect.is_on() {
-            (Switching::Off, Order::TurnOff)
+        let (switching, order) = if self.connect.is_on(place) {
+            (Switching::Off(place), Order::TurnOff)
         } else {
-            (Switching::On, Order::TurnOn)
+            (Switching::On(place), Order::TurnOn(place))
         };
         self.order_connect(order);
         self.connect.switching = Some(switching);
@@ -133,18 +159,24 @@ impl Model {
     }
 }
 
-fn switch_row(m: &Model) -> El {
-    let is_on = m.connect.is_on();
+fn switch_row(m: &Model, place: Place) -> El {
+    let (key, title) = match place {
+        Place::ThisComputer => (LOCAL_KEY, LOCAL_SWITCH),
+        Place::Tailnet => (TAILNET_KEY, TAILNET_SWITCH),
+    };
+    let is_on = m.connect.is_on(place);
     let control = switch(is_on, false)
-        .key(SWITCH_KEY)
+        .key(key)
         .role("switch")
         .checked(is_on)
-        .label(SWITCH);
+        .label(title);
     let control = if m.live() && m.connect.can_switch() {
         control
             .focusable(true)
             .press_on_return()
-            .on_press(|s: &mut State| edit_settings(s, Model::switch_connect))
+            .on_press(move |s: &mut State| {
+                edit_settings(s, |m| m.switch_connect(place));
+            })
     } else {
         control.aria_disabled(true)
     };
@@ -156,17 +188,19 @@ fn switch_row(m: &Model) -> El {
                 .grow(1.)
                 .min_w(0.)
                 .gap(2.)
-                .child(label(SWITCH, 14., WHITE).wrap())
-                .child(label(m.connect.detail(), 13., SUB).wrap()),
+                .child(label(title, 14., WHITE).wrap())
+                .child(label(m.connect.detail(place), 13., SUB).wrap()),
         )
         .child(control)
 }
 
-fn address_row(m: &Model, address: &str) -> El {
+fn address_row(m: &Model, place: Place, address: &str) -> El {
     let title = if m.connect.shown.is_some() {
         NEW_CODE
+    } else if place == Place::ThisComputer {
+        PAIR_BROWSER
     } else {
-        PAIR
+        PAIR_PHONE
     };
     strip(8.)
         .py(16.)
@@ -181,54 +215,6 @@ fn address_row(m: &Model, address: &str) -> El {
         .child(action("connect-pair", title).on_press(|s: &mut State| {
             edit_settings(s, |m| m.order_connect(Order::Invite));
         }))
-}
-
-fn qr(code: &QrCode) -> Option<El> {
-    let modules = u8::try_from(code.width()).ok()?;
-    let columns = modules.checked_add(2 * QR_QUIET)?;
-    let drawn = pixel_art(columns, QR_SIZE, |x, y| {
-        let inside = |at: u8| at.checked_sub(QR_QUIET).filter(|at| *at < modules);
-        let dark = inside(x)
-            .zip(inside(y))
-            .is_some_and(|(x, y)| code[(usize::from(x), usize::from(y))] == Color::Dark);
-        Some(if dark { QR_DARK } else { QR_LIGHT })
-    });
-    Some(
-        drawn
-            .key("connect-qr")
-            .role("img")
-            .label("Pairing code for your phone"),
-    )
-}
-
-fn invite_view(shown: &Shown, now: SystemTime) -> El {
-    let invite = &shown.invite;
-    if now >= SystemTime::from(invite.expires) {
-        return label(EXPIRED, 13., SUB)
-            .key("connect-expired")
-            .wrap()
-            .py(16.);
-    }
-    let code = invite.code.clone();
-    let text = col()
-        .grow(1.)
-        .min_w(0.)
-        .gap(12.)
-        .child(label(SCAN, 13., SUB).wrap())
-        .child(
-            strip(12.)
-                .child(mono(invite.code.expose(), 22., WHITE).key("connect-code"))
-                .child(
-                    action("connect-copy", COPY_CODE)
-                        .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(code.expose())),
-                ),
-        )
-        .child(label(EXPIRES, 13., MUTED).wrap());
-    strip(24.)
-        .key("connect-invite")
-        .py(16.)
-        .children(shown.code.as_ref().and_then(qr))
-        .child(text)
 }
 
 fn device_row(m: &Model, index: usize, device: &PairedDevice, now: SystemTime) -> El {
@@ -276,31 +262,43 @@ fn devices_view(m: &Model, devices: &[PairedDevice], now: SystemTime) -> El {
     col().gap(12.).child(label(PHONES, 15., WHITE)).child(list)
 }
 
+fn reach_rows(m: &Model, reach: &Reach, now: SystemTime) -> Vec<El> {
+    match reach {
+        Reach::Serving(place, address) => {
+            let mut rows = vec![divider(), address_row(m, *place, address)];
+            if let Some(shown) = &m.connect.shown {
+                rows.extend([divider(), invite_view(shown, *place, now)]);
+            }
+            rows
+        }
+        Reach::Waiting(_, problem) => {
+            let text = format!("{problem}. {RETRYING}");
+            vec![label(&text, 13., BAD).key("connect-waiting").wrap().pb(16.)]
+        }
+        Reach::Off | Reach::Unavailable => Vec::new(),
+    }
+}
+
+fn place_card(m: &Model, place: Place, now: SystemTime) -> El {
+    let reach = m
+        .connect
+        .status
+        .as_ref()
+        .map(|status| &status.reach)
+        .filter(|reach| m.connect.switching.is_none() && reach.place() == Some(place));
+    card()
+        .child(switch_row(m, place))
+        .children(reach.map_or_default(|reach| reach_rows(m, reach, now)))
+}
+
 pub(super) fn view(m: &Model) -> El {
     let now = SystemTime::now();
-    let mut main = card().child(switch_row(m));
-    if let Some(problem) = &m.connect.problem {
-        main = main.child(
-            label(problem, 13., BAD)
-                .key("connect-problem")
-                .wrap()
-                .pb(16.),
-        );
-    }
     let status = m.connect.status.as_ref();
-    match status.map(|status| &status.reach) {
-        Some(Reach::Serving(address)) if m.connect.switching.is_none() => {
-            main = main.child(divider()).child(address_row(m, address));
-            if let Some(shown) = &m.connect.shown {
-                main = main.child(divider()).child(invite_view(shown, now));
-            }
-        }
-        Some(Reach::Waiting(problem)) if m.connect.switching.is_none() => {
-            let text = format!("{problem}. {RETRYING}");
-            main = main.child(label(&text, 13., BAD).key("connect-waiting").wrap().pb(16.));
-        }
-        _ => {}
-    }
+    let problem = m
+        .connect
+        .problem
+        .as_ref()
+        .map(|problem| label(problem, 13., BAD).key("connect-problem").wrap());
     let devices = status
         .filter(|status| status.reach != Reach::Unavailable)
         .map(|status| devices_view(m, &status.devices, now));
@@ -309,7 +307,9 @@ pub(super) fn view(m: &Model) -> El {
         .min_w(0.)
         .gap(16.)
         .child(heading_block(TITLE, SUBTITLE))
-        .child(main)
+        .children(problem)
+        .child(place_card(m, Place::Tailnet, now))
+        .child(place_card(m, Place::ThisComputer, now))
         .children(devices)
 }
 

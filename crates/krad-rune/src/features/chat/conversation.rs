@@ -1,7 +1,7 @@
 use super::{pictures, ring, Earlier, Model, COPY_FEEDBACK, ERROR, GREEN};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
-    features::subagents::{self, Subagent},
+    features::subagents::{self, Started, Subagent},
     ui::tokens::{icon, ink, DIM, FG, SOFT},
     State,
 };
@@ -9,10 +9,7 @@ use krad_domain::{AnswerPart, AskVerdict, ChatMessage, Speaker, ToolCall};
 use markdown::arrival;
 pub(crate) use markdown::{assistant_text, Place};
 use rune::{col, row, spacer, El, ScrollSpec, Tx};
-use std::{
-    f32::consts::FRAC_PI_2,
-    time::{Instant, SystemTime},
-};
+use std::{f32::consts::FRAC_PI_2, time::Instant};
 
 mod actions;
 mod images;
@@ -235,6 +232,7 @@ fn answer(
     let mut body = col().gap(10.);
     let mut has_text = false;
     let mut pending_tools: Vec<(usize, &ToolCall)> = Vec::new();
+    let mut started: Vec<Started<'_>> = Vec::new();
     let uses_tools = message
         .parts
         .iter()
@@ -243,23 +241,27 @@ fn answer(
         match part {
             AnswerPart::Thinking(_) => {}
             AnswerPart::Tool(call) => {
-                let place = (local, part_index);
-                let Some(agent) = subagents::started_by(agents, source, place, call) else {
+                let Some(agent) = subagents::started_by(agents, source, local, call) else {
+                    body = subagents::flush(body, m, index, &mut started);
                     pending_tools.push((part_index, call));
                     continue;
                 };
                 body = flush_tools(body, m, source, local, &mut pending_tools);
-                let key = (index, part_index);
-                body = body.child(subagents::timeline_row(agent, key, SystemTime::now()));
+                started.push(Started {
+                    agent,
+                    part: part_index,
+                });
             }
             AnswerPart::Text(text) => {
                 body = flush_tools(body, m, source, local, &mut pending_tools);
+                body = subagents::flush(body, m, index, &mut started);
                 has_text = true;
                 body = body.child(words(text, part_index));
             }
             AnswerPart::Ask(outcome) if outcome.verdict == AskVerdict::Allowed && uses_tools => {}
             AnswerPart::Ask(outcome) => {
                 body = flush_tools(body, m, source, local, &mut pending_tools);
+                body = subagents::flush(body, m, index, &mut started);
                 let status = match outcome.verdict {
                     AskVerdict::Allowed => "Allowed",
                     AskVerdict::AllowedAlways => "Always allowed",
@@ -274,6 +276,7 @@ fn answer(
         }
     }
     body = flush_tools(body, m, source, local, &mut pending_tools);
+    body = subagents::flush(body, m, index, &mut started);
     if !message.text.is_empty() {
         if !has_text {
             body = body.child(words(&message.text, message.parts.len()));
