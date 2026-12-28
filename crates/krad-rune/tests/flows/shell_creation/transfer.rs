@@ -111,7 +111,7 @@ fn answer(rt: &mut Runtime<State>, agent: AgentPreset, count: usize) -> Result<(
 
 fn switch_to(rt: &mut Runtime<State>, agent: AgentPreset) {
     press(rt, "chat-harness");
-    press(rt, "start-agent-2");
+    press(rt, "chat-agent-2");
     press(rt, "start-model-0");
     rt.update(|s, _| s.home.start_chat.follow_chat(agent, None));
     rt.frame(0.);

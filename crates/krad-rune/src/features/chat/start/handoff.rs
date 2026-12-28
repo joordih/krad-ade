@@ -176,6 +176,12 @@ pub(crate) fn fork_from(chat: &SharedChat, index: usize) -> Option<Fork> {
     )))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Destination {
+    Undecided,
+    Chosen,
+}
+
 pub(super) struct Handoff {
     source: AgentPreset,
     source_model: String,
@@ -185,6 +191,7 @@ pub(super) struct Handoff {
     count: usize,
     partial: bool,
     waiting: bool,
+    destination: Destination,
 }
 
 fn is_waiting(chat: &SharedChat) -> bool {
@@ -202,35 +209,39 @@ impl Handoff {
             count: transcript.lines.len(),
             partial: transcript.partial,
             waiting: is_waiting(chat),
+            destination: Destination::Undecided,
             transcript: transcript.text(),
         }
     }
 }
 
 impl Model {
-    pub(crate) fn prepare_switch(
-        &mut self,
-        chat: &SharedChat,
-        target: Option<AgentPreset>,
-        draft: &str,
-    ) {
+    pub(crate) fn prepare_switch(&mut self, chat: &SharedChat, target: AgentPreset, draft: &str) {
         self.handoff = Some(Handoff::capture(chat));
         self.draft.replace_text(draft);
-        let target = target.or_else(|| self.destinations().map(|(_, harness)| harness).next());
-        if let Some(harness) = target {
-            self.follow_chat(harness, None);
+        self.follow_chat(target, None);
+    }
+
+    pub(super) fn keep_destination(&mut self) {
+        if let Some(history) = &mut self.handoff {
+            history.destination = Destination::Chosen;
         }
+    }
+
+    pub(crate) fn is_undecided(&self) -> bool {
+        self.handoff
+            .as_ref()
+            .is_some_and(|history| history.destination == Destination::Undecided)
+    }
+
+    pub(super) fn is_source(&self, harness: AgentPreset) -> bool {
+        self.handoff
+            .as_ref()
+            .is_some_and(|history| history.source == harness)
     }
 
     pub(crate) fn open_models(&mut self, tx: &mut Tx) {
         self.open_picker(Kind::Model, 0, tx);
-    }
-
-    pub(super) fn destinations(&self) -> impl Iterator<Item = (usize, AgentPreset)> + '_ {
-        let source = self.handoff.as_ref().map(|history| history.source);
-        self.providers()
-            .enumerate()
-            .filter(move |(_, harness)| Some(*harness) != source)
     }
 
     pub(crate) fn switching(&self) -> bool {
@@ -277,6 +288,7 @@ impl Model {
         }
         *history = Handoff {
             preview: history.preview,
+            destination: history.destination,
             ..Handoff::capture(chat)
         };
         true
@@ -384,7 +396,7 @@ impl Model {
             deck::view(self, offers, layout, width).or_else(|| picker::view(self, offers, width));
         if let Some(popup) = popup {
             dock = dock.child(popup.modal_tx(true, |s: &mut State, tx: &mut Tx| {
-                s.home.start_chat.close_picker(tx);
+                s.home.close_start_picker(tx);
             }));
         }
         dock
@@ -416,6 +428,7 @@ mod tests {
                 count: 1,
                 partial: false,
                 waiting: false,
+                destination: Destination::Chosen,
             });
             let mut rt = rune::Runtime::new(
                 state,
@@ -475,6 +488,7 @@ mod tests {
                 count: 1,
                 partial: false,
                 waiting: false,
+                destination: Destination::Chosen,
             });
             let mut rt = rune::Runtime::new(
                 state,

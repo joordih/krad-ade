@@ -410,14 +410,12 @@ fn agent_control(mut bar: El, m: &Model, meta: &Meta<'_>) -> El {
         } else {
             toolbar_button(
                 seat.key("chat-harness"),
-                "Continue with another agent",
-                false,
+                "Agent and model",
+                matches!(m.picker, Some(Picker::Agent)),
             )
-            .help(format!(
-                "{title} · Continue with another agent in this session"
-            ))
+            .help(format!("{title} · Choose the agent and its model"))
             .press_on_return()
-            .on_press(|s: &mut State, tx: &mut Tx| s.home.switch_agent(None, tx))
+            .on_press(|s: &mut State| s.home.chat.toggle_agents())
         };
         if compact {
             agent = agent.px(3.).child(crate::ui::provider::mark(title));

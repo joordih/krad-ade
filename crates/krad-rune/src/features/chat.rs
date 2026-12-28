@@ -113,6 +113,7 @@ pub(crate) struct Meta<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Picker {
+    Agent,
     Model,
     Effort,
     Mode(usize),
@@ -311,7 +312,13 @@ impl Model {
     }
 
     pub(crate) fn is_picking_model(&self) -> bool {
-        matches!(self.picker, Some(Picker::Model))
+        matches!(self.picker, Some(Picker::Agent | Picker::Model))
+    }
+
+    pub(crate) fn toggle_agents(&mut self) {
+        let is_open = matches!(self.picker, Some(Picker::Agent));
+        self.close_popovers();
+        self.picker = (!is_open).then_some(Picker::Agent);
     }
 
     pub(crate) fn close_popovers(&mut self) -> bool {
@@ -567,10 +574,7 @@ pub(crate) fn live_view(
                 .selectable(true),
         );
     }
-    if let Some(hint) = meta
-        .listing_hint
-        .filter(|_| matches!(m.picker, Some(Picker::Model)))
-    {
+    if let Some(hint) = meta.listing_hint.filter(|_| m.is_picking_model()) {
         body = body.child(label(hint, 13., SOFT).max_w(COMPOSER_WIDTH).truncate_fade());
     }
     body.child(dock(m, busy, asks, meta))

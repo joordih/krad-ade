@@ -35,10 +35,10 @@ fn switch_agent_keeps_the_same_timeline_and_cancel_preserves_the_draft(
     });
     rt.frame(0.);
     press(&mut rt, "chat-harness");
+    assert!(rt.find("switch-dock").is_none());
+    press(&mut rt, "chat-agent-1");
     assert!(rt.find("switch-dock").is_some());
     assert!(rt.find("home-arcade").is_none());
-    assert!(rt.find("start-agent-0").is_none());
-    press(&mut rt, "start-agent-1");
     press(&mut rt, "start-model-0");
     rt.settle_all();
     assert!(rt.find("handoff-preview").is_none());
@@ -149,7 +149,7 @@ fn a_switch_outlives_the_turn_its_chat_starts_and_carries_what_it_said(
     show(&mut rt, source_chat(key.clone(), 1, false));
     rt.update(|s, tx| {
         s.home.chat.restore_draft("next question".into());
-        s.home.switch_agent(Some(AgentPreset::ClaudeCode), tx);
+        s.home.switch_agent(AgentPreset::ClaudeCode, tx);
     });
     rt.frame(0.);
     press(&mut rt, "start-model-0");
@@ -176,7 +176,38 @@ fn a_working_chat_can_prepare_its_switch() -> Result<(), Box<dyn std::error::Err
     let key = rt.state.home.chat_key().ok_or("no current chat")?;
     show(&mut rt, source_chat(key, 1, true));
     press(&mut rt, "chat-harness");
+    press(&mut rt, "chat-agent-0");
     assert!(rt.find("switch-dock").is_some());
-    assert_ne!(rt.state.home.start_chat.harness, AgentPreset::Codex);
+    assert_eq!(rt.state.home.start_chat.harness, AgentPreset::ClaudeCode);
+    Ok(())
+}
+
+#[test]
+fn a_switch_without_a_chosen_model_leaves_the_chat_with_its_agent(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Setup { mut rt, .. } = setup()?;
+    wait_for_chat(&mut rt);
+    let key = rt.state.home.chat_key().ok_or("no current chat")?;
+    show(&mut rt, source_chat(key, 1, false));
+    rt.update(|s, _| s.home.chat.restore_draft("next question".into()));
+    rt.frame(0.);
+
+    press(&mut rt, "chat-harness");
+    assert!(rt.find("chat-model-picker").is_some());
+    assert!(rt.find("switch-dock").is_none());
+    press(&mut rt, "chat-agent-0");
+    assert!(rt.find("switch-dock").is_some());
+    press(&mut rt, "start-agent-1");
+    assert!(rt.find("switch-dock").is_none());
+    assert!(rt.find("chat-model-picker").is_some());
+
+    press(&mut rt, "chat-agent-0");
+    rt.update(|s, tx| {
+        s.home.close_start_picker(tx);
+    });
+    rt.frame(0.);
+    assert!(rt.find("switch-dock").is_none());
+    assert!(rt.find("chat-harness").is_some());
+    assert_eq!(rt.state.home.chat.draft_text(), "next question");
     Ok(())
 }
