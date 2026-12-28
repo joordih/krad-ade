@@ -131,7 +131,7 @@ Comprobado en macOS con tests y, con la extensión Docker en una ventana real, d
 
 **Hecho cuando** se abre un entorno en un contenedor con chat, terminal y ficheros, y desactivar Docker da un error claro en vez de dejarlo conectando.
 
-Comprobado en macOS con tests y, con la extensión Docker en una ventana real y un contenedor Alpine arm64: crear el espacio, añadir un proyecto (y rechazar una ruta que no existe o que es un fichero), editar y guardar, un terminal, un chat y volver a conectar solo tras parar y arrancar el contenedor. Con Docker desactivada, el espacio dice «docker is disabled; enable it in Settings to reach this machine». El chat se probó con el `claude` falso de los tests, no con uno real.
+Comprobado en macOS con tests y, con la extensión Docker en una ventana real y un contenedor Alpine arm64: crear el espacio, añadir un proyecto (y rechazar una ruta que no existe o que es un fichero), editar y guardar, un terminal, un chat y volver a conectar solo tras parar y arrancar el contenedor. Con Docker desactivada, el espacio dice «docker is disabled; enable it in Settings to reach this machine». El chat contestó con el `claude` falso de los tests. Después se repitió el recorrido desde un perfil nuevo (instalar Docker desde el índice, confiar, crear el espacio, proyecto, editor, terminal y chat) con un contenedor Debian arm64 y el Claude Code real: arranca dentro del contenedor y llega a la app su «Not logged in», porque no se copiaron credenciales; una respuesta del modelo queda sin probar.
 
 F4 y F5 solo dependen de F1. Se pueden adelantar o repartir.
 

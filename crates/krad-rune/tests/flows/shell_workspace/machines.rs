@@ -20,6 +20,13 @@ fn choice(id: &str, state: MachineState) -> MachineChoice {
     }
 }
 
+fn is_left_unconnected(home: &Model) -> bool {
+    home.environment().is_some_and(|env| {
+        home.bridge.ssh_state(env) == Some(&krad_protocol::HostState::NotShown)
+            && home.shown_remote.as_ref() != Some(&env.id)
+    })
+}
+
 fn until(rt: &mut Runtime<State>, what: &str, done: impl Fn(&Runtime<State>) -> bool) {
     let start = Instant::now();
     while !done(rt) {
@@ -27,6 +34,10 @@ fn until(rt: &mut Runtime<State>, what: &str, done: impl Fn(&Runtime<State>) -> 
         rt.update(|s, tx| {
             s.home.poll(tx);
         });
+        assert!(
+            !is_left_unconnected(&rt.state.home),
+            "a shown machine waits for another poll to connect"
+        );
         rt.frame(0.01);
         std::thread::sleep(Duration::from_millis(5));
     }

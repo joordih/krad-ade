@@ -63,7 +63,6 @@ impl Model {
         if self.page == Page::Session {
             self.settle_selection();
         }
-        self.connect_shown_remote();
         let created = self.poll_projects(tx) | self.poll_side_panel(tx) | self.poll_folds(tx);
         let key = self.chat_key();
         let live_changed =
@@ -127,6 +126,7 @@ impl Model {
         let edits_changed = self.poll_drafts(&mut saved, tx);
         let editor_changed = self.poll_editor(tx);
         let extensions_changed = self.poll_extension_programs(&saved, tx);
+        self.connect_shown_remote();
         live_changed
             || appearance_changed
             || preferences_changed
