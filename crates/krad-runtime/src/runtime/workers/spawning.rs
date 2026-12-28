@@ -25,6 +25,13 @@ pub(super) struct SpawnRefused {
     pub(super) response: Response,
 }
 
+pub(super) fn subagent_harnesses(own: Option<AgentPreset>) -> impl Iterator<Item = AgentPreset> {
+    let others = AgentPreset::NATIVE.into_iter().filter(move |harness| {
+        Some(*harness) != own && *harness != AgentPreset::Gateway && runs_as_subagent(*harness)
+    });
+    own.into_iter().chain(others)
+}
+
 impl Runtime {
     pub(super) fn spawn_from_terminal(
         &mut self,
@@ -95,12 +102,7 @@ impl Runtime {
         let Some(model) = model else {
             return own.ok_or_else(|| Response::error(ErrorCode::NotFound, NAME_A_HARNESS));
         };
-        let others = AgentPreset::NATIVE.into_iter().filter(|harness| {
-            Some(*harness) != own && *harness != AgentPreset::Gateway && runs_as_subagent(*harness)
-        });
-        let listings: Vec<_> = own
-            .into_iter()
-            .chain(others)
+        let listings: Vec<_> = subagent_harnesses(own)
             .map(|harness| (harness, self.subagent_offers(&data.host, harness)))
             .collect();
         let listings: Vec<_> = listings
@@ -116,7 +118,11 @@ impl Runtime {
             .map_err(|message| Response::error(ErrorCode::NotFound, message))
     }
 
-    fn subagent_offers(&self, host: &Host, harness: AgentPreset) -> Cow<'_, [ModelOffer]> {
+    pub(super) fn subagent_offers(
+        &self,
+        host: &Host,
+        harness: AgentPreset,
+    ) -> Cow<'_, [ModelOffer]> {
         if harness == AgentPreset::Gateway {
             return self.gateway.offers().cloned().collect::<Vec<_>>().into();
         }

@@ -1,8 +1,8 @@
 use futures::channel::oneshot;
-use krad_agents::{ErrorCode, Response};
+use krad_agents::{ErrorCode, Incoming, Response};
 use krad_domain::{
-    AgentPreset, AgentState, ChatBookmarks, ChatCheckpoints, ChatChoice, ChatUsage, GroupId,
-    NodeKind, TerminalId, TerminalNode, TextScale, WorkerSurface,
+    AgentPreset, AgentState, ChatBookmarks, ChatCheckpoints, ChatChoice, ChatUsage,
+    EnvironmentName, GroupId, NodeKind, TerminalId, TerminalNode, TextScale, WorkerSurface,
 };
 use krad_protocol::AgentRef;
 use std::collections::HashMap;
@@ -18,7 +18,7 @@ pub(crate) use crate::repo::removal::{
     remove_settled, LeadRemovals, Removal, RemovalPlace, WORKTREE_IN_USE,
 };
 pub use closing::{closed_target, refusal_error};
-pub(crate) use naming::{harness_offering, named_model};
+pub(crate) use naming::{harness_offering, harnesses_to_list, named_model, WantedModel};
 pub(crate) use spawning::{
     can_work, lead_terminal, plan_worker, PendingWorker, SpawnPlan, WorkerAsker, WorkerOrder,
     WorkerWish,
@@ -68,6 +68,13 @@ pub(crate) struct Workers {
     launches: HashMap<AgentRef, oneshot::Sender<Response>>,
     waiters: Vec<(AgentRef, oneshot::Sender<Response>)>,
     owed: Vec<OwedReport>,
+    pub(crate) held: Vec<HeldSpawn>,
+}
+
+#[derive(Debug)]
+pub(crate) struct HeldSpawn {
+    pub(crate) incoming: Incoming,
+    pub(crate) place: EnvironmentName,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

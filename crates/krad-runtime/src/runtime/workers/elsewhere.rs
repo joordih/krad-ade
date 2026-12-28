@@ -131,7 +131,7 @@ impl Runtime {
         Ok(asker)
     }
 
-    fn environment_named(&self, name: &str) -> Result<EnvironmentName, Response> {
+    pub(super) fn environment_named(&self, name: &str) -> Result<EnvironmentName, Response> {
         let name = name.trim();
         let known = || self.environments.iter().map(|data| data.name.as_str());
         known()

@@ -402,22 +402,6 @@ fn compact_draft_survives_settings_and_switches_through_history(
 mod handoff;
 
 #[test]
-fn the_composer_opens_the_subagents_and_keeps_the_draft() -> Result<(), Box<dyn std::error::Error>>
-{
-    use crate::test_support::press;
-    let Setup { mut rt, .. } = setup()?;
-    wait_for_chat(&mut rt);
-    rt.set_strict_keys(true);
-    rt.update(|s, _| s.home.chat.restore_draft("unchanged".into()));
-    rt.frame(0.);
-    assert!(!rt.state.home.detail.agents_open());
-    press(&mut rt, "composer-subagents");
-    assert!(rt.state.home.detail.agents_open());
-    assert_eq!(rt.state.home.chat.draft_text(), "unchanged");
-    Ok(())
-}
-
-#[test]
 fn saved_columns_keep_their_positions_and_separate_drafts() -> Result<(), Box<dyn std::error::Error>>
 {
     use krad_domain::{LayoutTemplate, SessionPanes};

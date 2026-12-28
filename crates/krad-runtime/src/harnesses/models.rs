@@ -42,14 +42,19 @@ impl Listing {
     }
 }
 
+pub(crate) const fn lists_models(harness: AgentPreset) -> bool {
+    Listing::of(harness).is_some()
+}
+
 const fn keeps(harness: AgentPreset) -> bool {
-    matches!(harness, AgentPreset::Acp(_) | AgentPreset::Opencode) || Listing::of(harness).is_some()
+    matches!(harness, AgentPreset::Acp(_) | AgentPreset::Opencode) || lists_models(harness)
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Models {
     listed: HashMap<ModelsKey, Vec<ModelOffer>>,
     asked: HashSet<ModelsKey>,
+    listing: HashSet<ModelsKey>,
     acp_listing: HashSet<(Host, krad_domain::AcpAgentId)>,
 }
 
@@ -99,11 +104,21 @@ impl Models {
         }
     }
 
+    pub(crate) fn is_listing(&self, host: &Host, harness: AgentPreset) -> bool {
+        self.listing.contains(&(host.clone(), harness))
+    }
+
     pub(crate) fn list(&mut self, key: ModelsKey, runner: Runner, cwd: PathBuf, jobs: &Jobs) {
+        if !self.asked.contains(&key) {
+            self.list_again(key, runner, cwd, jobs);
+        }
+    }
+
+    pub(crate) fn list_again(&mut self, key: ModelsKey, runner: Runner, cwd: PathBuf, jobs: &Jobs) {
         let Some(listing) = Listing::of(key.1) else {
             return;
         };
-        if self.asked.contains(&key) {
+        if self.listing.contains(&key) {
             return;
         }
         let job_key = key.clone();
@@ -113,7 +128,8 @@ impl Models {
         });
         match started {
             Ok(()) => {
-                self.asked.insert(key);
+                self.asked.insert(key.clone());
+                self.listing.insert(key);
             }
             Err(error) => tracing::warn!(%error, "a model listing could not start"),
         }
@@ -125,6 +141,7 @@ impl Models {
         listed: Result<Vec<ModelOffer>, String>,
         outbox: &mut Vec<EventKind>,
     ) {
+        self.listing.remove(&key);
         match listed {
             Ok(models) => self.keep(key, models, ModelsOrigin::Listing, outbox),
             Err(error) => outbox.push(EventKind::ModelListFailed {

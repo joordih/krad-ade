@@ -28,12 +28,6 @@ const EFFORT_BARS: [f32; 4] = [4., 7., 10., 13.];
 const CARET_DOWN: Mark = Mark::new(Glyph::ChevronDown, "m2.5 4 2.5 2.5L7.5 4");
 const PLUS: Mark = Mark::new(Glyph::Add, "M8 3v10M3 8h10");
 const SEND_ARROW: Mark = Mark::new(Glyph::ArrowUp, "M7 11.5v-9M3 6.5l4-4 4 4");
-const SUBAGENTS: &str = "composer-subagents";
-const SUBAGENTS_LABEL: &str = "Show subagents";
-const SUBAGENTS_MARK: Mark = Mark::new(
-    Glyph::Graph,
-    "M8 3v5M3 11V8h10v3M6 1h4v3H6zM1 11h4v3H1zM11 11h4v3h-4z",
-);
 const PLACEHOLDER: &str = "Ask anything, / for commands, @ for context...";
 pub(crate) const DRAFT: &str = "chat-draft";
 #[derive(Clone, Copy, Debug)]
@@ -404,23 +398,12 @@ fn composer_toolbar(m: &Model, busy: bool, meta: &Meta<'_>) -> El {
             picker
         });
     }
-    if meta.harness.is_some() && !compact {
-        bar = bar.child(subagents_control());
-    }
     col().w_full().padding(8.).child(
         bar.child(spacer())
             .key("chat-send-row")
             .child(m.voice.control(m.sending()))
             .child(send_button(m, Readiness::new(busy, meta))),
     )
-}
-
-fn subagents_control() -> El {
-    toolbar_button(SUBAGENTS, SUBAGENTS_LABEL, false)
-        .help(SUBAGENTS_LABEL)
-        .press_on_return()
-        .child(icon(SUBAGENTS_MARK, 16., SOFT))
-        .on_press(|s: &mut State| s.home.detail.show_agents())
 }
 
 fn composer(m: &Model, busy: bool, meta: &Meta<'_>) -> El {
