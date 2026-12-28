@@ -168,6 +168,14 @@ fn a_subagent_without_a_harness_runs_on_the_one_that_offers_its_model() -> TestR
     for (harness, models) in [
         (AgentPreset::ClaudeCode, vec![offer("opus", "Opus 5.6")]),
         (AgentPreset::Codex, vec![offer("gpt-6-luna", "GPT-6 Luna")]),
+        (
+            AgentPreset::Antigravity.as_subagent(),
+            vec![offer("neon-1", "Gemini Neon")],
+        ),
+        (
+            AgentPreset::CommandCode.as_subagent(),
+            vec![offer("cc-1", "Command One")],
+        ),
     ] {
         let keep = Command::Models(ModelsCommand::Keep {
             host: Host::Local,

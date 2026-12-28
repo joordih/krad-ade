@@ -105,7 +105,10 @@ impl Models {
     }
 
     pub(crate) fn is_listing(&self, host: &Host, harness: AgentPreset) -> bool {
-        self.listing.contains(&(host.clone(), harness))
+        match harness.acp_agent() {
+            Some(agent) => self.acp_listing.contains(&(host.clone(), agent)),
+            None => self.listing.contains(&(host.clone(), harness)),
+        }
     }
 
     pub(crate) fn list(&mut self, key: ModelsKey, runner: Runner, cwd: PathBuf, jobs: &Jobs) {

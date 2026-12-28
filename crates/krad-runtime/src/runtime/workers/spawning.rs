@@ -26,9 +26,12 @@ pub(super) struct SpawnRefused {
 }
 
 pub(super) fn subagent_harnesses(own: Option<AgentPreset>) -> impl Iterator<Item = AgentPreset> {
-    let others = AgentPreset::NATIVE.into_iter().filter(move |harness| {
-        Some(*harness) != own && *harness != AgentPreset::Gateway && runs_as_subagent(*harness)
-    });
+    let others = AgentPreset::NATIVE
+        .into_iter()
+        .map(AgentPreset::as_subagent)
+        .filter(move |harness| {
+            Some(*harness) != own && *harness != AgentPreset::Gateway && runs_as_subagent(*harness)
+        });
     own.into_iter().chain(others)
 }
 
@@ -93,7 +96,7 @@ impl Runtime {
         (named, model): (Option<AgentPreset>, Option<&ModelId>),
     ) -> Result<AgentPreset, Response> {
         if let Some(named) = named {
-            return Ok(named);
+            return Ok(named.as_subagent());
         }
         let data = self
             .environments

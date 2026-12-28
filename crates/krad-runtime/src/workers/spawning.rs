@@ -14,7 +14,8 @@ const NOT_A_LEAD_ANYMORE: &str = "This chat is no longer its session's lead";
 const NO_LEAD_GROUP: &str = "The lead's session belongs to no group, so it cannot start workers";
 const NO_GROUP: &str = "Run spawn from a terminal that belongs to a group";
 const NOT_A_WORKER: &str = "That agent cannot work as a worker";
-const UNKNOWN_ACP_AGENT: &str = "is not an ACP agent; add it in Settings, ACP agents";
+const UNKNOWN_ACP_AGENT: &str = "is not an ACP agent; add it in Settings, ACP agents. There are";
+const ID_SEPARATOR: &str = ", ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WorkerAsker {
@@ -157,6 +158,14 @@ pub(crate) fn plan_worker(
     }
 }
 
+fn known_agents(acp: &AcpSettings) -> String {
+    acp.all_agents()
+        .iter()
+        .map(|agent| agent.id.as_str())
+        .collect::<Vec<_>>()
+        .join(ID_SEPARATOR)
+}
+
 pub(crate) fn can_work(acp: &AcpSettings, preset: AgentPreset) -> Result<(), Response> {
     if let Some(agent) = preset
         .acp_agent()
@@ -164,7 +173,7 @@ pub(crate) fn can_work(acp: &AcpSettings, preset: AgentPreset) -> Result<(), Res
     {
         return Err(refused(
             ErrorCode::NotFound,
-            format!("{agent} {UNKNOWN_ACP_AGENT}"),
+            format!("{agent} {UNKNOWN_ACP_AGENT}: {}", known_agents(acp)),
         ));
     }
     if !runs_as_subagent(preset) {
