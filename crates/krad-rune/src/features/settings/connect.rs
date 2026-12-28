@@ -22,7 +22,7 @@ const TAILNET_INSTEAD: &str = "Needs Tailscale on this computer and on your phon
 const LOCAL_OFF: &str = "Serves Krad Web to browsers on this computer only. It needs no Tailscale, and no other device can reach it.";
 const LOCAL_ON: &str = "Only browsers on this computer can reach Krad, while Krad is open. It stays awake while an agent works, and for two hours while one waits for you.";
 const LOCAL_INSTEAD: &str = "Browsers on this computer can already use the address of your private network. Turning this on disconnects your phones and serves this computer only.";
-const TAILNET_STARTING: &str = "Asking Tailscale for a certificate…";
+const TAILNET_STARTING: &str = "Asking Tailscale for a certificate… Turn it off to cancel.";
 const LOCAL_STARTING: &str = "Starting Krad Web on this computer…";
 const TAILNET_STOPPING: &str = "Disconnecting your phones…";
 const LOCAL_STOPPING: &str = "Disconnecting your browsers…";
@@ -70,7 +70,10 @@ impl Phones {
                 if paired || changed || !matches!(status.reach, Reach::Serving(..)) {
                     self.shown = None;
                 }
-                self.switching = None;
+                self.switching = self.switching.filter(|switching| {
+                    *switching == Switching::On(Place::Tailnet)
+                        && status.reach.place() != Some(Place::Tailnet)
+                });
                 self.status = Some(status);
             }
             Update::Invited(invite) => {
@@ -125,8 +128,10 @@ impl Phones {
         }
     }
 
-    fn can_switch(&self) -> bool {
-        self.switching.is_none() && self.status.is_some()
+    fn can_switch(&self, place: Place) -> bool {
+        let cancels =
+            place == Place::Tailnet && self.switching == Some(Switching::On(Place::Tailnet));
+        self.status.is_some() && (self.switching.is_none() || cancels)
     }
 }
 
@@ -137,7 +142,7 @@ impl Model {
     }
 
     fn switch_connect(&mut self, place: Place) {
-        if !self.live() || !self.connect.can_switch() {
+        if !self.live() || !self.connect.can_switch(place) {
             return;
         }
         let (switching, order) = if self.connect.is_on(place) {
@@ -162,7 +167,7 @@ fn switch_row(m: &Model, place: Place) -> El {
         .role("switch")
         .checked(is_on)
         .label(title);
-    let control = if m.live() && m.connect.can_switch() {
+    let control = if m.live() && m.connect.can_switch(place) {
         control
             .focusable(true)
             .press_on_return()

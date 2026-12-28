@@ -14,7 +14,6 @@ use std::path::Path;
 
 use self::stored::{read_stored, write_stored, StoredPairing, TokenHash};
 
-const BAD_TOKEN: &str = "the cloud runner could not make a pairing token";
 const LOCK_FILE: &str = ".lock";
 
 fn open_lock(root: &Path) -> io::Result<File> {
@@ -68,8 +67,18 @@ pub(crate) fn pair(
     device: DeviceName,
     permissions: PairingPermissions,
 ) -> io::Result<PairingToken> {
+    pair_with(root, install, device, permissions, new_pairing_token)
+}
+
+fn pair_with(
+    root: &Path,
+    install: &InstallId,
+    device: DeviceName,
+    permissions: PairingPermissions,
+    fresh_token: impl FnOnce() -> io::Result<PairingToken>,
+) -> io::Result<PairingToken> {
     let _lock = lock_exclusive(root)?;
-    let token = new_pairing_token().ok_or_else(|| io::Error::other(BAD_TOKEN))?;
+    let token = fresh_token()?;
     let stored = StoredPairing {
         token_hash: TokenHash::of(&token),
         device,

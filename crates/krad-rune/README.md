@@ -223,7 +223,7 @@ On macOS, Glass uses the native glass material, Blurred uses the popover materia
 
 Use **Settings → Krad Connect** to reach this computer from Krad on your phone or in a browser.
 
-The phone needs Tailscale with MagicDNS and HTTPS certificates on this computer, and Tailscale on the phone. Turn on **Let your phone connect**, choose **Pair a phone** and scan the code. The code works once, for ten minutes. A paired phone can read, answer and drive your agents, but it cannot pair other devices. **Remove** disconnects it at once. The address works only on your private network and while Krad is open, and Krad serves it again when it starts. A browser on this computer can use that address too.
+The phone needs Tailscale with MagicDNS and HTTPS certificates on this computer, and Tailscale on the phone. Turn on **Let your phone connect**, choose **Pair a phone** and scan the code. Krad waits up to two minutes for the certificate; turn the switch off to cancel. The code works once, for ten minutes. A paired phone can read, answer and drive your agents, but it cannot pair other devices. **Remove** disconnects it at once. The address works only on your private network and while Krad is open, and Krad serves it again when it starts. A browser on this computer can use that address too.
 
 Without Tailscale, turn on **Open Krad in a browser on this computer**. It serves Krad Web on `http://127.0.0.1:7421`, which no other device can reach. Choose **Pair a browser**, then **Open in browser** to pair your default browser at once, or type the code in another browser. Only one of the two addresses is served at a time, so turning one on replaces the other. Paired phones and browsers stay paired.
 

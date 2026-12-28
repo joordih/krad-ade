@@ -305,9 +305,7 @@ fn web_access_served_in_process_pairs_a_browser_and_stops_when_turned_off() -> T
         root,
         address: web.address,
     };
-    let (code, _) = runtime_server
-        .offer_pairing_code(browser_permissions())
-        .ok_or("no pairing code")?;
+    let (code, _) = runtime_server.offer_pairing_code(browser_permissions())?;
     let body = format!(
         r#"{{"code":"{}","install":"{BROWSER_INSTALL}","device":"Phone"}}"#,
         code.expose()

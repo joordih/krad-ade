@@ -49,6 +49,13 @@ describe("paths of a Windows runtime", () => {
   it("resolves dots without leaving the drive", () => {
     expect(normalizePath("C:\\work\\src\\..\\main.rs")).toBe("C:\\work\\main.rs");
     expect(normalizePath("C:\\..\\main.rs")).toBe("C:\\main.rs");
+    expect(normalizePath("\\\\wsl.localhost\\Ubuntu\\..\\main.rs")).toBe("\\\\wsl.localhost\\Ubuntu\\main.rs");
+  });
+
+  it("drops the extended prefix", () => {
+    expect(normalizePath("\\\\?\\C:\\work\\main.rs")).toBe("C:\\work\\main.rs");
+    expect(normalizePath("\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home")).toBe("\\\\wsl.localhost\\Ubuntu\\home");
+    expect(normalizePath("\\\\server\\share\\main.rs")).toBe("\\\\server\\share\\main.rs");
   });
 
   it("refuses moves into the same folder or below the moved one", () => {

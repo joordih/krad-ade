@@ -3,8 +3,14 @@ import { isAbsolutePath, joinPath, normalizePath } from "../../state/paths";
 export type FileLink = { text: string; path: string; line: number; column?: number; start: number; end: number };
 export type WebLink = { text: string; start: number; end: number };
 
-const FILE_LINK =
-  /(?<![\w./\\:-])((?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|\/)?(?:[\w@.+-]+[\\/])*[\w@.+-]+\.[A-Za-z][\w.-]*):(\d+)(?::(\d+))?(?![\w\\/])/g;
+const LINK_START = /(?<![\w./\\:-])/.source;
+const LINE_AND_COLUMN = /:(\d+)(?::(\d+))?(?![\w\\/])/.source;
+const EXTENSION = /\.[A-Za-z][\w.-]*/.source;
+const WINDOWS_NAME = /[^\\/:*?"<>|\s][^\\/:*?"<>|\r\n\t]*/.source;
+const WINDOWS_ROOT = String.raw`(?:(?:\\\\[?.]\\)?[A-Za-z]:|\\\\(?:[?.]\\)?${WINDOWS_NAME})[\\/]+`;
+const WINDOWS_FILE = String.raw`${WINDOWS_ROOT}(?:${WINDOWS_NAME}[\\/]+)*${WINDOWS_NAME}${EXTENSION}`;
+const PLAIN_FILE = `${/(?:\.{1,2}[\\/]|\/)?(?:[\w@.+-]+[\\/])*[\w@.+-]+/.source}${EXTENSION}`;
+const FILE_LINK = new RegExp(`${LINK_START}(${WINDOWS_FILE}|${PLAIN_FILE})${LINE_AND_COLUMN}`, "g");
 const WEB_LINK = /\bhttps?:\/\/[^\s<>"'`]+/g;
 const TRAILING_WEB_PUNCTUATION = /[.,;:!?)\]}>]+$/;
 

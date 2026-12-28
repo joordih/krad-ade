@@ -50,6 +50,28 @@ fn a_pairing_keeps_only_the_token_s_hash() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn a_failed_random_source_pairs_nothing_and_keeps_the_pairing_there_was() -> TestResult {
+    let root = root("no-random");
+    let install: InstallId = "0123456789abcdef".parse()?;
+    let all = PairingPermissions::all;
+    let broken = || Err(io::ErrorKind::PermissionDenied.into());
+    let refused = pair_with(&root.0, &install, laptop()?, all(), broken);
+    assert_eq!(
+        refused.err().map(|error| error.kind()),
+        Some(io::ErrorKind::PermissionDenied)
+    );
+    assert_eq!(
+        paired_devices(&root.0),
+        [] as [krad_domain::PairedDevice; 0]
+    );
+    let token = pair(&root.0, &install, laptop()?, all())?;
+    assert!(pair_with(&root.0, &install, laptop()?, all(), broken).is_err());
+    let kept = Pairing { install, token };
+    assert_eq!(authorize(&root.0, &kept), Some(all()));
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn a_pairing_is_kept_in_a_private_file_and_folder() -> TestResult {

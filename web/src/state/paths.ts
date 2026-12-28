@@ -3,6 +3,9 @@ export type ParentFolder = { label: string; path: string };
 const POSIX_SEPARATOR = "/";
 const WINDOWS_SEPARATOR = "\\";
 const WINDOWS_ROOT = /^(?:[A-Za-z]:(?:[\\/]|$)|\\\\[^\\/]+[\\/]+[^\\/]+(?:[\\/]|$))/;
+const EXTENDED_DRIVE = /^\\\\[?.]\\(?=[A-Za-z]:(?:[\\/]|$))/;
+const EXTENDED_SHARE = /^\\\\[?.]\\UNC\\/i;
+const SHARE_START = "\\\\";
 const POSIX_SEPARATORS = /\/+/;
 const WINDOWS_SEPARATORS = /[\\/]+/;
 const DRIVE = /^[a-z]:/;
@@ -97,7 +100,12 @@ export function joinPath(folder: string, path: string): string {
   return nativePath(`${folderPrefix(folder)}${path}`);
 }
 
-export function normalizePath(path: string): string {
+function withoutExtendedPrefix(path: string): string {
+  return path.replace(EXTENDED_DRIVE, "").replace(EXTENDED_SHARE, () => SHARE_START);
+}
+
+export function normalizePath(written: string): string {
+  const path = withoutExtendedPrefix(written);
   const root = rootOf(path);
   const parts: string[] = [];
   for (const segment of nativePath(path).slice(root.length).split(separatorOf(path))) {
