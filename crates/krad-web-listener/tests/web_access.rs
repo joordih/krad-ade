@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use krad_domain::{InstallId, Pairing, PairingPermission, PairingPermissions};
 use krad_protocol::{
     read_frame, write_frame, Feed, Frame, Hello, Message, PairingAnswer, PairingCommand, RequestId,

@@ -280,9 +280,13 @@ them, the Agents API v1.
 
 ### Krad Web
 
-On macOS and Linux, open **Settings → Krad Connect** to pair a browser with the running
-desktop app. The browser shares the app's sessions and theme. Closing Krad stops the server.
+Open **Settings → Krad Connect** to pair a browser with the running desktop app, on macOS, Linux
+and Windows. The browser shares the app's sessions and theme. Closing Krad stops the server.
 Only pair browsers you trust. They can send commands and answer agent requests.
+
+To reach the computer from a phone, install [Tailscale](https://tailscale.com/download) on both and
+turn on MagicDNS and HTTPS certificates in its admin console. On Windows, if the firewall asks the
+first time, allow Krad on private networks; the address for this computer only never needs it.
 
 For a source build, install Node.js 22 with npm and run `just web` before compiling Rune.
 After changing the web client, rebuild both parts to refresh the embedded files.

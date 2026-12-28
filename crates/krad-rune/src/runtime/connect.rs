@@ -1,7 +1,3 @@
-#[cfg(unix)]
-mod serving;
-#[cfg(not(unix))]
-#[path = "connect/unavailable.rs"]
 mod serving;
 
 use krad_domain::{InstallId, PairedDevice, PairingCode, Timestamp};
@@ -31,7 +27,6 @@ pub(crate) enum Order {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Reach {
     #[default]
-    Unavailable,
     Off,
     Waiting(Place, String),
     Serving(Place, String),
@@ -41,7 +36,7 @@ impl Reach {
     pub(crate) fn place(&self) -> Option<Place> {
         match self {
             Self::Waiting(place, _) | Self::Serving(place, _) => Some(*place),
-            Self::Unavailable | Self::Off => None,
+            Self::Off => None,
         }
     }
 }

@@ -1,4 +1,4 @@
-import { baseName } from "../files/treeRows";
+import { baseName } from "../../state/paths";
 
 const QUESTION = "What should we work on";
 

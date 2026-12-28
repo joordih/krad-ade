@@ -1,8 +1,10 @@
+import { isAbsolutePath, joinPath, normalizePath } from "../../state/paths";
+
 export type FileLink = { text: string; path: string; line: number; column?: number; start: number; end: number };
 export type WebLink = { text: string; start: number; end: number };
 
 const FILE_LINK =
-  /(?<![\w./:-])((?:\.{1,2}\/|\/)?(?:[\w@.+-]+\/)*[\w@.+-]+\.[A-Za-z][\w.-]*):(\d+)(?::(\d+))?(?![\w/])/g;
+  /(?<![\w./\\:-])((?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|\/)?(?:[\w@.+-]+[\\/])*[\w@.+-]+\.[A-Za-z][\w.-]*):(\d+)(?::(\d+))?(?![\w\\/])/g;
 const WEB_LINK = /\bhttps?:\/\/[^\s<>"'`]+/g;
 const TRAILING_WEB_PUNCTUATION = /[.,;:!?)\]}>]+$/;
 
@@ -43,26 +45,8 @@ export function webLinksIn(text: string): WebLink[] {
   return links;
 }
 
-export function normalizePath(path: string): string {
-  const absolute = path.startsWith("/");
-  const parts: string[] = [];
-  for (const part of path.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      if (parts.length > 0 && parts.at(-1) !== "..") parts.pop();
-      else if (!absolute) parts.push(part);
-      continue;
-    }
-    parts.push(part);
-  }
-  const joined = parts.join("/");
-  if (absolute) return `/${joined}`;
-  return joined === "" ? "." : joined;
-}
-
 export function resolveFileLink(root: string | null | undefined, path: string): string {
-  if (path.startsWith("/")) return normalizePath(path);
-  return root ? normalizePath(`${root}/${path}`) : normalizePath(path);
+  return normalizePath(root && !isAbsolutePath(path) ? joinPath(root, path) : path);
 }
 
 export function linkAt<T extends { start: number; end: number }>(links: readonly T[], column: number): T | undefined {

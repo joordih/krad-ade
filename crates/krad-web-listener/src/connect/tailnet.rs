@@ -1,8 +1,15 @@
+#[cfg(not(windows))]
+#[path = "tailnet/unix_programs.rs"]
+mod programs;
+#[cfg(windows)]
+#[path = "tailnet/windows_programs.rs"]
+mod programs;
+
+use krad_host::{hide_console_window, private_file_options};
 use serde::Deserialize;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, Write as _};
 use std::net::{IpAddr, SocketAddr};
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -13,12 +20,6 @@ use crate::config::{write_web_access, TlsFiles, WebAccess};
 
 const CERTIFICATE_FILE: &str = "web.crt";
 const KEY_FILE: &str = "web.key";
-const TAILSCALE_CANDIDATES: [&str; 4] = [
-    "tailscale",
-    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-    "/opt/homebrew/bin/tailscale",
-    "/usr/local/bin/tailscale",
-];
 const NO_TAILSCALE: &str = "Tailscale is not installed or not running on this computer";
 const TAILSCALE_OFF: &str = "Tailscale is turned off on this computer; open it and connect";
 const RENAMED: &str = "the tailnet name changed";
@@ -29,7 +30,6 @@ const PEM_BEGIN: &str = "-----BEGIN ";
 const PEM_CERTIFICATE: &str = "-----BEGIN CERTIFICATE-----";
 const PEM_PRIVATE_KEY: &str = "PRIVATE KEY";
 const STDOUT: &str = "-";
-const PRIVATE_FILE: u32 = 0o600;
 const RENEW_AFTER: Duration = Duration::from_hours(24 * 60);
 const RENEW_CHECK_INTERVAL: Duration = Duration::from_hours(12);
 const RENEW_THREAD: &str = "krad-tailnet-cert-renew";
@@ -51,7 +51,7 @@ struct TailscalePeer {
 }
 
 struct Tailnet {
-    program: String,
+    program: PathBuf,
     name: String,
     address: IpAddr,
 }
@@ -78,9 +78,15 @@ fn tailnet_of(status: &[u8]) -> Result<(String, IpAddr), &'static str> {
         .ok_or(NO_TAILNET_NAME)
 }
 
+fn tailscale(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    hide_console_window(&mut command);
+    command
+}
+
 fn tailnet() -> io::Result<Tailnet> {
-    for program in TAILSCALE_CANDIDATES {
-        let Ok(output) = Command::new(program).args(["status", "--json"]).output() else {
+    for program in programs::tailscale_programs() {
+        let Ok(output) = tailscale(&program).args(["status", "--json"]).output() else {
             continue;
         };
         if !output.status.success() {
@@ -89,7 +95,7 @@ fn tailnet() -> io::Result<Tailnet> {
         let (name, address) = tailnet_of(&output.stdout)
             .map_err(|problem| io::Error::new(io::ErrorKind::NotFound, problem))?;
         return Ok(Tailnet {
-            program: program.to_owned(),
+            program,
             name,
             address,
         });
@@ -118,11 +124,10 @@ fn write_private(path: &Path, contents: &str) -> io::Result<()> {
         .unwrap_or("tls");
     let temp = path.with_file_name(format!(".{name}.tmp.{}", std::process::id()));
     let written = (|| {
-        let mut file = OpenOptions::new()
+        let mut file = private_file_options()
             .write(true)
             .create(true)
             .truncate(true)
-            .mode(PRIVATE_FILE)
             .open(&temp)?;
         file.write_all(contents.as_bytes())?;
         file.sync_all()
@@ -205,7 +210,7 @@ fn certificate(tailnet: &Tailnet, root: &Path) -> io::Result<TlsFiles> {
         certificate: root.join(CERTIFICATE_FILE),
         key: root.join(KEY_FILE),
     };
-    let output = Command::new(&tailnet.program)
+    let output = tailscale(&tailnet.program)
         .args(["cert", "--cert-file", STDOUT, "--key-file", STDOUT])
         .arg(&tailnet.name)
         .output()?;
@@ -271,20 +276,14 @@ mod tests {
     }
 
     #[test]
-    fn write_private_is_atomic_and_respects_mode_and_renewal_threshold(
+    fn write_private_replaces_the_file_and_it_is_renewed_after_two_months(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let dir = std::env::temp_dir().join(format!("krad-tailnet-{}", std::process::id()));
         fs::create_dir_all(&dir)?;
         let cert = dir.join("web.crt");
         write_private(&cert, "first")?;
         write_private(&cert, "second")?;
         assert_eq!(fs::read_to_string(&cert)?, "second");
-        assert_eq!(
-            fs::metadata(&cert)?.permissions().mode() & 0o777,
-            PRIVATE_FILE
-        );
         let modified = fs::metadata(&cert)?.modified()?;
         assert!(!needs_renewal(
             &cert,
@@ -296,5 +295,18 @@ mod tests {
         ));
         fs::remove_dir_all(&dir)?;
         Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_private_keeps_the_key_from_other_users() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = std::env::temp_dir().join(format!("krad-tailnet-mode-{}", std::process::id()));
+        fs::create_dir_all(&dir)?;
+        let key = dir.join("web.key");
+        write_private(&key, "secret")?;
+        assert_eq!(fs::metadata(&key)?.permissions().mode() & 0o777, 0o600);
+        fs::remove_dir_all(&dir)
     }
 }

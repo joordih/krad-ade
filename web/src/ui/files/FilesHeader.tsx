@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { useWide } from "../shell/useWide";
 import { Icon } from "../primitives/Icon";
 import { MenuItem, MenuSection, MenuSeparator, MenuSurface, useMenu } from "../primitives/Menu";
-import { folderLabel, parentFolders } from "./treeRows";
+import { folderLabel, parentFolders } from "../../state/paths";
 
 const RELOAD_LABEL = "Reload the files from disk";
 const COLLAPSE_LABEL = "Collapse all folders";

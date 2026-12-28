@@ -6,30 +6,26 @@ mod stored;
 pub(crate) use devices::paired_devices;
 
 use krad_domain::{DeviceName, InstallId, Pairing, PairingPermissions, PairingToken, Timestamp};
-use krad_host::new_pairing_token;
 use krad_host::runner::{clients_dir, ensure_private_dir, pairing_file, webhooks_file};
-use std::fs::{self, File, OpenOptions};
+use krad_host::{new_pairing_token, private_file_options};
+use std::fs::{self, File};
 use std::io;
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 use self::stored::{read_stored, write_stored, StoredPairing, TokenHash};
 
-pub(crate) const SSH_DEVICE: &str = "paired over SSH";
 const BAD_TOKEN: &str = "the cloud runner could not make a pairing token";
 const LOCK_FILE: &str = ".lock";
-const PRIVATE_FILE: u32 = 0o600;
 
 fn open_lock(root: &Path) -> io::Result<File> {
     let dir = clients_dir(root);
     ensure_private_dir(root)?;
     ensure_private_dir(&dir)?;
-    OpenOptions::new()
+    private_file_options()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .mode(PRIVATE_FILE)
         .open(dir.join(LOCK_FILE))
 }
 
@@ -45,15 +41,25 @@ pub(super) fn lock_shared(root: &Path) -> io::Result<Option<File>> {
     if !dir.is_dir() {
         return Ok(None);
     }
-    let file = OpenOptions::new()
+    let file = private_file_options()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .mode(PRIVATE_FILE)
         .open(dir.join(LOCK_FILE))?;
     file.lock_shared()?;
     Ok(Some(file))
+}
+
+/// # Errors
+///
+/// Fails when the pairing cannot be written to the runner's folder.
+pub fn pair_over_ssh(
+    root: &Path,
+    install: &InstallId,
+    device: DeviceName,
+) -> io::Result<PairingToken> {
+    pair(root, install, device, PairingPermissions::all())
 }
 
 pub(crate) fn pair(

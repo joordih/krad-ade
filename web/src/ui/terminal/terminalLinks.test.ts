@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { normalizePath } from "../../state/paths";
 import {
   externalUrl,
   fileLinksIn,
   linkAt,
-  normalizePath,
   resolveFileLink,
   webLinksIn,
 } from "./terminalLinks";
@@ -33,6 +33,16 @@ describe("terminal links", () => {
     expect(fileLinksIn("two: ../a/b.rb:2 and ./c.py:3")).toHaveLength(2);
     expect(fileLinksIn("not a link: src/main.ts")).toEqual([]);
     expect(fileLinksIn("https://example.com/main.ts:4")).toEqual([]);
+  });
+
+  it("finds and resolves Windows file links", () => {
+    expect(fileLinksIn("see C:\\work\\app\\main.rs:9:2")).toEqual([
+      { text: "C:\\work\\app\\main.rs:9:2", path: "C:\\work\\app\\main.rs", line: 9, column: 2, start: 4, end: 26 },
+    ]);
+    expect(fileLinksIn("at src\\main.ts:3")[0]?.path).toBe("src\\main.ts");
+    expect(resolveFileLink("C:\\work", "src/main.ts")).toBe("C:\\work\\src\\main.ts");
+    expect(resolveFileLink("C:\\work", "..\\main.ts")).toBe("C:\\main.ts");
+    expect(resolveFileLink("C:\\work", "D:/other/main.ts")).toBe("D:\\other\\main.ts");
   });
 
   it("finds web links and drops trailing punctuation", () => {

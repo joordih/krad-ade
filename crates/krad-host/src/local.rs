@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::fs::OpenOptions;
 use std::process::Command;
 
 const SHELL_VAR: &str = "SHELL";
@@ -50,6 +51,23 @@ pub(crate) fn write_with_mode(
     _mode: u32,
 ) -> std::io::Result<()> {
     std::fs::write(path, bytes)
+}
+
+#[cfg(unix)]
+#[must_use]
+pub fn private_file_options() -> OpenOptions {
+    use crate::mode::FileMode;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let mut options = OpenOptions::new();
+    options.mode(FileMode::PRIVATE_FILE.0);
+    options
+}
+
+#[cfg(not(unix))]
+#[must_use]
+pub fn private_file_options() -> OpenOptions {
+    OpenOptions::new()
 }
 
 #[cfg(unix)]

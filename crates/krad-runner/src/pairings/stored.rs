@@ -1,11 +1,10 @@
 use krad_domain::{DeviceName, PairingPermissions, PairingToken, Timestamp};
-use krad_host::FileMode;
+use krad_host::{private_file_options, FileMode, HostLink};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::fmt::Write as _;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 const TMP_EXTENSION: &str = "tmp";
@@ -47,13 +46,12 @@ pub(super) fn read_stored(path: &Path) -> Option<StoredPairing> {
 
 pub(super) fn write_stored(path: &Path, stored: &StoredPairing) -> io::Result<()> {
     let tmp = path.with_extension(TMP_EXTENSION);
-    let mut file = OpenOptions::new()
+    let mut file = private_file_options()
         .write(true)
         .create(true)
         .truncate(true)
-        .mode(FileMode::PRIVATE_FILE.0)
         .open(&tmp)?;
-    fs::set_permissions(&tmp, fs::Permissions::from_mode(FileMode::PRIVATE_FILE.0))?;
+    HostLink::Local.set_permissions(&tmp, FileMode::PRIVATE_FILE)?;
     file.write_all(&serde_json::to_vec(stored)?)?;
     file.flush()?;
     fs::rename(tmp, path)

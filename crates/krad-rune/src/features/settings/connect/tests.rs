@@ -130,9 +130,8 @@ fn an_expired_code_and_a_failure_are_explained() -> TestResult {
 }
 
 #[test]
-fn a_computer_that_cannot_be_served_offers_no_switch() {
+fn nothing_is_switched_before_the_status_is_known() {
     let mut rt = page();
-    hear(&mut rt, Update::Status(Status::default()));
     press(&mut rt, TAILNET_KEY);
     press(&mut rt, LOCAL_KEY);
     assert_eq!(actions(&mut rt), []);

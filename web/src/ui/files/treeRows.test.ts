@@ -1,20 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DirEntry } from "../../protocol/DirEntry";
-import {
-  baseName,
-  canMoveInto,
-  entryNameError,
-  folderLabel,
-  gutterDigits,
-  inPackageFolder,
-  joinPath,
-  openFolders,
-  packageLoads,
-  parentFolders,
-  relativePath,
-  toggled,
-  treeRows,
-} from "./treeRows";
+import { baseName, canMoveInto, folderLabel, joinPath, parentFolders, relativePath } from "../../state/paths";
+import { entryNameError, gutterDigits, inPackageFolder, openFolders, packageLoads, toggled, treeRows } from "./treeRows";
 
 function entry(path: string, kind: DirEntry["kind"] = "file"): DirEntry {
   return { name: path.slice(path.lastIndexOf("/") + 1), path, kind };

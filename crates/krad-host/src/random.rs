@@ -2,24 +2,21 @@
 mod fallback;
 #[cfg(unix)]
 #[path = "random/unix.rs"]
-mod unix;
+mod system;
+#[cfg(windows)]
+#[path = "random/windows.rs"]
+mod system;
 
 use std::fmt::Write as _;
 
 pub(crate) const TOKEN_BYTES: usize = 32;
 const INSTALL_ID_BYTES: usize = 16;
 
-#[cfg(unix)]
 fn fill(buffer: &mut [u8]) {
-    if let Err(error) = unix::fill(buffer) {
+    if let Err(error) = system::fill(buffer) {
         tracing::warn!(%error, "the system random source failed; using the hasher keys");
         fallback::fill(buffer);
     }
-}
-
-#[cfg(not(unix))]
-fn fill(buffer: &mut [u8]) {
-    fallback::fill(buffer);
 }
 
 pub(crate) fn random_hex(bytes: usize) -> String {

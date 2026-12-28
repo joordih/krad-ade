@@ -63,6 +63,14 @@ describe("change marks", () => {
     expect(changeMarks(undefined)).toBe(NO_CHANGE_MARKS);
   });
 
+  it("marks the files of a Windows folder although git writes its paths with slashes", () => {
+    const git = { ...changed(), repo_root: "C:/repo" };
+    const marks = changeMarks(git);
+    expect(marks.files.get("C:\\repo\\src\\ui\\App.tsx")).toBe("modified");
+    expect(marks.folders.has("C:\\repo\\src")).toBe(true);
+    expect(changedPath(git, git.status.unstaged[0]!)).toBe("C:\\repo\\notes.md");
+  });
+
   it("finds the group's read, sums its lines and splits staged from unstaged", () => {
     const git = changed();
     const reads: GitRead[] = [{ host: { kind: "local" }, root: "/repo", git }];
