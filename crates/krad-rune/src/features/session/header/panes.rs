@@ -2,7 +2,7 @@ use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::session::{kind, title},
     shell::{OpenTab, TabItem},
-    ui::tokens::{icon, ink, label, DIM, FG, RAISED, SOFT},
+    ui::tokens::{icon, label, DIM, FG, SOFT},
     State,
 };
 use krad_domain::NodeKind;
@@ -10,7 +10,6 @@ use rune::{el, row, Cursor, Drag, El, Phase, Tx};
 
 const ICON_MIN_WIDTH: f32 = 112.;
 const HEIGHT: f32 = 28.;
-const RADIUS: f32 = 6.;
 const GAP: f32 = 6.;
 const GRIP: f32 = 5.;
 const CHAT: Mark = Mark::new(Glyph::Chat, "M2 11 11 2l3 3-9 9H2zM9 14h5");
@@ -45,7 +44,6 @@ fn surface(tab: OpenTab, selected: bool, width: f32) -> El {
         .checked(selected)
         .focusable(true)
         .size(width, HEIGHT)
-        .radius(RADIUS)
         .center_y()
         .gap(GAP)
         .pl(8.)
@@ -57,11 +55,7 @@ fn surface(tab: OpenTab, selected: bool, width: f32) -> El {
                 s.home.focus_open_tab(tx);
             }
         });
-    if selected {
-        surface.fill(ink(RAISED))
-    } else {
-        surface
-    }
+    crate::ui::island::tab(surface, selected)
 }
 
 fn caption(name: &str, color: u32) -> El {
