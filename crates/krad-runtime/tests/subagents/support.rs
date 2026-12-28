@@ -27,6 +27,9 @@ while IFS= read -r line; do
     esac
 done
 "#;
+const FAKE_FOLDER: &str = r#"recording="$(dirname "$0")""#;
+const FIRST_METHOD: &str = "        initialize)";
+const LISTS_MODELS: &str = r#"        model/list) sleep 1; printf '{"jsonrpc":"2.0","id":%s,"result":{"data":[{"id":"gpt-6-luna","displayName":"GPT-6-Luna"}]}}\n' "$id" ;;"#;
 const RUNNABLE: u32 = 0o755;
 const WAIT: Duration = Duration::from_secs(10);
 const TIMED_OUT: &str = "the awaited event never came";
@@ -69,35 +72,54 @@ fn fixture(program: &str) -> Result<String, Box<dyn Error>> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+fn slowly_listing(root: &Path) -> Result<String, Box<dyn Error>> {
+    let fake = PathBuf::from(fixture(FAKE_CODEX)?);
+    let folder = fake.parent().ok_or("the fake has no folder")?;
+    let script = std::fs::read_to_string(&fake)?
+        .replace(FAKE_FOLDER, &format!("recording=\"{}\"", folder.display()))
+        .replace(FIRST_METHOD, &format!("{LISTS_MODELS}\n{FIRST_METHOD}"));
+    runnable(&root.join("codex"), &script)
+}
+
 fn never_ending(root: &Path) -> Result<String, Box<dyn Error>> {
-    let program = root.join("claude");
-    std::fs::write(&program, NEVER_ENDS)?;
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(RUNNABLE))?;
+    runnable(&root.join("claude"), NEVER_ENDS)
+}
+
+fn runnable(program: &Path, script: &str) -> Result<String, Box<dyn Error>> {
+    std::fs::write(program, script)?;
+    std::fs::set_permissions(program, std::fs::Permissions::from_mode(RUNNABLE))?;
     Ok(program.to_string_lossy().into_owned())
 }
 
 impl Lead {
     pub(super) fn start(name: &str) -> Result<Self, Box<dyn Error>> {
-        Self::start_on(name, |_| fixture(FAKE_CLAUDE))
+        Self::start_on(name, |_| Ok((fixture(FAKE_CLAUDE)?, fixture(FAKE_CODEX)?)))
     }
 
     pub(super) fn start_never_ending(name: &str) -> Result<Self, Box<dyn Error>> {
-        Self::start_on(name, never_ending)
+        Self::start_on(name, |root| Ok((never_ending(root)?, fixture(FAKE_CODEX)?)))
+    }
+
+    pub(super) fn start_slowly_listing(name: &str) -> Result<Self, Box<dyn Error>> {
+        Self::start_on(name, |root| {
+            Ok((fixture(FAKE_CLAUDE)?, slowly_listing(root)?))
+        })
     }
 
     fn start_on(
         name: &str,
-        claude: impl FnOnce(&Path) -> Result<String, Box<dyn Error>>,
+        programs: impl FnOnce(&Path) -> Result<(String, String), Box<dyn Error>>,
     ) -> Result<Self, Box<dyn Error>> {
         let root = std::env::temp_dir().join(format!(
             "krad-subagents-{name}-{}",
             new_session_id().as_str()
         ));
         std::fs::create_dir_all(&root)?;
+        let (claude, codex) = programs(&root)?;
         let mut settings = Settings::default();
         settings.harness_commands.extend([
-            (AgentPreset::ClaudeCode, claude(&root)?),
-            (AgentPreset::Codex, fixture(FAKE_CODEX)?),
+            (AgentPreset::ClaudeCode, claude),
+            (AgentPreset::Codex, codex),
         ]);
         let handle = Runtime::start(RuntimeSetup {
             bus: Some(BusSetup::default()),

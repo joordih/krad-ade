@@ -58,7 +58,7 @@ Select a passage in a conversation and choose **Cite** to append a quote to the 
 
 Click the microphone beside Send to start dictation. Click Stop to transcribe with Whisper on this computer. First use may download the selected Whisper model. Changing drafts during recording cancels capture. Transcripts go into the original draft and wait for you to send them.
 
-To split a task between agents, ask for it in your message: say which agents or models should take part and what each one does, or leave that to the agent you are chatting with. There is no team to set up first. In a session, choose **Show subagents** in the composer to open the **Subagents** panel, where you can follow each one, write to it or stop it.
+To split a task between agents, ask for it in your message: say which agents or models should take part and what each one does, or leave that to the agent you are chatting with. There is no team to set up first. Open the **Subagents** panel from the side panel’s + menu, or **Open** on a subagent’s card in the chat. There you can follow each one, write to it or stop it.
 
 Closing a chat archives it. Use the session’s **…** menu to archive a whole session, or a chat tab’s context menu or that menu to delete a local item permanently. Review the confirmation before proceeding. Archiving supports reopening through the project archive. Deleting removes the entry from Krad and stops it if it is still working. The provider may retain its own history. Deleting a session also closes the agents linked to it, and the agents linked to those, in every project of the workspace. Archiving it saves its own linked agents with it. A linked session can be archived or deleted on its own and its lead stays open.
 

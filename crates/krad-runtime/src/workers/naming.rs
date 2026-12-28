@@ -94,6 +94,40 @@ fn maker_of(name: &str) -> Option<AgentPreset> {
         .map(|(_, harness)| *harness)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WantedModel<'a> {
+    pub(crate) model: &'a ModelId,
+    pub(crate) harness: Option<AgentPreset>,
+}
+
+pub(crate) fn harnesses_to_list(
+    wanted: WantedModel<'_>,
+    listings: &[(AgentPreset, &[ModelOffer])],
+    gateway: &[ModelOffer],
+) -> Vec<AgentPreset> {
+    let offers_it = |offers: &[ModelOffer]| !matches!(offered(wanted.model, offers), Ok(None));
+    let unlisted = |wanted: Option<AgentPreset>| {
+        listings
+            .iter()
+            .filter(|(harness, offers)| {
+                offers.is_empty() && wanted.is_none_or(|wanted| wanted == *harness)
+            })
+            .map(|(harness, _)| *harness)
+            .collect()
+    };
+    if wanted.harness.is_some() {
+        return unlisted(wanted.harness);
+    }
+    if listings.iter().any(|(_, offers)| offers_it(offers)) {
+        return Vec::new();
+    }
+    match maker_of(&plain(wanted.model.as_str())) {
+        Some(maker) => unlisted(Some(maker)),
+        None if offers_it(gateway) => Vec::new(),
+        None => unlisted(None),
+    }
+}
+
 pub(crate) fn harness_offering(
     wanted: &ModelId,
     listings: &[(AgentPreset, &[ModelOffer])],
@@ -163,6 +197,8 @@ mod tests {
             assert_eq!(named(wanted, &codex()).as_deref(), Ok("gpt-6-luna"));
         }
         assert_eq!(named("astra", &codex()).as_deref(), Ok("gpt-6.3-astra"));
+        let claude = [offer("opus", "Claude Opus 5.6")];
+        assert_eq!(named("Opus-5.6", &claude).as_deref(), Ok("opus"));
     }
 
     #[test]
@@ -209,5 +245,37 @@ mod tests {
             .iter()
             .all(|model| unknown.contains(model)));
         assert!(found("luna", &codex).is_err());
+    }
+
+    #[test]
+    fn only_the_lists_that_can_settle_a_model_are_awaited() {
+        let codex = codex();
+        let gateway = [offer("google/gemini-3-pro", "Gemini 3 Pro")];
+        let awaited = |model: &str, harness, codex: &[ModelOffer]| {
+            let model = ModelId::spoken(model).ok_or("not a model id")?;
+            let listings: [(_, &[ModelOffer]); 3] = [
+                (AgentPreset::Codex, codex),
+                (AgentPreset::ClaudeCode, &[]),
+                (AgentPreset::Antigravity, &[]),
+            ];
+            let wanted = WantedModel {
+                model: &model,
+                harness,
+            };
+            Ok::<_, &str>(harnesses_to_list(wanted, &listings, &gateway))
+        };
+        let claude = AgentPreset::ClaudeCode;
+        assert_eq!(awaited("Opus 5.6", None, &codex), Ok(vec![claude]));
+        assert_eq!(awaited("best", Some(claude), &codex), Ok(vec![claude]));
+        assert_eq!(awaited("astra", None, &codex), Ok(Vec::new()));
+        assert_eq!(awaited("gemini 3 pro", None, &codex), Ok(Vec::new()));
+        assert_eq!(
+            awaited("Gemini Neon", None, &codex),
+            Ok(vec![claude, AgentPreset::Antigravity])
+        );
+        assert_eq!(
+            awaited("gpt 6 luna", None, &[]),
+            Ok(vec![AgentPreset::Codex])
+        );
     }
 }
