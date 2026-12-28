@@ -352,9 +352,14 @@ impl Terminal {
     pub(crate) fn meta(&mut self, now: Instant) -> TerminalMeta {
         self.scrollback = Scrollback::Saved;
         self.scrollback_read = now;
+        let engine = &self.session.engine;
         TerminalMeta {
             cwd: self.session.cwd.clone().unwrap_or_default(),
-            scrollback: self.session.engine.scrollback(SCROLLBACK_PERSIST_LINES),
+            scrollback: if self.harness.is_some() {
+                engine.scrollback(SCROLLBACK_PERSIST_LINES)
+            } else {
+                engine.recent_lines(SCROLLBACK_PERSIST_LINES)
+            },
         }
     }
 
