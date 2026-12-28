@@ -182,20 +182,23 @@ impl EnvironmentData {
 
     pub(crate) fn drop_lost_reopens(&mut self) {
         let known: Vec<GroupId> = self.groups.iter().map(|group| group.id).collect();
+        let closed = self.archive.projects.iter().map(|project| project.group);
+        let kept: Vec<GroupId> = known.iter().copied().chain(closed).collect();
         let open = self.sessions.iter_mut().map(|session| &mut session.lead);
         let archived = self
             .archive
             .sessions
             .iter_mut()
             .map(|session| &mut session.lead);
-        for worker in open
-            .chain(archived)
-            .flatten()
-            .flat_map(|lead| &mut lead.workers)
-        {
-            worker
-                .reopen
-                .take_if(|reopen| reopen.group.is_some_and(|group| !known.contains(&group)));
+        for (leads, groups) in [
+            (open.flatten().collect::<Vec<_>>(), &known),
+            (archived.flatten().collect(), &kept),
+        ] {
+            for worker in leads.into_iter().flat_map(|lead| &mut lead.workers) {
+                worker
+                    .reopen
+                    .take_if(|reopen| reopen.group.is_some_and(|group| !groups.contains(&group)));
+            }
         }
     }
 

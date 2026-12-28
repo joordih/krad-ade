@@ -113,6 +113,11 @@ fn pane_tab(
             .on_secondary_press(move |s: &mut State, press, tx: &mut Tx| {
                 s.home.open_tab_menu(tab, press.x, tx);
             })
+            .on_middle_press(move |s: &mut State, tx: &mut Tx| {
+                if !s.home.inline_draft() {
+                    s.home.close_open_tab(&tab, tx);
+                }
+            })
             .on_key(move |_: &mut State, event: &rune::KeyEvent, tx: &mut Tx| {
                 let shift = rune::Mods {
                     shift: true,
@@ -176,6 +181,11 @@ fn draft_tab(home: &crate::shell::Model, tab: OpenTab, selected: bool, width: f3
     surface(tab, selected, width)
         .press_on_return()
         .label("New chat · Draft")
+        .on_middle_press(move |s: &mut State, tx: &mut Tx| {
+            if !s.home.creating_tab() {
+                s.home.close_open_tab(&tab, tx);
+            }
+        })
         .children((width >= ICON_MIN_WIDTH).then(|| icon(CHAT, 14., color)))
         .child(caption("New chat", color))
         .child(

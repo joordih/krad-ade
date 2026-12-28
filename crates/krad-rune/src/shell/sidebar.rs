@@ -37,7 +37,7 @@ const BADGE_TEXT: f32 = 11.;
 const BADGE_WEIGHT: f32 = 600.;
 const BADGE_FILL: u32 = 0x3a_3a3a;
 const BADGE_INK: u32 = 0xdb_dbdb;
-const FAILED: u32 = 0xf1_7471;
+pub(super) const FAILED: u32 = 0xf1_7471;
 const UNREAD: u32 = 0x3b_5cf6;
 const DOT_START_SCALE: f32 = 0.5;
 const DOT: f32 = 6.;
@@ -379,7 +379,7 @@ pub(super) fn menu(m: &Model, x: f32, y: f32, width: f32, height: f32) -> El {
     const PADDING: f32 = 6.;
     let group = matches!(m.menu, super::Menu::GroupRail { .. });
     let (key, title, rows) = if group {
-        ("rail-group-menu", "Group actions", 2.)
+        ("rail-group-menu", "Group actions", 3.)
     } else {
         ("rail-session-menu", "Session actions", 3.)
     };

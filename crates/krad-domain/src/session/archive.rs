@@ -1,8 +1,10 @@
 mod capture;
+mod projects;
 mod reopen;
 mod retention;
 mod shelf;
 
+pub use projects::*;
 pub use reopen::*;
 pub use retention::*;
 
@@ -134,6 +136,8 @@ pub struct Archive {
     pub sessions: Vec<ArchivedSession>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chats: Vec<LooseChat>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<ArchivedProject>,
 }
 
 impl EnvironmentData {
