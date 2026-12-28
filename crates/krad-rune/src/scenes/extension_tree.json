@@ -1,0 +1,197 @@
+{
+  "key": "root",
+  "type": "flex",
+  "direction": "column",
+  "align": "stretch",
+  "style": {
+    "height": "fill",
+    "gap": "sm",
+    "padding": "md"
+  },
+  "children": [
+    {
+      "key": "bar",
+      "type": "flex",
+      "justify": "between",
+      "align": "center",
+      "children": [
+        {
+          "key": "summary",
+          "type": "text",
+          "text": "3 of 4 running",
+          "style": {
+            "color": "text_muted"
+          }
+        },
+        {
+          "key": "new",
+          "type": "button",
+          "action": "new",
+          "label": "New container",
+          "icon": "add"
+        }
+      ]
+    },
+    {
+      "key": "containers",
+      "type": "tree",
+      "items": [
+        {
+          "key": "shop",
+          "label": "shop",
+          "description": "compose project",
+          "icon": "folder",
+          "expansion": "expanded",
+          "children": [
+            {
+              "key": "web",
+              "label": "shop-web-1",
+              "description": "nginx:alpine",
+              "icon": "layers",
+              "badge": {
+                "text": "running",
+                "tone": "success"
+              },
+              "actions": [
+                {
+                  "action": "stop",
+                  "label": "Stop",
+                  "icon": "stop"
+                }
+              ],
+              "menu": [
+                {
+                  "action": "logs",
+                  "label": "View logs",
+                  "icon": "list-view"
+                },
+                {
+                  "action": "exec",
+                  "label": "Open a shell",
+                  "icon": "terminal"
+                },
+                {
+                  "action": "remove",
+                  "label": "Remove",
+                  "icon": "cancel",
+                  "tone": "error"
+                }
+              ]
+            },
+            {
+              "key": "db",
+              "label": "shop-db-1",
+              "description": "postgres:17",
+              "icon": "layers",
+              "badge": {
+                "text": "running",
+                "tone": "success"
+              },
+              "actions": [
+                {
+                  "action": "stop",
+                  "label": "Stop",
+                  "icon": "stop"
+                }
+              ],
+              "menu": [
+                {
+                  "action": "logs",
+                  "label": "View logs",
+                  "icon": "list-view"
+                },
+                {
+                  "action": "exec",
+                  "label": "Open a shell",
+                  "icon": "terminal"
+                },
+                {
+                  "action": "remove",
+                  "label": "Remove",
+                  "icon": "cancel",
+                  "tone": "error"
+                }
+              ]
+            },
+            {
+              "key": "jobs",
+              "label": "shop-jobs-1",
+              "description": "a very long image name that does not fit in the row at all: registry.example.com/team/jobs:2026-12-28",
+              "icon": "layers",
+              "badge": {
+                "text": "exited",
+                "tone": "error"
+              },
+              "actions": [
+                {
+                  "action": "start",
+                  "label": "Start",
+                  "icon": "play"
+                }
+              ],
+              "menu": [
+                {
+                  "action": "logs",
+                  "label": "View logs",
+                  "icon": "list-view"
+                },
+                {
+                  "action": "exec",
+                  "label": "Open a shell",
+                  "icon": "terminal"
+                },
+                {
+                  "action": "remove",
+                  "label": "Remove",
+                  "icon": "cancel",
+                  "tone": "error"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "redis",
+          "label": "redis",
+          "description": "redis:8",
+          "icon": "layers",
+          "badge": {
+            "text": "running",
+            "tone": "success"
+          },
+          "actions": [
+            {
+              "action": "stop",
+              "label": "Stop",
+              "icon": "stop"
+            }
+          ],
+          "menu": [
+            {
+              "action": "logs",
+              "label": "View logs",
+              "icon": "list-view"
+            },
+            {
+              "action": "exec",
+              "label": "Open a shell",
+              "icon": "terminal"
+            },
+            {
+              "action": "remove",
+              "label": "Remove",
+              "icon": "cancel",
+              "tone": "error"
+            }
+          ]
+        },
+        {
+          "key": "images",
+          "label": "Images",
+          "icon": "layers",
+          "expansion": "collapsed"
+        }
+      ]
+    }
+  ]
+}

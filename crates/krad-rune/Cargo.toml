@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+base64.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 rune-notify.workspace = true
 futures.workspace = true

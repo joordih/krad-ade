@@ -1,4 +1,4 @@
-use krad_domain::ServerRuntimeId;
+use krad_domain::{ExtensionId, ServerRuntimeId};
 use std::io;
 
 #[derive(Debug, thiserror::Error)]
@@ -52,6 +52,8 @@ pub enum ExtensionError {
     Pinned(String),
     #[error("the extension is installed as {entry} but its manifest says it is {manifest}")]
     IdMismatch { entry: String, manifest: String },
+    #[error("{0} is already installed")]
+    AlreadyInstalled(ExtensionId),
     #[error("two extensions call themselves {0}")]
     DuplicateId(String),
     #[error("the extension folder is larger than an extension may be")]

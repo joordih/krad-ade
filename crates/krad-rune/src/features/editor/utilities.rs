@@ -1,6 +1,9 @@
 use super::{lens, Model, Problem, UtilityTab};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
+    features::extension_view::shape,
+    runtime::extensions::DockItem,
+    ui::plain_text::plain_title,
     ui::widgets::{
         c, clipped_panel as panel, dot, hair, heading, label, mono, strip, ACTIVE, BODY, GOLD,
         MUTED, SUB, WHITE,
@@ -19,6 +22,8 @@ const ACTIVITY_LOG: &str = "Recent activity";
 const TERMINAL_KEY: &str = "editor-util-terminal";
 const PROBLEMS_KEY: &str = "editor-util-problems";
 const ACTIVITY_KEY: &str = "editor-util-activity";
+const EXTENSION_KEY: &str = "editor-util-extension";
+const EXTENSION_BODY: &str = "editor-util-body-extension";
 const TERMINAL_BODY: &str = "editor-util-body-terminal";
 const PROBLEMS_BODY: &str = "editor-util-body-problems";
 const ACTIVITY_BODY: &str = "editor-util-body-activity";
@@ -31,6 +36,7 @@ impl UtilityTab {
             Self::Terminal => TERMINAL_KEY,
             Self::Problems => PROBLEMS_KEY,
             Self::Activity => ACTIVITY_KEY,
+            Self::Extension => EXTENSION_KEY,
         }
     }
 
@@ -39,6 +45,7 @@ impl UtilityTab {
             Self::Terminal => TERMINAL_BODY,
             Self::Problems => PROBLEMS_BODY,
             Self::Activity => ACTIVITY_BODY,
+            Self::Extension => EXTENSION_BODY,
         }
     }
 
@@ -47,6 +54,7 @@ impl UtilityTab {
             Self::Terminal => "Terminal",
             Self::Problems => "Problems",
             Self::Activity => "Activity",
+            Self::Extension => "Extension",
         }
     }
 }
@@ -89,7 +97,9 @@ fn tab_button(m: &Model, target: UtilityTab, compact: bool) -> El {
         let path = match target {
             UtilityTab::Terminal => Mark::new(Glyph::Command, "M2 3H14V13H2ZM5 6L7 8L5 10M9 10H11"),
             UtilityTab::Problems => Mark::new(Glyph::Warning, "M8 2L15 14H1ZM8 6V9M8 11V11.5"),
-            UtilityTab::Activity => Mark::new(Glyph::Pulse, "M1 8H5L7 3L10 13L12 8H15"),
+            UtilityTab::Activity | UtilityTab::Extension => {
+                Mark::new(Glyph::Pulse, "M1 8H5L7 3L10 13L12 8H15")
+            }
         };
         crate::ui::tokens::icon(path, 16., tone)
     } else {
@@ -110,8 +120,39 @@ fn tab_button(m: &Model, target: UtilityTab, compact: bool) -> El {
     crate::ui::island::tab(tab.child(content), active)
 }
 
+fn extension_tab(m: &Model, item: &DockItem, compact: bool) -> El {
+    let is_active = m.utility_tab == UtilityTab::Extension && item.is_shown;
+    let tone = if is_active { WHITE } else { SUB };
+    let title = plain_title(&item.title);
+    let (extension, view) = (item.extension.clone(), item.view.clone());
+    let content = strip(5.).px(6.).h(TAB_HEIGHT).child(if compact {
+        rune::icon(shape(item.icon), 16.).color(c(tone))
+    } else {
+        label(&title, 12., tone)
+    });
+    let tab = col()
+        .key(extension_tab_key(item))
+        .label(title.clone())
+        .help(title)
+        .role("tab")
+        .checked(is_active)
+        .focusable(true)
+        .hover_fill(hair())
+        .on_press(move |s: &mut State| s.home.press_extension_item(&extension, &view))
+        .child(content);
+    crate::ui::island::tab(tab, is_active)
+}
+
+fn extension_tab_key(item: &DockItem) -> String {
+    format!("{EXTENSION_KEY}-{}-{}", item.extension, item.view)
+}
+
 fn tabs(m: &Model, compact: bool) -> El {
-    UtilityTab::ALL.into_iter().fold(
+    let shown = m.extension_tabs.iter().find(|item| item.is_shown);
+    let active = shown
+        .filter(|_| m.utility_tab == UtilityTab::Extension)
+        .map_or_else(|| m.utility_tab.key().to_owned(), extension_tab_key);
+    let list = UtilityTab::ALL.into_iter().fold(
         strip(2.)
             .key("editor-util-tabs")
             .label(TABS_LABEL)
@@ -119,9 +160,11 @@ fn tabs(m: &Model, compact: bool) -> El {
             .focus_group()
             .focus_group_axis(FocusGroupAxis::Horizontal)
             .no_focus_follows()
-            .focus_group_active(m.utility_tab.key()),
+            .focus_group_active(active),
         |list, target| list.child(tab_button(m, target, compact)),
-    )
+    );
+    let items = m.extension_tabs.iter();
+    list.children(items.map(|item| extension_tab(m, item, compact)))
 }
 
 fn tab_panel(tab: UtilityTab) -> El {
@@ -340,6 +383,9 @@ pub(super) fn drawer(
         UtilityTab::Terminal => terminal_body(terminal.map(|panel| panel.view(m, width))),
         UtilityTab::Problems => problems_body(m),
         UtilityTab::Activity => activity_body(activity),
+        UtilityTab::Extension => {
+            tab_panel(UtilityTab::Extension).children(terminal.map(|shown| shown.main))
+        }
     };
     panel()
         .key("editor-utilities")

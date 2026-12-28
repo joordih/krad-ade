@@ -11,6 +11,9 @@ pub enum HostInfo {
     Ssh {
         destination: String,
     },
+    Wsl {
+        distro: String,
+    },
     Machine {
         extension: String,
         host_kind: String,

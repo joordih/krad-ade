@@ -3,6 +3,7 @@ pub(crate) mod bridge;
 pub(crate) mod chat;
 pub(crate) mod connect;
 pub(crate) mod connection;
+pub(crate) mod extensions;
 pub(crate) mod files;
 pub(crate) mod model_id;
 pub(crate) mod mutations;

@@ -41,6 +41,7 @@ pub(crate) struct Environment {
     pub(crate) id: String,
     pub(crate) groups: Vec<Group>,
     pub(crate) variants: krad_domain::VariantRuns,
+    pub(crate) extension_views: krad_domain::ShownExtensionViews,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -84,6 +85,7 @@ pub(crate) struct Pane {
     pub(crate) lines: std::sync::Arc<[String]>,
     pub(crate) file: Option<Box<krad_domain::OpenFile>>,
     pub(crate) transcript: Option<Transcript>,
+    pub(crate) extension: Option<Box<krad_domain::ExtensionTab>>,
 }
 
 pub(crate) fn project_file<'a>(root: &Path, file: &'a krad_domain::OpenFile) -> Option<&'a Path> {
@@ -217,6 +219,7 @@ impl From<EnvironmentData> for Environment {
             local: data.host.is_local(),
             groups,
             variants: data.variant_runs,
+            extension_views: data.extension_views,
             archive: std::sync::Arc::new(data.archive),
         }
     }

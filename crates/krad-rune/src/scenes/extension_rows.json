@@ -1,0 +1,41 @@
+{
+  "kind": "table",
+  "rows": [
+    {
+      "key": "r0",
+      "cells": [
+        {
+          "key": "n0",
+          "type": "text",
+          "text": "db"
+        },
+        {
+          "key": "p0",
+          "type": "text",
+          "text": "5432",
+          "style": {
+            "font": "mono"
+          }
+        }
+      ]
+    },
+    {
+      "key": "r1",
+      "cells": [
+        {
+          "key": "n1",
+          "type": "text",
+          "text": "web"
+        },
+        {
+          "key": "p1",
+          "type": "text",
+          "text": "8080",
+          "style": {
+            "font": "mono"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -71,6 +71,7 @@ impl Model {
             }
             Update::Saved(settings) => {
                 let sent = self.submitted.take();
+                self.uncommitted = None;
                 self.save_status = if sent.is_some() {
                     SaveStatus::Confirmed
                 } else {
@@ -83,11 +84,14 @@ impl Model {
                         self.queue(Action::Runner(command));
                     }
                 }
-                let follow = sent.is_some_and(|sent| *sent == self.settings);
+                self.installer.saved(&settings.extensions);
+                let follow =
+                    !self.windows.invalid() && sent.is_some_and(|sent| *sent == self.settings);
                 self.adopt(*settings, follow);
             }
             Update::NotSaved(error) => {
                 self.save_status = SaveStatus::Failed;
+                self.uncommitted = None;
                 self.fail(error);
             }
             Update::Refused(error) => self.fail(error),
@@ -125,6 +129,7 @@ impl Model {
         self.access = Access::ReadOnly(reason.into());
         self.pending.clear();
         self.submitted = None;
+        self.roll_back();
         self.checking_health = false;
         *self.connect = super::connect::Phones::default();
         self.integration = IntegrationView::Unknown;
@@ -142,6 +147,7 @@ impl Model {
         self.clear_confirmation();
         self.defaults.asked.clear();
         *self.accounts = Accounts::default();
+        self.roll_back();
         self.pending.clear();
         self.pending.push_back(Action::Subscribe);
     }
@@ -210,11 +216,39 @@ impl Model {
         }
     }
 
+    pub(super) fn can_commit(&self) -> bool {
+        self.editable() && self.save_status != SaveStatus::Conflict
+    }
+
+    pub(super) fn commit(&mut self, edit: impl Fn(&mut Settings)) {
+        if !self.can_commit() {
+            return;
+        }
+        let before = Box::new(self.saved.clone());
+        edit(&mut self.saved);
+        edit(&mut self.settings);
+        let sent = Box::new(self.saved.clone());
+        if self.queue(Action::Save(sent.clone())) {
+            self.problem = None;
+            self.submitted = Some(sent);
+            self.uncommitted = Some(before);
+        }
+        self.clear_confirmation();
+        self.refresh();
+    }
+
+    fn roll_back(&mut self) {
+        if let Some(before) = self.uncommitted.take() {
+            self.saved = *before;
+        }
+    }
+
     pub(super) fn discard(&mut self) {
         self.extensions = super::extensions::Browser::default();
         if self.submitted.is_some() {
             return;
         }
+        self.installer.keep_all();
         self.windows = super::windows::Windows::default();
         self.mcp.forget_orphans(&self.settings.mcp, &self.saved.mcp);
         self.settings = self.saved.clone();
@@ -271,6 +305,7 @@ impl Model {
     fn fail(&mut self, error: String) {
         self.problem = Some(error);
         self.submitted = None;
+        self.roll_back();
         self.clear_confirmation();
         self.defaults.asked.clear();
         self.checking_health = false;

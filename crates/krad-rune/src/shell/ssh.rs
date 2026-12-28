@@ -4,6 +4,7 @@ use crate::{
     ui::{MUTED, SURFACE},
     Page, State,
 };
+use krad_domain::Host;
 use krad_protocol::HostState;
 use rune::{row, El};
 
@@ -12,6 +13,16 @@ const RETRY_FILES: &str = "Retry file access";
 const RETRY: &str = "Reconnect via SSH";
 const CONNECT_WSL: &str = "Connect to WSL";
 const RETRY_WSL: &str = "Reconnect to WSL";
+const CONNECT_MACHINE: &str = "Connect";
+const RETRY_MACHINE: &str = "Reconnect";
+
+pub(super) const fn connect_hint(host: &Host) -> &'static str {
+    match host {
+        Host::Wsl { .. } => "Connect to WSL to send a message.",
+        Host::Extension { .. } => "Connect to the workspace to send a message.",
+        Host::Local | Host::Ssh { .. } => "Connect via SSH to send a message.",
+    }
+}
 
 impl Model {
     pub(super) fn ssh_ready(&self, env: &Environment) -> bool {
@@ -20,13 +31,13 @@ impl Model {
             .is_some_and(HostState::is_connected)
     }
 
-    pub(super) fn connect_shown_distro(&mut self) {
+    pub(super) fn connect_shown_remote(&mut self) {
         let Some(env) = self.environment() else {
             return;
         };
-        if self.shown_distro.as_ref() == Some(&env.id)
-            || self.bridge.workspace_host(&env.id).distro().is_none()
-        {
+        let host = self.bridge.workspace_host(&env.id);
+        let connects = host.distro().is_some() || host.machine().is_some();
+        if self.shown_remote.as_ref() == Some(&env.id) || !connects {
             return;
         }
         let Some(state) = self.bridge.ssh_state(env) else {
@@ -35,7 +46,7 @@ impl Model {
         if *state == HostState::NotShown {
             self.bridge.connect_ssh(env);
         }
-        self.shown_distro = Some(env.id.clone());
+        self.shown_remote = Some(env.id.clone());
     }
 
     pub(super) fn ssh_banner(&self, env: &Environment) -> Option<El> {
@@ -46,10 +57,10 @@ impl Model {
             return None;
         }
         let state = self.bridge.ssh_state(env)?;
-        let (connect, retry) = if self.bridge.workspace_host(&env.id).distro().is_some() {
-            (CONNECT_WSL, RETRY_WSL)
-        } else {
-            (CONNECT, RETRY)
+        let (connect, retry) = match self.bridge.workspace_host(&env.id) {
+            Host::Wsl { .. } => (CONNECT_WSL, RETRY_WSL),
+            Host::Extension { .. } => (CONNECT_MACHINE, RETRY_MACHINE),
+            Host::Local | Host::Ssh { .. } => (CONNECT, RETRY),
         };
         let (message, button) = match state {
             HostState::Connected { .. } => {

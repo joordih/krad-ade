@@ -190,7 +190,8 @@ fn workspace(m: &Model, env: &Environment, available: f32, size: f32) -> El {
         .shrink()
         .child(icon(machine, 15., MUTED))
         .child(caption(&env.name, INK).min_w(0.).shrink().truncate_fade());
-    let detail = problem.or_else(|| (!env.local).then_some(env.host.as_str()));
+    let detail =
+        problem.or_else(|| (!env.local && env.host != env.name).then_some(env.host.as_str()));
     if let Some(detail) = detail.filter(|_| available >= HOST_LABEL) {
         let color = if problem.is_some() {
             ui::WAITING
@@ -287,7 +288,7 @@ pub(super) fn views_left(m: &Model, chrome: ChromeInsets, width: f32) -> f32 {
     chrome.leading + ui::GUTTER + buttons * (size + GAP) + GAP
 }
 
-pub(super) fn view(m: &Model, chrome: ChromeInsets, width: f32) -> El {
+fn room(m: &Model, chrome: ChromeInsets, width: f32) -> (Room, Option<krad_update::AppVersion>) {
     let (available, size) = dimensions(chrome, width);
     let updates = m
         .available_release()
@@ -297,6 +298,25 @@ pub(super) fn view(m: &Model, chrome: ChromeInsets, width: f32) -> El {
     } else {
         available
     };
+    (Room { available, size }, updates)
+}
+
+pub(super) fn extension_buttons(
+    m: &Model,
+    chrome: ChromeInsets,
+    width: f32,
+) -> super::extensions::Buttons {
+    if room(m, chrome, width).0.available >= HOST_LABEL {
+        m.extension_buttons()
+    } else {
+        super::extensions::Buttons::default()
+    }
+}
+
+pub(super) fn view(m: &Model, chrome: ChromeInsets, width: f32) -> El {
+    let (Room { available, size }, updates) = room(m, chrome, width);
+    let extensions = extension_buttons(m, chrome, width);
+    let available = available - f32::from(ui::widgets::index(extensions.count())) * (size + GAP);
     let mut bar = ui::title_row(chrome);
     let sidebar_open = if m.docked(width) {
         !m.collapsed
@@ -335,7 +355,8 @@ pub(super) fn view(m: &Model, chrome: ChromeInsets, width: f32) -> El {
     bar = bar
         .child(search)
         .child(change_view(m, size))
-        .child(mode_switch(m.page == Page::Editor, available));
+        .child(mode_switch(m.page == Page::Editor, available))
+        .children(super::extensions::group(&extensions.left, size, GAP));
     if m.at_note_source() {
         bar = bar.child(back_to_note());
     }
@@ -346,23 +367,31 @@ pub(super) fn view(m: &Model, chrome: ChromeInsets, width: f32) -> El {
         m,
         bar.children(tabs).children(spacer),
         chrome,
-        available,
-        size,
+        Room { available, size },
+        &extensions.right,
         updates,
     )
+}
+
+#[derive(Clone, Copy)]
+struct Room {
+    available: f32,
+    size: f32,
 }
 
 fn finish(
     m: &Model,
     mut bar: El,
     chrome: ChromeInsets,
-    available: f32,
-    size: f32,
+    room: Room,
+    extensions: &[crate::runtime::extensions::Button],
     updates: Option<krad_update::AppVersion>,
 ) -> El {
+    let Room { available, size } = room;
     if let Some(env) = m.environment() {
         bar = bar.child(workspace(m, env, available, size));
     }
+    bar = bar.children(super::extensions::group(extensions, size, GAP));
     if usage_width(m, available, size) > 0. {
         bar = bar.child(
             ui::button("Usage", &super::usage::ICON)

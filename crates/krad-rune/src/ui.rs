@@ -10,6 +10,7 @@ pub(crate) mod island;
 pub(crate) mod load;
 pub(crate) mod markdown;
 pub(crate) mod motion;
+pub(crate) mod plain_text;
 pub(crate) mod provider;
 pub(crate) mod side_tabs;
 pub(crate) mod split;

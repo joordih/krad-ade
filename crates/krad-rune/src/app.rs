@@ -23,14 +23,19 @@ pub(crate) const QUIT_CLEANUP_TIMEOUT: Duration = Duration::from_secs(
 const QUIT_THREAD: &str = "rune-quit";
 
 pub(crate) fn quit_cleanup(s: &mut State, cleanup: rune::QuitCleanup, _tx: &mut Tx) {
-    let Some(worker) = s.home.bridge.give_up() else {
+    let programs = s.home.stop_extensions();
+    let worker = s.home.bridge.give_up();
+    if worker.is_none() && programs.is_empty() {
         cleanup.finish();
         return;
-    };
+    }
     let _ = std::thread::Builder::new()
         .name(QUIT_THREAD.to_owned())
         .spawn(move || {
-            let _ = worker.join();
+            drop(programs);
+            if let Some(worker) = worker {
+                let _ = worker.join();
+            }
             cleanup.finish();
         });
 }
@@ -64,6 +69,7 @@ pub enum Page {
     Notes,
     Settings,
     NewChat,
+    Extension,
 }
 impl Page {
     pub(crate) const fn available(self) -> bool {
@@ -148,6 +154,7 @@ fn content(s: &State, cx: &mut Cx<State>) -> El {
         Page::Notes => notes::view(s, cx),
         Page::Settings => settings::view(s, cx),
         Page::NewChat => new_chat::view(s, cx),
+        Page::Extension => rune::el(),
     }
 }
 pub(crate) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {

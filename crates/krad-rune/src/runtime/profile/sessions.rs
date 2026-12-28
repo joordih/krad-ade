@@ -101,6 +101,7 @@ impl Pane {
                     }))
                 }),
             transcript: Transcript::for_pane(data, session, node, root),
+            extension: node.extension.clone().map(Box::new),
             lines,
         }
     }

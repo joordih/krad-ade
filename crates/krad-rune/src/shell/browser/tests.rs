@@ -49,6 +49,7 @@ fn scene(root: &Path) -> Runtime<State> {
             kind: NodeKind::Chat,
             file: None,
             transcript: None,
+            extension: None,
             lines: std::sync::Arc::default(),
         }],
         ..Session::default()
