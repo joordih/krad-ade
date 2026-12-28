@@ -258,6 +258,12 @@ impl Runtime {
             tracing::debug!("a bus request reached a runtime without a bus");
             return;
         }
+        if let Some(incoming) = self.hold_for_models(incoming) {
+            self.answer_ready(incoming);
+        }
+    }
+
+    pub(super) fn answer_ready(&mut self, incoming: Incoming) {
         let Incoming {
             from,
             request,

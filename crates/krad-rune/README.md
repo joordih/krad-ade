@@ -58,7 +58,7 @@ Select a passage in a conversation and choose **Cite** to append a quote to the 
 
 Click the microphone beside Send to start dictation. Click Stop to transcribe with Whisper on this computer. First use may download the selected Whisper model. Changing drafts during recording cancels capture. Transcripts go into the original draft and wait for you to send them.
 
-In a local chat, choose **Orchestrator**. Choose the active agent and model as leader, then select an agent and model for each worker. **Save profile** keeps a named configuration in `orchestrators.json`. **Use in this chat** enables it for the current chat until you choose **Use solo** or quit Rune. A text submission shares the task with these agents in the same project. The leader and planner start together, then the coder implements the plan and the reviewer checks the changes. The leader summarizes the reports. **Stop team** interrupts the run.
+To split a task between agents, ask for it in your message: say which agents or models should take part and what each one does, or leave that to the agent you are chatting with. There is no team to set up first. Open the **Subagents** panel from the side panel’s + menu, or **Open** on a subagent’s card in the chat. There you can follow each one, write to it or stop it.
 
 Closing a chat archives it. Use the session’s **…** menu to archive a whole session, or a chat tab’s context menu or that menu to delete a local item permanently. Review the confirmation before proceeding. Archiving supports reopening through the project archive. Deleting removes the entry from Krad and stops it if it is still working. The provider may retain its own history. Deleting a session also closes the agents linked to it, and the agents linked to those, in every project of the workspace. Archiving it saves its own linked agents with it. A linked session can be archived or deleted on its own and its lead stays open.
 
@@ -68,7 +68,7 @@ In **Settings → General**, turn off **Arcade** and apply the change to hide th
 
 In Home, built-in ACP adapters share a provider entry with their native counterpart. The configured backend stays selected. Model menus show provider logos with the provider name on hover. Unknown providers use an initial.
 
-When a chat is idle, click the agent name in the composer and choose the next agent and model. Select **Review** to inspect the quoted messages before sharing them with the new provider. Escape closes the preview. The switch takes effect when you send your next message. Cancel keeps your draft. The tab, conversation and visible history stay in place. Click the **Context handoff** divider between turns to inspect what was shared.
+To continue a chat with another agent, open the model picker of its composer and pick the agent there, or click the agent name, then choose its model. You can prepare the switch while the chat works: Send waits until its turn ends. Select **Review** to inspect the quoted messages before sharing them with the new provider. Escape closes the preview. The switch takes effect when you send your next message. Cancel keeps your draft. The tab, conversation and visible history stay in place. Click the **Context handoff** divider between turns to inspect what was shared.
 
 Select the pencil under one of your messages to edit it and send it again: the chat continues from there and the messages after it go. Enter sends and Escape cancels. When the agent changed files after that message and can restore them, Krad asks whether to restore them too. Select the branch icon beside **Copy reply** to fork the chat into a new tab of the same session. A fork of the last reply copies the whole conversation when the agent supports it; an earlier one starts with the messages up to that reply quoted.
 
@@ -201,7 +201,7 @@ Choose **Project files** from the side panel's + menu to browse the project besi
 
 ### Subagents
 
-Ask for a subagent in the chat and name its model or harness as you would say it, for example "start a subagent with gpt 6 luna to list the crates". Claude Code, Codex, Gateway and ACP agents call Krad's `agent_spawn` tool for it. opencode chats still run the `krad-ade-agents` command, because all of them share one server. The conversation shows one row per subagent with its harness, title, latest state and time. Click the row to open it in the right panel, where you can read it, answer its requests and message it. A new subagent opens there by itself, unless that panel shows another tab or you closed it after the last one opened. Those still working also appear above the composer.
+Ask for a subagent in the chat and name its model or harness as you would say it, for example "start a subagent with gpt 6 luna to list the crates". Claude Code, Codex, Gateway and ACP agents call Krad's `agent_spawn` tool for it. opencode chats still run the `krad-ade-agents` command, because all of them share one server. The conversation shows one row per subagent with its harness, title, latest state and time. Click the row to open it in the right panel, where you can read it, answer its requests and message it. Its conversation reads like the main chat, with tool calls folded into groups, and its composer has the same controls: images, model, effort, permission mode, dictation, `/` commands and `@` mentions. They change that subagent only. While it works, messages wait above its composer until the turn ends. A new subagent opens there by itself, unless that panel shows another tab or you closed it after the last one opened. Those still working also appear above the composer.
 
 A subagent that has not run since Krad started shows its saved conversation. Sending it a message opens its chat again.
 
@@ -231,11 +231,19 @@ With the profile unlocked for editing, open the command palette and choose Toggl
 
 **Interface scale** sizes the whole interface from 80% to 150% in steps of 10. Hold ⌘ on macOS, or Ctrl on Windows and Linux, and turn the mouse wheel to change it from any view. Up makes the interface bigger. The wheel saves the new scale immediately, and the row in Settings waits for Apply. The macOS window buttons keep their size and position.
 
+The sidebar sits on the window material. Turn on **Sidebar island** in Settings → Appearance to show it as a card like the other panels.
+
 On macOS, Glass uses the native glass material, Blurred uses the popover material, and Mica uses the sidebar material. Windows uses Mica or Acrylic and Linux requests blur where available. Reduced transparency gives the window an opaque background.
 
 ## Notifications on macOS
 
-Use **Settings → Krad Connect** to reach this computer from Krad on your phone. It needs Tailscale with MagicDNS and HTTPS certificates on this computer, and Tailscale on the phone. Turn on **Let your phone connect**, choose **Pair a phone** and scan the code. The code works once, for ten minutes. A paired phone can read, answer and drive your agents, but it cannot pair other devices. **Remove** disconnects it at once. The address works only on your private network and while Krad is open, and Krad serves it again when it starts. Krad Connect is not available on Windows.
+Use **Settings → Krad Connect** to reach this computer from Krad on your phone or in a browser.
+
+The phone needs Tailscale with MagicDNS and HTTPS certificates on this computer, and Tailscale on the phone. Turn on **Let your phone connect**, choose **Pair a phone** and scan the code. Krad waits up to two minutes for the certificate; turn the switch off to cancel. Until the certificate is ready, Krad saves nothing and keeps the address for this computer if it was on, so cancelling changes neither. The code works once, for ten minutes. A paired phone can read, answer and drive your agents, but it cannot pair other devices. **Remove** disconnects it at once. The address works only on your private network and while Krad is open, and Krad serves it again when it starts. A browser on this computer can use that address too.
+
+Without Tailscale, turn on **Open Krad in a browser on this computer**. It serves Krad Web on `http://127.0.0.1:7421`, which no other device can reach. Choose **Pair a browser**, then **Open in browser** to pair your default browser at once, or type the code in another browser. Only one of the two addresses is served at a time, so turning one on replaces the other. Paired phones and browsers stay paired.
+
+On Windows, Krad finds Tailscale on the `PATH` or in `Program Files\Tailscale`. If Windows Defender Firewall asks about Krad when you turn on **Let your phone connect**, allow private networks. If you cancelled that prompt, Windows keeps a rule that blocks Krad: remove it, or allow Krad under **Windows Security → Firewall & network protection → Allow an app through firewall**. The address for this computer only needs no firewall rule. While an agent works, Krad asks Windows not to sleep; closing the lid or choosing Sleep still puts the computer to sleep.
 
 Use Settings → Notifications to configure permission requests, questions, finished turns, sounds and the Dock badge. Quiet hours follow the Mac’s local clock. The Quiet hours switch in the inbox saves the schedule’s enabled state immediately and keeps the configured times. Apply or discard pending Settings edits before using this shortcut. The inbox keeps pending items during quiet hours. Opening a permission request leaves it pending until someone answers.
 

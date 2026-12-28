@@ -275,3 +275,19 @@ fn a_wordy_table_wraps_inside_the_chat() {
         "{cell:?} {scroll:?}"
     );
 }
+
+#[test]
+fn a_running_call_with_a_long_script_takes_one_line() {
+    let call = |summary: &str| ToolCall {
+        id: None,
+        name: "Bash".into(),
+        kind: ToolKind::Shell,
+        summary: summary.into(),
+        edits: Vec::new(),
+    };
+    assert_eq!(
+        super::tool_line(&call("python3 - <<'E'\nprint(1)\nE")),
+        "Run python3 - <<'E' …"
+    );
+    assert_eq!(super::tool_line(&call("cargo check\n")), "Run cargo check");
+}

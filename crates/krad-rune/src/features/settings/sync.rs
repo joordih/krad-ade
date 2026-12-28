@@ -106,7 +106,7 @@ impl Model {
                 }
                 self.checking_health = self.any_checking();
             }
-            Update::Connect(update) => self.connect.apply(update),
+            Update::Connect(update) => self.hear_connect(update),
             Update::Runner(shown) => self.runners.state_changed(shown),
             Update::RunnerLogins(logins) => self.runners.logins_changed(logins),
             Update::RunnerGone(runner) => self.runners.forget(runner),

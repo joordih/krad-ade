@@ -12,7 +12,9 @@ const PREVIEW_CHARS: usize = 220;
 
 const fn kind(outcome: WorkerOutcome) -> WorkerKind {
     match outcome {
-        WorkerOutcome::Finished | WorkerOutcome::Closed => WorkerKind::Done,
+        WorkerOutcome::Finished | WorkerOutcome::Stopped | WorkerOutcome::Closed => {
+            WorkerKind::Done
+        }
         WorkerOutcome::Failed => WorkerKind::Error,
     }
 }
@@ -33,6 +35,7 @@ pub(crate) fn toggle_key(index: usize, position: usize) -> (usize, usize) {
 fn card(model: &Model, report: &WorkerReport, key: (usize, usize)) -> El {
     let worker = report.worker;
     let ran_on = report.ran_on.clone();
+    let seat = model.seat;
     let is_expanded = model.is_output_expanded(key);
     let harness = report
         .ran_on
@@ -104,7 +107,7 @@ fn card(model: &Model, report: &WorkerReport, key: (usize, usize)) -> El {
                     .h(26.)
                     .px(8.)
                     .child(label(title, 12., DIM))
-                    .on_press(move |s: &mut State| s.home.chat.toggle_output(key)),
+                    .on_press(move |s: &mut State| seat.chat_mut(s).toggle_output(key)),
             )
             .child(spacer()),
     )

@@ -1,15 +1,24 @@
-use super::super::{workspace::snapshot, Bridge, Request};
+use super::super::{
+    workspace::{snapshot, WAIT},
+    Bridge, Request,
+};
 use crate::{
     features::chat as chat_view,
     runtime::profile::{Environment, Group},
     ui::Load,
 };
 use krad_client::InProcess;
-use krad_domain::{EnvironmentData, GroupEdit, GroupId, SessionEdit, SessionId, TerminalId};
+use krad_domain::{
+    EnvironmentData, EnvironmentName, GroupEdit, GroupId, SessionEdit, SessionId, TerminalId,
+};
 use krad_protocol::{AgentRef, ChatCommand};
+use krad_runtime::{ArchiveAction, ArchiveChange};
 use std::{
     path::PathBuf,
-    sync::mpsc::{channel, Sender},
+    sync::{
+        mpsc::{channel, Sender},
+        Arc,
+    },
 };
 
 pub(crate) const STALE: &str = "The project changed. Reload the workspace and try again.";
@@ -29,8 +38,7 @@ pub(crate) struct Project {
 impl Project {
     pub(crate) fn selected(env: &Environment, group: &Group) -> Option<Self> {
         let id = group.id?;
-        if !env.local
-            || !group.root.is_absolute()
+        if !krad_domain::is_rooted(&group.root)
             || group
                 .sessions
                 .iter()
@@ -126,7 +134,7 @@ impl Project {
         let id = self.group;
         let group = env.group(id).ok_or(STALE)?;
         let panes: std::collections::HashSet<_> = self.panes.iter().copied().collect();
-        if !env.host.is_local()
+        if (kind == RemovalKind::Worktree && !env.host.is_local())
             || group.root != self.root
             || group.worktree != self.origin
             || env.sessions_of(Some(id)).any(|s| s.cloud.is_some())
@@ -203,11 +211,13 @@ impl Project {
 pub(crate) enum RemovalKind {
     #[default]
     Project,
+    Close,
     Worktree,
 }
 
 pub(in crate::runtime::bridge) struct Job {
     project: Project,
+    keeps_history: bool,
     reply: Sender<Result<(), String>>,
 }
 
@@ -227,6 +237,9 @@ impl Job {
             .find(|e| e.name.as_str() == self.project.workspace)
             .ok_or(STALE)?;
         self.project.validate(env, RemovalKind::Project)?;
+        if self.keeps_history {
+            return self.close(client, env.name.clone(), cache);
+        }
         let group = self.project.group;
         for node in &env.nodes {
             if node.group == Some(group) && node.kind == krad_domain::NodeKind::Chat {
@@ -257,6 +270,28 @@ impl Job {
             Err(STALE.into())
         }
     }
+
+    fn close(
+        &self,
+        client: &InProcess,
+        environment: EnvironmentName,
+        cache: &mut Vec<EnvironmentData>,
+    ) -> Result<(), String> {
+        let change = ArchiveChange {
+            environment,
+            group: self.project.group,
+            root: self.project.root.clone(),
+            archive: Arc::default(),
+            action: ArchiveAction::CloseProject,
+        };
+        client
+            .handle()
+            .change_archive(Box::new(change))
+            .wait_timeout(WAIT)
+            .map_err(|error| error.to_string())??;
+        *cache = snapshot(client)?;
+        Ok(())
+    }
 }
 
 impl Bridge {
@@ -282,7 +317,11 @@ impl Bridge {
         }
         let (reply, result) = channel();
         let request = match kind {
-            RemovalKind::Project => Request::RemoveProject(Box::new(Job { project, reply })),
+            RemovalKind::Project | RemovalKind::Close => Request::RemoveProject(Box::new(Job {
+                project,
+                keeps_history: kind == RemovalKind::Close,
+                reply,
+            })),
             RemovalKind::Worktree => Request::Checkout(Box::new(
                 crate::runtime::bridge::workspace::worktree::Checkout::Remove { project, reply },
             )),

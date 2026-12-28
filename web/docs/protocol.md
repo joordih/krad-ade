@@ -11,6 +11,9 @@ through web access (ADR-0056, `../../crates/krad-web-listener`).
   8-byte big-endian terminal id, then raw PTY bytes. `src/runtime/frames.ts` does both.
 - The socket only opens from the page's own origin; the pairing token rides in an `HttpOnly` cookie
   and the server puts it into the `hello`. Script never sees the token.
+- Paths come as the runtime's platform writes them: a runtime on Windows sends `C:\work\src`, while
+  git's own paths always use `/`. Take names, parents and joins from `src/state/paths.ts`, never from
+  splitting on `/`.
 
 ## Session
 

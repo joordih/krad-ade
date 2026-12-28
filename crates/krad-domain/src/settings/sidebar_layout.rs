@@ -44,6 +44,35 @@ impl SidebarDensity {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "lowercase")]
+pub enum SidebarSurface {
+    #[default]
+    Plain,
+    Island,
+}
+
+impl SidebarSurface {
+    #[must_use]
+    pub const fn is_island(self) -> bool {
+        matches!(self, Self::Island)
+    }
+
+    #[must_use]
+    pub const fn toggled(self) -> Self {
+        match self {
+            Self::Plain => Self::Island,
+            Self::Island => Self::Plain,
+        }
+    }
+
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SidebarLayout {
@@ -53,6 +82,8 @@ pub struct SidebarLayout {
     pub density: SidebarDensity,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub hidden_views: BTreeSet<EnvironmentView>,
+    #[serde(default, skip_serializing_if = "SidebarSurface::is_default")]
+    pub surface: SidebarSurface,
 }
 
 impl SidebarLayout {
@@ -116,9 +147,24 @@ mod tests {
             hidden: BTreeSet::from([SidebarPart::AgentCounts]),
             density: SidebarDensity::Compact,
             hidden_views: BTreeSet::new(),
+            surface: SidebarSurface::Plain,
         };
         let text = serde_json::to_string(&layout)?;
         assert_eq!(text, r#"{"hidden":["agent_counts"],"density":"compact"}"#);
+        assert_eq!(serde_json::from_str::<SidebarLayout>(&text)?, layout);
+        Ok(())
+    }
+
+    #[test]
+    fn the_sidebar_is_plain_until_it_is_shown_as_an_island() -> serde_json::Result<()> {
+        let older: SidebarLayout = serde_json::from_str(r#"{"density":"normal"}"#)?;
+        assert!(!older.surface.is_island());
+        let layout = SidebarLayout {
+            surface: older.surface.toggled(),
+            ..older
+        };
+        let text = serde_json::to_string(&layout)?;
+        assert_eq!(text, r#"{"density":"normal","surface":"island"}"#);
         assert_eq!(serde_json::from_str::<SidebarLayout>(&text)?, layout);
         Ok(())
     }

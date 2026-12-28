@@ -4,9 +4,11 @@ use super::{
     REVIEW_PROMPT,
 };
 use crate::{
+    features::chat::{Seat, SHIELD},
     ui::{
         glyphs::{Glyph, Mark},
-        tokens::{button, icon, ink, keys, label, DIM, FG, PANEL, RAISED, SOFT},
+        island,
+        tokens::{button, icon, ink, keys, label, DIM, FG, RAISED, SOFT},
     },
     State,
 };
@@ -23,14 +25,12 @@ const BOTTOM_SHARE: f32 = 2.;
 const PILL_ALPHA: f32 = 0.06;
 const NAME_WIDTH: f32 = 220.;
 const NARROW_NAME_WIDTH: f32 = 96.;
+const NARROW_CONTROLS: f32 = 200.;
+const LEAST_NAME_WIDTH: f32 = 24.;
 const MEDIUM_NAME_WIDTH: f32 = 140.;
 const WIDE: f32 = 720.;
 const PERMISSION_WIDTH: f32 = 130.;
 const FOLDER: Mark = Mark::new(Glyph::Folder, "M2 4h4l2 2h6v7H2z");
-const SHIELD: Mark = Mark::new(
-    Glyph::Shield,
-    "M8 2L13 4V8C13 11 11 13 8 14C5 13 3 11 3 8V4Z",
-);
 
 pub(super) struct Home<'a> {
     pub(super) model: &'a Model,
@@ -60,7 +60,7 @@ fn headline(model: &Model, project: &str) -> El {
 
 fn name_width(width: f32) -> f32 {
     if width < NARROW {
-        NARROW_NAME_WIDTH
+        (width - NARROW_CONTROLS).clamp(LEAST_NAME_WIDTH, NARROW_NAME_WIDTH)
     } else if width < WIDE {
         MEDIUM_NAME_WIDTH
     } else {
@@ -73,6 +73,20 @@ fn pill(item: El, is_open: bool) -> El {
         item
     } else {
         item.fill(crate::ui::theme::wash().alpha(PILL_ALPHA))
+    }
+}
+
+impl<'a> Home<'a> {
+    pub(super) const fn handoff(model: &'a Model, offers: &'a [ModelOffer]) -> Self {
+        Self {
+            model,
+            project: "",
+            offers,
+            hint: None,
+            pending: false,
+            problem: None,
+            connected: true,
+        }
     }
 }
 
@@ -153,11 +167,14 @@ impl Home<'_> {
             .child(self.model_pill(width))
             .child(self.permission_pill(width))
             .child(spacer())
-            .children(self.connected.then(|| model.voice.control(self.pending)))
+            .children(
+                self.connected
+                    .then(|| model.voice.control(self.pending, Seat::Main)),
+            )
             .child(toolbar::send_button(enabled))
     }
 
-    fn composer(&self, width: f32) -> El {
+    pub(super) fn composer(&self, width: f32) -> El {
         let model = self.model;
         let mut face = col()
             .key("new-chat-composer")
@@ -255,13 +272,11 @@ impl Home<'_> {
         let games = stage
             .games
             .and_then(|arcade| arcade.stage(stage.available, stage.height));
-        col()
+        island::surface(col())
             .grow(1.)
             .min_w(0.)
             .min_h(0.)
-            .radius(10.)
-            .fill(ink(PANEL))
-            .clip_rounded(10.)
+            .clip_rounded(island::PANEL_RADIUS)
             .scroll(ScrollSpec::default())
             .items_center()
             .children(games.map(|games| games.key("new-chat-arcade")))

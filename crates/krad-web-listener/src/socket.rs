@@ -11,6 +11,7 @@ use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Message as WsMessage, WebSocket};
 
 use crate::listener::Admitted;
+use crate::polling;
 use crate::stopping::Stopping;
 use crate::tls::Wire;
 
@@ -168,10 +169,13 @@ struct Pump {
     shared: Arc<Shared>,
     pairing: Option<Pairing>,
     stopping: Stopping,
+    next: Option<Vec<u8>>,
+    blocked: bool,
 }
 
 enum Turn {
     Again,
+    Idle,
     Done,
 }
 
@@ -181,25 +185,49 @@ fn is_wait(error: &tungstenite::Error) -> bool {
 
 impl Pump {
     fn send_pending(&mut self) -> Turn {
-        loop {
-            match self.outbound.try_recv() {
-                Ok(payload) => {
-                    if let Err(error) = self.socket.write(WsMessage::Binary(payload.into())) {
-                        tracing::debug!(%error, "a web socket stopped taking frames");
-                        return Turn::Done;
-                    }
-                }
+        while !self.blocked {
+            let payload = match self
+                .next
+                .take()
+                .map_or_else(|| self.outbound.try_recv(), Ok)
+            {
+                Ok(payload) => payload,
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return Turn::Done,
+            };
+            match self.socket.write(WsMessage::Binary(payload.into())) {
+                Ok(()) => {}
+                Err(error) if is_wait(&error) => self.blocked = true,
+                Err(error) => {
+                    tracing::debug!(%error, "a web socket stopped taking frames");
+                    return Turn::Done;
+                }
             }
         }
         match self.socket.flush() {
-            Err(error) if !is_wait(&error) => {
+            Ok(()) => {
+                self.blocked = false;
+                Turn::Again
+            }
+            Err(error) if is_wait(&error) => {
+                self.blocked = true;
+                Turn::Idle
+            }
+            Err(error) => {
                 tracing::debug!(%error, "a web socket could not flush");
                 Turn::Done
             }
-            _ => Turn::Again,
         }
+    }
+
+    fn rest(&mut self) {
+        if polling::READS_WAIT {
+            return;
+        }
+        if self.blocked {
+            return thread::sleep(POLL);
+        }
+        self.next = self.outbound.recv_timeout(POLL).ok();
     }
 
     fn deliver(&mut self, payload: &[u8]) -> Turn {
@@ -224,7 +252,7 @@ impl Pump {
             Ok(WsMessage::Binary(payload)) => self.deliver(&payload),
             Ok(WsMessage::Ping(_) | WsMessage::Pong(_) | WsMessage::Frame(_)) => Turn::Again,
             Ok(WsMessage::Text(_) | WsMessage::Close(_)) => Turn::Done,
-            Err(error) if is_wait(&error) => Turn::Again,
+            Err(error) if is_wait(&error) => Turn::Idle,
             Err(error) => {
                 tracing::debug!(%error, "a web socket ended");
                 Turn::Done
@@ -234,8 +262,13 @@ impl Pump {
 
     fn run(mut self) {
         while !self.shared.closed.load(Ordering::Acquire) && !self.stopping.stopped() {
-            if matches!(self.send_pending(), Turn::Done) || matches!(self.receive(), Turn::Done) {
+            if matches!(self.send_pending(), Turn::Done) {
                 break;
+            }
+            match self.receive() {
+                Turn::Again => {}
+                Turn::Idle => self.rest(),
+                Turn::Done => break,
             }
         }
         if let Err(error) = self.socket.close(None).and_then(|()| self.socket.flush()) {
@@ -256,7 +289,7 @@ pub(crate) fn start(
     stopping: Stopping,
     admitted: Admitted,
 ) -> io::Result<WebStream> {
-    socket.get_ref().set_read_timeout(POLL)?;
+    polling::prepare(socket.get_ref().socket(), POLL)?;
     let (inbound, frames) = mpsc::sync_channel(INBOUND_CAPACITY);
     let (outbound, pending) = mpsc::sync_channel(OUTBOUND_CAPACITY);
     let shared = Arc::new(Shared {
@@ -278,6 +311,8 @@ pub(crate) fn start(
         shared: Arc::clone(&shared),
         pairing,
         stopping,
+        next: None,
+        blocked: false,
     };
     thread::Builder::new()
         .name(PUMP_THREAD.to_owned())
@@ -289,6 +324,9 @@ pub(crate) fn start(
 mod tests {
     use super::*;
     use krad_protocol::Hello;
+    use std::net::{Ipv4Addr, TcpListener, TcpStream};
+    use std::sync::atomic::AtomicUsize;
+    use tungstenite::protocol::Role;
 
     #[test]
     fn written_bytes_leave_as_whole_frames_without_their_length(
@@ -301,6 +339,54 @@ mod tests {
         assembling.extend_from_slice(&second[3..]);
         assert_eq!(take_frame(&mut assembling)?, Some(b"second".to_vec()));
         assert_eq!(assembling, Vec::<u8>::new());
+        Ok(())
+    }
+
+    #[test]
+    fn a_slow_client_receives_every_frame_and_keeps_sending(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        const FRAMES: u32 = 600;
+        const ANSWERS: u32 = 150;
+        const FRAME_BYTES: usize = 32 * 1024;
+        const PAUSE: Duration = Duration::from_millis(300);
+        const PATIENCE: Duration = Duration::from_secs(20);
+
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let near = TcpStream::connect(listener.local_addr()?)?;
+        near.set_read_timeout(Some(PATIENCE))?;
+        let (far, _) = listener.accept()?;
+        let mut client = WebSocket::from_raw_socket(near, Role::Client, None);
+        let server = WebSocket::from_raw_socket(Wire::Plain(far), Role::Server, Some(config()));
+        let admitted = Admitted(Arc::new(AtomicUsize::new(1)));
+        let mut stream = start(server, None, Stopping::default(), admitted)?;
+        let mut writing = stream.try_clone()?;
+        let writer = thread::spawn(move || -> io::Result<()> {
+            for index in 0..FRAMES {
+                let mut payload = vec![0; FRAME_BYTES];
+                payload[..LENGTH_BYTES].copy_from_slice(&index.to_be_bytes());
+                writing.write_all(&prefixed(&payload)?)?;
+            }
+            Ok(())
+        });
+        thread::sleep(PAUSE);
+        for index in 0..FRAMES {
+            let WsMessage::Binary(payload) = client.read()? else {
+                return Err("a binary frame was expected".into());
+            };
+            assert_eq!(payload.len(), FRAME_BYTES);
+            assert_eq!(payload[..LENGTH_BYTES], index.to_be_bytes());
+            if index < ANSWERS {
+                client.send(WsMessage::Binary(index.to_be_bytes().to_vec().into()))?;
+            }
+        }
+        writer.join().map_err(|_| "the writer panicked")??;
+        stream.set_read_timeout(Some(PATIENCE))?;
+        for index in 0..ANSWERS {
+            let mut echoed = [0; 2 * LENGTH_BYTES];
+            stream.read_exact(&mut echoed)?;
+            assert_eq!(echoed[LENGTH_BYTES..], index.to_be_bytes());
+        }
+        stream.close();
         Ok(())
     }
 

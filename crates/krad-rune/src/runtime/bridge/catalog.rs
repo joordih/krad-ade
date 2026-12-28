@@ -51,6 +51,7 @@ pub(super) struct Catalog {
     hosts: HashMap<EnvironmentName, Host>,
     subagents: HashMap<AgentRef, Vec<Subagent>>,
     worker_sessions: HashMap<String, HashSet<krad_domain::SessionId>>,
+    nests: HashMap<String, krad_domain::WorkerNest>,
     linked: HashMap<LedSession, Vec<krad_domain::TerminalId>>,
     usage: usage::Readings,
     git: git::Reads,
@@ -64,7 +65,7 @@ pub(super) struct Shown {
     usage_changed: bool,
     usage_environment: Option<String>,
     placed: Option<usage::Target>,
-    catalog: Catalog,
+    pub(super) catalog: Catalog,
     generation: Arc<()>,
     pending_fonts: Option<(String, String)>,
     chat: Option<(AgentRef, AgentPreset)>,
@@ -82,6 +83,10 @@ impl super::Bridge {
             .worker_sessions
             .get(env)
             .is_some_and(|sessions| sessions.contains(&session))
+    }
+
+    pub(crate) fn worker_nest(&self, env: &str) -> Option<&krad_domain::WorkerNest> {
+        self.composer.catalog.nests.get(env)
     }
 
     pub(crate) fn linked_chats(
@@ -168,6 +173,19 @@ impl super::Bridge {
             })
     }
 
+    pub(crate) fn offered_agents(
+        &self,
+        environment: &str,
+        current: AgentPreset,
+    ) -> Vec<(AgentPreset, String)> {
+        let listings = &self.composer.catalog.listings;
+        let available = listings.agents(self.workspace_host(environment));
+        listings.defaults.as_ref().map_or_else(
+            || crate::features::chat::start::Defaults::default().offered(current, available),
+            |defaults| defaults.offered(current, available),
+        )
+    }
+
     pub(crate) fn sync_workspace_defaults(
         &self,
         environment: &str,
@@ -206,7 +224,7 @@ impl super::Bridge {
     }
 
     pub(crate) fn chat_model_listing(&self, key: &AgentRef) -> ModelListing<'_> {
-        let Some(chat) = self.summary.as_ref().filter(|chat| &chat.tail.chat == key) else {
+        let Some(chat) = self.live_chat(key) else {
             return ModelListing::Unavailable;
         };
         self.composer
@@ -222,10 +240,7 @@ impl super::Bridge {
         self.ask_models(HarnessSpot::default(), (Host::Local, harness));
     }
 
-    pub(super) fn request_chat_models(&mut self) {
-        let Some(chat) = self.summary.as_ref() else {
-            return;
-        };
+    pub(super) fn request_models_of(&mut self, chat: &SharedChat) {
         let environment = chat.tail.chat.environment.clone();
         let harness = chat.state.harness;
         let Some(host) = self.composer.catalog.hosts.get(&environment).cloned() else {
@@ -453,7 +468,7 @@ impl Catalog {
         }
     }
 
-    fn models(&self, chat: &AgentRef, harness: AgentPreset) -> Vec<ModelChoice> {
+    pub(super) fn models(&self, chat: &AgentRef, harness: AgentPreset) -> Vec<ModelChoice> {
         let Some(host) = self.hosts.get(&chat.environment) else {
             return Vec::new();
         };
@@ -753,6 +768,12 @@ impl Fold {
         }
         Catalog {
             worker_sessions,
+            nests: self
+                .environments
+                .iter()
+                .map(|env| (env.name.as_str().to_owned(), env.worker_nest()))
+                .filter(|(_, nest)| !nest.leads.is_empty() || !nest.groups.is_empty())
+                .collect(),
             linked: self.linked(),
             ssh: self.ssh.clone(),
             listed: self.listed.clone(),

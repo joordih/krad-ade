@@ -4,6 +4,7 @@ import type { Session } from "../protocol/Session";
 import type { TerminalGroup } from "../protocol/TerminalGroup";
 import type { TerminalNode } from "../protocol/TerminalNode";
 import { environmentNamed, sessionIn } from "./environments";
+import { workerNest } from "./workerNest";
 import { LOCAL, runnerKey, type RuntimeKey } from "./runtimes";
 import type { AppState } from "./store";
 
@@ -19,9 +20,12 @@ export type SessionItem = {
 export type GroupItem = {
   environment: string;
   group: TerminalGroup | undefined;
+  cloud?: true;
   sessions: SessionItem[];
 };
 
+const CLOUD_GROUP = "Cloud";
+const UNGROUPED = "Ungrouped";
 const STATE_WEIGHT: Record<AgentState, number> = { WaitingForInput: 3, Working: 2, Done: 1, Idle: 0 };
 
 export function sessionNodes(environment: EnvironmentData, session: Session): TerminalNode[] {
@@ -64,11 +68,16 @@ export function groupsOf(state: AppState, environment: string): GroupItem[] {
       .map(([key]) => key),
   );
   const groups: GroupItem[] = local.groups.map((group) => ({ environment, group, sessions: [] }));
-  const loose: GroupItem = { environment, group: undefined, sessions: [] };
-  const groupOf = (id: number | null | undefined) => groups.find((known) => known.group?.id === id) ?? loose;
+  const nest = workerNest(local);
+  const ungrouped: GroupItem = { environment, group: undefined, sessions: [] };
+  const cloud: GroupItem = { environment, group: undefined, cloud: true, sessions: [] };
+  const place = (id: number | null | undefined, placed: SessionItem) => {
+    const known = groups.find((candidate) => candidate.group?.id === id);
+    (known ?? (placed.cloud ? cloud : ungrouped)).sessions.push(placed);
+  };
   for (const session of local.sessions ?? []) {
     if (session.cloud && reached.has(runnerKey(session.cloud.runner))) continue;
-    groupOf(session.group).sessions.push(item(LOCAL, local, session, session.cloud != null));
+    place(nest.homes.get(session.id) ?? session.group, item(LOCAL, local, session, session.cloud != null));
   }
   for (const [key, view] of Object.entries(state.views)) {
     if (key === LOCAL || !view.snapshot) continue;
@@ -77,10 +86,15 @@ export function groupsOf(state: AppState, environment: string): GroupItem[] {
       const runnerEnvironment = view.environments.find((known) => known.name === hosted.environment);
       const session = runnerEnvironment?.sessions?.find((known) => known.id === hosted.session);
       if (!runnerEnvironment || !session) continue;
-      groupOf(hosted.origin?.group).sessions.push(item(key, runnerEnvironment, session, true));
+      place(hosted.origin?.group, item(key, runnerEnvironment, session, true));
     }
   }
-  return loose.sessions.length > 0 ? [...groups, loose] : groups;
+  const projects = groups.filter(({ group, sessions }) => sessions.length > 0 || !group || !nest.groups.has(group.id));
+  return [...projects, ...[ungrouped, cloud].filter((loose) => loose.sessions.length > 0)];
+}
+
+export function groupTitle({ group, cloud }: Pick<GroupItem, "group" | "cloud">): string {
+  return group?.name ?? (cloud ? CLOUD_GROUP : UNGROUPED);
 }
 
 export type SessionPlace = { runtime: RuntimeKey; environment: string; session: number };

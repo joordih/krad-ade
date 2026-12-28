@@ -233,10 +233,10 @@ impl Relays {
 
 #[cfg(test)]
 mod tests {
+    use super::super::socket_pair::socket_pair;
     use super::*;
     use krad_protocol::Hello;
     use krad_runtime::{Runtime, RuntimeSetup};
-    use std::os::unix::net::UnixStream;
 
     #[test]
     fn a_relayed_client_keeps_only_the_permissions_both_sides_hold() {
@@ -252,7 +252,7 @@ mod tests {
     fn relay_open_requires_read_permission_and_caps_concurrent_relays(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let runtime = Runtime::start(RuntimeSetup::default())?;
-        let (ours, mut theirs) = UnixStream::pair()?;
+        let (ours, mut theirs) = socket_pair()?;
         let outbox = Outbox::start(ours, krad_protocol::ProtocolRevision::CURRENT)
             .ok_or("outbox did not start")?;
         let mut relays = Relays::default();

@@ -117,12 +117,7 @@ fn tab_button(m: &Model, target: UtilityTab, compact: bool) -> El {
             );
         }
     }
-    let underline = rune::el().h(1.5).w_full();
-    tab.child(content).child(if active {
-        underline.fill(c(WHITE))
-    } else {
-        underline
-    })
+    crate::ui::island::tab(tab.child(content), active)
 }
 
 fn extension_tab(m: &Model, item: &DockItem, compact: bool) -> El {
@@ -135,8 +130,7 @@ fn extension_tab(m: &Model, item: &DockItem, compact: bool) -> El {
     } else {
         label(&title, 12., tone)
     });
-    let underline = rune::el().h(1.5).w_full();
-    col()
+    let tab = col()
         .key(extension_tab_key(item))
         .label(title.clone())
         .help(title)
@@ -145,12 +139,8 @@ fn extension_tab(m: &Model, item: &DockItem, compact: bool) -> El {
         .focusable(true)
         .hover_fill(hair())
         .on_press(move |s: &mut State| s.home.press_extension_item(&extension, &view))
-        .child(content)
-        .child(if is_active {
-            underline.fill(c(WHITE))
-        } else {
-            underline
-        })
+        .child(content);
+    crate::ui::island::tab(tab, is_active)
 }
 
 fn extension_tab_key(item: &DockItem) -> String {

@@ -138,7 +138,7 @@ impl Bridge {
                 self.saved_chat = None;
                 self.summary = None;
                 self.problem = None;
-                self.reading = None;
+                self.reading.clear();
                 self.composer.show(None);
                 if let Some(link) = &self.link {
                     let _ = link.send.send(Request::Select(None));

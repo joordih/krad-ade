@@ -53,6 +53,7 @@ fn led_environment() -> Result<(EnvironmentData, SessionId), Box<dyn Error>> {
     for worker in [OPEN_WORKER, CLOSED_WORKER] {
         let spawn = WorkerSpawn {
             lead: Some(session),
+            led_by: None,
             task: "Fix the webhook retries".to_owned(),
         };
         data.open_worker_session(worker, spawn);
@@ -146,6 +147,7 @@ fn a_lead_reaches_the_app_only_to_reopen_a_closed_worker_and_anyone_elses_orders
         Caller::Lead(LeadHandle {
             environment: ENVIRONMENT.to_owned(),
             session: session.as_u64(),
+            chat: Some(LEAD.0),
         })
     );
     assert_eq!(delegated.request, to_closed);

@@ -111,7 +111,8 @@ fn answer(rt: &mut Runtime<State>, agent: AgentPreset, count: usize) -> Result<(
 
 fn switch_to(rt: &mut Runtime<State>, agent: AgentPreset) {
     press(rt, "chat-harness");
-    press(rt, "start-harness-0");
+    press(rt, "chat-agent-2");
+    press(rt, "start-model-0");
     rt.update(|s, _| s.home.start_chat.follow_chat(agent, None));
     rt.frame(0.);
 }
@@ -180,6 +181,27 @@ fn claude_to_codex_and_back_transfers_history_once_per_switch() -> Result<()> {
     assert_eq!(snapshot.chats.len(), 1);
     assert_eq!(snapshot.chats[0].tail.chat, original);
     assert_eq!(snapshot.environments[0].nodes.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn the_model_picker_of_a_started_chat_hands_it_to_another_agent() -> Result<()> {
+    let project = Project(std::env::temp_dir().join(krad_domain::new_uuid()));
+    fs::create_dir(&project.0)?;
+    let (mut rt, _client) = scene(&project.0)?;
+    rt.update(|s, _| s.home.start_chat.follow_chat(AgentPreset::Codex, None));
+    send(&mut rt, "first question");
+    answer(&mut rt, AgentPreset::Codex, 2)?;
+    rt.update(|s, _| s.home.chat.restore_draft("second question".into()));
+    rt.frame(0.);
+    press(&mut rt, "chat-model");
+    press(&mut rt, "chat-agent-0");
+    assert_eq!(rt.state.home.start_chat.harness, AgentPreset::ClaudeCode);
+    press(&mut rt, "start-model-0");
+    press(&mut rt, "Send");
+    answer(&mut rt, AgentPreset::ClaudeCode, 4)?;
+    let wire = fs::read_to_string(project.0.join("claude.input"))?;
+    assert!(wire.contains("first question") && wire.contains("second question"));
     Ok(())
 }
 

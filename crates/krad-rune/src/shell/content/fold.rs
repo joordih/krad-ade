@@ -1,8 +1,10 @@
 use super::super::{sidebar, Model};
 use crate::runtime::profile::Environment;
+use crate::ui::island::surface;
 use crate::ui::split::{divider, Axis};
 use rune::{row, El};
 const MIN: f32 = 192.;
+const ISLAND_PADDING: f32 = 8.;
 fn limit(width: f32) -> f32 {
     (width - 452.).clamp(MIN, 440.)
 }
@@ -51,15 +53,20 @@ pub(in crate::shell) fn rail(
     let width = fold.width(m, available);
     let rail = row().key(RAIL).h_full().w(width).clip_rounded(0.);
     Some(if fold.open() {
-        rail.child(sidebar::view(m, env).key(RAIL_CONTENT))
-            .child(divider(
-                "Resize sidebar",
-                Axis::Left,
-                width,
-                MIN,
-                limit(available),
-                |s| &mut s.home.rail_size,
-            ))
+        let content = sidebar::view(m, env);
+        let content = if m.display.sidebar().is_island() {
+            surface(content).padding(ISLAND_PADDING)
+        } else {
+            content
+        };
+        rail.child(content.key(RAIL_CONTENT)).child(divider(
+            "Resize sidebar",
+            Axis::Left,
+            width,
+            MIN,
+            limit(available),
+            |s| &mut s.home.rail_size,
+        ))
     } else {
         rail
     })

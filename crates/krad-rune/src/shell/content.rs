@@ -56,7 +56,13 @@ fn rail(m: &Model, env: &Environment, overlay: bool) -> El {
         .gap(2.)
         .scroll(ScrollSpec::default())
         .child(ui::label("Projects", MUTED).padding(10.));
-    for (index, group) in env.groups.iter().enumerate() {
+    let nest = m.bridge.worker_nest(&env.id);
+    let is_project = |group: &Group| {
+        let for_workers = nest.zip(group.id);
+        !for_workers.is_some_and(|(nest, id)| nest.groups.contains(&id))
+    };
+    let projects = env.groups.iter().enumerate();
+    for (index, group) in projects.filter(|(_, group)| is_project(group)) {
         list = list.child(
             item(index == m.group)
                 .key(format!("project-{index}"))
@@ -91,12 +97,10 @@ fn heading(title: &str) -> El {
         .py(8.)
 }
 fn panel(content: El) -> El {
-    col()
+    ui::island::surface(col())
         .grow(1.)
         .min_w(0.)
-        .radius(10.)
         .padding(16.)
-        .fill(crate::ui::theme::color(SURFACE))
         .scroll(ScrollSpec::default())
         .child(content)
 }
@@ -190,12 +194,7 @@ fn empty_project(m: &Model, group: &Group) -> El {
                 .on_press(|s: &mut State, tx: &mut Tx| s.home.new_chat(tx)),
         );
     }
-    col()
-        .grow(1.)
-        .min_w(0.)
-        .radius(10.)
-        .fill(crate::ui::theme::color(SURFACE))
-        .child(content)
+    ui::island::surface(col()).grow(1.).min_w(0.).child(content)
 }
 fn sessions_page(
     m: &Model,
@@ -268,7 +267,7 @@ fn sessions_page(
                 metrics: m.bridge.chat_metrics(key.as_ref()),
                 samples: m.chat.context.samples(),
                 can_create: m.can_create_chat(),
-                agents: Some(&|| m.subagents_panel()),
+                agents: Some(&|width| m.subagents_panel(width, reduced)),
                 files: Some(&|width| crate::features::editor::browse::view(m, width)),
                 tools: m
                     .settings_ref()
@@ -357,7 +356,6 @@ fn popup(m: &Model, cx: &rune::Cx<State>, height: f32) -> El {
         Menu::Cloud => return overlay(super::cloud::view(m, width, height)),
         Menu::Activation => return overlay(super::activation::view(m, width, height)),
         Menu::Toolchain => return overlay(super::toolchain::view(m, width, height)),
-        Menu::Team => return overlay(super::team::view(m, width, height)),
         Menu::EditorAgents => return overlay(super::editor_chat::agents(m, width, height)),
         Menu::EditorTerminals => return overlay(super::editor_terminals::popup(m, height)),
         Menu::EditorChat => return overlay(super::editor_chat::popup(m, width, height)),
@@ -592,6 +590,13 @@ fn overlays(mut root: El, m: &Model, cx: &Cx<State>, height: f32, attention_dock
             &m.chat,
             cx,
             m.can_create_chat(),
+        ));
+    }
+    if m.menu == Menu::Closed && m.subagent_shown() && !m.bridge.read_only() {
+        root = root.children(crate::features::chat::selection_menu(
+            m.subagent_chat(),
+            cx,
+            false,
         ));
     }
     if m.menu == Menu::Usage {

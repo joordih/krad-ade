@@ -6,6 +6,7 @@ pub(crate) mod drift;
 pub(crate) mod fps;
 pub(crate) mod glyphs;
 pub(crate) mod graph;
+pub(crate) mod island;
 pub(crate) mod load;
 pub(crate) mod markdown;
 pub(crate) mod motion;

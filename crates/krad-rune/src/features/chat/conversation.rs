@@ -1,7 +1,7 @@
 use super::{pictures, ring, Earlier, Model, COPY_FEEDBACK, ERROR, GREEN};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
-    features::subagents::{self, Subagent},
+    features::subagents::{self, Started, Subagent},
     ui::tokens::{icon, ink, DIM, FG, SOFT},
     State,
 };
@@ -9,10 +9,7 @@ use krad_domain::{AnswerPart, AskVerdict, ChatMessage, Speaker, ToolCall};
 use markdown::arrival;
 pub(crate) use markdown::{assistant_text, Place};
 use rune::{col, row, spacer, El, ScrollSpec, Tx};
-use std::{
-    f32::consts::FRAC_PI_2,
-    time::{Instant, SystemTime},
-};
+use std::{f32::consts::FRAC_PI_2, time::Instant};
 
 mod actions;
 mod images;
@@ -20,10 +17,11 @@ mod markdown;
 mod mentioned;
 mod references;
 mod tools;
-use super::{Messages, ReplyId};
+use super::{Messages, ReplyId, Seat};
 use crate::ui::text_scale::chat as factor;
 #[cfg(test)]
 pub(super) use tools::tool_group_summary;
+use tools::tool_line;
 use tools::{flush_tools, tool_verb};
 
 pub(super) const BUBBLE: u32 = 0x2e_2e2e;
@@ -141,12 +139,7 @@ pub(crate) fn adjacent_message(model: &Model, scope: u64, messages: &Messages, l
                 body = body.child(words(text, position));
             }
             AnswerPart::Tool(call) => {
-                let title = if call.summary.is_empty() {
-                    tool_verb(call).to_owned()
-                } else {
-                    format!("{} {}", tool_verb(call), call.summary)
-                };
-                body = body.child(label(title, 13., SOFT).truncate());
+                body = body.child(label(tool_line(call), 13., SOFT).truncate());
             }
             AnswerPart::Ask(ask) => body = body.child(label(ask.subject.clone(), 13., SOFT).wrap()),
             AnswerPart::Thinking(_) => {}
@@ -235,6 +228,7 @@ fn answer(
     let mut body = col().gap(10.);
     let mut has_text = false;
     let mut pending_tools: Vec<(usize, &ToolCall)> = Vec::new();
+    let mut started: Vec<Started<'_>> = Vec::new();
     let uses_tools = message
         .parts
         .iter()
@@ -243,23 +237,27 @@ fn answer(
         match part {
             AnswerPart::Thinking(_) => {}
             AnswerPart::Tool(call) => {
-                let place = (local, part_index);
-                let Some(agent) = subagents::started_by(agents, source, place, call) else {
+                let Some(agent) = subagents::started_by(agents, source, local, call) else {
+                    body = subagents::flush(body, m, index, &mut started);
                     pending_tools.push((part_index, call));
                     continue;
                 };
                 body = flush_tools(body, m, source, local, &mut pending_tools);
-                let key = (index, part_index);
-                body = body.child(subagents::timeline_row(agent, key, SystemTime::now()));
+                started.push(Started {
+                    agent,
+                    part: part_index,
+                });
             }
             AnswerPart::Text(text) => {
                 body = flush_tools(body, m, source, local, &mut pending_tools);
+                body = subagents::flush(body, m, index, &mut started);
                 has_text = true;
                 body = body.child(words(text, part_index));
             }
             AnswerPart::Ask(outcome) if outcome.verdict == AskVerdict::Allowed && uses_tools => {}
             AnswerPart::Ask(outcome) => {
                 body = flush_tools(body, m, source, local, &mut pending_tools);
+                body = subagents::flush(body, m, index, &mut started);
                 let status = match outcome.verdict {
                     AskVerdict::Allowed => "Allowed",
                     AskVerdict::AllowedAlways => "Always allowed",
@@ -274,6 +272,7 @@ fn answer(
         }
     }
     body = flush_tools(body, m, source, local, &mut pending_tools);
+    body = subagents::flush(body, m, index, &mut started);
     if !message.text.is_empty() {
         if !has_text {
             body = body.child(words(&message.text, message.parts.len()));
@@ -346,6 +345,7 @@ fn copy_control(
     copy: impl Fn(&mut Tx) + 'static,
 ) -> El {
     let copied = model.is_copied(id);
+    let seat = model.seat;
     let name = match id {
         ReplyId::Live(i) => format!("reply-{i}"),
         ReplyId::Restored(i) => format!("restored-reply-{i}"),
@@ -371,7 +371,7 @@ fn copy_control(
         })
         .on_press(move |s: &mut State, tx: &mut Tx| {
             copy(tx);
-            s.home.chat.copied = Some((id, Instant::now()));
+            seat.chat_mut(s).copied = Some((id, Instant::now()));
             tx.wake_after(COPY_FEEDBACK);
         })
 }
@@ -398,11 +398,11 @@ fn active_tool_label(source: &super::Messages) -> String {
     if call.summary.is_empty() {
         format!("{}…", tool_verb(call))
     } else {
-        format!("{} {}", tool_verb(call), call.summary)
+        tool_line(call)
     }
 }
 
-fn earlier_row(local: bool, earlier: Earlier) -> Option<El> {
+fn earlier_row(seat: Seat, local: bool, earlier: Earlier) -> Option<El> {
     let shown = if local { Earlier::Available } else { earlier };
     let row = row().key("chat-earlier").center().min_h(32.).radius(6.);
     match shown {
@@ -415,8 +415,7 @@ fn earlier_row(local: bool, earlier: Earlier) -> Option<El> {
                 .hover_fill(crate::ui::theme::wash().alpha(0.06))
                 .child(label(SHOW_EARLIER, 13., SOFT))
                 .on_press(move |s: &mut State| {
-                    s.home
-                        .chat
+                    seat.chat_mut(s)
                         .show_earlier(if local { Earlier::None } else { earlier });
                 }),
         ),
@@ -463,7 +462,7 @@ pub(crate) fn timeline(
         .pt(12.)
         .pb(24.)
         .gap(16.);
-    if let Some(row) = earlier_row(first > 0, earlier) {
+    if let Some(row) = earlier_row(m.seat, first > 0, earlier) {
         list = list.child(row);
     }
     if count == 0 && !busy {
@@ -475,7 +474,7 @@ pub(crate) fn timeline(
     }
     let working = busy.then(|| active_tool_label(&source));
     if first < count {
-        list = list.child(rows::list(source, first, reduced));
+        list = list.child(rows::list(m.seat, source, first, reduced));
     }
     if let Some(status) = working {
         list = list.child(
@@ -489,7 +488,7 @@ pub(crate) fn timeline(
         );
     }
     rows::viewport(m)
-        .key(HISTORY)
+        .key(m.seat.key(HISTORY))
         .grow(1.)
         .min_h(0.)
         .w_full()

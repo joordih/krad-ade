@@ -2,7 +2,7 @@ mod dialogs;
 use crate::features::arcade;
 use dialogs::{
     activation, archive, close_terminal, close_workspace, cloud, question, remove_project, rename,
-    sign_in, team, templates, toolchain, workspace,
+    sign_in, templates, toolchain, workspace,
 };
 
 mod ssh;
@@ -73,7 +73,6 @@ enum Menu {
     Usage,
     Archive,
     Templates,
-    Team,
     Activation,
     Cloud,
     Transfer,
@@ -147,7 +146,6 @@ pub(crate) struct Model {
     pub(crate) start_chat: crate::features::chat::start::Model,
     creation: creation::State,
     editor_chat_filter: rune::TextEdit,
-    teams: team::Teams,
     mark: review_marks::Mark,
     folder: workspace::Folder,
     archive: archive::Sheet,
@@ -377,9 +375,7 @@ impl Model {
             })
     }
     pub(crate) fn interrupt(&self) {
-        if !self.cancel_team() {
-            self.bridge.interrupt(self.chat_key());
-        }
+        self.bridge.interrupt(self.chat_key());
     }
     pub(crate) fn answer(&mut self, command: krad_protocol::ChatCommand) -> bool {
         let own = matches!(
@@ -393,9 +389,6 @@ impl Model {
         }
     }
     pub(crate) fn submit(&mut self, text: String) -> bool {
-        if self.chat.team.is_some() {
-            return self.submit_team(text);
-        }
         let text = self
             .chat
             .skill_message(self.chat_harness(), &self.skill_settings(), text);

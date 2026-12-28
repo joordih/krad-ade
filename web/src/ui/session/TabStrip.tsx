@@ -1,10 +1,9 @@
 import { useState, type DragEvent } from "react";
 import { MAX_PANES, type PaneAxis, type TabKey } from "../../state/panes";
-import { Icon } from "../primitives/Icon";
 import { MenuTrigger } from "../primitives/Menu";
 import { RenameField, useRename } from "../primitives/RenameField";
 import { FileTabButton, NodeTabButton, type StripTab } from "./TabButtons";
-import { ADD_TAB, CLOSE_PANE, FILES_LABEL, SPLIT_DOWN, SPLIT_RIGHT } from "./tabLabels";
+import { ADD_TAB, CLOSE_PANE, SPLIT_DOWN, SPLIT_RIGHT } from "./tabLabels";
 import { TabMenu } from "./TabMenu";
 
 const TAB_DRAG_MIME = "application/x-krad-tab";
@@ -18,11 +17,6 @@ export function TabStrip({
   paneCount,
   focused,
   wide,
-  global,
-  filesShown,
-  filesHint,
-  onBack,
-  onFiles,
   onShow,
   onAdd,
   onRename,
@@ -40,11 +34,6 @@ export function TabStrip({
   paneCount: number;
   focused: boolean;
   wide: boolean;
-  global: boolean;
-  filesShown: boolean;
-  filesHint: string;
-  onBack: () => void;
-  onFiles: () => void;
   onShow: (key: TabKey) => void;
   onAdd: () => void;
   onRename: (id: number, title: string) => void;
@@ -124,11 +113,6 @@ export function TabStrip({
         onDragLeave={dragLeave}
         onDrop={dropTab}
       >
-        {global && (
-          <button className="round back" onClick={onBack} title="Sessions">
-            <Icon name="arrow-left-01" size="sm" />
-          </button>
-        )}
         {tabs.map((tab, index) => (
           <div
             key={tab.key}
@@ -178,17 +162,6 @@ export function TabStrip({
             )}
             <MenuTrigger title={CLOSE_PANE} icon="cancel-01" onClick={() => onClosePane(paneId)} className="tab-action" />
           </span>
-        )}
-        {global && (
-          <button
-            className={filesShown ? "round files-toggle on" : "round files-toggle"}
-            title={wide ? `${FILES_LABEL} (${filesHint})` : FILES_LABEL}
-            aria-label={FILES_LABEL}
-            aria-pressed={filesShown}
-            onClick={onFiles}
-          >
-            <Icon name="sidebar-right" size="sm" />
-          </button>
         )}
       </div>
       {menuTab && (

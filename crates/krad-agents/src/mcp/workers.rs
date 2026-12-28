@@ -11,19 +11,20 @@ const ALWAYS_LOAD: &str = "anthropic/alwaysLoad";
 const POLL_SECS: u64 = 1;
 const NEEDS_TASK: &str = "agent_spawn needs a task";
 const NEEDS_MESSAGE: &str = "agent_send needs a message";
+const ROLE_LABEL: &str = "Your role: ";
 const NEEDS_ID: &str = "This tool needs the id agent_spawn returned";
 const INVALID_MODEL: &str = "That is not a model name";
 const STILL_WORKING: &str =
-    "It is still working. Krad sends you its result in a new message when it finishes.";
+    "It is still working, or waits for the user's permission: agent_list tells which. Krad sends you its result in a new message when it finishes.";
 
 const fn description(tool: AgentTool) -> &'static str {
     match tool {
-            AgentTool::Spawn => "Start another coding agent as your subagent. Call it as soon as the user asks for a subagent, or for another agent, harness or model to do something, without explaining it first. Returns its id at once; Krad sends you its result in a new message when it finishes.",
-            AgentTool::Wait => "Tell whether a subagent has finished, without blocking.",
-            AgentTool::Read => "Read the latest lines of a subagent's conversation.",
-            AgentTool::Send => "Send a subagent another message, also after it finished.",
-            AgentTool::Close => "Close a subagent. One that is still working is left alone.",
-            AgentTool::List => "List the agents of this session with their ids and states.",
+            AgentTool::Spawn => "Start another coding agent as your subagent. Call it as soon as the user asks for a subagent, for another agent, harness or model to do something, or for work shared among agents or roles they describe, without explaining it first. Never call it for work the user did not ask to delegate, nor for a role they did not ask for. Call it once per task: start independent tasks together, and start one that needs another's result, such as a review of finished work, once that result has arrived. Returns the subagent's id as soon as it has started; Krad sends you its result in a new message when it finishes.",
+            AgentTool::Wait => "Tell whether a subagent has finished, without waiting for it. Only for when the user asks: Krad tells you by itself when one finishes.",
+            AgentTool::Read => "Read the latest lines of a subagent's conversation. Reading one that has finished takes its result and may close it; its conversation is kept.",
+            AgentTool::Send => "Send a subagent another message: to steer it while it works, which it takes as soon as its harness allows, or to have it go on after it finished.",
+            AgentTool::Close => "Close a subagent. One that is still working is left alone unless stop is true, which stops its turn first: use it when the user wants it stopped. Its conversation and files are kept.",
+            AgentTool::List => "List the agents you can see with their ids and states, such as working, waiting for the user or done.",
         }
 }
 
@@ -36,15 +37,23 @@ fn input(tool: AgentTool) -> (Value, &'static [&'static str]) {
     match tool {
         AgentTool::Spawn => (
             json!({
-                "title": {"type": "string", "description": "What it does in a few words, in the user's language; the user sees it as the subagent's name"},
-                "task": {"type": "string", "description": "Everything the subagent needs, since it does not see this conversation"},
+                "title": {"type": "string", "description": "What it does in a few words, in the user's language; the user sees it as the subagent's name. Left out, the role names it, or else the task's first line"},
+                "role": {"type": "string", "description": "The role the user gave it, in their words and with what they said about it, such as security reviewer who only reports. Any role works; leave it out when they gave none"},
+                "task": {"type": "string", "description": "Everything the subagent needs, since it does not see this conversation: the goal, the paths, what to hand back and, when it builds on another subagent, that one's result"},
                 "model": {"type": "string", "description": "The model as the user wrote it, such as gpt 6 luna; leave it out when they named none"},
-                "agent": {"type": "string", "description": "The harness the user named: claude, codex, opencode, gateway or the id of an ACP agent. Leave it out when they named none: Krad uses the one that offers the model, or yours"},
-                "worktree": {"type": "string", "description": "Name of a new git worktree to work in"},
+                "agent": {"type": "string", "description": "The harness the user named: claude, codex, opencode, antigravity (Gemini), gateway or the id of an ACP agent. Leave it out when they named none: Krad uses the one that offers the model, or yours"},
+                "worktree": {"type": "string", "description": "Name of a new git worktree with a branch of its own to work in. Give each subagent a different one when they edit the same repository at once, or when each delivers its own branch or pull request; it stays a subagent of this chat"},
             }),
-            &["title", "task"],
+            &["task"],
         ),
-        AgentTool::Wait | AgentTool::Close => (json!({"id": id}), &["id"]),
+        AgentTool::Wait => (json!({"id": id}), &["id"]),
+        AgentTool::Close => (
+            json!({
+                "id": id,
+                "stop": {"type": "boolean", "description": "Stop it even if it is still working; false when left out"},
+            }),
+            &["id"],
+        ),
         AgentTool::Read => (
             json!({"id": id, "lines": {"type": "integer", "minimum": 1}}),
             &["id"],
@@ -83,6 +92,8 @@ struct Arguments {
     #[serde(default)]
     title: Option<String>,
     #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
     task: String,
     #[serde(default)]
     model: Option<String>,
@@ -92,6 +103,8 @@ struct Arguments {
     message: String,
     #[serde(default)]
     lines: Option<usize>,
+    #[serde(default)]
+    stop: bool,
 }
 
 impl Arguments {
@@ -109,6 +122,28 @@ impl Arguments {
         given(self.model.as_deref())
             .map(|model| ModelId::spoken(model).ok_or_else(|| INVALID_MODEL.to_owned()))
             .transpose()
+    }
+
+    fn title(&self) -> Option<String> {
+        given(self.title.as_deref())
+            .or_else(|| given(self.role.as_deref()))
+            .map(str::to_owned)
+    }
+
+    fn briefed_task(&self) -> Result<String, String> {
+        let task = filled(self.task.clone(), NEEDS_TASK)?;
+        Ok(match given(self.role.as_deref()) {
+            Some(role) => format!("{ROLE_LABEL}{role}\n\n{task}"),
+            None => task,
+        })
+    }
+
+    const fn when_working(&self) -> WhenWorking {
+        if self.stop {
+            WhenWorking::CancelTurn
+        } else {
+            WhenWorking::Refuse
+        }
     }
 }
 
@@ -135,8 +170,8 @@ fn request(tool: AgentTool, input: Value) -> Result<Request, String> {
             agent: arguments.agent()?,
             model: arguments.model()?,
             worktree: given(arguments.worktree.as_deref()).map(str::to_owned),
-            title: given(arguments.title.as_deref()).map(str::to_owned),
-            task: filled(arguments.task, NEEDS_TASK)?,
+            title: arguments.title(),
+            task: arguments.briefed_task()?,
         },
         AgentTool::Wait => Request::Wait {
             target: arguments.id()?,
@@ -152,7 +187,7 @@ fn request(tool: AgentTool, input: Value) -> Result<Request, String> {
         },
         AgentTool::Close => Request::Close(CloseOrder {
             target: CloseTarget::Agent(arguments.id()?),
-            when_working: WhenWorking::Refuse,
+            when_working: arguments.when_working(),
             worktree: WorktreeFate::Keep,
         }),
         AgentTool::List => Request::List,

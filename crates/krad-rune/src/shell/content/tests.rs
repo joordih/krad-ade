@@ -97,6 +97,22 @@ fn toggling_the_sidebar_folds_the_rail_through_its_width_and_back() {
 }
 
 #[test]
+fn the_sidebar_island_is_off_until_settings_turn_it_on() {
+    let entry = |rt: &Runtime<State>| rt.presented(ENTRY).map_or(0., |(bounds, _)| bounds[0]);
+    let mut rt = scene(WINDOW.0);
+    let plain = entry(&rt);
+    let mut settings = krad_domain::Settings::default();
+    settings.sidebar.surface = settings.sidebar.surface.toggled();
+    let source = std::sync::Arc::new(crate::ui::theme::Source::read(&settings));
+    assert!(!rt.state.home.display.sidebar().is_island());
+    rt.update(|s, tx| assert!(s.home.display.sync(Some(&source), None, None, tx)));
+    settle(&mut rt);
+    assert!(rt.state.home.display.sidebar().is_island());
+    assert!(entry(&rt) > plain);
+    assert!(rail_width(&rt).is_some_and(|w| (w - 240.).abs() < TOLERANCE));
+}
+
+#[test]
 fn folded_sidebar_leaves_room_for_both_chat_and_changes() -> Result<(), &'static str> {
     let mut rt = scene(1140.);
     rt.update(|s, tx| {

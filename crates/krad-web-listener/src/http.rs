@@ -190,7 +190,7 @@ impl<'a> Response<'a> {
         self
     }
 
-    pub(crate) fn write(&self, output: &mut impl Write, secure: bool) -> io::Result<()> {
+    pub(crate) fn write_head(&self, output: &mut impl Write, secure: bool) -> io::Result<()> {
         let mut head = format!(
             "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\n{SECURITY_HEADERS}",
             self.status,
@@ -207,6 +207,11 @@ impl<'a> Response<'a> {
         }
         head.push_str("\r\n");
         output.write_all(head.as_bytes())?;
+        output.flush()
+    }
+
+    pub(crate) fn write(&self, output: &mut impl Write, secure: bool) -> io::Result<()> {
+        self.write_head(output, secure)?;
         output.write_all(self.body)?;
         output.flush()
     }

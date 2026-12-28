@@ -1,3 +1,4 @@
+import type { AgentRef } from "../protocol/AgentRef";
 import type { EnvironmentChange } from "../protocol/EnvironmentChange";
 import type { EnvironmentData } from "../protocol/EnvironmentData";
 import type { Session } from "../protocol/Session";
@@ -62,6 +63,10 @@ export function ordered(environments: EnvironmentData[], order: readonly string[
   return order
     .map((name) => environments.find((known) => known.name === name))
     .filter((known): known is EnvironmentData => known !== undefined);
+}
+
+export function hasTerminal(environments: readonly EnvironmentData[], { environment, terminal }: AgentRef): boolean {
+  return environmentNamed(environments, environment)?.nodes.some((node) => node.id === terminal) ?? false;
 }
 
 export function environmentNamed(

@@ -17,7 +17,7 @@ impl HostTools {
     pub fn discover() -> Self {
         Self {
             config_dir: krad_store::config_dir(),
-            install_id: krad_store::install_id(new_install_id),
+            install_id: krad_store::install_id(fresh_install_id),
             local_cli: local_cli(),
             host_clis: bundled_clis(),
         }
@@ -27,7 +27,7 @@ impl HostTools {
     pub fn existing_profile(dir: &std::path::Path) -> Self {
         Self {
             config_dir: Some(dir.to_owned()),
-            install_id: krad_store::install_id_in(dir, new_install_id),
+            install_id: krad_store::install_id_in(dir, fresh_install_id),
             local_cli: local_cli(),
             host_clis: bundled_clis(),
         }
@@ -44,6 +44,12 @@ impl HostTools {
             prompts: None,
         }
     }
+}
+
+fn fresh_install_id() -> Option<InstallId> {
+    new_install_id()
+        .inspect_err(|error| tracing::warn!(%error, "no installation id could be made"))
+        .ok()
 }
 
 fn bundled_clis() -> Vec<(HostPlatform, PathBuf)> {

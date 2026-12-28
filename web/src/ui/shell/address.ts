@@ -27,3 +27,9 @@ export function hashOf(place: SessionPlace): string {
 export function pairingCodeFromHash(hash: string): string | undefined {
   return hash.startsWith(PAIR_FRAGMENT) ? hash.slice(PAIR_FRAGMENT.length) : undefined;
 }
+
+export function clearSessionAddress(history: Pick<History, "pushState" | "replaceState" | "state">, location: Pick<Location, "pathname" | "search">) {
+  const home = `${location.pathname}${location.search}`;
+  if (isSessionState(history.state)) history.pushState(null, "", home);
+  else history.replaceState(null, "", home);
+}

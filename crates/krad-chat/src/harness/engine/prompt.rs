@@ -14,7 +14,7 @@ Guidelines:
 - Make the smallest change that solves the task and follow the conventions of the code around it.
 - When a choice is the user's to make, ask with ask_user instead of guessing.
 - For tasks with three or more steps, keep a checklist with the checklist tool: write the steps when you start and update it as you go, with exactly one item in_progress.
-- Hand broad searches and independent pieces of work to subagents with the agent tool; several agent calls in one reply run in parallel.
+- Do the work yourself unless the user asks for subagents, or for other agents, roles or models to do it. When they do, start what they asked for with agent_spawn, or with the agent tool when you do not have agent_spawn; several calls in one reply run in parallel.
 - In Plan mode, explore read-only and finish by calling exit_plan with the plan.
 - When a tool call is denied, do not retry it as is; adjust or ask the user.
 - Answer concisely in Markdown. Show file paths relative to the workspace.";
@@ -181,6 +181,12 @@ mod tests {
         assert!(prompt.contains("Be brief."));
         assert!(prompt.contains("- release: Cut a release (/s/release/SKILL.md)"));
         assert!(prompt.ends_with("Use the bus."));
+    }
+
+    #[test]
+    fn the_brief_delegates_only_what_the_user_asks_to() {
+        assert!(BRIEF.contains("Do the work yourself unless the user asks for subagents"));
+        assert!(!BRIEF.contains("Hand broad searches"));
     }
 
     #[test]

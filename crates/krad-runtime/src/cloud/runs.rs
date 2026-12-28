@@ -167,7 +167,8 @@ impl CloudRuns {
     }
 
     fn fresh(&mut self, node: &AgentRef, site: &CloudSite) -> Result<ProcessStart, StartWait> {
-        let id = node_process_id(&site.placement, node.terminal, &new_nonce())
+        let nonce = new_nonce().map_err(|error| StartWait::Failed(error.to_string()))?;
+        let id = node_process_id(&site.placement, node.terminal, &nonce)
             .ok_or_else(|| StartWait::Failed(NO_PROCESS_ID.to_owned()))?;
         let started = CloudProcess {
             id: id.clone(),

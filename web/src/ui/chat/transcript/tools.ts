@@ -1,82 +1,87 @@
 import type { AnswerPart } from "../../../protocol/AnswerPart";
+import type { AskVerdict } from "../../../protocol/AskVerdict";
+import type { ChatMessage } from "../../../protocol/ChatMessage";
 import type { ToolCall } from "../../../protocol/ToolCall";
 import type { ToolKind } from "../../../protocol/ToolKind";
 
-export type ToolLook = "shell" | "read" | "edit" | "search" | "agent" | "plan" | "web" | "other";
-
-type Wording = { row: string; summary: string; one: string; many: string; doing: string };
-
 export type Block = { kind: "part"; part: Exclude<AnswerPart, { tool: ToolCall }>; at: number } | { kind: "tools"; calls: ToolCall[]; at: number };
 
-const LOOK_OF: Record<ToolKind, ToolLook> = {
-  Shell: "shell",
-  Read: "read",
-  Edit: "edit",
-  Search: "search",
-  Subagent: "agent",
-  Checklist: "plan",
-  Fetch: "web",
-  Question: "other",
-  Plan: "other",
-  Other: "other",
+const VERB: Record<Exclude<ToolKind, "Other">, string> = {
+  Read: "Read",
+  Edit: "Edit",
+  Search: "Search",
+  Shell: "Run",
+  Fetch: "Fetch",
+  Subagent: "Agent",
+  Checklist: "Tasks",
+  Question: "Ask",
+  Plan: "Plan",
 };
 
-const ICON_OF: Record<ToolLook, string> = {
-  shell: "computer-terminal-01",
-  read: "file-01",
-  edit: "file-01",
-  search: "search-01",
-  agent: "workflow-square-10",
-  plan: "task-done-01",
-  web: "square-arrow-up-right",
-  other: "plug-socket",
+const AGENT_TOOL_PREFIX = "mcp__krad_code__";
+const AGENT_TOOL_LABEL: Partial<Record<string, string>> = {
+  agent_spawn: "Start subagent",
+  agent_wait: "Check subagent",
+  agent_read: "Read subagent",
+  agent_send: "Message subagent",
+  agent_close: "Close subagent",
+  agent_list: "List subagents",
 };
 
-const WORDING: Record<ToolLook, Wording> = {
-  shell: { row: "Ran", summary: "Ran", one: "command", many: "commands", doing: "Running commands" },
-  read: { row: "Read", summary: "Read", one: "file", many: "files", doing: "Reading files" },
-  edit: { row: "Edited", summary: "Edited", one: "file", many: "files", doing: "Editing files" },
-  search: { row: "Searched", summary: "Ran", one: "search", many: "searches", doing: "Searching" },
-  agent: { row: "Started", summary: "Started", one: "agent", many: "agents", doing: "Starting an agent" },
-  plan: { row: "Updated", summary: "Updated", one: "plan", many: "plans", doing: "Planning" },
-  web: { row: "Fetched", summary: "Fetched", one: "page", many: "pages", doing: "Fetching the web" },
-  other: { row: "Used", summary: "Used", one: "tool", many: "tools", doing: "Using tools" },
+const VERDICT: Record<Extract<AskVerdict, string>, string> = {
+  Allowed: "Allowed",
+  AllowedAlways: "Always allowed",
+  Denied: "Denied",
+  Answered: "Answered",
+  PlanRejected: "Plan rejected",
+  Cancelled: "Cancelled",
 };
-
+const PLAN_APPROVED = "Plan approved";
+const WORKING = "Working…";
 const SUMMARY_SEPARATOR = ", ";
 const CUT_MARK = "…";
 
-export function lookOf(call: Pick<ToolCall, "kind">): ToolLook {
-  return LOOK_OF[call.kind];
+function agentToolLabel(name: string): string | undefined {
+  return name.startsWith(AGENT_TOOL_PREFIX) ? AGENT_TOOL_LABEL[name.slice(AGENT_TOOL_PREFIX.length)] : undefined;
 }
 
-export function toolIcon(look: ToolLook): string {
-  return ICON_OF[look];
+export function toolVerb(call: ToolCall): string {
+  return agentToolLabel(call.name) ?? (call.kind === "Other" ? call.name : VERB[call.kind]);
 }
 
-export function namesFile(look: ToolLook): boolean {
-  return look === "read" || look === "edit";
+export function toolTarget(call: ToolCall): string {
+  return oneLine(call.summary) || (call.edits?.[0]?.path ?? "");
 }
 
-export function rowVerb(call: ToolCall): string {
-  const look = lookOf(call);
-  return look === "other" ? call.name : WORDING[look].row;
+export function verdictLabel(verdict: AskVerdict): string {
+  return typeof verdict === "string" ? VERDICT[verdict] : PLAN_APPROVED;
 }
 
-export function doingLabel(look: ToolLook): string {
-  return WORDING[look].doing;
+function files(count: number): string {
+  return count === 1 ? "1 file" : `${count} files`;
 }
 
-export function doneSummary(calls: readonly ToolCall[]): string {
-  const counts = new Map<ToolLook, number>();
-  for (const call of calls) counts.set(lookOf(call), (counts.get(lookOf(call)) ?? 0) + 1);
-  const summary = [...counts]
-    .map(([look, count]) => {
-      const wording = WORDING[look];
-      return `${wording.summary.toLowerCase()} ${count} ${count === 1 ? wording.one : wording.many}`;
-    })
-    .join(SUMMARY_SEPARATOR);
-  return summary.charAt(0).toUpperCase() + summary.slice(1);
+export function groupSummary(calls: readonly ToolCall[]): string {
+  const [first] = calls;
+  if (first && calls.length === 1) return agentToolLabel(first.name) ?? first.name;
+  const explored = calls.filter((call) => call.kind === "Read" || call.kind === "Search").length;
+  const edited = calls.filter((call) => call.kind === "Edit").length;
+  const other = calls.length - explored - edited;
+  if (explored === 0 && edited === 0) return `Ran ${calls.length} tools`;
+  const parts: string[] = [];
+  if (explored > 0) parts.push(`Explored ${files(explored)}`);
+  if (edited > 0) parts.push(explored > 0 ? `edited ${edited}` : `Edited ${files(edited)}`);
+  if (other > 0) parts.push(`ran ${other} ${other === 1 ? "tool" : "tools"}`);
+  return parts.join(SUMMARY_SEPARATOR);
+}
+
+export function activityLabel(messages: readonly ChatMessage[]): string {
+  const last = messages.at(-1);
+  if (last?.speaker !== "assistant") return WORKING;
+  const part = last.parts.filter((known) => !("thinking" in known)).at(-1);
+  if (!part || !("tool" in part)) return WORKING;
+  const summary = oneLine(part.tool.summary);
+  return summary ? `${toolVerb(part.tool)} ${summary}` : `${toolVerb(part.tool)}${CUT_MARK}`;
 }
 
 export function oneLine(summary: string): string {
@@ -85,9 +90,11 @@ export function oneLine(summary: string): string {
 }
 
 export function blocksOf(parts: readonly AnswerPart[]): Block[] {
+  const usesTools = parts.some((part) => "tool" in part);
   const blocks: Block[] = [];
   parts.forEach((part, at) => {
     if (!("tool" in part)) {
+      if ("ask" in part && part.ask.verdict === "Allowed" && usesTools) return;
       blocks.push({ kind: "part", part, at });
       return;
     }

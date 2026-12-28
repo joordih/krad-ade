@@ -6,7 +6,7 @@ use krad_domain::{
 };
 use krad_host::{FileMode, HostLink};
 
-use super::{worktree_path, Worktree, START_POINT};
+use super::{placed, worktree_path, Worktree, START_POINT};
 use crate::git::run_git;
 use crate::network::{fetch, Askpass};
 use crate::process::git_path;
@@ -61,7 +61,10 @@ pub fn add_planned_worktree(
         }),
     };
     let branch = settings.branch_prefix.branch(name);
-    let path = planned_worktree_path(repo_root, &settings.folder, name);
+    let path = placed(
+        host,
+        planned_worktree_path(repo_root, &settings.folder, name),
+    );
     let target = git_path(host, repo_root, &path);
     let args: [&OsStr; 7] = [
         OsStr::new("worktree"),

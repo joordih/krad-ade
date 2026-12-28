@@ -1,10 +1,9 @@
-#![cfg(unix)]
-
 use krad_domain::{EnvironmentData, EnvironmentName, RuntimeState};
 use krad_runner::{pair_over_ssh, RuntimeServer};
 use krad_runtime::{EnvironmentsSetup, Runtime, RuntimeSetup};
 use krad_web_listener::{bind_web_access, WebAccess};
 use std::error::Error;
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -34,6 +33,13 @@ fn http(address: SocketAddr, head: &str, body: &[u8]) -> Result<String, Box<dyn 
     let mut answer = String::new();
     socket.read_to_string(&mut answer)?;
     Ok(answer)
+}
+
+fn percent_encoded(text: &str) -> String {
+    text.bytes().fold(String::new(), |mut encoded, byte| {
+        write!(encoded, "%{byte:02X}").ok();
+        encoded
+    })
 }
 
 #[test]
@@ -74,7 +80,7 @@ fn a_paired_browser_uploads_a_file_into_a_folder_of_the_environment() -> TestRes
     let body = b"\x89PNG not really";
     let query = format!(
         "/upload?environment={ENVIRONMENT}&dir={}&name=logo%20one.png",
-        files.display().to_string().replace('/', "%2F")
+        percent_encoded(&files.display().to_string())
     );
     let head = |cookie: &str, origin: &str| {
         format!(

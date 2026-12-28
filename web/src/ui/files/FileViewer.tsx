@@ -10,7 +10,7 @@ import type { IconPaletteId } from "./fileIcons";
 import { BINARY_NOTICE, BINARY_TITLE, filePreview, imageLabel, imageNotice, svgDataUrl } from "./fileKind";
 import { ProblemList } from "./ProblemList";
 import { severityByLine, sortedDiagnostics } from "./problems";
-import { baseName, relativePath } from "./treeRows";
+import { baseName, relativePath } from "../../state/paths";
 import { useFileRead, useHighlight } from "./useFileRead";
 
 const LINE_BREAK = "\n";

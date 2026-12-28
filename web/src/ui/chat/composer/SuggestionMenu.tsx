@@ -1,16 +1,16 @@
 import { useEffect, useRef } from "react";
-import { Icon } from "../../primitives/Icon";
+import { Mark, type MarkName } from "../marks";
 import { entryLabels } from "./suggestions";
 import type { Suggested, Suggestion } from "./useSuggestions";
 
-const LOADING = "Loading…";
-const NO_FILES = "No matching files or folders";
-const NO_SKILLS = "No matching skills";
+const LOADING = "Searching…";
+const NO_FILES = "No files match";
+const NO_SKILLS = "No commands or skills match";
 
-function labelsOf(row: Suggestion): { icon: string; name: string; detail: string } {
-  if (row.kind === "skill") return { icon: "ai-magic", name: row.skill.name, detail: row.skill.description };
+function labelsOf(row: Suggestion): { icon: MarkName; name: string; detail: string } {
+  if (row.kind === "skill") return { icon: "slash", name: row.skill.name, detail: row.skill.description };
   const { name, folder } = entryLabels(row.entry.path);
-  return { icon: row.entry.kind === "directory" ? "folder-01" : "file-01", name, detail: folder };
+  return { icon: row.entry.kind === "directory" ? "folder" : "file", name, detail: folder };
 }
 
 export function SuggestionMenu({ suggested, onPick, onHover }: { suggested: Suggested; onPick: (row: Suggestion) => void; onHover: (index: number) => void }) {
@@ -39,7 +39,7 @@ export function SuggestionMenu({ suggested, onPick, onHover }: { suggested: Sugg
             onMouseEnter={() => onHover(index)}
             onClick={() => onPick(row)}
           >
-            <Icon name={icon} size="sm" tone="muted" />
+            <Mark name={icon} />
             <span className="suggestion-name">{name}</span>
             <span className="suggestion-detail">{detail}</span>
           </button>

@@ -14,7 +14,7 @@ body {
   font-size: var(--krad-text-sm);
   line-height: var(--krad-line-sm);
   color: var(--krad-text-default);
-  background: linear-gradient(135deg, var(--krad-backdrop-from), var(--krad-backdrop-to));
+  background: var(--krad-backdrop-from);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
@@ -79,6 +79,11 @@ input {
   width: 100%;
   height: 100%;
 }
+.glyph svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--krad-web-glyph-stroke);
+}
 .icon.sm {
   width: var(--krad-icon-sm);
   height: var(--krad-icon-sm);
@@ -137,11 +142,15 @@ input {
 .round {
   width: var(--krad-icon-button);
   height: var(--krad-icon-button);
-  border-radius: 50%;
+  border-radius: var(--krad-radius-xs);
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  background: var(--krad-bg-hover);
+  color: var(--krad-text-subtle);
+}
+.round:hover:not(:disabled) {
+  background: var(--krad-web-wash);
   color: var(--krad-text-strong);
 }
 .round.primary {
@@ -152,16 +161,18 @@ input {
 .button {
   height: var(--krad-button-h);
   padding: 0 var(--krad-space-3);
-  border-radius: var(--krad-radius-sm);
-  background: var(--krad-bg-hover);
+  border: var(--krad-web-hairline) solid var(--krad-web-wash-strong);
+  border-radius: var(--krad-radius-xs);
   color: var(--krad-text-strong);
 }
-.button.primary {
-  background: var(--krad-accent);
-  color: var(--krad-on-accent);
+.button:hover:not(:disabled) {
+  background: var(--krad-web-wash);
 }
-.button.primary:active {
-  background: var(--krad-accent-pressed);
+.button.primary,
+.button.primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--krad-text-strong);
+  color: var(--krad-bg-panel);
 }
 .button.picked {
   box-shadow: inset 0 0 0 var(--krad-web-hairline) var(--krad-accent);
@@ -198,4 +209,31 @@ input {
 }
 .detail {
   color: var(--krad-text-muted);
+}
+
+.notice-dot {
+  flex: none;
+  width: var(--krad-web-notice-dot);
+  height: var(--krad-web-notice-dot);
+  border-radius: 50%;
+  animation: notice-in var(--krad-web-fold) var(--krad-web-ease-pop);
+}
+.notice-dot.waiting {
+  background: var(--krad-warning);
+}
+.notice-dot.failed {
+  background: var(--krad-error);
+}
+.notice-dot.unread {
+  background: var(--krad-accent);
+}
+@keyframes notice-in {
+  from {
+    transform: scale(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice-dot {
+    animation: none;
+  }
 }

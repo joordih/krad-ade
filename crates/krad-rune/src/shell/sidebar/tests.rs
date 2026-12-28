@@ -301,7 +301,7 @@ fn rail_slots_place_headers_sessions_empty_rows_and_gaps() {
     use super::rail::{Rail, Slot};
     let profile = huge();
     let env = &profile.environments[0];
-    let rail = Rail::new(env, |_| false);
+    let rail = Rail::new(env, None, |_| false);
     let per_group = HUGE_SESSIONS + 2;
     assert_eq!(rail.count, per_group * HUGE_GROUPS + 3);
     assert_eq!(rail.slot(0), Some((0, Slot::Project)));
@@ -312,6 +312,56 @@ fn rail_slots_place_headers_sessions_empty_rows_and_gaps() {
     assert_eq!(rail.slot(quiet + 1), Some((HUGE_GROUPS, Slot::Empty)));
     assert_eq!(rail.key(quiet + 1), format!("project-{HUGE_GROUPS}-empty"));
     assert_eq!(rail.slot(quiet + 2), Some((HUGE_GROUPS, Slot::Spacer)));
+}
+
+#[test]
+fn subagents_in_worktrees_hang_from_their_lead_and_are_no_project() {
+    use super::rail::{Rail, Slot};
+    use krad_domain::{GroupId, SessionId, WorkerNest};
+    let group = |id: u64, sessions: &[u64]| Group {
+        id: Some(GroupId(id)),
+        sessions: sessions
+            .iter()
+            .map(|id| profile::Session {
+                id: Some(SessionId(*id)),
+                ..Default::default()
+            })
+            .collect(),
+        ..Group::default()
+    };
+    let env = Environment {
+        groups: vec![
+            group(1, &[1, 2]),
+            group(2, &[3]),
+            group(3, &[4]),
+            group(4, &[]),
+            group(5, &[5]),
+        ],
+        ..Environment::default()
+    };
+    let nest = WorkerNest {
+        leads: [(3, 1), (4, 3)]
+            .map(|(worker, lead)| (SessionId(worker), SessionId(lead)))
+            .into(),
+        groups: [2, 3, 4].map(GroupId).into(),
+    };
+    let rail = Rail::new(&env, Some(&nest), |_| false);
+    let keys: Vec<_> = (0..rail.count).map(|row| rail.key(row)).collect();
+    assert_eq!(
+        keys,
+        [
+            "project-0-header",
+            "project-0-session-0",
+            "project-1-session-0",
+            "project-2-session-0",
+            "project-0-session-1",
+            "project-0-gap",
+            "project-4-header",
+            "project-4-session-0",
+            "project-4-gap",
+        ]
+    );
+    assert_eq!(rail.slot(6), Some((4, Slot::Project)));
 }
 
 #[test]
@@ -328,6 +378,21 @@ fn folding_a_project_hides_its_sessions_and_keeps_its_count_and_status() {
     rt.frame(STEP);
     assert_eq!(current(&rt), [ROWS[0]]);
     assert!(rt.find("project-0-waiting").is_none());
+}
+
+#[test]
+fn the_arrow_of_a_project_belongs_to_its_button() {
+    let mut rt = scene();
+    let header = rect(&rt, "project-0");
+    let arrow = rect(&rt, "project-0-fold");
+    assert!(
+        arrow[0] >= header[0] && arrow[0] + arrow[2] <= header[0] + header[2],
+        "{header:?} {arrow:?}"
+    );
+    assert_eq!(semantics(&rt, "project-0")["x"], true);
+    crate::test_support::press(&mut rt, "project-0");
+    rt.frame(STEP);
+    assert_eq!(semantics(&rt, "project-0")["x"], false);
 }
 
 #[test]

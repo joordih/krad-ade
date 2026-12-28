@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use krad_protocol::{read_frame, write_frame, Frame, Hello, Message};
 use krad_runner::RuntimeServer;
 use krad_runtime::{Runtime, RuntimeSetup};

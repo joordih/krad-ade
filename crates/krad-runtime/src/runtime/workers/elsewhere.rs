@@ -131,7 +131,7 @@ impl Runtime {
         Ok(asker)
     }
 
-    fn environment_named(&self, name: &str) -> Result<EnvironmentName, Response> {
+    pub(super) fn environment_named(&self, name: &str) -> Result<EnvironmentName, Response> {
         let name = name.trim();
         let known = || self.environments.iter().map(|data| data.name.as_str());
         known()
@@ -163,7 +163,7 @@ impl Runtime {
         let leads = self
             .environments
             .data(&asker.environment)
-            .is_some_and(|data| data.session_led_by(asker.terminal).is_some());
+            .is_some_and(|data| data.session_to_lead(asker.terminal).is_some());
         if !leads {
             return Err((reply, Response::error(ErrorCode::Unsupported, NO_LEAD)));
         }
@@ -171,6 +171,7 @@ impl Runtime {
         let pending = PendingWorker {
             spawn: WorkerSpawn {
                 lead: None,
+                led_by: None,
                 task: wish.name().to_owned(),
             },
             preset: wish.preset,
@@ -233,11 +234,11 @@ impl Runtime {
         if worker.environment == to.environment {
             return;
         }
-        let Some(session) = self
-            .environments
-            .data(&to.environment)
-            .and_then(|data| data.session_led_by(to.terminal))
-        else {
+        let led = self.environments.data(&to.environment).and_then(|data| {
+            let session = data.session_to_lead(to.terminal)?;
+            Some((session, data.lead(session)?.terminal))
+        });
+        let Some((session, first)) = led else {
             return;
         };
         let noted = SessionEdit::NoteAway {
@@ -247,6 +248,7 @@ impl Runtime {
                 terminal: worker.terminal,
                 task: task.to_owned(),
                 owes_report: false,
+                led_by: Some(to.terminal).filter(|chat| first != Some(*chat)),
             },
         };
         self.environments.edit(

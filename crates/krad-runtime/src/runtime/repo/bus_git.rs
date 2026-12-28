@@ -87,6 +87,7 @@ impl Runtime {
             Caller::Lead(LeadHandle {
                 environment,
                 session,
+                ..
             }) => (environment, Own::Session(SessionId(*session))),
             Caller::Git(_) | Caller::Client => return None,
         };

@@ -11,7 +11,7 @@ use krad_protocol::AgentRef;
 use crate::bus::closed_worker_infos;
 use crate::chats::{runs_in_runtime, ChatBrief, ChatRole, ChatStart};
 use crate::runtime::Runtime;
-use crate::workers::{lead_terminal, worker_node};
+use crate::workers::worker_node;
 
 fn reply_with(reply: oneshot::Sender<Response>, response: Response) {
     if reply.send(response).is_err() {
@@ -200,7 +200,7 @@ impl Runtime {
                 let lead = self
                     .environments
                     .data(environment)
-                    .and_then(|data| lead_terminal(data, lead))
+                    .and_then(|data| data.chat_leading(target))
                     .map(|lead| agent(environment, lead));
                 if !self.wake_worker(&chat, lead.as_ref(), body) {
                     return Some(incoming);
@@ -212,7 +212,7 @@ impl Runtime {
         if let Some(to) = self
             .environments
             .data(environment)
-            .and_then(|data| lead_terminal(data, lead))
+            .and_then(|data| data.chat_leading(target))
             .map(|to| agent(environment, to))
             .filter(|to| self.chats.is_open(to))
         {
@@ -273,7 +273,8 @@ impl Runtime {
             return false;
         };
         let mode = reopen.choice.mode.or_else(|| {
-            let lead_mode = lead_terminal(data, lead)
+            let lead_mode = data
+                .chat_leading(terminal)
                 .and_then(|terminal| self.chats.permission_mode(&agent(environment, terminal)));
             worker_mode(lead_mode, reopen.harness)
         });
@@ -298,6 +299,7 @@ impl Runtime {
                 session,
                 spawn: WorkerSpawn {
                     lead: Some(lead),
+                    led_by: None,
                     task,
                 },
                 cloud: None,

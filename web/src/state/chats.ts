@@ -73,13 +73,19 @@ export function setMessage(chat: ChatView, index: number, message: ChatMessage):
   return { ...chat, messages };
 }
 
+export function indexOfMessage(chat: Pick<ChatView, "from" | "messages">, message: ChatMessage): number | undefined {
+  const local = chat.messages.indexOf(message);
+  return local === -1 ? undefined : chat.from + local;
+}
+
 export function appendToMessage(chat: ChatView, index: number, piece: string): ChatView {
   const known = chat.messages[index - chat.from];
   return known ? setMessage(chat, index, appendText(known, piece)) : chat;
 }
 
 export function cutMessages(chat: ChatView, len: number): ChatView {
-  return { ...chat, messages: chat.messages.slice(0, Math.max(len - chat.from, 0)) };
+  if (len < chat.from) return { ...chat, from: len, messages: [] };
+  return { ...chat, messages: chat.messages.slice(0, len - chat.from) };
 }
 
 export function withAsk(chat: ChatView, ask: ChatAsk): ChatView {

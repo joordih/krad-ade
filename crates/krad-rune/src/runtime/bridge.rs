@@ -63,7 +63,6 @@ pub(crate) use workspace::sessions::Changed as SessionsChanged;
 mod review;
 pub(crate) use chat::search;
 mod settings;
-use chat::team;
 use chat::text_size;
 use workspace::extensions;
 use workspace::question;
@@ -75,7 +74,6 @@ mod workspace;
 
 enum Request {
     Ask(Box<composer::asks::Ask>),
-    Team(team::Job),
     Connect(krad_protocol::HostCommand),
     SignIn(krad_protocol::PromptId, Option<rune::SecretString>),
     Question(krad_protocol::PromptCommand),
@@ -113,6 +111,7 @@ enum Request {
     Seek(AgentRef, usize),
     Handoff(Box<krad_runtime::ChatHandoff>),
     Send(AgentRef, String),
+    Tell(AgentRef, chat::subagents::Said),
     Images(images::Job),
     Interrupt(AgentRef),
     Configure(AgentRef, Box<ChatCommand>),
@@ -144,6 +143,7 @@ enum Update {
     ReadOnly(String),
     Failed(AgentRef, String),
     Delivered(AgentRef, Result<(), String>),
+    Told(AgentRef, Result<(), String>),
     Neighbor(Box<SharedChat>),
     Chat(Box<SharedChat>),
     Page(AgentRef, usize, Result<krad_protocol::ChatPage, String>),
@@ -194,8 +194,9 @@ pub(crate) struct Bridge {
     drafts: HashMap<AgentRef, chat_view::Model>,
     answering: HashMap<AgentRef, ChatAskId>,
     errors: HashMap<AgentRef, String>,
+    tells: chat::subagents::Tells,
     composer: composer::Shown,
-    reading: Option<earlier::Reading>,
+    reading: Vec<earlier::Reading>,
     attached: HashMap<AgentRef, images::Attached>,
     images_supported: bool,
     #[cfg(test)]
@@ -391,6 +392,7 @@ impl Bridge {
     }
 }
 
+pub(crate) use chat::beside::Shown as Beside;
 use chat::creation;
 #[cfg(test)]
 pub(crate) use chat::subagents::Told;

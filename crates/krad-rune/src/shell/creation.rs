@@ -46,6 +46,7 @@ pub(super) struct State {
     first: Option<(String, Vec<crate::features::chat::Offer>)>,
     terminal: terminal::Terminal,
     viewed_terminal: Option<(Project, Option<SessionId>)>,
+    viewed_panel: Option<(Project, SessionId)>,
     owner: Option<Project>,
     drafts: HashMap<Project, start_chat::Model>,
     tab: Option<Tab>,

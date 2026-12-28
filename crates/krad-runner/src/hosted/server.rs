@@ -107,11 +107,13 @@ impl RuntimeServer {
         }
     }
 
-    #[must_use]
+    /// # Errors
+    ///
+    /// Fails when the system random source fails.
     pub fn offer_pairing_code(
         &self,
         permissions: PairingPermissions,
-    ) -> Option<(PairingCode, Timestamp)> {
+    ) -> io::Result<(PairingCode, Timestamp)> {
         self.codes.offer(permissions)
     }
 

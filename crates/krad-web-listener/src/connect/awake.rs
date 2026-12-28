@@ -1,34 +1,30 @@
+#[cfg(not(windows))]
+#[path = "awake/inhibitor.rs"]
+mod hold;
+#[cfg(windows)]
+#[path = "awake/execution_state.rs"]
+mod hold;
+
 use krad_domain::{AgentState, EnvironmentName, TerminalId};
 use krad_protocol::{Scope, Snapshot};
 use krad_runner::RuntimeHandle;
 use std::collections::HashMap;
 use std::io;
-use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
+
+use self::hold::Hold;
 
 const AWAKE_CHECK: Duration = Duration::from_secs(20);
 const WAITING_KEPT_AWAKE: Duration = Duration::from_hours(2);
 const AWAKE_THREAD: &str = "krad-ade-awake";
-#[cfg(target_os = "macos")]
-const HOLD: [&str; 2] = ["caffeinate", "-i"];
-#[cfg(not(target_os = "macos"))]
-const HOLD: [&str; 7] = [
-    "systemd-inhibit",
-    "--what=idle:sleep",
-    "--who=Krad ADE",
-    "--why=agents are working",
-    "--mode=block",
-    "sleep",
-    "infinity",
-];
 
 type Node = (EnvironmentName, TerminalId);
 
 #[derive(Default)]
 struct Awake {
     waiting_since: HashMap<Node, Instant>,
-    hold: Option<Child>,
+    hold: Option<Hold>,
 }
 
 impl Awake {
@@ -56,9 +52,7 @@ impl Awake {
     }
 
     fn holding(&mut self) -> bool {
-        self.hold
-            .as_mut()
-            .is_some_and(|hold| matches!(hold.try_wait(), Ok(None)))
+        self.hold.as_mut().is_some_and(Hold::is_kept)
     }
 
     fn keep(&mut self, wanted: bool) {
@@ -68,13 +62,7 @@ impl Awake {
         if self.holding() {
             return;
         }
-        let [program, args @ ..] = HOLD;
-        self.hold = Command::new(program)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
+        self.hold = Hold::take()
             .inspect_err(|error| tracing::warn!(%error, "this computer could not be kept awake"))
             .ok();
         if self.hold.is_some() {
@@ -83,10 +71,10 @@ impl Awake {
     }
 
     fn release(&mut self) {
-        let Some(mut hold) = self.hold.take() else {
+        let Some(hold) = self.hold.take() else {
             return;
         };
-        if let Err(error) = hold.kill().and_then(|()| hold.wait().map(drop)) {
+        if let Err(error) = hold.release() {
             tracing::debug!(%error, "the awake hold had already ended");
         }
         tracing::info!("this computer may sleep again");

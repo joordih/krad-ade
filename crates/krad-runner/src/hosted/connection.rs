@@ -389,9 +389,9 @@ impl Connection {
 
 #[cfg(test)]
 mod tests {
+    use super::super::socket_pair::socket_pair;
     use super::*;
     use krad_runtime::{Runtime, RuntimeSetup};
-    use std::os::unix::net::UnixStream;
     use std::thread;
 
     #[test]
@@ -401,7 +401,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("krad-conn-hard-{}", std::process::id()));
         let server = RuntimeServer::new(runtime, &root);
 
-        let (server_end, mut client_end) = UnixStream::pair()?;
+        let (server_end, mut client_end) = socket_pair()?;
         let serving = Arc::clone(&server);
         let thread_handle = thread::spawn(move || {
             serve_connection_with_timeouts(
@@ -426,7 +426,7 @@ mod tests {
         while let Some(slot) = server.try_admit_unpaired() {
             held.push(slot);
         }
-        let (server_end, mut client_end) = UnixStream::pair()?;
+        let (server_end, mut client_end) = socket_pair()?;
         let serving = Arc::clone(&server);
         let busy_thread = thread::spawn(move || serve_connection(&serving, server_end));
         let mut client_write = BufWriter::new(client_end.try_clone()?);

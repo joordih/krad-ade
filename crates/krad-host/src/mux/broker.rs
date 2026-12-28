@@ -52,7 +52,7 @@ impl Broker {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let endpoint = listener.local_addr()?;
-        let token = new_token();
+        let token = random_hex(TOKEN_BYTES)?;
         let pending = Arc::new(Mutex::new(Pending::default()));
         let remote = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
@@ -219,10 +219,6 @@ fn same_token(given: &str, expected: &str) -> bool {
             == 0
 }
 
-fn new_token() -> String {
-    random_hex(TOKEN_BYTES)
-}
-
 pub(crate) fn exec_header(token: &str) -> String {
     format!("{token}{SPACE}{EXEC_KIND}\n")
 }
@@ -242,11 +238,12 @@ mod tests {
     }
 
     #[test]
-    fn tokens_compare_whole_and_differ_between_brokers() {
-        let token = new_token();
+    fn tokens_compare_whole_and_differ_between_brokers() -> io::Result<()> {
+        let token = random_hex(TOKEN_BYTES)?;
         assert!(same_token(&token, &token));
         assert!(!same_token(&token[..10], &token));
-        assert_ne!(new_token(), token);
+        assert_ne!(random_hex(TOKEN_BYTES)?, token);
+        Ok(())
     }
 
     #[test]

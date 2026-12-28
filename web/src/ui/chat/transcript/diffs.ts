@@ -5,7 +5,7 @@ import type { ToolCall } from "../../../protocol/ToolCall";
 
 export const SHOWN_LINES = 24;
 
-export function editCounts(edits: readonly FileEdit[] | null | undefined): string | null {
+export function editCounts(edits: readonly FileEdit[] | null | undefined): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
   for (const edit of edits ?? []) {
@@ -14,7 +14,7 @@ export function editCounts(edits: readonly FileEdit[] | null | undefined): strin
       else if (line.change === "Removed") removed += 1;
     }
   }
-  return added + removed === 0 ? null : `+${added} -${removed}`;
+  return { added, removed };
 }
 
 export function shownEditLines(lines: readonly EditLine[], limit: number = SHOWN_LINES): { lines: EditLine[]; hidden: number } {

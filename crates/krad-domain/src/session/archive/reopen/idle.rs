@@ -20,7 +20,6 @@ impl EnvironmentData {
         if saved.group != group
             || saved.closed != closed
             || saved.cloud.is_some()
-            || !self.host.is_local()
             || self.next_id == 0
             || self
                 .nodes
@@ -72,6 +71,7 @@ impl EnvironmentData {
             owner.terminal = terminal;
             let spawn = WorkerSpawn {
                 lead: Some(reopened.session),
+                led_by: None,
                 task: owner.task.clone(),
             };
             self.open_worker_session(terminal, spawn)?;
@@ -107,8 +107,7 @@ impl EnvironmentData {
             let group = self.group(reopen.group?)?;
             if reopen.resume != chat.resume
                 || reopen.harness != chat.harness
-                || !group.root.is_absolute()
-                || crate::parse_wsl_path(&group.root).is_some()
+                || !crate::is_rooted(&group.root)
             {
                 return None;
             }

@@ -97,8 +97,6 @@ impl Model {
         } else if event.key == Key::Escape {
             if self.menu == Menu::CloseWorkspace {
                 self.dismiss_workspace_close(tx);
-            } else if self.menu == Menu::Team {
-                self.dismiss_team(tx);
             } else if matches!(self.menu, Menu::RemoveProject | Menu::GroupRail { .. }) {
                 self.dismiss_removal(tx);
             } else if matches!(self.menu, Menu::Archive | Menu::Rail { .. }) {

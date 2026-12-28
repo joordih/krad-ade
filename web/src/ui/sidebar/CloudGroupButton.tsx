@@ -33,7 +33,7 @@ export function CloudGroupButton({
   return (
     <span className="group-cloud">
       <button
-        className="round group-cloud-button"
+        className="row-tool group-cloud-button"
         type="button"
         title={cloud.blocked ?? NEW_CLOUD_SESSION}
         aria-label={cloud.blocked ?? NEW_CLOUD_SESSION}

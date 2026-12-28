@@ -1,13 +1,14 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import type { Effort } from "../../../protocol/Effort";
-import { Icon } from "../../primitives/Icon";
-import { MenuItem, MenuSection, MenuSurface, useMenu } from "../../primitives/Menu";
+import { MenuItem, MenuSurface, useMenu } from "../../primitives/Menu";
+import { Mark } from "../marks";
 import { ControlPill } from "./ControlPill";
-import { effortLabel, effortMeaning, effortTrigger, levelShare, meterStep } from "./controls";
+import { effortLabel, effortMeaning, effortTrigger, EFFORT_BARS, litBars, meterStep } from "./controls";
 import { effortAt, effortIndex, effortShare } from "./effortSlider";
 import type { ModelFacts } from "./models";
 
 const EFFORT_TITLE = "Reasoning effort";
+const EFFORT = "Effort";
 const NO_EFFORT = "This model has no reasoning effort levels to choose from";
 const ONE_EFFORT = "This model thinks at a single effort level";
 const LIGHTER = "Lighter, quicker";
@@ -16,15 +17,11 @@ const HELP = "What each level means for this model";
 const HELP_TITLE = "What each level means";
 const DEFAULT_LABEL = "Default";
 
-function Meter({ at, steps }: { at: number | undefined; steps: number }) {
+function EffortMark({ lit }: { lit: number }) {
   return (
-    <span className="effort-meter" aria-hidden="true">
-      {Array.from({ length: steps }, (_, step) => (
-        <span
-          key={step}
-          className={at !== undefined && step <= at ? "effort-bar on" : "effort-bar"}
-          style={{ "--krad-web-share": levelShare(step, steps) } as CSSProperties}
-        />
+    <span className="effort-mark" aria-hidden="true">
+      {Array.from({ length: EFFORT_BARS }, (_, bar) => (
+        <span key={bar} className={bar < lit ? "effort-bar on" : "effort-bar"} />
       ))}
     </span>
   );
@@ -68,6 +65,7 @@ function Slider({
   return (
     <div className="effort-slider">
       <div className="effort-slider-head">
+        <span className="effort-name">{EFFORT}</span>
         <span className="effort-level">{label}</span>
         <button
           className={help ? "effort-help-toggle on" : "effort-help-toggle"}
@@ -119,22 +117,21 @@ export function EffortControl({ facts, wide, onEffort }: { facts: ModelFacts; wi
   const steps = facts.efforts.length;
   const trigger = effortTrigger(facts.offersEffort, steps);
   if (trigger === "hidden") return null;
-  const label = effortLabel(facts.effort);
+  const label = facts.effort ? effortLabel(facts.effort) : EFFORT;
   if (trigger === "disabled") {
     return (
-      <ControlPill title={steps === 0 ? NO_EFFORT : ONE_EFFORT} disabled>
-        <Icon name="flash" size="xs" tone="disabled" />
-        <span>{label}</span>
+      <ControlPill title={steps === 0 ? NO_EFFORT : ONE_EFFORT} disabled tight>
+        <EffortMark lit={0} />
+        <span className="control-label">{label}</span>
       </ControlPill>
     );
   }
   return (
     <div className="control">
-      <ControlPill title={EFFORT_TITLE} open={menu.open} onClick={menu.show}>
-        <Icon name="flash" size="xs" tone="muted" />
+      <ControlPill title={`${EFFORT}: ${effortLabel(facts.effort)}`} open={menu.open} onClick={menu.show} tight>
+        <EffortMark lit={litBars(meterStep(facts.efforts, facts.effort), steps)} />
         <span className="control-label">{label}</span>
-        <Meter at={meterStep(facts.efforts, facts.effort, facts.defaultEffort)} steps={steps} />
-        <Icon name="arrow-down-01" size="xs" tone="subtle" />
+        <Mark name="chevron-down" />
       </ControlPill>
       {menu.open && (
         <MenuSurface title={EFFORT_TITLE} wide={wide} onClose={menu.close} placement="above-end" className={wide ? "effort-popover" : undefined}>
@@ -143,7 +140,6 @@ export function EffortControl({ facts, wide, onEffort }: { facts: ModelFacts; wi
               <Slider efforts={facts.efforts} effort={facts.effort} defaultEffort={facts.defaultEffort} onEffort={onEffort} />
             ) : (
               <>
-                <MenuSection>{EFFORT_TITLE}</MenuSection>
                 {facts.efforts.map((effort: Effort) => (
                   <MenuItem
                     key={effort}

@@ -1,5 +1,6 @@
 import type { AgentPreset } from "../../protocol/AgentPreset";
 import type { AgentState } from "../../protocol/AgentState";
+import type { AttentionKind } from "../../protocol/AttentionKind";
 import type { TerminalNode } from "../../protocol/TerminalNode";
 import { harnessLabel, type HarnessSource } from "../../state/harnesses";
 import type { IconTone } from "../primitives/Icon";
@@ -19,7 +20,36 @@ const CAPTION_SEPARATOR = " · ";
 const TABS_SUFFIX = "tabs";
 const SHELL: AgentPreset = "Shell";
 
-export const NEEDS_YOU = "needs you";
+export type NoticeDot = { tone: "waiting" | "failed" | "unread"; label: string };
+
+const NOTICE_DOT: Record<AttentionKind, NoticeDot> = {
+  permission: { tone: "waiting", label: "Waiting for input" },
+  ask: { tone: "waiting", label: "Waiting for input" },
+  error: { tone: "failed", label: "Failed" },
+  finished: { tone: "unread", label: "Finished" },
+};
+
+const STATE_NOTICE: Record<AgentState, AttentionKind | undefined> = {
+  Idle: undefined,
+  Working: undefined,
+  WaitingForInput: "ask",
+  Done: "finished",
+};
+
+const WORKING_LABEL = "Working";
+
+export function sessionNotice(state: AgentState, raised: AttentionKind | undefined): AttentionKind | undefined {
+  return raised ?? STATE_NOTICE[state];
+}
+
+export function noticeDot(kind: AttentionKind | undefined): NoticeDot | undefined {
+  return kind && NOTICE_DOT[kind];
+}
+
+export function sessionTooltip(name: string, caption: string, state: AgentState, dot: NoticeDot | undefined): string {
+  const status = dot?.label ?? (state === "Working" ? WORKING_LABEL : undefined);
+  return [name, caption, status].filter((part) => part !== undefined).join(CAPTION_SEPARATOR);
+}
 
 export function statusLook(state: AgentState): StatusLook | undefined {
   return STATUS_LOOK[state];

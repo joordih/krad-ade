@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashOf, isSessionState, pairingCodeFromHash, placeFromHash, SESSION_STATE } from "./address";
+import { clearSessionAddress, hashOf, isSessionState, pairingCodeFromHash, placeFromHash, SESSION_STATE } from "./address";
 
 describe("addresses", () => {
   it("round-trips a session place through #s=", () => {
@@ -16,6 +16,16 @@ describe("addresses", () => {
   it("reads a pairing code from #pair=", () => {
     expect(pairingCodeFromHash("#pair=ABCD1234")).toBe("ABCD1234");
     expect(pairingCodeFromHash("#s=local|main|1")).toBeUndefined();
+  });
+
+  it("goes straight home after multiple selections and preserves browser back", () => {
+    const stack = ["#s=local|main|1", "#s=local|main|2"];
+    clearSessionAddress({
+      state: SESSION_STATE,
+      pushState: (_, __, url) => stack.push(String(url)),
+      replaceState: () => { throw new Error("session was replaced"); },
+    }, { pathname: "/", search: "?test" });
+    expect(stack).toEqual(["#s=local|main|1", "#s=local|main|2", "/?test"]);
   });
 
   it("recognizes the history state a session selection pushes", () => {

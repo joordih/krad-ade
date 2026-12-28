@@ -89,7 +89,7 @@ fn chip(tab: SideTab, count: Option<usize>, width: f32, selected: bool) -> El {
     let color = if selected { FG } else { SOFT };
     let name = title(tab);
     let is_tight = width < CHIP;
-    let mut chip = button(name)
+    let chip = button(name)
         .role("tab")
         .checked(selected)
         .h(CHIP_HEIGHT)
@@ -106,10 +106,8 @@ fn chip(tab: SideTab, count: Option<usize>, width: f32, selected: bool) -> El {
                 .shrink()
                 .truncate_fade(),
         )
-        .on_press(move |s: &mut App| s.home.detail.side.show(tab));
-    if selected {
-        chip = chip.fill(ink(crate::ui::tokens::RAISED));
-    }
+        .on_press(move |s: &mut App| s.home.detail.side.choice.show(tab));
+    let mut chip = crate::ui::island::tab(chip, selected);
     if let Some(value) = count {
         chip = chip
             .description(match value {
@@ -149,7 +147,7 @@ fn extension_chip(
     selected: bool,
 ) -> El {
     let color = if selected { FG } else { SOFT };
-    let mut chip = button(EXTENSION)
+    let chip = button(EXTENSION)
         .label(name.to_owned())
         .role("tab")
         .checked(selected)
@@ -163,9 +161,7 @@ fn extension_chip(
         .children(mark.map(|mark| rune::icon(shape(mark), 14.).color(ink(color))))
         .child(label(name, 14., color).min_w(0.).shrink().truncate_fade())
         .on_press(|s: &mut App| s.home.detail.show_extension());
-    if selected {
-        chip = chip.fill(ink(crate::ui::tokens::RAISED));
-    }
+    let chip = crate::ui::island::tab(chip, selected);
     if width < CLOSE_ROOM {
         return chip;
     }
