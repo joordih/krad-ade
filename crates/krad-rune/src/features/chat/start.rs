@@ -11,7 +11,7 @@ use rune::{col, row, spacer, text_input, El, Key, Mods, ScrollSpec, TextEdit, Te
 
 mod attachments;
 mod custom;
-mod deck;
+pub(super) mod deck;
 mod defaults;
 mod handoff;
 mod immersive;
@@ -21,7 +21,7 @@ mod model_list;
 mod models;
 mod picker;
 mod toolbar;
-use toolbar::{controls, stacked};
+use toolbar::controls;
 
 use crate::runtime::model_id::CustomProblem;
 use models::ModelOption;
@@ -145,7 +145,7 @@ impl Model {
     pub(crate) fn can_start(&self, pending: bool) -> bool {
         !pending
             && !self.voice.busy()
-            && self.destination_selected()
+            && self.can_hand_off()
             && self.has_input()
             && krad_runtime::runs_in_runtime(self.harness)
     }
@@ -192,7 +192,7 @@ fn message_field(m: &Model, pending: bool, connected: bool) -> El {
 fn composer(m: &Model, offers: &[ModelOffer], pending: bool, connected: bool, width: f32) -> El {
     let mut face = col()
         .key("new-chat-composer")
-        .h(m.composer_height() + if stacked(m, width) { 36. } else { 0. })
+        .h(m.composer_height())
         .padding(1.)
         .fill(ink(RAISED))
         .border(

@@ -124,7 +124,7 @@ fn the_picker_opens_on_the_running_model_and_toggles_closed() {
     press(&mut rt, "chat-model");
     assert_eq!(
         rt.state.home.chat.picker,
-        Some(crate::features::chat::Picker::Model(1))
+        Some(crate::features::chat::Picker::Model)
     );
     assert!(rt.find("chat-model-picker").is_some());
     press(&mut rt, "chat-model");
@@ -144,7 +144,7 @@ fn hovering_does_not_rebuild_the_chat_and_picking_closes_the_picker() {
     press(&mut rt, "chat-model");
     assert_eq!(
         rt.state.home.chat.picker,
-        Some(crate::features::chat::Picker::Model(0))
+        Some(crate::features::chat::Picker::Model)
     );
     rt.settle_all();
     rt.frame(0.);
@@ -157,7 +157,7 @@ fn hovering_does_not_rebuild_the_chat_and_picking_closes_the_picker() {
     assert_eq!(BUILDS.get(), 0);
     assert_eq!(
         rt.state.home.chat.picker,
-        Some(crate::features::chat::Picker::Model(0))
+        Some(crate::features::chat::Picker::Model)
     );
     press(&mut rt, "chat-model-option-2");
     assert!(rt.state.home.chat.picker.is_none());
@@ -219,7 +219,7 @@ fn a_known_harness_without_a_list_offers_only_a_custom_id() {
     let rt = open_unlisted();
     assert_eq!(
         rt.state.home.chat.picker,
-        Some(crate::features::chat::Picker::Model(0))
+        Some(crate::features::chat::Picker::Model)
     );
     assert!(rt.find("chat-model-picker").is_some());
     assert!(rt.find("chat-model-option-0").is_none());

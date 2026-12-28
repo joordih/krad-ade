@@ -123,6 +123,7 @@ impl Bridge {
                 panel_width: Some(shown.width),
                 reduced: shown.reduced,
                 harness: state.map(|state| state.harness),
+                agents: &[],
                 model_id: state.and_then(|state| state.chosen_model.as_ref()),
                 model_label: state
                     .and_then(|state| state.model.as_deref())

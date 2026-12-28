@@ -22,14 +22,12 @@ pub(super) fn agent_key(index: usize) -> String {
     format!("start-agent-{index}")
 }
 
-fn agent(model: &Model, index: usize, harness: AgentPreset) -> El {
-    let name = model.provider_name(harness).to_owned();
-    let is_on = model.harness == harness;
+pub(in crate::features::chat) fn chip(key: String, name: &str, is_on: bool) -> El {
     let wash = crate::ui::theme::wash();
     let mut chip = row()
-        .key(agent_key(index))
-        .label(name.clone())
-        .help(name.clone())
+        .key(key)
+        .label(name.to_owned())
+        .help(name.to_owned())
         .role("radio")
         .checked(is_on)
         .focusable(true)
@@ -41,28 +39,37 @@ fn agent(model: &Model, index: usize, harness: AgentPreset) -> El {
         .center()
         .radius(6.)
         .hover_fill(wash.alpha(HOVER_ALPHA))
-        .child(crate::ui::provider::mark(&name))
-        .on_press(move |s: &mut State| s.home.start_chat.browse_harness(harness));
+        .child(crate::ui::provider::mark(name));
     if is_on {
         chip = chip
             .fill(wash.alpha(ON_ALPHA))
-            .child(label(name, NAME_TEXT, FG).nowrap());
+            .child(label(name.to_owned(), NAME_TEXT, FG).nowrap());
     }
     chip
 }
 
-fn agents(model: &Model) -> El {
+fn agent(model: &Model, index: usize, harness: AgentPreset) -> El {
+    chip(
+        agent_key(index),
+        model.provider_name(harness),
+        model.harness == harness,
+    )
+    .on_press(move |s: &mut State| s.home.start_chat.browse_harness(harness))
+}
+
+pub(in crate::features::chat) fn rail(chips: impl Iterator<Item = El>) -> El {
     row()
         .role("radiogroup")
         .label("Agents")
         .gap(AGENT_GAP)
         .flex_wrap()
-        .children(
-            model
-                .providers()
-                .enumerate()
-                .map(|(index, harness)| agent(model, index, harness)),
-        )
+        .children(chips)
+}
+
+pub(in crate::features::chat) fn divider() -> El {
+    el().w_full()
+        .h(1.)
+        .fill(crate::ui::theme::wash().alpha(ON_ALPHA))
 }
 
 fn list(model: &Model, offers: &[ModelOffer], active: usize, width: f32) -> El {
@@ -70,12 +77,12 @@ fn list(model: &Model, offers: &[ModelOffer], active: usize, width: f32) -> El {
     let (count, items) = model_list::items(model, &options, active);
     card(width)
         .gap(4.)
-        .child(agents(model))
-        .child(
-            el().w_full()
-                .h(1.)
-                .fill(crate::ui::theme::wash().alpha(ON_ALPHA)),
-        )
+        .child(rail(
+            model
+                .destinations()
+                .map(|(index, harness)| agent(model, index, harness)),
+        ))
+        .child(divider())
         .child(label("Models", 12., DIM).px(10.).key("start-deck-heading"))
         .child(listbox(Kind::Model, count, items))
 }

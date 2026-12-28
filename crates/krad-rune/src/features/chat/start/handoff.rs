@@ -184,6 +184,11 @@ pub(super) struct Handoff {
     preview: bool,
     count: usize,
     partial: bool,
+    waiting: bool,
+}
+
+fn is_waiting(chat: &SharedChat) -> bool {
+    chat.state.working || !chat.state.queued.is_empty()
 }
 
 impl Handoff {
@@ -196,20 +201,36 @@ impl Handoff {
             len: chat.tail.len,
             count: transcript.lines.len(),
             partial: transcript.partial,
+            waiting: is_waiting(chat),
             transcript: transcript.text(),
         }
     }
 }
 
 impl Model {
-    pub(crate) fn prepare_switch(&mut self, chat: &SharedChat, draft: &str, tx: &mut Tx) {
+    pub(crate) fn prepare_switch(
+        &mut self,
+        chat: &SharedChat,
+        target: Option<AgentPreset>,
+        draft: &str,
+    ) {
         self.handoff = Some(Handoff::capture(chat));
         self.draft.replace_text(draft);
-        let selected = self
-            .providers()
-            .position(|h| h == self.harness)
-            .unwrap_or_default();
-        self.open_picker(Kind::Harness, selected, tx);
+        let target = target.or_else(|| self.destinations().map(|(_, harness)| harness).next());
+        if let Some(harness) = target {
+            self.follow_chat(harness, None);
+        }
+    }
+
+    pub(crate) fn open_models(&mut self, tx: &mut Tx) {
+        self.open_picker(Kind::Model, 0, tx);
+    }
+
+    pub(super) fn destinations(&self) -> impl Iterator<Item = (usize, AgentPreset)> + '_ {
+        let source = self.handoff.as_ref().map(|history| history.source);
+        self.providers()
+            .enumerate()
+            .filter(move |(_, harness)| Some(*harness) != source)
     }
 
     pub(crate) fn switching(&self) -> bool {
@@ -235,19 +256,30 @@ impl Model {
         quoting(&labels, &history.transcript, &self.draft.text)
     }
 
-    pub(super) fn destination_selected(&self) -> bool {
+    pub(super) fn can_hand_off(&self) -> bool {
         self.handoff
             .as_ref()
-            .is_none_or(|h| h.source != self.harness)
+            .is_none_or(|h| h.source != self.harness && !h.waiting)
     }
 
     pub(crate) fn same_source(&self, chat: &SharedChat) -> bool {
-        self.handoff.as_ref().is_some_and(|history| {
-            history.source == chat.state.harness
-                && history.len == chat.tail.len
-                && !chat.state.working
-                && chat.asks.is_empty()
-        })
+        self.handoff
+            .as_ref()
+            .is_some_and(|history| history.source == chat.state.harness && chat.asks.is_empty())
+    }
+
+    pub(crate) fn follow_source(&mut self, chat: &SharedChat) -> bool {
+        let Some(history) = self.handoff.as_mut() else {
+            return false;
+        };
+        if history.len == chat.tail.len && history.waiting == is_waiting(chat) {
+            return false;
+        }
+        *history = Handoff {
+            preview: history.preview,
+            ..Handoff::capture(chat)
+        };
+        true
     }
 
     pub(crate) fn close_preview(&mut self) -> bool {
@@ -260,9 +292,10 @@ impl Model {
         &self,
         offers: &[krad_domain::ModelOffer],
         hint: Option<&str>,
+        layout: krad_domain::ModelPickerLayout,
         width: f32,
     ) -> El {
-        use super::{button, picker, row, spacer, State};
+        use super::{button, deck, immersive, picker, row, spacer, State};
         let mut dock = col().key("switch-dock").w_full().max_w(644.).gap(6.);
         if let Some(history) = &self.handoff {
             let scope = if history.partial {
@@ -270,14 +303,14 @@ impl Model {
             } else {
                 "messages"
             };
-            let detail = if self.destination_selected() {
+            let target = self.provider_name(self.harness);
+            let detail = if history.waiting {
                 format!(
-                    "Context handoff · {} {scope} → {}",
-                    history.count,
-                    self.provider_name(self.harness)
+                    "Waiting for {} to finish its turn → {target}",
+                    history.source.display_name()
                 )
             } else {
-                "Context handoff · Choose another agent".to_owned()
+                format!("Context handoff · {} {scope} → {target}", history.count)
             };
             let mut controls = row()
                 .center_y()
@@ -343,11 +376,13 @@ impl Model {
             );
         }
         let width = (width - 24.).clamp(0., 644.);
-        dock = dock.child(super::composer(self, offers, false, true, width));
+        dock = dock.child(immersive::Home::handoff(self, offers).composer(width));
         if let Some(text) = hint.filter(|_| self.opened_from() == Some(Kind::Model)) {
             dock = dock.child(label(text, 12., FG).wrap());
         }
-        if let Some(popup) = picker::view(self, offers, width) {
+        let popup =
+            deck::view(self, offers, layout, width).or_else(|| picker::view(self, offers, width));
+        if let Some(popup) = popup {
             dock = dock.child(popup.modal_tx(true, |s: &mut State, tx: &mut Tx| {
                 s.home.start_chat.close_picker(tx);
             }));
@@ -380,6 +415,7 @@ mod tests {
                 preview: false,
                 count: 1,
                 partial: false,
+                waiting: false,
             });
             let mut rt = rune::Runtime::new(
                 state,
@@ -387,6 +423,7 @@ mod tests {
                     col().px(12.).child(s.home.start_chat.switch_dock(
                         &[],
                         None,
+                        krad_domain::ModelPickerLayout::default(),
                         cx.window_size().0,
                     ))
                 },
@@ -400,9 +437,7 @@ mod tests {
             rt.frame(0.);
             let mut boxes = Vec::new();
             for key in [
-                "Choose harness",
                 "Choose model",
-                "Choose effort",
                 "Choose permission",
                 "Dictate with Whisper",
                 "Send",
@@ -421,7 +456,6 @@ mod tests {
                 }
                 boxes.push(b);
             }
-            assert_eq!(boxes[0][1] < boxes[5][1] - 1., width < 350.);
         }
         Ok(())
     }
@@ -429,11 +463,7 @@ mod tests {
     #[test]
     fn handoff_menus_stay_inside_the_editor_chat() -> Result<(), &'static str> {
         const WINDOW: (f32, f32) = (1400., 900.);
-        for (kind, menu) in [
-            ("Choose harness", 220.),
-            ("Choose model", 340.),
-            ("Choose permission", 250.),
-        ] {
+        for (kind, menu) in [("Choose model", 340.), ("Choose permission", 250.)] {
             let mut state = crate::State::default();
             state.home.start_chat.harness = AgentPreset::Codex;
             state.home.start_chat.handoff = Some(Handoff {
@@ -444,6 +474,7 @@ mod tests {
                 preview: false,
                 count: 1,
                 partial: false,
+                waiting: false,
             });
             let mut rt = rune::Runtime::new(
                 state,
@@ -459,7 +490,12 @@ mod tests {
                                 .px(12.)
                                 .clip_rounded(10.)
                                 .child(rune::spacer())
-                                .child(s.home.start_chat.switch_dock(&[], None, 390.)),
+                                .child(s.home.start_chat.switch_dock(
+                                    &[],
+                                    None,
+                                    krad_domain::ModelPickerLayout::default(),
+                                    390.,
+                                )),
                         )
                 },
                 WINDOW,

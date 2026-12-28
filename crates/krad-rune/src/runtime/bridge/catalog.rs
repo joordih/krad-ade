@@ -173,6 +173,19 @@ impl super::Bridge {
             })
     }
 
+    pub(crate) fn offered_agents(
+        &self,
+        environment: &str,
+        current: AgentPreset,
+    ) -> Vec<(AgentPreset, String)> {
+        let listings = &self.composer.catalog.listings;
+        let available = listings.agents(self.workspace_host(environment));
+        listings
+            .defaults
+            .as_ref()
+            .map_or_else(Vec::new, |defaults| defaults.offered(current, available))
+    }
+
     pub(crate) fn sync_workspace_defaults(
         &self,
         environment: &str,
