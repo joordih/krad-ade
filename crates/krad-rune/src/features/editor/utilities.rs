@@ -107,12 +107,7 @@ fn tab_button(m: &Model, target: UtilityTab, compact: bool) -> El {
             );
         }
     }
-    let underline = rune::el().h(1.5).w_full();
-    tab.child(content).child(if active {
-        underline.fill(c(WHITE))
-    } else {
-        underline
-    })
+    crate::ui::island::tab(tab.child(content), active)
 }
 
 fn tabs(m: &Model, compact: bool) -> El {
