@@ -3,6 +3,7 @@ use super::{
     PermissionMode, State, DIM, FG, PERMISSIONS,
 };
 use crate::features::chat::composer::{effort_label, effort_mark, effort_position};
+use crate::features::chat::Seat;
 use crate::ui::glyphs::{Glyph, Mark};
 
 const MODEL_NAME_WIDTH: f32 = 220.;
@@ -244,7 +245,7 @@ pub(super) fn controls(
     let actions = |bar: El| {
         bar.child(fit(perm_btn))
             .child(spacer())
-            .children(connected.then(|| m.voice.control(pending)))
+            .children(connected.then(|| m.voice.control(pending, Seat::Main)))
             .child(send_button(enabled))
     };
     let line = || row().gap(4.).center_y();

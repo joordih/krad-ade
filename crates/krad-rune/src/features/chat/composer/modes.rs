@@ -2,7 +2,7 @@ use super::picker::{highlight, option, popover_shell, SMALL_PICKER_WIDTH};
 use super::{picker_face, toolbar_button, Picker};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
-    features::chat::{ComposerAction, Meta, Model},
+    features::chat::{ComposerAction, Meta, Model, Seat, SHIELD},
     ui::tokens::{icon, label, FG, SOFT},
     State,
 };
@@ -116,9 +116,10 @@ pub(super) fn width(meta: &Meta<'_>) -> f32 {
 pub(super) fn control(m: &Model, meta: &Meta<'_>, tight: bool) -> Option<El> {
     let offers = offered(meta)?;
     let initial = offers.current;
+    let seat = m.seat;
     let face = picker_face(
         toolbar_button(
-            CONTROL,
+            seat.key(CONTROL),
             "Permission mode",
             matches!(m.picker, Some(Picker::Mode(_))),
         )
@@ -126,17 +127,18 @@ pub(super) fn control(m: &Model, meta: &Meta<'_>, tight: bool) -> Option<El> {
         tight,
         icon(mark(offers.permission), 16., SOFT),
         &offers.name,
+        (!super::is_compact(meta)).then(|| icon(SHIELD, 14., SOFT)),
     );
     Some(face.on_press(move |s: &mut State| {
-        let open = !matches!(s.home.chat.picker, Some(Picker::Mode(_)));
-        s.home.chat.close_popovers();
+        let open = !matches!(seat.chat_mut(s).picker, Some(Picker::Mode(_)));
+        seat.chat_mut(s).close_popovers();
         if open {
-            s.home.chat.picker = Some(Picker::Mode(initial));
+            seat.chat_mut(s).picker = Some(Picker::Mode(initial));
         }
     }))
 }
 
-pub(super) fn popover(meta: &Meta<'_>, hover: usize) -> El {
+pub(super) fn popover(seat: Seat, meta: &Meta<'_>, hover: usize) -> El {
     let modes = offered(meta).map_or_else(Vec::new, |offers| offers.modes);
     let count = modes.len();
     let mut menu = popover_shell("chat-mode-picker", SMALL_PICKER_WIDTH, count).child(highlight(
@@ -149,8 +151,8 @@ pub(super) fn popover(meta: &Meta<'_>, hover: usize) -> El {
             option(format!("chat-mode-option-{index}"), &name)
                 .child(label(&name, 14., FG).truncate_fade())
                 .on_press(move |s: &mut State| {
-                    s.home.chat.pending_action = Some(action.clone());
-                    s.home.chat.close_popovers();
+                    seat.chat_mut(s).pending_action = Some(action.clone());
+                    seat.chat_mut(s).close_popovers();
                 }),
         );
     }

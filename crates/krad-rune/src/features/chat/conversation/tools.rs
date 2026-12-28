@@ -117,6 +117,7 @@ fn tool_step(
     } else {
         call.summary.as_str()
     };
+    let seat = m.seat;
     let mut header = row()
         .gap(8.)
         .center_y()
@@ -149,7 +150,7 @@ fn tool_step(
             .expanded(m.expanded_outputs.contains(&key))
             .radius(4.)
             .hover_fill(crate::ui::theme::wash().alpha(0.05))
-            .on_press(move |s: &mut State| s.home.chat.toggle_output(key));
+            .on_press(move |s: &mut State| seat.chat_mut(s).toggle_output(key));
     }
     let show_details = single || m.expanded_outputs.contains(&key);
     let mut step = col().min_w(0.).gap(4.).child(header);
@@ -168,6 +169,7 @@ fn tool_group(m: &Model, source: &Messages, local: usize, calls: &[(usize, &Tool
     let open = m.expanded.contains(&group_key);
     let summary = tool_group_summary(calls);
     let single = calls.len() == 1;
+    let seat = m.seat;
     let title = row()
         .key(format!("chat-tool-{index}-{first_part}"))
         .min_h(24.)
@@ -183,7 +185,7 @@ fn tool_group(m: &Model, source: &Messages, local: usize, calls: &[(usize, &Tool
                 .rotate(chevron_turn(open))
                 .rotate_motion(crate::ui::motion::FOLD),
         )
-        .on_press(move |s: &mut State| s.home.chat.toggle(group_key));
+        .on_press(move |s: &mut State| seat.chat_mut(s).toggle(group_key));
     let mut steps = row()
         .key(format!("chat-tool-steps-{index}-{first_part}"))
         .animated_height_auto(open, crate::ui::motion::FOLD)
@@ -197,7 +199,7 @@ fn tool_group(m: &Model, source: &Messages, local: usize, calls: &[(usize, &Tool
         }
         steps = steps.on_drawn_layout_tx(move |s: &mut State, bounds, tx| {
             if bounds[3] <= 0. {
-                s.home.chat.closing.remove(&group_key);
+                seat.chat_mut(s).closing.remove(&group_key);
             } else {
                 tx.live_only();
             }
@@ -206,7 +208,7 @@ fn tool_group(m: &Model, source: &Messages, local: usize, calls: &[(usize, &Tool
     let message = source.at(local);
     let mut list = col().min_w(0.).grow(1.).pt(4.).pb(2.).gap(4.);
     if calls.len() > INLINE_STEPS {
-        list = windowed_steps(list, source.clone(), local, calls, open);
+        list = windowed_steps(seat, list, source.clone(), local, calls, open);
     } else {
         for &(part_index, call) in calls {
             list = list.child(tool_step(
@@ -246,6 +248,7 @@ const INLINE_STEPS: usize = 16;
 const STEP_HEIGHT: f32 = 20.;
 
 fn windowed_steps(
+    seat: crate::features::chat::Seat,
     list: El,
     source: Messages,
     local: usize,
@@ -270,7 +273,7 @@ fn windowed_steps(
                 let AnswerPart::Tool(call) = &message.parts[part] else {
                     return el();
                 };
-                tool_step(&s.home.chat, message, (index, part), call, false, open)
+                tool_step(seat.chat(s), message, (index, part), call, false, open)
             },
         )
 }

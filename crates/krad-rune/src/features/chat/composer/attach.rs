@@ -1,8 +1,9 @@
-use super::{ComposerAction, Meta, Model, CONTROL_HEIGHT, PLUS};
+use super::{pill, ComposerAction, Meta, Model, CONTROL_HEIGHT, PILL_HOVER, PLUS};
 use crate::{
     features::chat::{
         pictures,
         viewer::{self, Photo, Source},
+        Seat,
     },
     ui::thumbnail::{self, Crop},
     ui::tokens::{icon, label, DIM},
@@ -152,22 +153,23 @@ pub(super) const fn tray_height(meta: &Meta<'_>) -> f32 {
     }
 }
 
-pub(super) fn paste(s: &mut State, content: &ClipboardContent) -> bool {
-    s.home.chat.offer_paste(content)
+pub(super) fn paste(seat: Seat, s: &mut State, content: &ClipboardContent) -> bool {
+    seat.chat_mut(s).offer_paste(content)
 }
 
-pub(super) fn drop_files(s: &mut State, files: &[PathBuf]) {
-    s.home.chat.drop_over = false;
-    s.home.chat.offer_files(files);
+pub(super) fn drop_files(seat: Seat, s: &mut State, files: &[PathBuf]) {
+    seat.chat_mut(s).drop_over = false;
+    seat.chat_mut(s).offer_files(files);
 }
 
-pub(super) fn drop_hover(s: &mut State, over: bool) {
-    s.home.chat.drop_over = over;
+pub(super) fn drop_hover(seat: Seat, s: &mut State, over: bool) {
+    seat.chat_mut(s).drop_over = over;
 }
 
 pub(super) fn attach_button(m: &Model) -> El {
+    let seat = m.seat;
     let button = row()
-        .key("chat-attach")
+        .key(seat.key("chat-attach"))
         .label(ATTACH_LABEL)
         .help(ATTACH_HELP)
         .role("button")
@@ -175,17 +177,18 @@ pub(super) fn attach_button(m: &Model) -> El {
         .radius(6.)
         .center()
         .child(icon(PLUS, 16., DIM));
+    let button = pill(button);
     if m.pending {
         return button;
     }
     button
         .focusable(true)
-        .hover_fill(crate::ui::theme::wash().alpha(0.06))
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            s.home.chat.close_popovers();
-            let owner = Arc::clone(&s.home.chat.attachment_owner);
+        .hover_fill(crate::ui::theme::wash().alpha(PILL_HOVER))
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            seat.chat_mut(s).close_popovers();
+            let owner = Arc::clone(&seat.chat(s).attachment_owner);
             pick_images(tx, move |s, result, tx| {
-                let chat = &mut s.home.chat;
+                let chat = seat.chat_mut(s);
                 if !Arc::ptr_eq(&owner, &chat.attachment_owner) || chat.pending {
                     return;
                 }
@@ -197,15 +200,15 @@ pub(super) fn attach_button(m: &Model) -> El {
                         chat.pending_action = Some(ComposerAction::AttachmentError(error));
                     }
                 }
-                tx.focus(super::DRAFT, false);
+                tx.focus(seat.key(super::DRAFT), false);
             });
         })
-        .on_secondary_press(|s: &mut State, _, tx: &mut Tx| {
-            s.home.chat.close_popovers();
-            let owner = Arc::clone(&s.home.chat.attachment_owner);
+        .on_secondary_press(move |s: &mut State, _, tx: &mut Tx| {
+            seat.chat_mut(s).close_popovers();
+            let owner = Arc::clone(&seat.chat(s).attachment_owner);
             tx.read_clipboard(move |s: &mut State, content, _| {
-                if Arc::ptr_eq(&owner, &s.home.chat.attachment_owner) {
-                    s.home.chat.offer_clipboard(content);
+                if Arc::ptr_eq(&owner, &seat.chat(s).attachment_owner) {
+                    seat.chat_mut(s).offer_clipboard(content);
                 }
             });
         })
@@ -230,10 +233,11 @@ fn chip(m: &Model, index: usize, image: &ChatImage, photos: &Rc<[Photo]>) -> El 
     if m.pending {
         return tile;
     }
+    let seat = m.seat;
     tile.child(
         thumbnail::remove(format!("chat-image-remove-{index}"), REMOVE_LABEL).on_press(
             move |s: &mut State| {
-                pictures::remove(&mut s.home.chat.draft, &id);
+                pictures::remove(&mut seat.chat_mut(s).draft, &id);
             },
         ),
     )

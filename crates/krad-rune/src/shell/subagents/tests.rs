@@ -1,7 +1,7 @@
 use crate::{
     features::{
         chat::WorkerKind,
-        subagents::{row_key, Subagent, BACK, DRAFT, SEND_LABEL, STOP_LABEL},
+        subagents::{row_key, Subagent, BACK},
     },
     runtime::{
         bridge::Told,
@@ -10,11 +10,17 @@ use crate::{
     test_support::press,
     State,
 };
-use krad_domain::{AgentPreset, ChatEntry, ChatEvent, Prompt};
+use krad_domain::{
+    AgentPreset, AnswerPart, ChatEntry, ChatEvent, ChatMessage, PermissionMode, Prompt, Speaker,
+    ToolCall, ToolKind,
+};
 use krad_domain::{EnvironmentName, TerminalId};
-use krad_protocol::{AgentRef, ChatState, HistoryAsk, HistoryCursor, HistoryPart};
+use krad_protocol::{AgentRef, ChatCommand, ChatState, HistoryAsk, HistoryCursor, HistoryPart};
 use rune::{Env, Runtime};
 
+const DRAFT: &str = "subagent-chat-draft";
+const SEND: &str = "subagent-chat-send";
+const STOP: &str = "subagent-chat-stop";
 const WORKER: TerminalId = TerminalId(7);
 
 fn worker() -> AgentRef {
@@ -54,11 +60,16 @@ fn a_subagent_opens_beside_its_chat_and_takes_messages_of_its_own() {
     assert!(rt.find("subagent-chat-7").is_some());
     assert!(rt.find(&row_key(&worker())).is_none());
     assert!(rt.find("chat-composer").is_some());
-    rt.update(|s, _| s.home.subagent_draft().replace_text("Also check Windows"));
+    rt.update(|s, _| {
+        s.home
+            .subagent_chat_mut()
+            .draft_mut()
+            .replace_text("Also check Windows");
+    });
     rt.frame(0.);
-    press(&mut rt, SEND_LABEL);
+    press(&mut rt, SEND);
     assert_eq!(told.messages(), [(WORKER, "Also check Windows".to_owned())]);
-    assert_eq!(rt.state.home.subagent_draft().text, "");
+    assert_eq!(rt.state.home.subagent_chat().draft_text(), "");
     press(&mut rt, BACK);
     rt.settle_all();
     assert!(rt.find(&row_key(&worker())).is_some());
@@ -68,8 +79,8 @@ fn a_subagent_opens_beside_its_chat_and_takes_messages_of_its_own() {
 fn a_running_subagent_is_stopped_from_its_own_chat() {
     let (mut rt, told) = scene(|agent| agent.kind = WorkerKind::Running);
     open(&mut rt);
-    assert!(rt.find(SEND_LABEL).is_none());
-    press(&mut rt, STOP_LABEL);
+    assert!(rt.find(SEND).is_none());
+    press(&mut rt, STOP);
     assert_eq!(told.stopped(), [WORKER]);
 }
 
@@ -77,10 +88,15 @@ fn a_running_subagent_is_stopped_from_its_own_chat() {
 fn a_running_subagent_takes_a_message_and_shows_it_waiting_for_its_turn() {
     let (mut rt, told) = scene(|agent| agent.kind = WorkerKind::Running);
     open(&mut rt);
-    rt.update(|s, _| s.home.subagent_draft().replace_text("Skip Windows"));
+    rt.update(|s, _| {
+        s.home
+            .subagent_chat_mut()
+            .draft_mut()
+            .replace_text("Skip Windows");
+    });
     rt.frame(0.);
-    assert!(rt.find(STOP_LABEL).is_some());
-    press(&mut rt, SEND_LABEL);
+    assert!(rt.find(STOP).is_some());
+    press(&mut rt, SEND);
     assert_eq!(told.messages(), [(WORKER, "Skip Windows".to_owned())]);
     let mut state = ChatState::new(AgentPreset::Codex);
     state.working = true;
@@ -98,7 +114,7 @@ fn a_running_subagent_takes_a_message_and_shows_it_waiting_for_its_turn() {
         });
     });
     rt.frame(0.);
-    assert!(rt.find("subagent-queued-0").is_some());
+    assert!(rt.find("subagent-chat-queued-0").is_some());
 }
 
 #[test]
@@ -267,7 +283,7 @@ fn a_subagent_without_a_conversation_does_not_look_like_it_is_loading() {
 }
 
 fn write(rt: &mut Runtime<State>, text: &str) {
-    rt.update(|s, _| s.home.subagent_draft().replace_text(text));
+    rt.update(|s, _| s.home.subagent_chat_mut().draft_mut().replace_text(text));
     rt.frame(0.);
 }
 
@@ -275,7 +291,7 @@ fn polled_draft(rt: &mut Runtime<State>) -> String {
     rt.update(|s, tx| {
         s.home.poll_subagents(tx);
     });
-    rt.state.home.subagent_draft().text.clone()
+    rt.state.home.subagent_chat().draft_text().to_owned()
 }
 
 #[test]
@@ -290,12 +306,12 @@ fn each_subagent_keeps_its_own_draft_across_back_and_switches() {
     press(&mut rt, BACK);
     rt.settle_all();
     rt.update(|s, _| assert!(s.home.open_subagent(&other)));
-    assert_eq!(rt.state.home.subagent_draft().text, "");
+    assert_eq!(rt.state.home.subagent_chat().draft_text(), "");
     write(&mut rt, "For the second");
     rt.update(|s, _| assert!(s.home.open_subagent(&worker())));
-    assert_eq!(rt.state.home.subagent_draft().text, "For the first");
+    assert_eq!(rt.state.home.subagent_chat().draft_text(), "For the first");
     rt.update(|s, _| assert!(s.home.open_subagent(&other)));
-    assert_eq!(rt.state.home.subagent_draft().text, "For the second");
+    assert_eq!(rt.state.home.subagent_chat().draft_text(), "For the second");
 }
 
 #[test]
@@ -303,7 +319,7 @@ fn an_error_after_a_delivered_message_does_not_bring_it_back() {
     let (mut rt, _told) = scene(|agent| agent.kind = WorkerKind::Done);
     open(&mut rt);
     write(&mut rt, "Delivered");
-    press(&mut rt, SEND_LABEL);
+    press(&mut rt, SEND);
     rt.update(|s, _| s.home.bridge.fail_command(&worker(), "Could not stop"));
     assert_eq!(polled_draft(&mut rt), "");
     rt.update(|s, _| {
@@ -319,7 +335,7 @@ fn only_the_refused_message_returns_ahead_of_what_was_typed_since() {
     open(&mut rt);
     for text in ["First", "Second"] {
         write(&mut rt, text);
-        press(&mut rt, SEND_LABEL);
+        press(&mut rt, SEND);
     }
     write(&mut rt, "Third");
     rt.update(|s, _| {
@@ -335,12 +351,12 @@ fn a_message_refused_after_going_back_waits_in_its_own_draft() {
     let (mut rt, _told) = scene(|agent| agent.kind = WorkerKind::Done);
     open(&mut rt);
     write(&mut rt, "Refused");
-    press(&mut rt, SEND_LABEL);
+    press(&mut rt, SEND);
     press(&mut rt, BACK);
     rt.update(|s, _| s.home.bridge.acknowledge(&worker(), Err("Refused".into())));
     assert_eq!(polled_draft(&mut rt), "");
     rt.update(|s, _| assert!(s.home.open_subagent(&worker())));
-    assert_eq!(rt.state.home.subagent_draft().text, "Refused");
+    assert_eq!(rt.state.home.subagent_chat().draft_text(), "Refused");
 }
 
 #[test]
@@ -349,7 +365,7 @@ fn messages_without_an_answer_return_in_order_when_the_runtime_goes_away() {
     open(&mut rt);
     for text in ["First", "Second"] {
         write(&mut rt, text);
-        press(&mut rt, SEND_LABEL);
+        press(&mut rt, SEND);
     }
     rt.update(|s, _| s.home.bridge.lose_runtime());
     assert_eq!(polled_draft(&mut rt), "First\n\nSecond");
@@ -360,7 +376,7 @@ fn refused_one_by_one(edits: &[&str]) -> String {
     open(&mut rt);
     for text in ["A", "B"] {
         write(&mut rt, text);
-        press(&mut rt, SEND_LABEL);
+        press(&mut rt, SEND);
     }
     write(&mut rt, "C");
     let refuse = |rt: &mut Runtime<State>| {
@@ -403,7 +419,7 @@ fn separate_refusals_keep_their_order_in_a_parked_draft() {
     open(&mut rt);
     for text in ["A", "B"] {
         write(&mut rt, text);
-        press(&mut rt, SEND_LABEL);
+        press(&mut rt, SEND);
     }
     write(&mut rt, "C");
     press(&mut rt, BACK);
@@ -414,5 +430,103 @@ fn separate_refusals_keep_their_order_in_a_parked_draft() {
         polled_draft(&mut rt);
     }
     rt.update(|s, _| assert!(s.home.open_subagent(&worker())));
-    assert_eq!(rt.state.home.subagent_draft().text, "A\n\nB\n\nC");
+    assert_eq!(rt.state.home.subagent_chat().draft_text(), "A\n\nB\n\nC");
+}
+
+fn live(rt: &mut Runtime<State>, state: ChatState, from: usize, messages: Vec<ChatMessage>) {
+    rt.update(|s, tx| {
+        s.home.bridge.snapshot_neighbor(SharedChat {
+            state,
+            asks: Vec::new(),
+            tail: SharedPage {
+                chat: worker(),
+                from,
+                len: from + messages.len(),
+                messages: messages.into_iter().collect(),
+            },
+        });
+        s.home.poll_subagents(tx);
+    });
+    rt.settle_all();
+    rt.frame(0.);
+}
+
+#[test]
+fn a_subagent_changes_its_permissions_without_touching_the_main_chat() {
+    let (mut rt, told) = scene(|agent| agent.kind = WorkerKind::Running);
+    open(&mut rt);
+    let mut state = ChatState::new(AgentPreset::ClaudeCode);
+    state.working = true;
+    state.permission_mode = Some(PermissionMode::Manual);
+    live(&mut rt, state, 0, Vec::new());
+    press(&mut rt, "subagent-chat-mode");
+    rt.settle_all();
+    rt.frame(0.);
+    press(&mut rt, "chat-mode-option-1");
+    rt.update(|s, tx| {
+        s.home.poll_subagents(tx);
+    });
+    let commands = told.configured();
+    assert_eq!(commands.len(), 1);
+    assert!(matches!(
+        &commands[0],
+        ChatCommand::SetPermissionMode { chat, mode }
+            if *chat == worker() && *mode != PermissionMode::Manual
+    ));
+    assert!(rt.state.home.chat.pending_action.is_none());
+}
+
+#[test]
+fn a_subagent_folds_its_tool_calls_like_the_main_chat() {
+    let (mut rt, _told) = scene(|agent| agent.kind = WorkerKind::Done);
+    open(&mut rt);
+    let mut answer = ChatMessage::new(Speaker::Assistant, String::new());
+    for summary in ["make lint", "make verify"] {
+        answer.parts.push(AnswerPart::Tool(ToolCall {
+            id: None,
+            name: "Bash".into(),
+            kind: ToolKind::Shell,
+            summary: summary.into(),
+            edits: Vec::new(),
+        }));
+    }
+    answer.parts.push(AnswerPart::Text("Both pass".into()));
+    live(
+        &mut rt,
+        ChatState::new(AgentPreset::ClaudeCode),
+        40,
+        vec![ChatMessage::new(Speaker::User, "Check it".into()), answer],
+    );
+    let folded = rt.a11y_json();
+    assert!(folded.contains("Both pass") && !folded.contains("make verify"));
+    press(&mut rt, "chat-tool-41-0");
+    rt.settle_all();
+    rt.frame(0.);
+    assert!(rt.a11y_json().contains("make verify"));
+}
+
+#[test]
+fn an_image_goes_with_the_message_of_the_subagent_and_returns_when_refused() {
+    let (mut rt, told) = scene(|agent| agent.kind = WorkerKind::Done);
+    open(&mut rt);
+    live(
+        &mut rt,
+        ChatState::new(AgentPreset::ClaudeCode),
+        0,
+        Vec::new(),
+    );
+    let path = "/images/one.png";
+    rt.update(|s, tx| {
+        s.home.bridge.attach_beside(&worker(), path);
+        s.home.poll_subagents(tx);
+    });
+    let kept = rt.state.home.subagent_chat().pictures();
+    assert_eq!(kept, [path]);
+    rt.frame(0.);
+    press(&mut rt, SEND);
+    assert_eq!(told.pictures(), [path]);
+    assert_eq!(polled_draft(&mut rt), "");
+    rt.update(|s, _| s.home.bridge.acknowledge(&worker(), Err("Refused".into())));
+    polled_draft(&mut rt);
+    assert_eq!(rt.state.home.subagent_chat().pictures(), [path]);
 }

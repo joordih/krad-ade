@@ -4,6 +4,7 @@ use super::{
     REVIEW_PROMPT,
 };
 use crate::{
+    features::chat::{Seat, SHIELD},
     ui::{
         glyphs::{Glyph, Mark},
         tokens::{button, icon, ink, keys, label, DIM, FG, PANEL, RAISED, SOFT},
@@ -27,10 +28,6 @@ const MEDIUM_NAME_WIDTH: f32 = 140.;
 const WIDE: f32 = 720.;
 const PERMISSION_WIDTH: f32 = 130.;
 const FOLDER: Mark = Mark::new(Glyph::Folder, "M2 4h4l2 2h6v7H2z");
-const SHIELD: Mark = Mark::new(
-    Glyph::Shield,
-    "M8 2L13 4V8C13 11 11 13 8 14C5 13 3 11 3 8V4Z",
-);
 
 pub(super) struct Home<'a> {
     pub(super) model: &'a Model,
@@ -153,7 +150,10 @@ impl Home<'_> {
             .child(self.model_pill(width))
             .child(self.permission_pill(width))
             .child(spacer())
-            .children(self.connected.then(|| model.voice.control(self.pending)))
+            .children(
+                self.connected
+                    .then(|| model.voice.control(self.pending, Seat::Main)),
+            )
             .child(toolbar::send_button(enabled))
     }
 

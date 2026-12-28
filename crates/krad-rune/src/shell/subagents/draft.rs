@@ -4,12 +4,9 @@ const BREAK: &str = "\n\n";
 const LINE_BREAK: char = '\n';
 
 #[derive(Default)]
-pub(super) struct Draft {
-    pub(super) edit: TextEdit,
-    returned: Option<Returned>,
-}
+pub(super) struct Returned(Option<Mark>);
 
-struct Returned {
+struct Mark {
     end: usize,
     text: String,
 }
@@ -42,44 +39,47 @@ fn line_end(text: &str, at: usize) -> usize {
     after.find(LINE_BREAK).map_or(text.len(), |next| at + next)
 }
 
-impl Draft {
-    pub(super) fn clear(&mut self) {
-        self.edit.replace_text("");
-        self.returned = None;
-    }
-
-    pub(super) fn follow_edits(&mut self) {
-        let Some(returned) = &mut self.returned else {
+impl Returned {
+    pub(super) fn follow_edits(&mut self, now: &str) {
+        let Some(mark) = &mut self.0 else {
             return;
         };
-        if returned.text != self.edit.text {
-            returned.end = followed_end(returned.end, &returned.text, &self.edit.text);
-            returned.text.clone_from(&self.edit.text);
+        if mark.text != now {
+            mark.end = followed_end(mark.end, &mark.text, now);
+            now.clone_into(&mut mark.text);
         }
     }
 
-    pub(super) fn give_back(&mut self, refused: &str) {
-        self.follow_edits();
-        let after = self.returned.as_ref().map_or(0, |returned| returned.end);
-        let (kept, rest) = self.edit.text.split_at(line_end(&self.edit.text, after));
-        let kept = kept.trim_end_matches(LINE_BREAK);
+    pub(super) fn give_back(&mut self, edit: &mut TextEdit, refused: &str) {
+        self.follow_edits(&edit.text);
+        let after = self.0.as_ref().map_or(0, |mark| mark.end);
+        let at = line_end(&edit.text, after);
+        let (kept, rest) = edit.text.split_at(at);
+        let trimmed = kept.trim_end_matches(LINE_BREAK);
+        let is_first = trimmed.trim().is_empty();
+        let from = if is_first { 0 } else { trimmed.len() };
+        let mut to = at;
+        if !is_first {
+            to += rest.len() - rest.trim_start_matches(LINE_BREAK).len();
+        }
+        let is_last = rest.trim().is_empty();
+        if is_last {
+            to = edit.text.len();
+        }
         let mut text = String::new();
-        let mut rest = rest;
-        if !kept.trim().is_empty() {
-            text.push_str(kept);
+        if !is_first {
             text.push_str(BREAK);
-            rest = rest.trim_start_matches(LINE_BREAK);
         }
         text.push_str(refused);
-        let end = text.len();
-        if !rest.trim().is_empty() {
+        let end = from + text.len();
+        if !is_last {
             text.push_str(BREAK);
-            text.push_str(rest);
         }
-        self.returned = Some(Returned {
+        edit.set_selection(from, to);
+        edit.insert(&text);
+        self.0 = Some(Mark {
             end,
-            text: text.clone(),
+            text: edit.text.clone(),
         });
-        self.edit.replace_text(text);
     }
 }

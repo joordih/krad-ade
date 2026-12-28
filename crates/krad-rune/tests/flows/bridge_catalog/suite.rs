@@ -630,8 +630,8 @@ fn the_open_chat_asks_for_the_models_of_its_own_host_and_harness() {
     let (mut bridge, input) = linked(&fold);
     let chat = summary(AgentPreset::Codex);
     bridge.summary = Some(std::sync::Arc::new(chat.clone()));
-    bridge.request_chat_models();
-    bridge.request_chat_models();
+    bridge.request_models_of(&chat);
+    bridge.request_models_of(&chat);
     assert_eq!(
         asked(&input),
         [(

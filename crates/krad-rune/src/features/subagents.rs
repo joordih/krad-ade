@@ -2,24 +2,23 @@ use super::{
     attention::ago,
     chat::{self, Messages, WorkerInfo, WorkerKind, WorkerTarget},
 };
+use crate::runtime::bridge::{Beside, Bridge};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
-    ui::motion,
     ui::tokens::{button, icon, ink, label, DARK, DIM, FG, GOLD, GREEN, RED, SOFT},
     State,
 };
-use krad_domain::{Effort, SessionId, TerminalId};
-use krad_protocol::{AgentRef, ChatAsk, HistoryAsk};
-use rune::{col, el, row, El, ScrollSpec, TextEdit, Tx};
-use std::time::{Duration, SystemTime};
+use krad_domain::{Effort, SessionId};
+use krad_protocol::{AgentRef, HistoryAsk};
+use rune::{col, el, row, El, Tx};
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
-mod composer;
 mod list;
 mod report;
 mod timeline;
-use composer::composer;
-#[cfg(test)]
-pub(crate) use composer::{DRAFT, SEND_LABEL, STOP_LABEL};
 pub(crate) use list::list;
 pub(crate) use report::cards;
 pub(crate) use timeline::{flush, started_by, Started};
@@ -28,7 +27,6 @@ const LOGO: f32 = 28.;
 const DOT: f32 = 8.;
 const SUBHEADER: f32 = 44.;
 const CONTROL: f32 = 28.;
-const MESSAGE_ESTIMATE: f32 = 72.;
 const BACK_ICON: Mark = Mark::new(Glyph::ChevronLeft, "M10 3 5 8l5 5");
 const OPEN_ICON: Mark = Mark::new(Glyph::External, "M6 3h7v7M13 3 4 12");
 pub(crate) const BACK: &str = "Back to subagents";
@@ -189,14 +187,13 @@ pub(crate) fn row_key(chat: &AgentRef) -> String {
     format!("subagent-{}-{}", chat.environment.as_str(), chat.terminal.0)
 }
 
-#[derive(Clone, Copy)]
 pub(crate) struct Opened<'a> {
     pub(crate) agent: &'a Subagent,
-    pub(crate) messages: Result<&'a Messages, &'a str>,
-    pub(crate) draft: &'a TextEdit,
-    pub(crate) ask: Option<(&'a ChatAsk, usize)>,
-    pub(crate) response: &'a chat::Model,
-    pub(crate) problem: Option<&'a str>,
+    pub(crate) messages: Result<Messages, &'a str>,
+    pub(crate) bridge: &'a Bridge,
+    pub(crate) chat: &'a chat::Model,
+    pub(crate) width: f32,
+    pub(crate) reduced: bool,
     pub(crate) now: SystemTime,
 }
 
@@ -237,64 +234,47 @@ fn subheader(agent: &Subagent, now: SystemTime) -> El {
     bar
 }
 
-fn transcript(id: TerminalId, messages: &Messages) -> El {
-    let messages = messages.clone();
-    let count = messages.len();
-    col()
-        .key(format!("subagent-messages-{}", id.0))
-        .grow(1.)
-        .min_h(0.)
-        .selection_group(true)
-        .scroll(ScrollSpec::stick_bottom())
-        .child(
-            col()
-                .w_full()
-                .growth(motion::ANSWERS)
-                .virtual_rows_version(count)
-                .virtual_rows(
-                    count,
-                    MESSAGE_ESTIMATE,
-                    move |_: &State, i| format!("subagent-message-{}-{i}", id.0).into(),
-                    move |s: &State, i| {
-                        let row = col().w_full().px(16.).py(8.).child(chat::adjacent_message(
-                            &s.home.chat,
-                            id.0,
-                            &messages,
-                            i,
-                        ));
-                        motion::writing(row, messages.is_written_at(i), 0.)
-                    },
-                ),
-        )
+fn conversation(opened: &Opened<'_>) -> El {
+    let agent = opened.agent;
+    let messages = match &opened.messages {
+        Ok(messages) => messages.clone(),
+        Err(status) => {
+            let status = label(*status, 13., DIM).wrap();
+            if agent.session.is_none() {
+                return col().grow(1.).center().px(24.).child(status);
+            }
+            Messages::Saved(Arc::default(), 0)
+        }
+    };
+    if agent.session.is_none() {
+        return chat::timeline(
+            opened.chat,
+            messages,
+            false,
+            chat::Earlier::None,
+            opened.reduced,
+        );
+    }
+    let asks = opened.bridge.asks_beside(&agent.chat);
+    opened.bridge.beside_view(
+        opened.chat,
+        &Beside {
+            chat: &agent.chat,
+            messages,
+            status: opened.messages.as_ref().err().copied(),
+            model_label: &agent.model,
+            effort: agent.effort,
+            working: agent.is_running(),
+            width: opened.width,
+            reduced: opened.reduced,
+        },
+        &asks,
+    )
 }
 
 pub(crate) fn view(opened: &Opened<'_>) -> El {
     let agent = opened.agent;
     let id = agent.chat.terminal;
-    let body = match opened.messages {
-        Ok(messages) if messages.len() > 0 => transcript(id, messages),
-        Ok(_) => col()
-            .grow(1.)
-            .center()
-            .child(label("No messages yet", 13., DIM)),
-        Err(status) => col()
-            .grow(1.)
-            .center()
-            .px(24.)
-            .child(label(status, 13., DIM).wrap()),
-    };
-    let mut dock = col().w_full().px(12.).pb(12.).gap(8.);
-    if let Some(problem) = opened.problem {
-        dock = dock.child(label(problem, 13., RED).wrap().selectable(true));
-    }
-    dock = if let Some((ask, count)) = opened.ask {
-        dock.child(chat::ask_card(opened.response, ask, count))
-    } else if agent.session.is_some() {
-        dock.children(composer::queued(opened.messages))
-            .child(composer(opened))
-    } else {
-        dock.child(label(CLOSED_NOTE, 13., DIM).wrap())
-    };
     let mounted = agent.chat.clone();
     let left = agent.chat.clone();
     col()
@@ -306,8 +286,14 @@ pub(crate) fn view(opened: &Opened<'_>) -> El {
         })
         .on_unmount(move |s: &mut State, _: &mut Tx| s.home.bridge.unmount_neighbor(&left))
         .child(subheader(agent, opened.now))
-        .child(body)
-        .child(dock)
+        .child(conversation(opened))
+        .children(agent.session.is_none().then(|| {
+            row()
+                .w_full()
+                .px(12.)
+                .pb(12.)
+                .child(label(CLOSED_NOTE, 13., DIM).wrap())
+        }))
 }
 
 #[cfg(test)]

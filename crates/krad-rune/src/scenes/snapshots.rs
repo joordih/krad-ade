@@ -12,9 +12,9 @@ use crate::{
 use krad_domain::{
     AgentPreset, AgentTool, AnswerPart, AskKind, ChatImage, ChatMessage, ContextOrigin,
     ContextSource, Effort, EnvironmentName, ImageFormat, McpServer, McpServerState, McpTransport,
-    Mention, NodeKind, PairedDevice, PairingPermissions, PromptAsker, PromptForm, PromptItem,
-    PromptSpec, RunnerCli, RunnerLogin, SessionId, Settings, ShownOutput, Speaker, TerminalId,
-    ToolCall, ToolKind, ToolUseId, WhenNobody, WorkerOutcome, WorkerReport,
+    Mention, NodeKind, PairedDevice, PairingPermissions, PermissionMode, Prompt, PromptAsker,
+    PromptForm, PromptItem, PromptSpec, RunnerCli, RunnerLogin, SessionId, Settings, ShownOutput,
+    Speaker, TerminalId, ToolCall, ToolKind, ToolUseId, WhenNobody, WorkerOutcome, WorkerReport,
 };
 use krad_protocol::{
     AgentRef, ChatAsk, ChatAskId, ChatContext, ChatState, CliLogin, PendingPrompt, PromptId,
@@ -23,6 +23,10 @@ use krad_protocol::{
 use krad_store::{FileView, SideTab};
 use std::net::IpAddr;
 
+const LONG_NOTE: &str =
+    "The branch of the rotation is only for the one who has the fourth task, so leave it alone";
+const LONG_SCRIPT: &str =
+    "python3 - <<'E'\nfor path in paths:\n    text = open(path).read()\n    print(text)\nE";
 const CODE_LIFETIME: std::time::Duration = std::time::Duration::from_mins(10);
 pub(crate) const SCENES: &[Scene] = &[
     ("context", |s| show(s, false)),
@@ -42,12 +46,10 @@ pub(crate) const SCENES: &[Scene] = &[
         subagents(s, true);
         s.home.detail.show_agents();
     }),
-    ("subagent-chat", |s| {
-        subagents(s, false);
-        s.home.open_subagent(&AgentRef {
-            environment: EnvironmentName::new("main".into()),
-            terminal: TerminalId(8),
-        });
+    ("subagent-chat", open_subagent),
+    ("subagent-modes", |s| {
+        open_subagent(s);
+        s.home.subagent_chat_mut().snapshot_modes();
     }),
     ("chat-markdown", super::answer::show),
     ("question", question),
@@ -59,6 +61,14 @@ pub(crate) const SCENES: &[Scene] = &[
         preferences(s, SettingsPage::McpServers { is_adding: true });
     }),
 ];
+
+fn open_subagent(s: &mut State) {
+    subagents(s, false);
+    s.home.open_subagent(&AgentRef {
+        environment: EnvironmentName::new("main".into()),
+        terminal: TerminalId(8),
+    });
+}
 
 fn question(s: &mut State) {
     subagents(s, false);
@@ -223,6 +233,16 @@ fn spawn_call(title: &str) -> AnswerPart {
     })
 }
 
+fn ran(summary: &str) -> AnswerPart {
+    AnswerPart::Tool(ToolCall {
+        id: None,
+        name: "Bash".into(),
+        kind: ToolKind::Shell,
+        summary: summary.into(),
+        edits: Vec::new(),
+    })
+}
+
 pub(crate) fn subagents(s: &mut State, has_report: bool) {
     show(s, false);
     s.home.detail.close_context();
@@ -260,9 +280,21 @@ pub(crate) fn subagents(s: &mut State, has_report: bool) {
     };
     let mut state = ChatState::new(AgentPreset::ClaudeCode);
     state.alive = true;
+    state.model = Some("Claude Opus".into());
+    state.effort = Some(Effort::High);
+    state.permission_mode = Some(PermissionMode::Manual);
+    state.queued = vec![
+        Prompt::new("Leave the lease test for the end", Vec::new()),
+        Prompt::new(LONG_NOTE, Vec::new()),
+    ];
+    let mut answer = ChatMessage::new(Speaker::Assistant, String::new());
+    answer
+        .parts
+        .extend(["cargo test -p krad-store", LONG_SCRIPT].map(ran));
+    answer.parts.push(AnswerPart::Text(agents[1].line.clone()));
     let talk = [
         ChatMessage::new(Speaker::User, "Find why the rotation races".into()),
-        ChatMessage::new(Speaker::Assistant, agents[1].line.clone()),
+        answer,
     ];
     let chat = SharedChat {
         state,

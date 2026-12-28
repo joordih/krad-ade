@@ -40,6 +40,7 @@ pub(crate) fn selection_menu(m: &Model, cx: &Cx<State>, side: bool) -> Option<El
     let x = x.clamp(6., (cx.window_size().0 - menu_width - 6.).max(6.));
     let y = if y >= top + 42. { y - 42. } else { y + h + 5. };
     let quote = selection.clone();
+    let seat = m.seat;
     let mut menu = row()
         .key("chat-selection-actions")
         .role("toolbar")
@@ -52,10 +53,11 @@ pub(crate) fn selection_menu(m: &Model, cx: &Cx<State>, side: bool) -> Option<El
         .border(1., ink(RAISED))
         .child(
             action("Cite", QUOTE).on_press(move |s: &mut State, tx: &mut Tx| {
-                if !s.home.chat.sending() {
-                    append_quote(&mut s.home.chat.draft, &quote);
+                let chat = seat.chat_mut(s);
+                if !chat.sending() {
+                    append_quote(&mut chat.draft, &quote);
                     tx.clear_text_selection();
-                    tx.focus(super::composer::DRAFT, false);
+                    tx.focus(seat.key(super::composer::DRAFT), false);
                 }
             }),
         );

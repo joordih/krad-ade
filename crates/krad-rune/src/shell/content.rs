@@ -262,7 +262,7 @@ fn sessions_page(
                 metrics: m.bridge.chat_metrics(key.as_ref()),
                 samples: m.chat.context.samples(),
                 can_create: m.can_create_chat(),
-                agents: Some(&|| m.subagents_panel()),
+                agents: Some(&|width| m.subagents_panel(width, reduced)),
                 files: Some(&|width| crate::features::editor::browse::view(m, width)),
                 tools: m
                     .settings_ref()
@@ -582,6 +582,13 @@ fn overlays(mut root: El, m: &Model, cx: &Cx<State>, height: f32, attention_dock
             &m.chat,
             cx,
             m.can_create_chat(),
+        ));
+    }
+    if m.menu == Menu::Closed && m.subagent_shown() && !m.bridge.read_only() {
+        root = root.children(crate::features::chat::selection_menu(
+            m.subagent_chat(),
+            cx,
+            false,
         ));
     }
     if m.menu == Menu::Usage {

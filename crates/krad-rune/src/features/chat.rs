@@ -19,7 +19,7 @@ use std::{
 
 pub(crate) const PAGE_SIZE: usize = 48;
 const COMPOSER_WIDTH: f32 = 644.;
-const COMPOSER_HEIGHT: f32 = 106.;
+const COMPOSER_HEIGHT: f32 = 110.;
 const PLAN_HEIGHT: f32 = 368.;
 const SPIN: f64 = 0.8;
 const COPY_FEEDBACK: Duration = Duration::from_secs(2);
@@ -101,6 +101,8 @@ pub(crate) struct Meta<'a> {
     pub(crate) permission_mode: Option<PermissionMode>,
     pub(crate) agent_modes: Option<&'a krad_domain::AcpModes>,
     pub(crate) workers: &'a [WorkerInfo],
+    pub(crate) queued: &'a [krad_domain::Prompt],
+    pub(crate) status: Option<&'a str>,
     pub(crate) subagent_ask: Option<SubagentAsk<'a>>,
     pub(crate) can_attach: bool,
     pub(crate) images: &'a [ChatImage],
@@ -122,7 +124,13 @@ enum ReplyId {
     Block(u64),
 }
 
+const SHIELD: crate::ui::glyphs::Mark = crate::ui::glyphs::Mark::new(
+    crate::ui::glyphs::Glyph::Shield,
+    "M8 2L13 4V8C13 11 11 13 8 14C5 13 3 11 3 8V4Z",
+);
+
 pub(crate) struct Model {
+    pub(crate) seat: Seat,
     pub(crate) folder: Option<std::path::PathBuf>,
     pub(crate) voice: crate::shell::voice::Dictation,
     selection: Option<std::rc::Rc<str>>,
@@ -152,6 +160,7 @@ pub(crate) struct Model {
 impl Default for Model {
     fn default() -> Self {
         Self {
+            seat: Seat::default(),
             selection: None,
             folder: None,
             response: permission::Response::default(),
@@ -181,6 +190,13 @@ impl Default for Model {
 }
 
 impl Model {
+    pub(crate) fn at(seat: Seat) -> Self {
+        Self {
+            seat,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn reset_timeline(&mut self) {
         self.selection = None;
         self.attachment_owner = std::sync::Arc::default();
@@ -218,6 +234,13 @@ impl Model {
     ) -> String {
         self.suggest.message(harness, settings, text)
     }
+    #[cfg(debug_assertions)]
+    pub(crate) fn snapshot_modes(&mut self) {
+        self.picker = Some(Picker::Mode(0));
+    }
+    pub(crate) fn draft_mut(&mut self) -> &mut TextEdit {
+        &mut self.draft
+    }
     pub(crate) fn draft_text(&self) -> &str {
         &self.draft.text
     }
@@ -231,6 +254,9 @@ impl Model {
         if !number.is_some_and(|number| pictures::fill(&mut self.draft, number, id)) {
             pictures::insert(&mut self.draft, id, name);
         }
+    }
+    pub(crate) fn restore_picture(&mut self, number: usize, id: &str) {
+        pictures::fill(&mut self.draft, number, id);
     }
     pub(crate) fn drop_picture(&mut self, number: usize) {
         pictures::drop_number(&mut self.draft, number);
@@ -250,7 +276,7 @@ impl Model {
             "\n"
         };
         pictures::append(&mut self.draft, &format!("{separator}{text}"));
-        tx.focus(composer::DRAFT, false);
+        tx.focus(self.seat.key(composer::DRAFT), false);
     }
 
     pub(crate) fn take_action(&mut self) -> Option<ComposerAction> {
@@ -362,14 +388,15 @@ pub(crate) fn ring(size: f32, running: bool) -> El {
 
 mod composer;
 mod conversation;
+mod seat;
+pub(crate) use seat::Seat;
 pub(crate) mod editing;
 pub(crate) mod pictures;
 mod selection;
 pub(crate) use selection::{append_quote, selection_menu};
 mod permission;
 mod stream;
-pub(crate) use composer::ask_card;
-use composer::dock;
+pub(crate) use composer::dock;
 pub(crate) use composer::{
     format_label, pasted, pick_images, Offer, ATTACH_HELP, ATTACH_LABEL, IMAGE_EXTENSIONS,
 };
@@ -509,6 +536,15 @@ pub(crate) fn live_view(
     asks: &[ChatAsk],
     meta: &Meta<'_>,
 ) -> El {
+    let conversation = match meta.status {
+        Some(status) => col()
+            .grow(1.)
+            .min_h(0.)
+            .center()
+            .px(12.)
+            .child(label(status, 13., DIM).wrap()),
+        None => timeline(m, messages, busy, meta.earlier, meta.reduced),
+    };
     let mut body = col()
         .grow(1.)
         .min_w(0.)
@@ -517,7 +553,7 @@ pub(crate) fn live_view(
         .px(12.)
         .pb(12.)
         .gap(8.)
-        .child(timeline(m, messages, busy, meta.earlier, meta.reduced));
+        .child(conversation);
     if let Some(problem) = problem.or_else(|| m.voice.problem()) {
         body = body.child(
             label(problem, 13., ERROR)
