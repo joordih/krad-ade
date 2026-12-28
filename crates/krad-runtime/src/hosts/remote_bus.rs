@@ -3,9 +3,9 @@ use krad_agents::{
 };
 use krad_domain::{claude_hook_settings, CloudRunnerId};
 use krad_host::mux::ASKPASS_PROGRAM;
-use krad_host::{FileMode, HostError, HostLink, RemoteForward, RemoteLink, LOOPBACK};
+use krad_host::{remote_path, FileMode, HostError, HostLink, RemoteForward, RemoteLink, LOOPBACK};
 use krad_protocol::RemoteBusInfo;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::host_cli::{upload_host_cli, HostCliError};
@@ -103,20 +103,29 @@ impl RemoteBusPlan {
         let forward = self
             .ssh
             .forward_remote(self.local_port, self.preferred_port)?;
-        let endpoint_file = token_file.with_extension(ENDPOINT_EXTENSION);
+        let info = remote_bus_info(forward.remote_port, &bin_dir, &token_file, &claude_settings);
         self.link.write_with_mode(
-            &endpoint_file,
+            &info.endpoint_file,
             loopback_address(forward.remote_port).as_bytes(),
             FileMode::PRIVATE_FILE,
         )?;
-        let info = RemoteBusInfo {
-            remote_port: forward.remote_port,
-            bin_dir,
-            token_file,
-            endpoint_file,
-            claude_settings,
-        };
         Ok(RemoteBus { forward, info })
+    }
+}
+
+fn remote_bus_info(
+    port: u16,
+    bin_dir: &Path,
+    token_file: &Path,
+    claude_settings: &Path,
+) -> RemoteBusInfo {
+    let token_file = PathBuf::from(remote_path(token_file));
+    RemoteBusInfo {
+        remote_port: port,
+        bin_dir: remote_path(bin_dir).into(),
+        endpoint_file: token_file.with_extension(ENDPOINT_EXTENSION),
+        token_file,
+        claude_settings: remote_path(claude_settings).into(),
     }
 }
 
@@ -164,7 +173,7 @@ pub fn remote_detached_caller_vars(bus: &RemoteBusInfo, caller: &Caller) -> Vec<
 pub fn remote_askpass(bus: &RemoteBusInfo, caller: &Caller) -> (PathBuf, Vec<(String, String)>) {
     let address = loopback_address(bus.remote_port);
     (
-        bus.bin_dir.join(ASKPASS_PROGRAM),
+        remote_path(&bus.bin_dir.join(ASKPASS_PROGRAM)).into(),
         token_file_env(&address, &bus.token_file, caller),
     )
 }
@@ -210,6 +219,40 @@ mod tests {
         assert_eq!(
             askpass_script(),
             "#!/bin/sh\nexec \"${0%/*}/krad-ade-agents\" askpass \"$@\"\n"
+        );
+    }
+
+    #[test]
+    fn remote_agents_receive_posix_paths_even_on_windows_clients() {
+        let home = Path::new("/home/dev user");
+        let bus = remote_bus_info(
+            41_000,
+            &home.join("bin"),
+            &home.join("bus").join("agent.token"),
+            &home.join("claude-hooks.json"),
+        );
+        let caller = Caller::Client;
+        let attached = remote_caller_vars(&bus, &caller);
+        let detached = remote_detached_caller_vars(&bus, &caller);
+        let (program, askpass) = remote_askpass(&bus, &caller);
+        for vars in [&attached, &detached, &askpass] {
+            assert!(vars.contains(&(
+                krad_agents::ENV_TOKEN_FILE.into(),
+                "/home/dev user/bus/agent.token".into()
+            )));
+        }
+        assert!(detached.contains(&(
+            krad_agents::ENV_ENDPOINT_FILE.into(),
+            "/home/dev user/bus/agent.endpoint".into()
+        )));
+        assert!(attached.contains(&(PATH_VAR.into(), "/home/dev user/bin".into())));
+        assert_eq!(
+            program.to_string_lossy(),
+            format!("/home/dev user/bin/{ASKPASS_PROGRAM}")
+        );
+        assert_eq!(
+            bus.claude_settings.to_string_lossy(),
+            "/home/dev user/claude-hooks.json"
         );
     }
 
