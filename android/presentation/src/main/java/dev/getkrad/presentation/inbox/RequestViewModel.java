@@ -214,17 +214,19 @@ public final class RequestViewModel extends ScreenModel<RequestScreen> {
         refresh();
     }
 
+    public void approve(RequestBody.Plan read) {
+        Local now = local;
+        if (now.ask() == null || shown == null) {
+            return;
+        }
+        if (!read.shows(shown.generation(), now.ask())) {
+            explain(CHANGED);
+        } else if (now.mode() != null) {
+            decide(new Decision.ApprovePlan(now.mode()));
+        }
+    }
+
     public void allow() {
-        Ask ask = local.ask();
-        if (ask == null) {
-            return;
-        }
-        if (ask.kind() instanceof AskKind.Plan) {
-            if (local.mode() != null) {
-                decide(new Decision.ApprovePlan(local.mode()));
-            }
-            return;
-        }
         ask(runtime.state().current()).ifPresent(current ->
                 decide(offer(runtime.state().current(), current).allow()));
     }

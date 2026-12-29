@@ -11,7 +11,6 @@ import dev.getkrad.domain.inbox.Question;
 import dev.getkrad.domain.runtime.RuntimeState;
 import dev.getkrad.domain.sessions.Environment;
 import dev.getkrad.domain.sessions.Project;
-import dev.getkrad.presentation.markdown.Markdown;
 import dev.getkrad.presentation.shell.LinkView;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,7 +38,7 @@ public final class RequestScreens {
         Harness harness = harness(state, ask);
         return new RequestScreen(
                 RequestScreen.Stage.OPEN, LinkView.of(state), strategies.title(ask), RequestKind.of(ask.kind()).label,
-                facts(state, ask, harness), body(ask.kind(), local.picked()),
+                facts(state, ask, harness), body(state, ask, local.picked()),
                 actions(state, ask, strategies.offer(ask, harness), local), local.notice());
     }
 
@@ -83,9 +82,10 @@ public final class RequestScreens {
                 offer.modes(), local.mode(), local.sending(), blocked);
     }
 
-    private static RequestBody body(AskKind kind, Map<Integer, List<String>> picked) {
+    private static RequestBody body(RuntimeState state, Ask ask, Map<Integer, List<String>> picked) {
+        AskKind kind = ask.kind();
         if (kind instanceof AskKind.Plan plan) {
-            return new RequestBody.Plan(Markdown.blocks(plan.text()));
+            return new RequestBody.Plan(state.generation(), ask.ref(), plan.text());
         }
         if (kind instanceof AskKind.Questions asked) {
             List<RequestBody.QuestionView> views = new ArrayList<>();

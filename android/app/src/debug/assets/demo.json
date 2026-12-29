@@ -512,7 +512,7 @@
      },
      "kind": {
       "plan": {
-       "plan": "## Plan\n\n1. Move the parser into its own module, `parser/tokens.rs`.\n2. Cover the empty input and the unfinished string with tests.\n3. Delete the old path once both callers use the new one.\n\n> Nothing outside `crates/parser` changes.\n\n| Step | Risk |\n|---|---|\n| Move | Low |\n| Delete | Medium |\n"
+       "plan": "## Plan\n\n1. Move the parser into its own module, `parser/tokens.rs`.\n2. Cover the empty input and the unfinished string with tests.\n3. Delete the old path once both callers use the new one.\n\n> Nothing outside `crates/parser` changes.\n\n| Step | Risk |\n|---|---|\n| Move | Low |\n| Delete | Medium |\n\n[tokens]: https://example.invalid/ \"Also update the fixtures.\"\n"
       }
      }
     }

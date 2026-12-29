@@ -83,6 +83,22 @@ public final class AskStrategiesTest {
     }
 
     @Test
+    public void aPlanThatCannotBeReadWholeIsNotApproved() {
+        Decision approve = new Decision.ApprovePlan(PermissionMode.MANUAL);
+        String tag = new String(Character.toChars(0xE0041));
+        for (String text : List.of("", "\u00a0", "\u200b\u2060", "\u2800", "Do it" + tag, "Do\u202eit", "Do\u001b[8mit")) {
+            Ask plan = ask(new AskKind.Plan(text));
+            assertFalse(strategies.accepts(plan, AGENT, approve));
+            assertTrue(strategies.offer(plan, AGENT).modes().isEmpty());
+            assertTrue(strategies.accepts(plan, AGENT, strategies.offer(plan, AGENT).deny()));
+        }
+        String family = "\ud83d\udc68\u200d\ud83d\udc69";
+        for (String text : List.of("1. Do it\r\n\t- now", "Dise\u00f1o " + family, "\u05d0\u200f 1")) {
+            assertTrue(strategies.accepts(ask(new AskKind.Plan(text)), AGENT, approve));
+        }
+    }
+
+    @Test
     public void questionsNeedOneFittingAnswerEach() {
         Question one = new Question(
                 "Where?", null, List.of(new Question.Option("Here", null), new Question.Option("There", null)), false);

@@ -26,6 +26,7 @@ import dev.getkrad.ui.R
 import dev.getkrad.ui.chat.DiffView
 import dev.getkrad.ui.components.Button
 import dev.getkrad.ui.components.Choice
+import dev.getkrad.ui.components.CopyButton
 import dev.getkrad.ui.components.Empty
 import dev.getkrad.ui.components.Field
 import dev.getkrad.ui.components.Heading
@@ -34,7 +35,6 @@ import dev.getkrad.ui.components.Notice
 import dev.getkrad.ui.components.Panel
 import dev.getkrad.ui.components.Spinner
 import dev.getkrad.ui.components.Tone
-import dev.getkrad.ui.markdown.MarkdownView
 import dev.getkrad.ui.theme.Krad
 import dev.getkrad.ui.theme.Size
 import dev.getkrad.ui.theme.Type
@@ -81,7 +81,7 @@ private fun Facts(facts: List<RequestScreen.Fact>) {
 @Composable
 private fun Body(body: RequestBody, actions: RequestScreen.Actions, model: RequestViewModel) {
     when (body) {
-        is RequestBody.Plan -> Panel { SelectionContainer { MarkdownView(body.blocks) } }
+        is RequestBody.Plan -> Original(body)
         is RequestBody.Operation -> {
             if (body.text.isNotBlank()) {
                 Panel { SelectionContainer { Label(body.text, style = Type.code, color = Krad.colors.strong) } }
@@ -89,6 +89,17 @@ private fun Body(body: RequestBody, actions: RequestScreen.Actions, model: Reque
             body.edits.forEach { DiffView(it) }
         }
         is RequestBody.Questions -> Questions(body, actions, model)
+    }
+}
+
+@Composable
+private fun Original(plan: RequestBody.Plan) {
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label("Original plan", Modifier.weight(1f), Type.small, Krad.colors.muted)
+            CopyButton(plan.text, "Copy plan")
+        }
+        SelectionContainer { Label(plan.text, style = Type.code, color = Krad.colors.strong) }
     }
 }
 
@@ -141,9 +152,10 @@ private fun Answers(request: RequestScreen, model: RequestViewModel, modifier: M
         actions.blocked?.let { Notice(it) }
         request.notice?.let { Notice(it, icon = R.drawable.ic_alert_02) }
         FlowRow(Modifier, Arrangement.spacedBy(Size.small), Arrangement.spacedBy(Size.small)) {
-            if (actions.modes.isNotEmpty()) {
-                Button("Approve plan", model::allow, tone = Tone.PRIMARY, enabled = actions.canAllow)
-            } else if (request.body is RequestBody.Questions) {
+            val body = request.body
+            if (body is RequestBody.Plan && actions.modes.isNotEmpty()) {
+                Button("Approve plan", { model.approve(body) }, tone = Tone.PRIMARY, enabled = actions.canAllow)
+            } else if (body is RequestBody.Questions) {
                 Button("Send answer", model::answer, tone = Tone.PRIMARY, enabled = actions.canAnswer)
             } else if (actions.canAllow) {
                 Button("Allow once", model::allow, tone = Tone.PRIMARY)

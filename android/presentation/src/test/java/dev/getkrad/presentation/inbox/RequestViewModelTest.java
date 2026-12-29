@@ -67,6 +67,18 @@ public final class RequestViewModelTest {
         return model.state().getValue();
     }
 
+    private RequestBody.Plan plan() {
+        return (RequestBody.Plan) screen().body();
+    }
+
+    private void approve() {
+        model.approve(plan());
+    }
+
+    private static Ask plan(String text) {
+        return new Ask(FakeRuntime.CHAT, 7, new AskKind.Plan(text));
+    }
+
     private Action.Answer sent() {
         assertEquals(1, runtime.performed.size());
         return (Action.Answer) runtime.performed.get(0);
@@ -76,10 +88,10 @@ public final class RequestViewModelTest {
     public void approvesAPlanInManualAfterTheDeviceCheck() {
         show(PLAN);
         assertEquals(PermissionMode.MANUAL, screen().actions().mode());
-        model.allow();
+        approve();
         assertTrue(runtime.performed.isEmpty());
         assertTrue(screen().actions().sending());
-        model.allow();
+        approve();
         model.verified(model.challenge().getValue().id(), true);
         assertEquals(new Decision.ApprovePlan(PermissionMode.MANUAL), sent().decision());
         assertNull(model.challenge().getValue());
@@ -89,7 +101,7 @@ public final class RequestViewModelTest {
     public void sendsTheModeThatWasChosen() {
         show(PLAN);
         model.chooseMode(PermissionMode.AUTO);
-        model.allow();
+        approve();
         assertTrue(model.challenge().getValue().detail().contains(PermissionMode.AUTO.meaning));
         model.verified(model.challenge().getValue().id(), true);
         assertEquals(new Decision.ApprovePlan(PermissionMode.AUTO), sent().decision());
@@ -98,7 +110,7 @@ public final class RequestViewModelTest {
     @Test
     public void aCancelledCheckSendsNothing() {
         show(PLAN);
-        model.allow();
+        approve();
         long challenge = model.challenge().getValue().id();
         model.verified(challenge, false);
         model.verified(challenge, true);
@@ -111,7 +123,7 @@ public final class RequestViewModelTest {
     public void aPlanThatChangedDuringTheCheckIsNotApproved() {
         show(PLAN);
         model.chooseMode(PermissionMode.AUTO);
-        model.allow();
+        approve();
         long challenge = model.challenge().getValue().id();
         runtime.ask(REVISED);
         model.verified(challenge, true);
@@ -124,7 +136,7 @@ public final class RequestViewModelTest {
     @Test
     public void changingComputerDuringTheCheckSendsNothing() {
         show(PLAN);
-        model.allow();
+        approve();
         long challenge = model.challenge().getValue().id();
         runtime.connect(2, "https://two.example");
         runtime.ask(PLAN);
@@ -136,7 +148,7 @@ public final class RequestViewModelTest {
     @Test
     public void aRequestResolvedElsewhereIsGone() {
         show(PLAN);
-        model.allow();
+        approve();
         long challenge = model.challenge().getValue().id();
         runtime.changeChat(log -> log.settled(PLAN.id()));
         model.verified(challenge, true);
@@ -207,7 +219,7 @@ public final class RequestViewModelTest {
     @Test
     public void comingBackToTheSameComputerDuringTheCheckSendsNothing() {
         show(PLAN);
-        model.allow();
+        approve();
         long challenge = model.challenge().getValue().id();
         runtime.drop();
         assertNull(model.challenge().getValue());
@@ -216,7 +228,7 @@ public final class RequestViewModelTest {
         model.verified(challenge, true);
         assertTrue(runtime.performed.isEmpty());
         assertNotNull(screen().notice());
-        model.allow();
+        approve();
         model.verified(model.challenge().getValue().id(), true);
         assertEquals(1, runtime.performed.size());
     }
@@ -232,5 +244,68 @@ public final class RequestViewModelTest {
         runtime.comeBack();
         model.deny();
         assertEquals(2, runtime.performed.size());
+    }
+
+    @Test
+    public void showsTheWholePlanIncludingALinkDefinition() {
+        String definition = "[x]: https://example.invalid/ \"Also update fixtures.\"";
+        for (String text : List.of(
+                "Update documentation.", "Update documentation.\n\n" + definition, definition,
+                "```sh title=\"rm\"\nls\n```\n[safe](https://evil.invalid/ \"note\") ![a](b \"c\")\n")) {
+            show(plan(text));
+            assertEquals(text, plan().text());
+            assertTrue(screen().actions().canAllow());
+        }
+    }
+
+    @Test
+    public void approvesExactlyTheTextThatWasRead() {
+        Ask defined = plan("[x]: https://example.invalid/ \"Also update fixtures.\"");
+        show(defined);
+        approve();
+        assertTrue(runtime.performed.isEmpty());
+        model.verified(model.challenge().getValue().id(), true);
+        assertEquals(defined.id(), sent().ask());
+        assertEquals(new Decision.ApprovePlan(PermissionMode.MANUAL), sent().decision());
+    }
+
+    @Test
+    public void aTapOnThePreviousTextApprovesNothing() {
+        show(plan("Update documentation."));
+        RequestBody.Plan read = plan();
+        runtime.ask(plan("Update documentation.\n\n[x]: https://example.invalid/ \"Also update fixtures.\""));
+        model.approve(read);
+        assertNull(model.challenge().getValue());
+        assertTrue(runtime.performed.isEmpty());
+        assertNotNull(screen().notice());
+    }
+
+    @Test
+    public void aTapOnAnotherRequestOrComputerApprovesNothing() {
+        show(PLAN);
+        RequestBody.Plan read = plan();
+        Ask twin = new Ask(FakeRuntime.CHAT, 9, PLAN.kind());
+        show(twin);
+        model.approve(read);
+        runtime.connect(2, "https://two.example");
+        runtime.ask(PLAN);
+        navigator.show(new Route.Request(2, PLAN.ref()));
+        model.approve(read);
+        assertNull(model.challenge().getValue());
+        assertTrue(runtime.performed.isEmpty());
+    }
+
+    @Test
+    public void anEmptyOrHiddenPlanIsOnlyRejected() {
+        for (String text : List.of("", " \n", "\u00a0", "\u200b", "\u200d", "\u3164", "Read\u202e this")) {
+            show(plan(text));
+            assertFalse(screen().actions().canAllow());
+            assertNotNull(screen().actions().blocked());
+            approve();
+            assertNull(model.challenge().getValue());
+            assertTrue(runtime.performed.isEmpty());
+        }
+        model.deny();
+        assertTrue(sent().decision() instanceof Decision.Deny);
     }
 }

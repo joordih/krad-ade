@@ -7,6 +7,7 @@ import javax.inject.Inject;
 public final class PlanStrategy implements AskStrategy<AskKind.Plan> {
     private static final String TITLE = "Ready to review the plan";
     private static final String EMPTY = "The plan is empty. Open it on your computer.";
+    private static final String HIDDEN = "This plan has characters that cannot be seen here. Read it on your computer.";
     private static final Decision DECLINED = new Decision.Deny("The user declined this plan.");
 
     @Inject
@@ -19,8 +20,11 @@ public final class PlanStrategy implements AskStrategy<AskKind.Plan> {
 
     @Override
     public AskOffer offer(AskKind.Plan kind, Harness harness) {
-        return kind.text().isBlank()
-                ? AskOffer.choice(null, DECLINED).withHandoff(EMPTY)
+        if (kind.isEmpty()) {
+            return AskOffer.choice(null, DECLINED).withHandoff(EMPTY);
+        }
+        return kind.hidesText()
+                ? AskOffer.choice(null, DECLINED).withHandoff(HIDDEN)
                 : AskOffer.plan(PermissionMode.APPROVABLE, DECLINED);
     }
 
@@ -28,7 +32,8 @@ public final class PlanStrategy implements AskStrategy<AskKind.Plan> {
     public boolean accepts(AskKind.Plan kind, Harness harness, Decision decision) {
         return Denials.isExplained(decision)
                 || (decision instanceof Decision.ApprovePlan approval
-                        && !kind.text().isBlank()
+                        && !kind.isEmpty()
+                        && !kind.hidesText()
                         && PermissionMode.APPROVABLE.contains(approval.mode()));
     }
 

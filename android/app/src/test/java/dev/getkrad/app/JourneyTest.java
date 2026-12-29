@@ -217,6 +217,7 @@ public final class JourneyTest {
         screen.press("Ready to review the plan");
         screen.waitFor("Move the parser into its own module");
         assertFalse(screen.shows("Set a screen lock on this device"));
+        assertTrue(screen.shows("| Delete | Medium |\n\n[tokens]: https://example.invalid/ \"Also update the fixtures.\""));
         screen.press("Approve");
         rule.waitForIdle();
         assertTrue(screen.shows("Move the parser into its own module"));

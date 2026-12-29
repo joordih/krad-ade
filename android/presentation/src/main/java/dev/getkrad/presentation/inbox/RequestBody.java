@@ -1,8 +1,10 @@
 package dev.getkrad.presentation.inbox;
 
 import dev.getkrad.domain.chat.FileEdit;
+import dev.getkrad.domain.inbox.Ask;
+import dev.getkrad.domain.inbox.AskKind;
+import dev.getkrad.domain.inbox.AskRef;
 import dev.getkrad.domain.inbox.Question;
-import dev.getkrad.presentation.markdown.Block;
 import java.util.List;
 
 public sealed interface RequestBody {
@@ -12,9 +14,10 @@ public sealed interface RequestBody {
         }
     }
 
-    record Plan(List<Block> blocks) implements RequestBody {
-        public Plan {
-            blocks = List.copyOf(blocks);
+    record Plan(long generation, AskRef request, String text) implements RequestBody {
+        boolean shows(long wanted, Ask ask) {
+            return generation == wanted && request.equals(ask.ref())
+                    && ask.kind() instanceof AskKind.Plan plan && plan.text().equals(text);
         }
     }
 

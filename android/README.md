@@ -122,6 +122,8 @@ the identity of the installed app, so a new build updates the one already there.
 - A computer whose certificate Android does not trust is refused; there is no way to skip the check.
 - A session can be renamed and muted, not closed: closing it ends its terminals, which is left to the computer.
 - The floating bar is opaque; it does not blur what is behind it.
+- A plan is shown as its original text, not as formatted Markdown, so nothing in it is left out before it is approved. A
+  plan that is empty or has characters that cannot be seen can only be rejected here.
 - Without a screen lock, plans and permissions can be read and rejected, not approved.
 
 ## Checked on 2026-12-29 · version 0.1.0

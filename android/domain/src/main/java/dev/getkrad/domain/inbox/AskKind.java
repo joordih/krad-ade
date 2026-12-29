@@ -20,7 +20,15 @@ public sealed interface AskKind {
         }
     }
 
-    record Plan(String text) implements AskKind {}
+    record Plan(String text) implements AskKind {
+        public boolean isEmpty() {
+            return PlanText.isEmpty(text);
+        }
+
+        public boolean hidesText() {
+            return PlanText.hidesText(text);
+        }
+    }
 
     record Link(String agent, String message, String url) implements AskKind {}
 
