@@ -39,4 +39,12 @@ public final class PairingLinkTest {
         assertEquals("https://pc.ts.net:7421", Computer.parse("pc.ts.net").orElseThrow().origin());
         assertEquals("http://127.0.0.1:7421", Computer.parse("127.0.0.1").orElseThrow().origin());
     }
+
+    @Test
+    public void leavesOutTheDefaultPortAsTheHostHeaderDoes() {
+        assertEquals("https://pc.ts.net", Computer.parse("https://pc.ts.net:443").orElseThrow().origin());
+        assertEquals("https://pc.ts.net", Computer.parse("pc.ts.net:443").orElseThrow().origin());
+        assertEquals("http://127.0.0.1", Computer.parse("http://127.0.0.1:80").orElseThrow().origin());
+        assertEquals("https://pc.ts.net:80", Computer.parse("https://pc.ts.net:80").orElseThrow().origin());
+    }
 }

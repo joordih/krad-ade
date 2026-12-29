@@ -46,7 +46,6 @@ public final class KeystoreVault implements TokenVault {
             cipher.updateAAD(computer.getBytes(StandardCharsets.UTF_8));
             return PairingToken.parse(new String(cipher.doFinal(body), StandardCharsets.UTF_8));
         } catch (GeneralSecurityException | RuntimeException unreadable) {
-            forget(computer);
             return Optional.empty();
         }
     }

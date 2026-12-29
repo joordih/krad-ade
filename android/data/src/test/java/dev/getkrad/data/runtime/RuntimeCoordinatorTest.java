@@ -302,6 +302,37 @@ public final class RuntimeCoordinatorTest {
     }
 
     @Test
+    public void followsAChatRewrittenFromBeforeWhatItHolds() {
+        runtime.use(FIRST);
+        FakeServer.Session session = connect(0, "a");
+        String chat = "\"chat\":{\"environment\":\"demo\",\"terminal\":1}";
+        session.event(11, "{\"type\":\"chat_messages_prepended\"," + chat + ",\"count\":5}");
+        session.event(12, "{\"type\":\"chat_messages_cut\"," + chat + ",\"len\":0}");
+        session.event(13, "{\"type\":\"chat_message_added\"," + chat + ",\"index\":0,"
+                + "\"message\":{\"speaker\":\"user\",\"text\":\"again\",\"parts\":[],\"running\":false}}");
+        until(() -> state().chat(CHAT).orElseThrow().messages().size() == 1);
+        assertEquals(0, state().chat(CHAT).orElseThrow().from());
+        assertEquals("again", lastText());
+    }
+
+    @Test
+    public void aClosedConnectionNeverHoldsItsReader() throws InterruptedException {
+        runtime.use(FIRST);
+        FakeServer.Session old = connect(0, "a");
+        runtime.use(SECOND);
+        until(() -> old.closed);
+        Thread reader = new Thread(() -> {
+            for (int index = 1; index <= BURST; index++) {
+                old.append(10 + index, "late");
+            }
+        });
+        reader.setDaemon(true);
+        reader.start();
+        reader.join(PATIENCE);
+        assertFalse("the reader is stuck", reader.isAlive());
+    }
+
+    @Test
     public void keepsNothingAfterLeaving() {
         runtime.use(FIRST);
         connect(0, "a");

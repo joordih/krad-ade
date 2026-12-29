@@ -56,7 +56,10 @@ public record ChatLog(AgentRef ref, ChatState state, int from, List<ChatMessage>
     }
 
     public ChatLog cutTo(int length) {
-        int kept = Math.max(length - from, 0);
+        if (length < from) {
+            return withMessages(length, List.of());
+        }
+        int kept = length - from;
         return kept >= messages.size() ? this : withMessages(from, messages.subList(0, kept));
     }
 

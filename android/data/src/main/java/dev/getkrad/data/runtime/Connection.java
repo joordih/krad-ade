@@ -148,6 +148,9 @@ final class Connection implements RuntimeTransport.Listener {
 
     @Override
     public void received(byte[] frame) {
+        if (closed) {
+            return;
+        }
         room.acquireUninterruptibly();
         run(() -> {
             room.release();

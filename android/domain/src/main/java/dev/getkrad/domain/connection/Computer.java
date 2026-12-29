@@ -12,6 +12,8 @@ public record Computer(String origin, String name, String machine) {
     private static final String SCHEME_END = "://";
     private static final int DEFAULT_PORT = 7421;
     private static final int NO_PORT = -1;
+    private static final int SECURE_PORT = 443;
+    private static final int PLAIN_PORT = 80;
     private static final int LARGEST_PORT = 65_535;
     private static final Set<String> LOOPBACK = Set.of("localhost", "127.0.0.1", "[::1]");
     private static final Pattern IPV4 =
@@ -39,7 +41,8 @@ public record Computer(String origin, String name, String machine) {
         if (port > LARGEST_PORT || port == 0) {
             return Optional.empty();
         }
-        String origin = scheme + SCHEME_END + host + (port == NO_PORT ? "" : ":" + port);
+        boolean implied = port == NO_PORT || port == (scheme.equals(SECURE) ? SECURE_PORT : PLAIN_PORT);
+        String origin = scheme + SCHEME_END + host + (implied ? "" : ":" + port);
         boolean address4 = IPV4.matcher(host).matches();
         String name = address4 || host.startsWith("[") ? host : host.split("\\.")[0];
         return Optional.of(new Computer(origin, name, null));
