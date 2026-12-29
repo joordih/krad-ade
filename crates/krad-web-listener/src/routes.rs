@@ -3,6 +3,7 @@ use krad_domain::{DeviceName, InstallId, Pairing, PairingCode, Settings};
 use krad_domain::{EnvironmentName, PairingPermission};
 use krad_protocol::{Answer, Command, Event, EventKind, Feed, FileAsk, FileCommand, Reply};
 use krad_runner::{RedeemRefusal, RuntimeServer, WaitError};
+use krad_store::UserThemesError;
 use serde::{Deserialize, Serialize};
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -22,11 +23,13 @@ use crate::listener::Admitted;
 use crate::push::{Push, Subscription};
 use crate::socket::{self, WebStream};
 use crate::stopping::Stopping;
+use crate::themes::ThemeCatalog;
 use crate::tls::Wire;
 
 pub(crate) const RUNTIME_PATH: &str = "/runtime";
 pub(crate) const PAIRING_PATH: &str = "/pairing";
 pub(crate) const THEME_PATH: &str = "/theme.css";
+pub(crate) const THEMES_PATH: &str = "/themes";
 pub(crate) const PUSH_PATH: &str = "/push";
 const CSS: &str = "text/css; charset=utf-8";
 const THEME_THREAD: &str = "krad-web-theme";
@@ -68,6 +71,13 @@ struct PushKey {
 #[derive(Serialize)]
 struct Refusal<'a> {
     error: &'a str,
+}
+
+const fn themes_refusal(error: &UserThemesError) -> &'static str {
+    match error {
+        UserThemesError::Unreadable(_) => "the themes could not be read",
+        UserThemesError::OverLimit => "the themes are over the size limit",
+    }
 }
 
 pub(crate) struct ThemeCache {
@@ -217,6 +227,7 @@ impl Routes {
             ("POST", PAIRING_PATH) => self.pair(wire, request),
             ("DELETE", PAIRING_PATH) => self.forget(wire, request),
             ("GET", THEME_PATH) => self.theme(wire),
+            ("GET", THEMES_PATH) => self.themes(wire, request),
             ("POST", UPLOAD_PATH) => self.upload(wire, request),
             ("GET" | "POST" | "DELETE", PUSH_PATH) => self.push(wire, request),
             ("GET" | HEAD, _) => write_file(wire, self.secure, request, asset(path)),
@@ -269,6 +280,36 @@ impl Routes {
             return self.answer(wire, &status(UNAVAILABLE));
         };
         self.answer(wire, &status(OK).with_body(CSS, &css))
+    }
+
+    fn themes(&self, wire: &mut Wire, request: &Request) -> Next {
+        if !self.guard.same_origin(request) {
+            return self.refuse(wire, FORBIDDEN, "cross-origin request");
+        }
+        let allowed = pairing_of(request)
+            .and_then(|pairing| self.server.authorize(&pairing))
+            .is_some_and(|permissions| permissions.allows(PairingPermission::Read));
+        if !allowed {
+            return self.refuse(wire, FORBIDDEN, "this device may not read themes");
+        }
+        let Ok(settings) = futures::executor::block_on(self.server.handle.settings()) else {
+            return self.answer(wire, &status(UNAVAILABLE));
+        };
+        let user = match krad_store::read_bounded_user_themes() {
+            Ok(user) => user,
+            Err(error) => {
+                tracing::warn!(%error, "the theme catalog could not be read");
+                return self.refuse(wire, FAILED, themes_refusal(&error));
+            }
+        };
+        let catalog = ThemeCatalog::new(&settings, user);
+        match serde_json::to_vec(&catalog) {
+            Ok(body) => self.answer(wire, &status(OK).with_body(JSON, &body)),
+            Err(error) => {
+                tracing::warn!(%error, "the theme catalog could not be written");
+                self.answer(wire, &status(FAILED))
+            }
+        }
     }
 
     fn upload(&self, wire: &mut Wire, request: &Request) -> Next {

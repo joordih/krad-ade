@@ -1,0 +1,43 @@
+plugins {
+    alias(libs.plugins.android.library)
+}
+
+android {
+    namespace = 'dev.getkrad.presentation'
+    compileSdk {
+        version = release(kradCompileSdk) {
+            minorApiLevel = kradCompileSdkMinor
+        }
+    }
+    enableKotlin = false
+    defaultConfig {
+        minSdk = kradMinSdk
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    compileOptions {
+        sourceCompatibility = kradJava
+        targetCompatibility = kradJava
+    }
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        targetSdk = kradTargetSdk
+    }
+    testOptions {
+        targetSdk = kradTargetSdk
+        unitTests.includeAndroidResources = true
+    }
+}
+
+dependencies {
+    api project(':domain')
+    api libs.lifecycle.livedata
+    api libs.lifecycle.viewmodel
+    implementation libs.commonmark
+    implementation libs.commonmark.strikethrough
+    implementation libs.commonmark.tables
+    implementation libs.hilt.android
+    annotationProcessor libs.hilt.compiler
+    testImplementation libs.arch.testing
+    testImplementation libs.junit
+}

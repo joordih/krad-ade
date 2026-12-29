@@ -12,6 +12,7 @@ mod reach;
 mod routes;
 mod socket;
 mod stopping;
+mod themes;
 mod tls;
 #[cfg(unix)]
 mod transport;

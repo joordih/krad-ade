@@ -1,0 +1,130 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.hilt)
+}
+
+def signing = new Properties()
+def signingFile = providers.gradleProperty('kradSigningFile').orElse(providers.environmentVariable('KRAD_SIGNING_FILE'))
+if (signingFile.present) {
+    file(signingFile.get()).withInputStream { signing.load(it) }
+}
+
+android {
+    namespace = 'dev.getkrad.app'
+    compileSdk {
+        version = release(kradCompileSdk) {
+            minorApiLevel = kradCompileSdkMinor
+        }
+    }
+    enableKotlin = false
+    defaultConfig {
+        applicationId = 'dev.krad.android'
+        minSdk = kradMinSdk
+        targetSdk = kradTargetSdk
+        versionCode = 1
+        versionName = '0.1.0'
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    buildFeatures {
+        buildConfig = true
+    }
+    compileOptions {
+        sourceCompatibility = kradJava
+        targetCompatibility = kradJava
+    }
+    signingConfigs {
+        if (signingFile.present) {
+            release {
+                storeFile = file(signing.getProperty('storeFile'))
+                storePassword = signing.getProperty('storePassword')
+                keyAlias = signing.getProperty('keyAlias')
+                keyPassword = signing.getProperty('keyPassword')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix = '.debug'
+        }
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig = signingConfigs.findByName('release')
+        }
+    }
+    packaging {
+        resources.excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*', 'META-INF/*.kotlin_module']
+    }
+    lint {
+        abortOnError = true
+        checkDependencies = true
+        warningsAsErrors = false
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            maxHeapSize = '3g'
+            systemProperty 'robolectric.graphicsMode', 'NATIVE'
+            systemProperty 'robolectric.pixelCopyRenderMode', 'hardware'
+            systemProperty 'krad.screenshots', layout.buildDirectory.dir('screenshots').get().asFile.path
+        }
+    }
+}
+
+def checkMaterial = tasks.register('checkMaterial') {
+    group = 'verification'
+    description = 'Fails when Material reaches the app in any variant'
+    def roots = ['debugRuntimeClasspath', 'releaseRuntimeClasspath'].collectEntries { name ->
+        [name, configurations.named(name).flatMap { it.incoming.resolutionResult.rootComponent }]
+    }
+    doLast {
+        def wrong = roots.collectMany { name, root ->
+            def seen = new HashSet()
+            def pending = new ArrayDeque([root.get()])
+            while (!pending.empty) {
+                def component = pending.pop()
+                if (seen.add(component.id)) {
+                    component.dependencies.findAll { it.hasProperty('selected') }.each { pending.push(it.selected) }
+                }
+            }
+            def material = seen.collect { it.displayName }.findAll { it.contains(':material') || it.contains('.material') }
+            logger.lifecycle("${name}: ${seen.size()} components, ${material.size()} of Material")
+            material.collect { "${name}: ${it}" }
+        }
+        if (wrong) {
+            throw new GradleException("Material must not reach the app:\n${wrong.join('\n')}")
+        }
+    }
+}
+
+tasks.matching { it.name == 'check' }.configureEach {
+    dependsOn checkMaterial
+}
+
+dependencies {
+    implementation project(':data')
+    implementation project(':domain')
+    implementation project(':presentation')
+    implementation project(':ui')
+    implementation libs.activity
+    implementation libs.camera.camera2
+    implementation libs.camera.lifecycle
+    implementation libs.camera.view
+    implementation libs.hilt.android
+    implementation libs.lifecycle.process
+    implementation libs.okhttp
+    implementation libs.zxing.core
+    annotationProcessor libs.hilt.compiler
+    debugImplementation platform(libs.compose.bom)
+    debugImplementation libs.compose.test.manifest
+    testImplementation platform(libs.compose.bom)
+    testImplementation libs.androidx.junit
+    testImplementation libs.compose.test.junit4
+    testImplementation libs.junit
+    testImplementation libs.robolectric
+    androidTestImplementation platform(libs.compose.bom)
+    androidTestImplementation libs.androidx.junit
+    androidTestImplementation libs.androidx.runner
+    androidTestImplementation libs.compose.test.junit4
+}

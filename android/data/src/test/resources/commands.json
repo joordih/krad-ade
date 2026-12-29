@@ -1,0 +1,283 @@
+[
+  {
+    "area": "chat",
+    "verb": "send",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "prompt": {
+      "text": "Hi",
+      "mentions": []
+    }
+  },
+  {
+    "area": "chat",
+    "verb": "queue",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "prompt": {
+      "text": "Later",
+      "mentions": []
+    }
+  },
+  {
+    "area": "chat",
+    "verb": "interrupt",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    }
+  },
+  {
+    "area": "chat",
+    "verb": "set_model",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "model": "opus"
+  },
+  {
+    "area": "chat",
+    "verb": "set_effort",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "effort": "high"
+  },
+  {
+    "area": "chat",
+    "verb": "set_permission_mode",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "mode": "acceptEdits"
+  },
+  {
+    "area": "chat",
+    "verb": "set_acp_mode",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "mode": "ask"
+  },
+  {
+    "area": "chat",
+    "verb": "show_earlier",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    }
+  },
+  {
+    "area": "chat",
+    "verb": "answer_ask",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "ask": 3,
+    "answer": "allow"
+  },
+  {
+    "area": "chat",
+    "verb": "answer_ask",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "ask": 3,
+    "answer": {
+      "deny": {
+        "message": "No"
+      }
+    }
+  },
+  {
+    "area": "chat",
+    "verb": "answer_ask",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "ask": 3,
+    "answer": {
+      "chosen": "once"
+    }
+  },
+  {
+    "area": "chat",
+    "verb": "answer_question",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "ask": 3,
+    "answers": [
+      {
+        "question": "Where?",
+        "labels": [
+          "Here"
+        ]
+      }
+    ]
+  },
+  {
+    "area": "chat",
+    "verb": "approve_plan",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "ask": 3,
+    "mode": "manual"
+  },
+  {
+    "area": "session",
+    "environment": "demo",
+    "edit": {
+      "verb": "open",
+      "session": 4,
+      "group": 1,
+      "name": "",
+      "shown": true
+    }
+  },
+  {
+    "area": "changes",
+    "environment": "demo",
+    "session": 4,
+    "act": {
+      "verb": "capture"
+    }
+  },
+  {
+    "area": "session",
+    "environment": "demo",
+    "edit": {
+      "verb": "rename",
+      "session": 4,
+      "name": "Name"
+    }
+  },
+  {
+    "area": "session",
+    "environment": "demo",
+    "edit": {
+      "verb": "toggle_attention",
+      "session": 4
+    }
+  },
+  {
+    "area": "node",
+    "environment": "demo",
+    "edit": {
+      "verb": "open",
+      "node": {
+        "id": 7,
+        "title": "New chat",
+        "state": "Idle",
+        "harness": "ClaudeCode",
+        "group": 1,
+        "text_scale": 1,
+        "kind": "Chat"
+      },
+      "place": {
+        "at": "tab",
+        "anchor": null
+      }
+    }
+  },
+  {
+    "area": "chat",
+    "verb": "open",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "start": {
+      "harness": "ClaudeCode",
+      "model": "opus",
+      "effort": "high",
+      "permission_mode": "manual",
+      "mcp_servers": null,
+      "acp": {
+        "mode": null,
+        "effort": null,
+        "options": []
+      },
+      "session": {
+        "kind": "start",
+        "from": "7aff4bba-adb7-4abc-b75b-61d310b0f80d"
+      },
+      "messages": [],
+      "notices": []
+    }
+  },
+  {
+    "area": "chat",
+    "verb": "open",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "start": {
+      "harness": "Codex",
+      "model": null,
+      "effort": null,
+      "permission_mode": null,
+      "mcp_servers": null,
+      "acp": {
+        "mode": null,
+        "effort": null,
+        "options": []
+      },
+      "session": {
+        "kind": "resume",
+        "from": "thread-1"
+      },
+      "messages": [],
+      "notices": []
+    }
+  },
+  {
+    "area": "attention",
+    "verb": "seen",
+    "target": {
+      "environment": "demo",
+      "terminal": 7
+    }
+  },
+  {
+    "area": "attention",
+    "verb": "dismiss",
+    "target": {
+      "environment": "demo",
+      "terminal": 7
+    }
+  },
+  {
+    "area": "attention",
+    "verb": "clear_history"
+  },
+  {
+    "area": "usage",
+    "verb": "refresh"
+  },
+  {
+    "area": "chat",
+    "verb": "page",
+    "chat": {
+      "environment": "demo",
+      "terminal": 7
+    },
+    "before": 40,
+    "count": 20
+  }
+]

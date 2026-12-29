@@ -71,6 +71,6 @@ pub use side_panel::{
     SideTab,
 };
 pub use teams::{read_teams, save_team, TeamProfile};
-pub use themes::{read_user_themes, write_user_theme};
+pub use themes::{read_bounded_user_themes, read_user_themes, write_user_theme, UserThemesError};
 pub use vault::{LoginPlace, LoginStoreError, Secrets};
 pub use webhook_secret::{delete_webhook_secret, find_webhook_secret, write_webhook_secret};

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Krad</string>
+    <string name="scanner_title">Scan the code in Krad Connect</string>
+    <string name="scanner_close">Type it instead</string>
+</resources>

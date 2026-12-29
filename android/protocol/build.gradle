@@ -1,0 +1,13 @@
+plugins {
+    id 'java-library'
+}
+
+java {
+    sourceCompatibility = kradJava
+    targetCompatibility = kradJava
+}
+
+dependencies {
+    api libs.jackson.databind
+    testImplementation libs.junit
+}

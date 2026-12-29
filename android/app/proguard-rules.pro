@@ -1,0 +1,3 @@
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault,Signature,InnerClasses,EnclosingMethod
+-keep class dev.getkrad.protocol.** { <init>(...); <fields>; <methods>; }
+-dontwarn java.beans.**
