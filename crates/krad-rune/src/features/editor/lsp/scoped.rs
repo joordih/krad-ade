@@ -2,6 +2,7 @@ use super::{Document, LanguageServers, Life, Load, Target};
 use crate::features::editor::toolchains::{self, Search};
 use krad_domain::ToolchainScope;
 use krad_extensions::{LanguageTools, ServerPlan};
+use krad_host::HostLink;
 use std::task::Poll;
 use std::{collections::HashSet, path::PathBuf};
 use std::{path::Path, sync::Arc};
@@ -31,6 +32,7 @@ impl LanguageServers {
             tools: Arc::clone(tools),
             config: setup.config_dir.clone(),
             timeout: setup.timeout,
+            link: setup.link.clone(),
         })
     }
 
@@ -95,9 +97,13 @@ impl LanguageServers {
             let job = self.resolving.entry(path.to_owned()).or_default();
             if matches!(job, Load::Idle) {
                 let family = family.clone();
+                let link = self
+                    .setup
+                    .as_ref()
+                    .map_or(HostLink::Local, |s| s.link.clone());
                 let root = root.to_owned();
                 let file = path.to_owned();
-                job.start(move || toolchains::scope(&family, &root, &file));
+                job.start(move || toolchains::scope(&link, &family, &root, &file));
             }
             if !job.poll(tx) && matches!(job, Load::Pending(_)) {
                 return Poll::Pending;

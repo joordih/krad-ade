@@ -15,6 +15,7 @@ impl Command {
             Self::Runtime(_)
             | Self::Target(_)
             | Self::Terminal(TerminalCommand::Watch { .. } | TerminalCommand::Unwatch { .. })
+            | Self::Artifact(_)
             | Self::Chat(ChatCommand::ReadImage { .. }) => PairingPermission::Read,
             Self::Bus(BusCommand::AnswerAsk { .. } | BusCommand::Answer { .. })
             | Self::Chat(
@@ -82,6 +83,17 @@ mod tests {
             answer: AskAnswer::Allow,
         });
         assert_eq!(answered.permission(), PairingPermission::Answer);
+        let delete = Command::Chat(ChatCommand::DeleteAcpSession {
+            environment: krad_domain::EnvironmentName::new("main".to_owned()),
+            root: std::path::PathBuf::from("/work"),
+            agent: "fake"
+                .parse()
+                .unwrap_or_else(|_| unreachable!("a valid agent id")),
+            session: "sess_1"
+                .parse()
+                .unwrap_or_else(|_| unreachable!("a valid resume id")),
+        });
+        assert_eq!(delete.permission(), PairingPermission::Drive);
     }
 
     #[test]

@@ -123,6 +123,7 @@ pub(crate) fn messages() -> Vec<(&'static str, Value)> {
 
 pub(crate) fn commands() -> Vec<(&'static str, Value)> {
     let mut commands = state_commands();
+    commands.extend(host_commands());
     commands.extend(introspection_commands());
     commands.extend(conversation_commands());
     commands.extend(workspace_commands());
@@ -255,6 +256,11 @@ fn state_commands() -> Vec<(&'static str, Value)> {
             "terminal_seen",
             json!({ "area": "terminal", "verb": "seen", "terminal": chat() }),
         ),
+    ]
+}
+
+fn host_commands() -> Vec<(&'static str, Value)> {
+    vec![
         (
             "host_reconnect",
             json!({ "area": "host", "verb": "reconnect", "environment": ENVIRONMENT }),
@@ -266,6 +272,10 @@ fn state_commands() -> Vec<(&'static str, Value)> {
         (
             "host_ssh_hosts",
             json!({ "area": "host", "verb": "ssh_hosts" }),
+        ),
+        (
+            "host_wsl_distros",
+            json!({ "area": "host", "verb": "wsl_distros" }),
         ),
         (
             "host_cancel_prompt",
@@ -280,6 +290,14 @@ fn state_commands() -> Vec<(&'static str, Value)> {
 
 fn conversation_commands() -> Vec<(&'static str, Value)> {
     vec![
+        (
+            "chat_acp_auth_status",
+            json!({ "area": "chat", "verb": "acp_auth_status", "spot": {}, "agent": "codex-acp" }),
+        ),
+        (
+            "chat_acp_logout",
+            json!({ "area": "chat", "verb": "acp_logout", "spot": {}, "agent": "codex-acp" }),
+        ),
         (
             "chat_open",
             json!({ "area": "chat", "verb": "open", "chat": chat(), "start": { "harness": "ClaudeCode", "model": null, "effort": null, "permission_mode": null, "mcp_servers": null, "acp": { "mode": null, "options": [], "effort": null }, "session": { "kind": "resume", "from": "4f2c0b7c-a91e-4c1d-9e0f-2b7a1d3c5e8f" }, "messages": [], "notices": [] } }),
@@ -403,6 +421,14 @@ fn workspace_commands() -> Vec<(&'static str, Value)> {
 fn repo_commands() -> Vec<(&'static str, Value)> {
     vec![
         (
+            "artifact_list",
+            json!({ "area": "artifact", "verb": "list", "chat": chat() }),
+        ),
+        (
+            "artifact_read",
+            json!({ "area": "artifact", "verb": "read", "chat": chat(), "artifact": 1, "version": 2 }),
+        ),
+        (
             "repo_commit_log",
             json!({ "area": "repo", "environment": ENVIRONMENT, "ask": { "verb": "commit_log", "repo": "/home/dev/app", "revisions": ["HEAD"], "limit": 400 } }),
         ),
@@ -461,6 +487,10 @@ pub(crate) fn events() -> Vec<(&'static str, Value)> {
             json!({ "feed": "event", "seq": 48, "kind": { "type": "session_changes_read", "request": 14, "environment": ENVIRONMENT, "session": 2, "read": { "read": "no_repository" } } }),
         ),
         (
+            "artifact_saved",
+            json!({ "feed": "event", "seq": 48, "kind": { "type": "artifact_saved", "chat": chat(), "artifact": { "id": 1, "title": "Sales", "latest": 2 } } }),
+        ),
+        (
             "problem",
             json!({ "feed": "event", "seq": 49, "kind": { "type": "problem", "scope": { "on": "chat", "chat": chat() }, "code": "unavailable", "message": "Could not save the pasted image" } }),
         ),
@@ -471,6 +501,10 @@ pub(crate) fn events() -> Vec<(&'static str, Value)> {
         (
             "runner_prompted",
             json!({ "feed": "event", "seq": 55, "kind": { "type": "host_prompted", "prompt": 2, "asker": { "asker": "runner", "runner": 1 }, "kind": "secret", "text": "me@gpu's password: " } }),
+        ),
+        (
+            "acp_auth",
+            json!({ "feed": "event", "seq": 58, "kind": { "type": "acp_auth", "host": { "kind": "local" }, "agent": "codex-acp", "auth": { "listing": "read", "status": { "state": "authenticated", "accounts": [{ "label": "Claude Max", "active": true }] }, "can_logout": true } } }),
         ),
     ];
     events.extend(files::file_events());

@@ -100,7 +100,7 @@ describe("pairing problems", () => {
         code: "forbidden",
         message: "this installation is not paired with the cloud runner",
       }),
-    ).toBe("The computer forgot this browser. Make a new code in Settings, Cloud runners, Web access.");
+    ).toBe("The computer forgot this browser. Make a new code in Settings → Krad Connect.");
   });
 
   it("explains a pairing that is not allowed to do what it asked", () => {
@@ -153,11 +153,11 @@ describe("pairing copy", () => {
   it("matches the desktop's code and pairing wording", () => {
     expect(PAIRING_TITLE).toBe("Pair this browser");
     expect(PAIRING_HINT).toBe(
-      "In Krad ADE on your computer, open Settings, Cloud runners, Web access and choose Pair a browser.",
+      "On your computer, open Settings → Krad Connect in Krad. Choose Pair a browser for local access or Pair a phone for Tailscale.",
     );
     expect(CODE_LABEL).toBe("Code");
     expect(CODE_HINT).toBe(
-      "Scan the code with the phone's camera, or open the address and type the code. It works once, for ten minutes.",
+      "Enter the eight characters shown in Krad. The code works once and expires in ten minutes.",
     );
     expect(PAIR_ACTION).toBe("Pair");
     expect(PAIRING_ACTION).toBe("Pairing…");
@@ -180,7 +180,7 @@ describe("pairing copy", () => {
 
   it("explains each connection state beyond the status pill", () => {
     expect(pairingNote(OPEN)).toBe(
-      "This browser stays paired until you forget it here or in Settings, Cloud runners, Web access.",
+      "This browser stays paired until you forget it here or in Settings → Krad Connect.",
     );
     expect(pairingNote({ status: "connecting" })).toBe("Checking whether this browser is already paired…");
     expect(pairingNote({ status: "waiting", retryInMs: 1000 })).toBe(
@@ -190,7 +190,7 @@ describe("pairing copy", () => {
       "The computer is not reachable. It may be asleep or web access may be off.",
     );
     expect(pairingNote({ status: "refused", code: "pairing", message: "no" })).toBe(
-      "The computer refused this browser. Make a new code in Settings, Cloud runners, Web access.",
+      "The computer refused this browser. Make a new code in Settings → Krad Connect.",
     );
   });
 });

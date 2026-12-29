@@ -1,3 +1,5 @@
+mod agents;
+mod closed_chats;
 mod management;
 mod workers;
 use super::*;
@@ -312,10 +314,11 @@ fn archived_file_loads_on_selection_and_opens_in_the_editor() -> Result {
             .scope(Some(("office".to_owned(), root.clone())), true);
     });
     rt.frame(FRAME);
-    press(&mut rt, "Edit");
+    assert!(rt.find("Edit").is_none());
     let start = Instant::now();
     while rt.find("source-main.rs").is_none() {
         rt.update(|s, tx| {
+            s.home.session_file.sync_document(&mut s.home.drafts);
             s.home.drafts.poll(tx, |_, _| {});
         });
         rt.frame(FRAME);
@@ -335,6 +338,64 @@ fn archived_file_loads_on_selection_and_opens_in_the_editor() -> Result {
     assert_eq!(rt.state.home.page, Page::Editor);
     assert_eq!(rt.state.home.editor.project_root(), root);
     assert_eq!(rt.state.home.editor.selected_path(), Some(path));
+    assert_eq!(std::fs::read_to_string(root.join(path))?, "fn main() {}\n");
+    Ok(())
+}
+
+#[test]
+fn saving_the_open_session_file_with_the_shortcut_attempts_a_save() -> Result {
+    let mut env = workspace();
+    let project = crate::features::palette::TestProject::new("archive-save", &["main.rs"])?;
+    let root = project.0.clone();
+    let path = std::path::Path::new("main.rs");
+    env.groups[0].root = root.clone();
+    env.archive.sessions[0].files.push(pinned(root.join(path)));
+    let mut rt = scene(env.clone(), Bridge::for_project(env)?);
+    wait(&mut rt);
+    open(&mut rt);
+    key(&mut rt, Key::Enter);
+    wait(&mut rt);
+    crate::test_support::press_tab(&mut rt, 2);
+    let start = Instant::now();
+    while rt.find("session-file-lines").is_none() {
+        rt.update(|s, tx| {
+            s.home.poll_detail(tx);
+        });
+        rt.frame(FRAME);
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "missing file preview"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.update(|s, _| {
+        s.home
+            .drafts
+            .scope(Some(("office".to_owned(), root.clone())), true);
+    });
+    rt.frame(FRAME);
+    let start = Instant::now();
+    while rt.find("source-main.rs").is_none() {
+        rt.update(|s, tx| {
+            s.home.session_file.sync_document(&mut s.home.drafts);
+            s.home.drafts.poll(tx, |_, _| {});
+        });
+        rt.frame(FRAME);
+        assert!(start.elapsed() < Duration::from_secs(3), "missing draft");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    press(&mut rt, "source-main.rs");
+    key(&mut rt, Key::Text("held-draft".into()));
+    rt.update(|s, _| s.home.bridge = Bridge::default());
+    rt.key(KeyEvent {
+        key: Key::Command('s'),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    rt.frame(FRAME);
+    assert!(rt.find("draft-save-error-main.rs").is_some());
     assert_eq!(std::fs::read_to_string(root.join(path))?, "fn main() {}\n");
     Ok(())
 }

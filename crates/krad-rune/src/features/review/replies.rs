@@ -1,5 +1,6 @@
 use super::{Action, Model, COMMENT_CARD_BG, PRIMARY_FILL};
 use crate::{
+    ui::field::growing,
     ui::widgets::{c, font, hair, heading, label, space, strip, DARK, MUTED, SUB, WHITE},
     State,
 };
@@ -8,6 +9,7 @@ use krad_protocol::{RequestRef, ReviewConnection, ReviewWrite};
 use rune::{col, row, text_input, El, TextEdit};
 
 pub(super) const DISABLED_FILL: u32 = 0x3a_3a_3a;
+const REPLY_HEIGHT: f32 = 44.;
 pub(super) const COMPOSER_BORDER: u32 = 0xff_ff_ff_14;
 
 impl Model {
@@ -51,13 +53,16 @@ pub(super) fn composer(
     request_ref: Option<RequestRef>,
 ) -> El {
     let can_send = request_ref.is_some() && !busy && !draft.text.trim().is_empty();
-    let input = text_input(draft, font(13., 400.))
-        .key(format!("live-review-reply-input-{index}"))
-        .label("Reply")
-        .placeholder("Write a reply…", c(MUTED))
-        .color(c(WHITE))
-        .h(44.)
-        .on_edit(|s: &mut State| &mut s.home.review.draft.reply);
+    let input = growing(
+        text_input(draft, font(13., 400.))
+            .key(format!("live-review-reply-input-{index}"))
+            .label("Reply")
+            .placeholder("Write a reply…", c(MUTED))
+            .color(c(WHITE))
+            .on_edit(|s: &mut State| &mut s.home.review.draft.reply),
+        REPLY_HEIGHT,
+        0.,
+    );
     let cancel = row()
         .key(format!("live-review-reply-cancel-{index}"))
         .label("Cancel")

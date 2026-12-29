@@ -1,4 +1,4 @@
-use krad_domain::{ThemeColor, WindowMaterial};
+use krad_domain::{IconSet, ThemeColor, WindowMaterial};
 use krad_palette::Palette;
 use rune::{provided, Color};
 
@@ -14,6 +14,7 @@ const ALPHA_BITS: u32 = 8;
 
 pub(super) struct Paint {
     pub(super) material: WindowMaterial,
+    icons: IconSet,
     light: bool,
     palette: Palette,
     hover: u32,
@@ -27,10 +28,11 @@ pub(super) struct Paint {
 }
 
 impl Paint {
-    pub(super) fn new(p: Palette, material: WindowMaterial, light: bool) -> Self {
+    pub(super) fn new(p: Palette, material: WindowMaterial, icons: IconSet, light: bool) -> Self {
         let mix = |color, amount| ThemeColor(p.bg_surface).mix(ThemeColor(color), amount).0;
         Self {
             material,
+            icons,
             light,
             hover: mix(p.text_strong, HOVER_WEIGHT),
             raised: mix(p.text_strong, RAISED_WEIGHT),
@@ -85,6 +87,10 @@ pub(crate) fn wash() -> Color {
     color(WHITE)
 }
 
+pub(crate) fn on_accent() -> Color {
+    provided::<Paint>().map_or(Color::WHITE, |paint| Color::srgb(paint.palette.on_accent))
+}
+
 pub(crate) fn overlay(rgba: u32) -> Color {
     let source = Color::srgba(rgba);
     if rgba >> ALPHA_BITS == WHITE {
@@ -92,6 +98,10 @@ pub(crate) fn overlay(rgba: u32) -> Color {
     } else {
         source
     }
+}
+
+pub(crate) fn icon_set() -> IconSet {
+    provided::<Paint>().map_or_else(IconSet::default, |paint| paint.icons)
 }
 
 pub(crate) fn is_light() -> bool {

@@ -1,3 +1,4 @@
+mod agent_sessions;
 mod management;
 use super::super::{Load, Menu, Model};
 use crate::{
@@ -5,7 +6,7 @@ use crate::{
     runtime::mutations::archive::{unsupported, Selection, Target},
     runtime::profile::{Group, Profile},
 };
-use krad_domain::{Archive, GroupId};
+use krad_domain::{AcpAgentId, AcpSessionList, Archive, GroupId};
 pub(in crate::shell) use management::CANCEL;
 use rune::{TextEdit, Tx};
 use std::{cell::OnceCell, cmp::Reverse, rc::Rc, sync::Arc};
@@ -14,6 +15,13 @@ pub(in crate::shell) const OPEN: &str = "Open project archive";
 pub(in crate::shell) const FIND: &str = "Search archive";
 const CHANGED: &str = "The archive changed. Refresh the workspace and try again.";
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::shell) enum View {
+    #[default]
+    Archive,
+    AgentSessions,
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::shell) enum Row {
     Session(usize),
@@ -21,6 +29,26 @@ pub(in crate::shell) enum Row {
 }
 
 impl Row {
+    pub(in crate::shell) fn key(self, source: &Archive) -> Option<String> {
+        match self {
+            Self::Session(i) => {
+                let saved = source.sessions.get(i)?;
+                Some(format!("closed-session-{}", saved.id.as_u64()))
+            }
+            Self::Chat(i) => {
+                let saved = source.chats.get(i)?;
+                Some(format!("closed-chat-{}", saved.chat.terminal.as_u64()))
+            }
+        }
+    }
+
+    pub(in crate::shell) fn closed(self, source: &Archive) -> std::time::SystemTime {
+        match self {
+            Self::Session(i) => source.sessions[i].closed,
+            Self::Chat(i) => source.chats[i].closed,
+        }
+    }
+
     pub(in crate::shell) fn detail(self, source: &Archive) -> (&str, &str, Option<Target>) {
         match self {
             Self::Session(i) => {
@@ -53,11 +81,19 @@ pub(in crate::shell) struct Sheet {
     pub(in crate::shell) confirmation: Option<management::Confirmation>,
     change: Load<Box<krad_domain::EnvironmentData>>,
     origin: Option<String>,
+    pub(in crate::shell) view: View,
+    pub(in crate::shell) agent: Option<AcpAgentId>,
+    pub(in crate::shell) sessions: Load<AcpSessionList>,
+    pub(in crate::shell) opening: Load<Created>,
+    pub(in crate::shell) deleting: Load<()>,
 }
 
 impl Sheet {
     pub(in crate::shell) fn pending(&self) -> bool {
-        matches!(self.request, Load::Pending(_)) || matches!(self.change, Load::Pending(_))
+        matches!(self.request, Load::Pending(_))
+            || matches!(self.change, Load::Pending(_))
+            || matches!(self.opening, Load::Pending(_))
+            || matches!(self.deleting, Load::Pending(_))
     }
     pub(in crate::shell) fn edit(&mut self) -> &mut TextEdit {
         self.rows.take();
@@ -65,34 +101,49 @@ impl Sheet {
     }
     pub(in crate::shell) fn error(&self) -> Option<&str> {
         if let Load::Failed(reason) = &self.change {
-            Some(reason)
-        } else if let Load::Failed(reason) = &self.request {
-            Some(reason)
-        } else {
-            None
+            return Some(reason);
         }
+        if let Load::Failed(reason) = &self.request {
+            return Some(reason);
+        }
+        if let Load::Failed(reason) = &self.opening {
+            return Some(reason);
+        }
+        if let Load::Failed(reason) = &self.deleting {
+            return Some(reason);
+        }
+        if self.view == View::AgentSessions {
+            if let Load::Failed(reason) = &self.sessions {
+                return Some(reason);
+            }
+        }
+        None
     }
 
     fn results(&self, source: &Archive, group: GroupId) -> Rc<[Row]> {
-        Rc::clone(self.rows.get_or_init(|| {
-            let filter = self.query.text.trim();
-            let sessions = source
-                .sessions
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.group == group && s.matches(filter))
-                .map(|(i, s)| (Reverse(s.closed), Row::Session(i)));
-            let chats = source
-                .chats
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.group == group && c.matches(filter))
-                .map(|(i, c)| (Reverse(c.closed), Row::Chat(i)));
-            let mut rows: Vec<_> = sessions.chain(chats).collect();
-            rows.sort_by_key(|row| row.0);
-            rows.into_iter().map(|(_, row)| row).collect()
-        }))
+        Rc::clone(
+            self.rows
+                .get_or_init(|| closed(source, group, self.query.text.trim()).into()),
+        )
     }
+}
+
+pub(in crate::shell) fn closed(source: &Archive, group: GroupId, filter: &str) -> Vec<Row> {
+    let sessions = source
+        .sessions
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.group == group && s.matches(filter))
+        .map(|(i, s)| (Reverse(s.closed), Row::Session(i)));
+    let chats = source
+        .chats
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.group == group && c.matches(filter))
+        .map(|(i, c)| (Reverse(c.closed), Row::Chat(i)));
+    let mut rows: Vec<_> = sessions.chain(chats).collect();
+    rows.sort_by_key(|row| row.0);
+    rows.into_iter().map(|(_, row)| row).collect()
 }
 
 impl Model {
@@ -128,13 +179,12 @@ impl Model {
     fn archive_project(&self) -> Option<(&crate::runtime::profile::Environment, &Group, GroupId)> {
         if self.archive.rail.is_none() {
             let group = self.archive_group()?;
-            let (env, project) = self.local_project()?;
+            let (env, project) = self.shown_project()?;
             return self.can_reopen().then_some((env, project, group));
         }
         let (name, id) = self.archive.project.as_ref()?;
         let env = self.environment()?;
-        if !env.local
-            || env.id != *name
+        if env.id != *name
             || !self.bridge.connected()
             || self.bridge.read_only()
             || self.archive.pending()
@@ -145,7 +195,7 @@ impl Model {
         let project = env
             .groups
             .iter()
-            .find(|group| group.id == Some(*id) && group.root.is_absolute())?;
+            .find(|group| group.id == Some(*id) && krad_domain::is_rooted(&group.root))?;
         Some((env, project, *id))
     }
 
@@ -169,19 +219,26 @@ impl Model {
         self.group().is_some_and(|g| g.id.is_some())
     }
 
-    pub(crate) fn open_archive(&mut self, tx: &mut Tx) {
+    pub(in crate::shell) fn choose_archive(&mut self, origin: Option<String>) -> bool {
         let Some((env, group)) = self.environment().zip(self.group().and_then(|g| g.id)) else {
-            return;
+            return false;
         };
         if self.archive.pending() {
-            return;
+            return false;
         }
         self.archive = Sheet {
             project: Some((env.id.clone(), group)),
             source: Arc::downgrade(&env.archive),
-            origin: tx.focused().map(str::to_owned),
+            origin,
             ..Sheet::default()
         };
+        true
+    }
+
+    pub(crate) fn open_archive(&mut self, tx: &mut Tx) {
+        if !self.choose_archive(tx.focused().map(str::to_owned)) {
+            return;
+        }
         self.menu = Menu::Archive;
         self.search = None;
         tx.focus(FIND, false);
@@ -195,6 +252,13 @@ impl Model {
         self.archive.rows.take();
         if !self.archive.pending() {
             self.archive.request = Load::Idle;
+        }
+        self.archive.sessions = Load::Idle;
+        if !matches!(self.archive.opening, Load::Pending(_)) {
+            self.archive.opening = Load::Idle;
+        }
+        if !matches!(self.archive.deleting, Load::Pending(_)) {
+            self.archive.deleting = Load::Idle;
         }
         if let Some(key) = self.archive.origin.take() {
             tx.focus(key, false);
@@ -216,21 +280,30 @@ impl Model {
         Some((Arc::clone(source), self.archive.results(source, group)))
     }
 
+    fn shown_project(&self) -> Option<(&crate::runtime::profile::Environment, &Group)> {
+        self.environment()
+            .zip(self.group())
+            .filter(|(_, group)| krad_domain::is_rooted(&group.root))
+    }
+
     pub(in crate::shell) fn can_reopen(&self) -> bool {
-        self.can_create()
+        self.bridge.connected()
             && !self.bridge.read_only()
-            && self.local_project().is_some()
+            && self.shown_project().is_some()
             && !self.archive.pending()
     }
 
     pub(in crate::shell) fn reopen(&mut self, target: Target) {
-        if self.menu != Menu::Archive || self.archive.confirmation.is_some() || !self.can_reopen() {
+        if !matches!(self.menu, Menu::Archive | Menu::Chats)
+            || self.archive.confirmation.is_some()
+            || !self.can_reopen()
+        {
             return;
         }
         let Some(group) = self.archive_group() else {
             return;
         };
-        let Some((env, project)) = self.local_project() else {
+        let Some((env, project)) = self.shown_project() else {
             return;
         };
         let selection = Selection {
@@ -252,30 +325,57 @@ impl Model {
     }
 
     pub(in crate::shell) fn poll_archive(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = false;
         if self.archive.change.poll(tx) {
             self.finish_change(tx);
-            return true;
+            changed = true;
         }
-        if !self.archive.request.poll(tx) {
-            return false;
+        if self.archive.request.poll(tx) {
+            changed = true;
+            if matches!(self.archive.request, Load::Ready(_)) {
+                self.finish_reopen(tx);
+            }
         }
-        if !matches!(self.archive.request, Load::Ready(_)) {
-            return true;
+        if self.archive.sessions.poll(tx) {
+            changed = true;
         }
+        if self.archive.deleting.poll(tx) {
+            changed = true;
+            if matches!(self.archive.deleting, Load::Ready(())) {
+                self.finish_agent_delete(tx);
+            }
+        }
+        if self.archive.opening.poll(tx) {
+            changed = true;
+            if matches!(self.archive.opening, Load::Ready(_)) {
+                self.finish_agent_open(tx);
+            }
+        }
+        changed
+    }
+
+    fn finish_reopen(&mut self, tx: &mut Tx) {
         let Load::Ready(opened) = std::mem::take(&mut self.archive.request) else {
-            return true;
+            return;
         };
-        let active = self.menu == Menu::Archive && self.archive_group().is_some();
+        let active =
+            matches!(self.menu, Menu::Archive | Menu::Chats) && self.archive_group().is_some();
         let Load::Ready(profile) = &mut self.profile else {
-            return true;
+            return;
         };
         let Some((group, index, pane)) = install(profile, opened) else {
             self.archive.request = Load::Failed(CHANGED.to_owned());
-            return true;
+            return;
         };
         self.archive = Sheet::default();
         if active {
             self.open_in_group(group, index);
+            self.menu = Menu::Closed;
+            if let Some(shown) = self.tab_session().and_then(|s| s.panes.get(pane)) {
+                let id = shown.id;
+                self.detail.hidden.remove(&id);
+            }
+            self.keep_session_open(index);
             self.detail.select_pane(pane);
             if self.chat_key().is_some() {
                 tx.focus("chat-draft", false);
@@ -283,7 +383,6 @@ impl Model {
                 self.focus_open_tab(tx);
             }
         }
-        true
     }
 }
 

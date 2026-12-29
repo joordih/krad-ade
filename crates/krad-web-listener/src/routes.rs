@@ -3,6 +3,7 @@ use krad_domain::{DeviceName, InstallId, Pairing, PairingCode, Settings};
 use krad_domain::{EnvironmentName, PairingPermission};
 use krad_protocol::{Answer, Command, Event, EventKind, Feed, FileAsk, FileCommand, Reply};
 use krad_runner::{RedeemRefusal, RuntimeServer, WaitError};
+use krad_store::UserThemesError;
 use serde::{Deserialize, Serialize};
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ use tungstenite::handshake::derive_accept_key;
 use tungstenite::protocol::Role;
 use tungstenite::WebSocket;
 
-use crate::assets::asset;
+use crate::assets::{asset, Asset};
 use crate::cookie::{clear_pairing, pairing_of, set_pairing};
 use crate::guard::Guard;
 use crate::http::{read_request, HttpError, Request, Response, STRICT_TRANSPORT, UPLOAD_PATH};
@@ -22,17 +23,20 @@ use crate::listener::Admitted;
 use crate::push::{Push, Subscription};
 use crate::socket::{self, WebStream};
 use crate::stopping::Stopping;
+use crate::themes::ThemeCatalog;
 use crate::tls::Wire;
 
 pub(crate) const RUNTIME_PATH: &str = "/runtime";
 pub(crate) const PAIRING_PATH: &str = "/pairing";
 pub(crate) const THEME_PATH: &str = "/theme.css";
+pub(crate) const THEMES_PATH: &str = "/themes";
 pub(crate) const PUSH_PATH: &str = "/push";
 const CSS: &str = "text/css; charset=utf-8";
 const THEME_THREAD: &str = "krad-web-theme";
 pub(crate) const HEAD_TIMEOUT: Duration = Duration::from_secs(15);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 const JSON: &str = "application/json";
+const HEAD: &str = "HEAD";
 
 const OK: (u16, &str) = (200, "OK");
 const NO_CONTENT: (u16, &str) = (204, "No Content");
@@ -69,6 +73,13 @@ struct Refusal<'a> {
     error: &'a str,
 }
 
+const fn themes_refusal(error: &UserThemesError) -> &'static str {
+    match error {
+        UserThemesError::Unreadable(_) => "the themes could not be read",
+        UserThemesError::OverLimit => "the themes are over the size limit",
+    }
+}
+
 pub(crate) struct ThemeCache {
     cached: Mutex<Option<Vec<u8>>>,
 }
@@ -86,6 +97,7 @@ impl ThemeCache {
             .spawn(move || {
                 let library = krad_palette::theme_library(krad_store::read_user_themes());
                 let mut feed = handle.subscribe();
+                drop(handle);
                 while let Some(item) = futures::executor::block_on(feed.next()) {
                     if stopping.stopped() {
                         break;
@@ -197,13 +209,7 @@ impl Routes {
     }
 
     fn answer(&self, wire: &mut Wire, response: &Response<'_>) -> Next {
-        match response.write(wire, self.secure) {
-            Ok(()) => Next::Keep,
-            Err(error) => {
-                tracing::debug!(%error, "a web response could not be written");
-                Next::Close
-            }
-        }
+        write_response(wire, self.secure, response)
     }
 
     fn refuse(&self, wire: &mut Wire, code: (u16, &'static str), error: &str) -> Next {
@@ -213,7 +219,7 @@ impl Routes {
 
     fn route(&self, wire: &mut Wire, request: &Request) -> Next {
         if !self.guard.known_host(request) {
-            return self.refuse(wire, FORBIDDEN, "unknown host");
+            return write_read_refusal(wire, self.secure, request, FORBIDDEN, "unknown host");
         }
         let path = request.path.split('?').next().unwrap_or_default();
         match (request.method.as_str(), path) {
@@ -221,19 +227,10 @@ impl Routes {
             ("POST", PAIRING_PATH) => self.pair(wire, request),
             ("DELETE", PAIRING_PATH) => self.forget(wire, request),
             ("GET", THEME_PATH) => self.theme(wire),
+            ("GET", THEMES_PATH) => self.themes(wire, request),
             ("POST", UPLOAD_PATH) => self.upload(wire, request),
             ("GET" | "POST" | "DELETE", PUSH_PATH) => self.push(wire, request),
-            ("GET" | "HEAD", _) => match asset(&request.path) {
-                Some(found) => {
-                    let body = if request.method == "HEAD" {
-                        &[][..]
-                    } else {
-                        found.body
-                    };
-                    self.answer(wire, &status(OK).with_body(found.content_type, body))
-                }
-                None => self.answer(wire, &status(NOT_FOUND)),
-            },
+            ("GET" | HEAD, _) => write_file(wire, self.secure, request, asset(path)),
             _ => self.answer(wire, &status(METHOD_NOT_ALLOWED)),
         }
     }
@@ -283,6 +280,36 @@ impl Routes {
             return self.answer(wire, &status(UNAVAILABLE));
         };
         self.answer(wire, &status(OK).with_body(CSS, &css))
+    }
+
+    fn themes(&self, wire: &mut Wire, request: &Request) -> Next {
+        if !self.guard.same_origin(request) {
+            return self.refuse(wire, FORBIDDEN, "cross-origin request");
+        }
+        let allowed = pairing_of(request)
+            .and_then(|pairing| self.server.authorize(&pairing))
+            .is_some_and(|permissions| permissions.allows(PairingPermission::Read));
+        if !allowed {
+            return self.refuse(wire, FORBIDDEN, "this device may not read themes");
+        }
+        let Ok(settings) = futures::executor::block_on(self.server.handle.settings()) else {
+            return self.answer(wire, &status(UNAVAILABLE));
+        };
+        let user = match krad_store::read_bounded_user_themes() {
+            Ok(user) => user,
+            Err(error) => {
+                tracing::warn!(%error, "the theme catalog could not be read");
+                return self.refuse(wire, FAILED, themes_refusal(&error));
+            }
+        };
+        let catalog = ThemeCatalog::new(&settings, user);
+        match serde_json::to_vec(&catalog) {
+            Ok(body) => self.answer(wire, &status(OK).with_body(JSON, &body)),
+            Err(error) => {
+                tracing::warn!(%error, "the theme catalog could not be written");
+                self.answer(wire, &status(FAILED))
+            }
+        }
     }
 
     fn upload(&self, wire: &mut Wire, request: &Request) -> Next {
@@ -398,13 +425,53 @@ impl Routes {
 }
 
 fn write_response(wire: &mut impl std::io::Write, secure: bool, response: &Response<'_>) -> Next {
-    match response.write(wire, secure) {
+    next_after(response.write(wire, secure))
+}
+
+fn write_read(
+    wire: &mut impl std::io::Write,
+    secure: bool,
+    request: &Request,
+    response: &Response<'_>,
+) -> Next {
+    if request.method == HEAD {
+        return next_after(response.write_head(wire, secure));
+    }
+    write_response(wire, secure, response)
+}
+
+fn write_file(
+    wire: &mut impl std::io::Write,
+    secure: bool,
+    request: &Request,
+    found: Option<Asset>,
+) -> Next {
+    let response = found.map_or_else(
+        || status(NOT_FOUND),
+        |found| status(OK).with_body(found.content_type, found.body),
+    );
+    write_read(wire, secure, request, &response)
+}
+
+fn next_after(written: std::io::Result<()>) -> Next {
+    match written {
         Ok(()) => Next::Keep,
         Err(error) => {
             tracing::debug!(%error, "a web response could not be written");
             Next::Close
         }
     }
+}
+
+fn write_read_refusal(
+    wire: &mut impl std::io::Write,
+    secure: bool,
+    request: &Request,
+    code: (u16, &'static str),
+    error: &str,
+) -> Next {
+    let body = serde_json::to_vec(&Refusal { error }).unwrap_or_default();
+    write_read(wire, secure, request, &status(code).with_body(JSON, &body))
 }
 
 fn write_upload_answer(

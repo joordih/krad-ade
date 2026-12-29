@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use super::chat::Chat;
 use super::{Chats, CHAT_PAGE};
-use crate::runners::OwnActivity;
+use crate::cloud::runners::OwnActivity;
 
 const MAX_SNAPSHOT_CHAT_BYTES: usize = 4 * 1024 * 1024;
 const TRIM_DIVISOR: usize = 2;
@@ -42,7 +42,7 @@ impl Chats {
             .map(|ask| ask.kind.attention())
             .or(signing_in.then_some(AttentionKind::Ask));
         Some(ChatTurn {
-            working: chat.working,
+            working: chat.working || chat.is_importing(),
             waiting,
             failed: chat
                 .messages

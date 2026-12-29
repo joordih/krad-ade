@@ -27,6 +27,7 @@ import {
 import {
   appendToMessage,
   attachImage,
+  chatKey,
   chatsFromSummaries,
   cutMessages,
   setMessage,
@@ -38,7 +39,7 @@ import {
   type Chats,
   type ChatView,
 } from "./chats";
-import { seedOf, withSeed, type AcpSeeds } from "./acp";
+import { seedOf, withoutSeed, withSeed, type AcpSeeds } from "./acp";
 import { cloudAnswered, cloudOffered, cloudOpened, EMPTY_CLOUD, type CloudState } from "./cloud";
 import { withRunnerBus, withRunnerLogins, withRunnerShown, withoutRunnerShown } from "./cloudRunners";
 import { sessionChangesKey } from "./changes";
@@ -58,15 +59,17 @@ import {
   signInSettled,
   type Prompts,
 } from "./prompts";
+import { cutTurn, endedTurn, followedTurn, resumedTurns, type Turns } from "./turns";
 
 export type { ChatKey, ChatView } from "./chats";
-export { chatKey } from "./chats";
+export { chatKey };
 
 export type RuntimeView = {
   snapshot: Snapshot | undefined;
   seq: number | undefined;
   environments: EnvironmentData[];
   chats: Chats;
+  turns: Turns;
   asks: PendingAsk[];
   statuses: StatusReport[];
   attention: Attention;
@@ -89,6 +92,7 @@ export const EMPTY_VIEW: RuntimeView = {
   seq: undefined,
   environments: [],
   chats: {},
+  turns: {},
   asks: [],
   statuses: [],
   attention: EMPTY_ATTENTION,
@@ -213,6 +217,31 @@ function changeChat(view: RuntimeView, chat: AgentRef, change: (known: ChatView)
   return { ...view, chats: withChat(view.chats, chat, change) };
 }
 
+function followChat(view: RuntimeView, chat: AgentRef, change: (known: ChatView) => ChatView): RuntimeView {
+  const next = changeChat(view, chat, change);
+  const key = chatKey(chat);
+  const shown = next.chats[key];
+  return shown ? { ...next, turns: { ...view.turns, [key]: followedTurn(view.turns[key], shown, Date.now()) } } : next;
+}
+
+function cutChat(view: RuntimeView, chat: AgentRef, len: number): RuntimeView {
+  const key = chatKey(chat);
+  const known = view.chats[key];
+  const turn = view.turns[key];
+  const next = changeChat(view, chat, (shown) => cutMessages(shown, len));
+  return known && turn ? { ...next, turns: { ...view.turns, [key]: cutTurn(turn, known, len) } } : next;
+}
+
+function closeChat(view: RuntimeView, chat: AgentRef): RuntimeView {
+  const key = chatKey(chat);
+  const turn = view.turns[key];
+  return {
+    ...view,
+    chats: withoutChat(view.chats, chat),
+    turns: turn ? { ...view.turns, [key]: endedTurn(turn, Date.now()) } : view.turns,
+  };
+}
+
 function askKey(ask: PendingAsk): string {
   return `${ask.agent.environment}/${ask.agent.terminal}/${ask.ask}`;
 }
@@ -290,6 +319,9 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
     case "acp_offers":
       if (kind.listing.listing !== "offered") return view;
       return { ...view, acpSeeds: withSeed(view.acpSeeds, kind.host, kind.agent, seedOf(kind.listing.offered)) };
+    case "acp_auth":
+      if (kind.auth.listing !== "read" || kind.auth.status?.state !== "unauthenticated") return view;
+      return { ...view, acpSeeds: withoutSeed(view.acpSeeds, kind.host, kind.agent) };
     case "gateway_changed":
       return withSnapshot(view, (snapshot) => ({ ...snapshot, gateway: kind.state }));
     case "opencode_server":
@@ -428,14 +460,14 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
       return withDigests(view, kind.owner, kind.book);
     case "chat_opened":
     case "chat_state":
-      return changeChat(view, kind.chat, (chat) => ({ ...chat, state: kind.state }));
+      return followChat(view, kind.chat, (chat) => ({ ...chat, state: kind.state }));
     case "chat_message_added":
     case "chat_message_changed":
-      return changeChat(view, kind.chat, (chat) => setMessage(chat, kind.index, kind.message));
+      return followChat(view, kind.chat, (chat) => setMessage(chat, kind.index, kind.message));
     case "chat_message_appended":
       return changeChat(view, kind.chat, (chat) => appendToMessage(chat, kind.index, kind.text));
     case "chat_messages_cut":
-      return changeChat(view, kind.chat, (chat) => cutMessages(chat, kind.len));
+      return cutChat(view, kind.chat, kind.len);
     case "chat_messages_prepended":
       return changeChat(view, kind.chat, (chat) => ({ ...chat, from: chat.from + kind.count }));
     case "chat_ask": {
@@ -457,9 +489,10 @@ export function applyEvent(view: RuntimeView, event: Event): RuntimeView {
     case "chat_ask_settled":
       return changeChat(view, kind.chat, (chat) => withoutAsk(chat, kind.ask));
     case "chat_closed":
-      return { ...view, chats: withoutChat(view.chats, kind.chat) };
+      return closeChat(view, kind.chat);
     case "pong":
     case "agent_hooked":
+    case "artifact_saved":
     case "app_event":
     case "webhook_tested":
     case "opencode_terminal_state":
@@ -509,7 +542,8 @@ export function withBuild(view: RuntimeView, build: string): RuntimeView {
 export function applyFeed(view: RuntimeView, feed: Feed): RuntimeView {
   if (feed.feed === "snapshot") {
     const { feed: _feed, ...snapshot } = feed;
-    return { ...fromSnapshot(snapshot), build: view.build };
+    const next = fromSnapshot(snapshot);
+    return { ...next, build: view.build, turns: resumedTurns(next.chats, view.turns, Date.now()) };
   }
   const { feed: _feed, ...event } = feed;
   if (view.seq !== undefined && event.seq <= view.seq) return view;

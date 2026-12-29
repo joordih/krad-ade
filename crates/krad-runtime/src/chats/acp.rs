@@ -1,5 +1,7 @@
 use krad_chat::{AcpConfig, AcpEvent, AcpWanted, ChatBackend, LiveChat, ModelOffer};
-use krad_domain::{AcpConfigOptionId, AcpConfigValue, AcpModeId};
+use krad_domain::{
+    AcpConfigOptionId, AcpConfigValue, AcpEffort, AcpModeId, Effort, PermissionMode,
+};
 use krad_protocol::{AcpShown, AcpSignInAsk, AgentRef};
 use krad_store::AcpSecrets;
 
@@ -54,6 +56,45 @@ impl AcpChat {
         }
     }
 
+    pub(super) fn wanted_now(&self) -> AcpWanted {
+        if !self.shown.reported {
+            return self.wanted.clone();
+        }
+        AcpWanted {
+            mode: self.shown.modes.as_ref().map(|modes| modes.current.clone()),
+            options: self
+                .shown
+                .options
+                .iter()
+                .map(|option| (option.id.clone(), option.current.clone()))
+                .collect(),
+            effort: None,
+        }
+    }
+
+    pub(super) fn follow_permission(&mut self, permission: PermissionMode) {
+        self.wanted.mode = None;
+        if let Some(modes) = self.shown.modes.as_mut() {
+            if let Some(mode) = modes.for_permission(permission).cloned() {
+                modes.current = mode;
+            }
+        }
+    }
+
+    pub(super) fn follow_effort(&mut self, effort: Option<Effort>) {
+        self.wanted.effort = effort;
+        let Some(effort) = effort else {
+            return;
+        };
+        for (option, value) in AcpEffort::choose(&self.shown.options, effort) {
+            self.chose(&AcpChoice::Option(option, value));
+        }
+    }
+
+    pub(super) fn mode(&self) -> Option<&AcpModeId> {
+        self.shown.modes.as_ref().map(|modes| &modes.current)
+    }
+
     pub(super) fn prepared(
         &mut self,
         mut config: AcpConfig,
@@ -63,7 +104,7 @@ impl AcpChat {
         match &self.secrets {
             Secrets::Read(Ok(secrets)) => {
                 config.agent.secrets.clone_from(secrets);
-                config.wanted = self.wanted.clone();
+                config.wanted = self.wanted_now();
                 Ok(ChatBackend::Acp(Box::new(config)))
             }
             Secrets::Read(Err(problem)) => Err(Unready::Problem(problem.clone())),
@@ -96,7 +137,11 @@ impl AcpChat {
 
     pub(super) fn reported(&mut self, event: AcpEvent) -> Vec<AcpChoice> {
         let mut early = Vec::new();
-        if !matches!(event, AcpEvent::SignInNeeded(_)) && !self.shown.reported {
+        if !matches!(
+            event,
+            AcpEvent::SignInNeeded(_) | AcpEvent::Titled { .. } | AcpEvent::AuthStatus { .. }
+        ) && !self.shown.reported
+        {
             self.shown.reported = true;
             let wanted = std::mem::take(&mut self.wanted);
             early.extend(wanted.mode.map(AcpChoice::Mode));
@@ -118,6 +163,8 @@ impl AcpChat {
                     asked: asked + 1,
                 });
             }
+            AcpEvent::AuthStatus { status, .. } => self.shown.status = Some(status),
+            AcpEvent::Titled { .. } => {}
         }
         early
     }
@@ -186,6 +233,34 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn an_effort_chosen_before_or_after_the_agent_reports_is_wanted_at_the_next_start() {
+        let mut acp = AcpChat::default();
+        acp.follow_effort(Some(Effort::High));
+        assert_eq!(acp.wanted_now().effort, Some(Effort::High));
+        acp.follow_effort(None);
+        assert_eq!(acp.wanted_now().effort, None);
+        let choice = |value: &str| krad_domain::AcpConfigChoice {
+            value: AcpConfigValue(value.to_owned()),
+            name: value.to_owned(),
+            description: None,
+        };
+        let id = AcpConfigOptionId("effort".to_owned());
+        acp.reported(AcpEvent::Options(vec![krad_domain::AcpConfigOption {
+            id: id.clone(),
+            name: "Effort".to_owned(),
+            description: None,
+            category: Some(krad_domain::AcpConfigCategory::ThoughtLevel),
+            current: AcpConfigValue("low".to_owned()),
+            choices: vec![choice("low"), choice("high")],
+        }]));
+        acp.follow_effort(Some(Effort::High));
+        assert_eq!(
+            acp.wanted_now().options,
+            [(id, AcpConfigValue("high".to_owned()))]
+        );
     }
 
     #[test]

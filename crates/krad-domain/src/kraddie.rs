@@ -11,6 +11,7 @@ mod mind;
 mod mood;
 mod name;
 mod name_ideas;
+pub(crate) mod recall;
 mod rounds;
 mod schedule;
 mod settings;
@@ -36,6 +37,7 @@ pub use heatmap::{
 };
 pub use memory::{KraddieMemory, MemoryError, MemoryLine, MAX_MEMORY_LINES, MAX_MEMORY_LINE_CHARS};
 pub use mind::{is_quiet_reply, CheckInContext, KraddieMind, QUIET_REPLY};
+pub use recall::*;
 pub use rounds::{
     quiet_since, Hush, KraddieRounds, QuietSpan, RoundsCheck, RoundsMoment, RunSlot,
     QUIET_FIFTEEN_MINUTES, QUIET_ONE_HOUR, QUIET_THIRTY_MINUTES, QUIET_TWO_HOURS,

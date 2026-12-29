@@ -1,21 +1,74 @@
 use super::super::{Bridge, Request};
 use crate::{runtime::profile::Environment, ui::Load};
 use krad_client::{InProcess, RuntimeClient};
-use krad_domain::{new_uuid, EnvironmentData, EnvironmentEdit, EnvironmentName, GroupEdit};
-use krad_protocol::{Command, EnvironmentCommand, Reply, Scope};
+use krad_domain::{
+    new_uuid, EnvironmentData, EnvironmentEdit, EnvironmentName, GroupEdit, Host, WslDistro,
+};
+use krad_host::{wsl_folder, HostError};
+use krad_protocol::{Answer, Command, EnvironmentCommand, HostCommand, Reply, Scope};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::mpsc::{channel, Sender},
+    thread,
     time::Duration,
 };
 
 pub(in crate::runtime::bridge) const WAIT: Duration = Duration::from_secs(10);
+pub(super) const OFFLINE: &str = "Runtime unavailable";
+const FOLDER_THREAD: &str = "rune-remote-folder";
 pub(super) const MISSING: &str = "The workspace is unavailable. Reload and try again.";
 
+type FolderReply = Sender<Result<(Environment, PathBuf), String>>;
+
 pub(in crate::runtime::bridge) struct Job {
-    workspace: Option<String>,
-    path: PathBuf,
-    reply: Sender<Result<(Environment, PathBuf), String>>,
+    pub(super) workspace: Option<String>,
+    pub(super) path: PathBuf,
+    pub(super) host: Host,
+    pub(super) reply: FolderReply,
+}
+
+pub(super) fn new_name(open: &[EnvironmentData]) -> Result<EnvironmentName, String> {
+    let name = EnvironmentName::new(format!("environment-{}", new_uuid()));
+    if open.iter().any(|env| env.name == name) {
+        return Err("Could not allocate a workspace. Try again.".into());
+    }
+    Ok(name)
+}
+
+pub(super) fn spawn(
+    send: Sender<Request>,
+    find: impl FnOnce(FolderReply) -> Result<Job, String> + Send + 'static,
+) -> Load<(Environment, PathBuf)> {
+    let (reply, result) = channel();
+    let started = thread::Builder::new()
+        .name(FOLDER_THREAD.to_owned())
+        .spawn(move || {
+            let problem = match find(reply.clone()) {
+                Ok(job) => match send.send(Request::OpenFolder(job)) {
+                    Ok(()) => return,
+                    Err(_) => OFFLINE.to_owned(),
+                },
+                Err(problem) => problem,
+            };
+            if reply.send(Err(problem)).is_err() {
+                tracing::debug!("the form closed before its folder was checked");
+            }
+        });
+    match started {
+        Ok(_) => Load::Pending(result),
+        Err(error) => Load::Failed(error.to_string()),
+    }
+}
+
+fn local_root(path: &Path) -> Result<PathBuf, String> {
+    if !path.is_absolute() || krad_domain::parse_wsl_path(path).is_some() {
+        return Err("Enter an absolute local folder path.".into());
+    }
+    let root = path.canonicalize().map_err(|e| e.to_string())?;
+    if !root.is_dir() {
+        return Err("Select a folder, not a file.".into());
+    }
+    Ok(root)
 }
 
 pub(in crate::runtime::bridge) fn refresh(client: &InProcess, command: krad_protocol::GitCommand) {
@@ -48,24 +101,23 @@ impl Job {
         client: &InProcess,
         cache: &mut Vec<EnvironmentData>,
     ) -> Result<(Environment, PathBuf), String> {
-        if !self.path.is_absolute() || krad_domain::parse_wsl_path(&self.path).is_some() {
-            return Err("Enter an absolute local folder path.".into());
-        }
-        let root = self.path.canonicalize().map_err(|e| e.to_string())?;
-        if !root.is_dir() {
-            return Err("Select a folder, not a file.".into());
-        }
+        let root = if self.host.is_local() {
+            local_root(&self.path)?
+        } else {
+            self.path.clone()
+        };
         let all = snapshot(client)?;
         let (name, command) = if let Some(id) = &self.workspace {
             let env = all
                 .iter()
-                .find(|e| e.name.as_str() == id && e.host.is_local())
+                .find(|e| e.name.as_str() == id && e.host == self.host)
                 .ok_or(MISSING)?;
-            if env
-                .groups
-                .iter()
-                .any(|g| g.root == root || g.root.canonicalize().is_ok_and(|path| path == root))
-            {
+            let holds = |g: &krad_domain::TerminalGroup| {
+                g.root == root
+                    || (self.host.is_local()
+                        && g.root.canonicalize().is_ok_and(|path| path == root))
+            };
+            if env.groups.iter().any(holds) {
                 return Err("This folder is already in the workspace.".into());
             }
             let edit = GroupEdit::Add {
@@ -78,11 +130,9 @@ impl Job {
                 Command::from((env.name.clone(), EnvironmentEdit::from(edit))),
             )
         } else {
-            let name = EnvironmentName::new(format!("environment-{}", new_uuid()));
-            if all.iter().any(|e| e.name == name) {
-                return Err("Could not allocate a workspace. Try again.".into());
-            }
+            let name = new_name(&all)?;
             let mut env = EnvironmentData::empty(name.clone());
+            env.host = self.host.clone();
             let group = env.add_group(root.clone(), None);
             env.title = env.group(group).map(|g| g.name.clone());
             (
@@ -126,6 +176,7 @@ impl Bridge {
         let job = Job {
             workspace,
             path,
+            host: Host::Local,
             reply,
         };
         if self.connected()
@@ -136,8 +187,50 @@ impl Bridge {
         {
             Load::Pending(result)
         } else {
-            Load::Failed("Runtime unavailable".into())
+            Load::Failed(OFFLINE.into())
         }
+    }
+}
+
+impl Bridge {
+    pub(crate) fn wsl_distros(&self) -> Load<Vec<WslDistro>> {
+        self.ask(Command::Host(HostCommand::WslDistros), |answer| {
+            let Answer::WslDistros { distros } = answer else {
+                return None;
+            };
+            Some(distros)
+        })
+    }
+
+    pub(crate) fn open_wsl_folder(
+        &self,
+        workspace: Option<String>,
+        distro: WslDistro,
+        path: String,
+    ) -> Load<(Environment, PathBuf)> {
+        let Some(send) = self
+            .link
+            .as_ref()
+            .filter(|_| self.connected())
+            .map(|link| link.send.clone())
+        else {
+            return Load::Failed(OFFLINE.into());
+        };
+        spawn(send, move |reply| {
+            Ok(Job {
+                workspace,
+                path: wsl_folder(&distro, &path).map_err(folder_problem)?,
+                host: Host::Wsl { distro },
+                reply,
+            })
+        })
+    }
+}
+
+pub(super) fn folder_problem(error: HostError) -> String {
+    match error {
+        HostError::Remote { stderr, .. } if !stderr.is_empty() => stderr,
+        other => other.to_string(),
     }
 }
 

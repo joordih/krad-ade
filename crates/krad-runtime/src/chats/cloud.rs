@@ -4,7 +4,7 @@ use krad_domain::{AgentPreset, CloudRunnerId};
 use super::backend::Unready;
 use super::chat::{Batch, Chat};
 use super::{ChatPlace, ChatWork};
-use crate::cloud_runs::{
+use crate::cloud::runs::{
     placement_of, saved_process, site_of, CloudSite, NodeSite, StartWait, CONNECTING_PREFIX,
     REMOVED_RUNNER,
 };
@@ -111,7 +111,11 @@ pub(super) fn reattaches(
         return None;
     }
     tracing::info!("attaching to the cloud chat again from the journal's start");
-    chat.live = None;
+    if chat.is_importing() {
+        chat.retry_import(work.outbox);
+    } else {
+        chat.retire_live(work.outbox);
+    }
     chat.outstanding = 0;
     chat.working = false;
     let batch = chat.last_batch.take().unwrap_or_default();

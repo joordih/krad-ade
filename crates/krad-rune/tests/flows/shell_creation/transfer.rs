@@ -46,7 +46,7 @@ fn fixture(root: &Path) -> Result<krad_runtime::RuntimeSetup> {
     Ok(setup)
 }
 
-fn scene(root: &Path) -> Result<(Runtime<State>, krad_client::InProcess)> {
+fn scene(root: &Path) -> Result<(Box<Runtime<State>>, krad_client::InProcess)> {
     let setup = fixture(root)?;
     let env = setup.environments.state.environments[0].clone();
     let client = krad_client::InProcess::new(krad_runtime::Runtime::start(setup)?);
@@ -56,7 +56,12 @@ fn scene(root: &Path) -> Result<(Runtime<State>, krad_client::InProcess)> {
         environments: vec![env.into()],
         ..Profile::default()
     });
-    let mut rt = Runtime::new(state, crate::view, (1440., 900.), Env::new(true, 1.));
+    let mut rt = Box::new(Runtime::new(
+        state,
+        crate::view,
+        (1440., 900.),
+        Env::new(true, 1.),
+    ));
     rt.set_strict_keys(true);
     rt.set_system_reduced_motion(true);
     rt.update(|s, tx| s.home.new_chat(tx));
@@ -104,6 +109,14 @@ fn answer(rt: &mut Runtime<State>, agent: AgentPreset, count: usize) -> Result<(
     })
 }
 
+fn switch_to(rt: &mut Runtime<State>, agent: AgentPreset) {
+    press(rt, "chat-harness");
+    press(rt, "chat-agent-2");
+    press(rt, "start-model-0");
+    rt.update(|s, _| s.home.start_chat.follow_chat(agent, None));
+    rt.frame(0.);
+}
+
 fn send(rt: &mut Runtime<State>, text: &'static str) {
     rt.update(|s, _| s.home.start_chat.draft.replace_text(text));
     rt.frame(0.);
@@ -120,8 +133,7 @@ fn claude_to_codex_and_back_transfers_history_once_per_switch() -> Result<()> {
     answer(&mut rt, AgentPreset::ClaudeCode, 2)?;
     let original = rt.state.home.chat_key().ok_or("missing source")?;
     let session = rt.state.home.tab_session().ok_or("missing session")?.id;
-    press(&mut rt, "chat-harness");
-    press(&mut rt, "start-harness-1");
+    switch_to(&mut rt, AgentPreset::Codex);
     send(&mut rt, "second question");
     answer(&mut rt, AgentPreset::Codex, 4)?;
     let wire = fs::read_to_string(project.0.join("codex.input"))?;
@@ -142,8 +154,7 @@ fn claude_to_codex_and_back_transfers_history_once_per_switch() -> Result<()> {
     let wire = fs::read_to_string(project.0.join("codex.input"))?;
     assert_eq!(wire.matches("first question").count(), 1);
     assert!(wire.contains("third question"));
-    press(&mut rt, "chat-harness");
-    press(&mut rt, "start-harness-0");
+    switch_to(&mut rt, AgentPreset::ClaudeCode);
     send(&mut rt, "fourth question");
     answer(&mut rt, AgentPreset::ClaudeCode, 8)?;
     let wire = fs::read_to_string(project.0.join("claude.input"))?;
@@ -170,6 +181,27 @@ fn claude_to_codex_and_back_transfers_history_once_per_switch() -> Result<()> {
     assert_eq!(snapshot.chats.len(), 1);
     assert_eq!(snapshot.chats[0].tail.chat, original);
     assert_eq!(snapshot.environments[0].nodes.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn the_model_picker_of_a_started_chat_hands_it_to_another_agent() -> Result<()> {
+    let project = Project(std::env::temp_dir().join(krad_domain::new_uuid()));
+    fs::create_dir(&project.0)?;
+    let (mut rt, _client) = scene(&project.0)?;
+    rt.update(|s, _| s.home.start_chat.follow_chat(AgentPreset::Codex, None));
+    send(&mut rt, "first question");
+    answer(&mut rt, AgentPreset::Codex, 2)?;
+    rt.update(|s, _| s.home.chat.restore_draft("second question".into()));
+    rt.frame(0.);
+    press(&mut rt, "chat-model");
+    press(&mut rt, "chat-agent-0");
+    assert_eq!(rt.state.home.start_chat.harness, AgentPreset::ClaudeCode);
+    press(&mut rt, "start-model-0");
+    press(&mut rt, "Send");
+    answer(&mut rt, AgentPreset::ClaudeCode, 4)?;
+    let wire = fs::read_to_string(project.0.join("claude.input"))?;
+    assert!(wire.contains("first question") && wire.contains("second question"));
     Ok(())
 }
 
@@ -211,7 +243,7 @@ fn stale_switch_cannot_replace_the_active_chat_or_lose_the_next_turn() -> Result
 
 fn editor_scene() -> Result<(
     Project,
-    Runtime<State>,
+    Box<Runtime<State>>,
     krad_client::InProcess,
     krad_protocol::AgentRef,
 )> {
@@ -237,8 +269,7 @@ fn editor_scene() -> Result<(
 #[test]
 fn editor_handoff_keeps_edits_on_the_original_chat_when_creating_another() -> Result<()> {
     let (_project, mut rt, _client, original) = editor_scene()?;
-    press(&mut rt, "chat-harness");
-    press(&mut rt, "start-harness-1");
+    switch_to(&mut rt, AgentPreset::Codex);
     rt.update(|s, _| s.home.start_chat.draft.replace_text("unsent transfer"));
     press(&mut rt, "editor-chat-new");
     wait(&mut rt, |rt| {
@@ -258,14 +289,12 @@ fn editor_handoff_keeps_edits_on_the_original_chat_when_creating_another() -> Re
 #[test]
 fn editor_handoff_keeps_the_chat_and_each_draft() -> Result<()> {
     let (project, mut rt, _client, original) = editor_scene()?;
-    press(&mut rt, "chat-harness");
-    press(&mut rt, "start-harness-1");
+    switch_to(&mut rt, AgentPreset::Codex);
     assert_eq!(rt.state.home.start_chat.draft.text, "editor draft");
     rt.update(|s, _| s.home.start_chat.draft.replace_text("edited in handoff"));
     press(&mut rt, "Cancel handoff");
     assert_eq!(rt.state.home.chat.draft_text(), "edited in handoff");
-    press(&mut rt, "chat-harness");
-    press(&mut rt, "start-harness-1");
+    switch_to(&mut rt, AgentPreset::Codex);
     send(&mut rt, "second question");
     answer(&mut rt, AgentPreset::Codex, 4)?;
     assert_eq!(rt.state.home.page, Page::Editor);
@@ -281,8 +310,7 @@ fn editor_handoff_keeps_the_chat_and_each_draft() -> Result<()> {
 #[test]
 fn editor_handoff_routes_transcription_to_the_visible_draft_and_back() -> Result<()> {
     let (_project, mut rt, _client, _original) = editor_scene()?;
-    press(&mut rt, "chat-harness");
-    press(&mut rt, "start-harness-1");
+    switch_to(&mut rt, AgentPreset::Codex);
     let send = rt.state.home.start_chat.voice.pending_transcript();
     assert!(!rt.state.home.start_chat.can_start(false));
     send.send(Ok("first".into()))?;

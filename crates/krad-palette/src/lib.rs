@@ -11,7 +11,7 @@ pub use builtin::{themed, DARK, LIGHT};
 pub use color_math::hsl_rgb;
 pub use css::{settings_css, settled_palette, tokens_css};
 pub use hue::hue_rgb;
-pub use library::{krad_palette, krad_theme, theme_library};
+pub use library::{active_theme, krad_palette, krad_theme, personal_themes, theme_library};
 pub use palette::{Palette, ShadowLayer, Shadows, SyntaxColors, Tint, ANSI_COLORS};
 pub use tuning::{theme_diff, tune, PaletteTuning};
 

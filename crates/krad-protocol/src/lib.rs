@@ -1,6 +1,7 @@
 mod agents;
 mod answers;
 mod app_events;
+mod artifacts;
 mod attention;
 mod bus;
 mod catalog;
@@ -46,6 +47,7 @@ mod variants;
 pub use agents::{AgentAct, AgentCommand};
 pub use answers::{AcpPackageShown, Answer, FoundMentions, WorktreeChecked};
 pub use app_events::{EventsCommand, WebhookTest};
+pub use artifacts::ArtifactCommand;
 pub use attention::{AttentionCommand, AttentionNotice, AttentionSnapshot, AttentionWaiting};
 pub use bus::{
     AgentRef, AskId, AskRequest, AskSettlement, BusCommand, BusSnapshot, DelegatedRequest,
@@ -94,7 +96,8 @@ pub use kraddies::{AutomationState, KraddieCommand, KraddieState, KraddiesSnapsh
 pub use language::{CodeDiagnostic, DiagnosticSeverity, FileDiagnostics, TextPosition, TextRange};
 pub use launches::{LaunchedAs, TerminalLaunched};
 pub use models::{
-    AcpListing, AcpOffers, ListedModels, ModelsCommand, ModelsOrigin, ModelsSnapshot,
+    AcpAuthListing, AcpAuthShown, AcpListing, AcpOffers, ListedModels, ModelsCommand, ModelsOrigin,
+    ModelsSnapshot,
 };
 pub use opencode::{OpencodeCommand, OpencodeShown, OpencodeSnapshot, OpencodeStatus};
 pub use pairings::{PairingAnswer, PairingCommand};

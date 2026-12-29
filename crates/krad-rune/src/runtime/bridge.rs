@@ -1,3 +1,4 @@
+mod artifacts;
 mod events;
 use chat::neighbors;
 use chat::panes;
@@ -22,6 +23,7 @@ use std::sync::mpsc::TryRecvError;
 use std::{
     collections::HashMap,
     sync::mpsc::{channel, Receiver, Sender},
+    thread::JoinHandle,
     time::Duration,
 };
 
@@ -55,13 +57,15 @@ mod attention;
 use attention as notices;
 pub(crate) use rename::Target as RenameTarget;
 pub(crate) use workspace::activation;
+pub(crate) use workspace::extension_tabs;
 pub(crate) use workspace::remove_project;
 use workspace::rename;
+pub(crate) use workspace::sessions::Changed as SessionsChanged;
 mod review;
 pub(crate) use chat::search;
 mod settings;
-use chat::team;
 use chat::text_size;
+use workspace::extensions;
 use workspace::question;
 use workspace::sign_in;
 use workspace::toolchain;
@@ -71,7 +75,6 @@ mod workspace;
 
 enum Request {
     Ask(Box<composer::asks::Ask>),
-    Team(team::Job),
     Connect(krad_protocol::HostCommand),
     SignIn(krad_protocol::PromptId, Option<rune::SecretString>),
     Question(krad_protocol::PromptCommand),
@@ -83,7 +86,7 @@ enum Request {
     RefreshGit(krad_protocol::GitCommand),
     Activation(Box<activation::Job>),
     Toolchain(Box<toolchain::Job>),
-    ToggleAppearance(bool),
+    Appearance(krad_protocol::SettingsCommand),
     Mark(Box<marks::Job>),
     Rename(rename::Job),
     RemoveProject(Box<remove_project::Job>),
@@ -93,6 +96,7 @@ enum Request {
     Scale(text_size::Job),
     Panes(Box<panes::Job>),
     OpenFolder(workspace::Job),
+    NewMachine(Box<workspace::machines::Creating>),
     Checkout(Box<workspace::worktree::Checkout>),
     VariantTasks(crate::features::variants::TaskQuery),
     Variant(crate::features::variants::Request),
@@ -109,10 +113,12 @@ enum Request {
     Seek(AgentRef, usize),
     Handoff(Box<krad_runtime::ChatHandoff>),
     Send(AgentRef, String),
+    Tell(AgentRef, chat::subagents::Said),
     Images(images::Job),
     Interrupt(AgentRef),
     Configure(AgentRef, Box<ChatCommand>),
     ProjectFiles(Box<files::Open>),
+    Extension(extensions::Job),
     Save(Box<crate::features::drafts::Save>),
     Prepare(Box<creation::templates::Prepare>),
     Create(Box<creation::Job>),
@@ -123,12 +129,15 @@ enum Request {
 enum Update {
     SignIn(sign_in::Change),
     Question(question::Change),
+    Extension(crate::runtime::extensions::Change),
     ProfileDir(std::path::PathBuf),
     AppearanceResult(Result<(), String>),
     Marks(marks::Changed),
+    Sessions(SessionsChanged),
     Variant(crate::features::variants::Update),
     Worktree(Box<variants::Opened>),
     Kraddie(Box<kraddies::Change>),
+    Artifact(crate::features::artifacts::News),
     Settings(adapter::Update),
     Inbox(notices::Inbox),
     Connected,
@@ -137,6 +146,7 @@ enum Update {
     ReadOnly(String),
     Failed(AgentRef, String),
     Delivered(AgentRef, Result<(), String>),
+    Told(AgentRef, Result<(), String>),
     Neighbor(Box<SharedChat>),
     Chat(Box<SharedChat>),
     Page(AgentRef, usize, Result<krad_protocol::ChatPage, String>),
@@ -149,6 +159,14 @@ enum Update {
 struct Link {
     send: Sender<Request>,
     receive: Receiver<Update>,
+    worker: Option<JoinHandle<()>>,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Running,
+    Quitting,
 }
 
 #[derive(Default)]
@@ -156,10 +174,13 @@ pub(crate) struct Bridge {
     neighbors: HashMap<AgentRef, neighbors::Neighbor>,
     prompts: Vec<krad_protocol::HostPrompt>,
     questions: Vec<krad_protocol::PendingPrompt>,
+    extensions: Vec<crate::runtime::extensions::Change>,
     pub(crate) profile_dir: Option<std::path::PathBuf>,
     pub(crate) marks: Vec<marks::Changed>,
+    pub(crate) sessions: Vec<SessionsChanged>,
     variants: variants::Pending,
     companions: Vec<kraddies::Change>,
+    pub(crate) artifacts: Vec<crate::features::artifacts::News>,
     settings: Vec<adapter::Update>,
     settings_offline: bool,
     appearance_error: Option<String>,
@@ -167,6 +188,7 @@ pub(crate) struct Bridge {
     pub(crate) inbox: notices::Inbox,
     wake: Option<Waker>,
     link: Option<Link>,
+    phase: Phase,
     offline: Option<String>,
     connected: bool,
     active: Option<AgentRef>,
@@ -176,10 +198,13 @@ pub(crate) struct Bridge {
     drafts: HashMap<AgentRef, chat_view::Model>,
     answering: HashMap<AgentRef, ChatAskId>,
     errors: HashMap<AgentRef, String>,
+    tells: chat::subagents::Tells,
     composer: composer::Shown,
-    reading: Option<earlier::Reading>,
+    reading: Vec<earlier::Reading>,
     attached: HashMap<AgentRef, images::Attached>,
     images_supported: bool,
+    #[cfg(test)]
+    archive_agents: Option<Vec<(krad_domain::AcpAgentId, String)>>,
 }
 
 impl Bridge {
@@ -248,9 +273,25 @@ impl Bridge {
                 }
             });
         match worker {
-            Ok(_) => self.link = Some(Link { send, receive }),
+            Ok(worker) => {
+                self.link = Some(Link {
+                    send,
+                    receive,
+                    worker: Some(worker),
+                });
+            }
             Err(error) => self.offline = Some(error.to_string()),
         }
+    }
+    pub(crate) fn give_up(&mut self) -> Option<JoinHandle<()>> {
+        self.phase = Phase::Quitting;
+        let Link {
+            send,
+            receive,
+            worker,
+        } = self.link.take()?;
+        drop((send, receive));
+        worker
     }
     pub(crate) fn keep_switch_draft(
         &mut self,
@@ -337,6 +378,10 @@ impl Bridge {
     pub(crate) fn read_only(&self) -> bool {
         self.offline.is_some()
     }
+    #[cfg(test)]
+    pub(crate) fn linked(&self) -> bool {
+        self.link.is_some()
+    }
     pub(crate) fn answer(&mut self, key: Option<AgentRef>, command: ChatCommand) -> bool {
         let Some(key) = key.filter(|k| self.active.as_ref() == Some(k)) else {
             return false;
@@ -351,6 +396,7 @@ impl Bridge {
     }
 }
 
+pub(crate) use chat::beside::Shown as Beside;
 use chat::creation;
 #[cfg(test)]
 pub(crate) use chat::subagents::Told;

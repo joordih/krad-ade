@@ -1,9 +1,8 @@
 mod sections;
 use krad_domain::{
-    ApiDiscoveryFile, AppUpdateCheck, AppearanceMode, AttentionSound, CodeTools, ComposerDesign,
-    ExtensionTools, FontChoice, GitlabSignIn, JavaEngine, Minimap, ModelPickerLayout, OfferedTwin,
-    PerformanceMode, ProblemLens, Settings, Switch, ToolchainActivation, WebhookSigning,
-    WindowMaterial,
+    ApiDiscoveryFile, AppUpdateCheck, AppearanceMode, AttentionSound, CodeTools, ExtensionTools,
+    FontChoice, GitlabSignIn, JavaEngine, Minimap, ModelPickerLayout, OfferedTwin, PerformanceMode,
+    ProblemLens, Settings, Switch, ToolchainActivation, WebhookSigning, WindowMaterial,
 };
 pub(super) use sections::sections;
 
@@ -23,8 +22,30 @@ pub(super) struct Row {
     pub(super) control: Control,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Category {
+    App,
+    Agents,
+    Development,
+    Integrations,
+    System,
+}
+
+impl Category {
+    pub(super) const fn label(self) -> &'static str {
+        match self {
+            Self::App => "App",
+            Self::Agents => "Agents",
+            Self::Development => "Development",
+            Self::Integrations => "Integrations",
+            Self::System => "System",
+        }
+    }
+}
+
 pub(super) struct Section {
     pub(super) name: &'static str,
+    pub(super) category: Category,
     pub(super) subtitle: &'static str,
     pub(super) rows: Vec<Row>,
 }
@@ -288,11 +309,8 @@ fn cycle_cloud_sessions(s: &mut Settings) {
     s.cloud.max_sessions = s.cloud.max_sessions % MAX_CLOUD_SESSIONS + 1;
 }
 
-fn cycle_composer(s: &mut Settings) {
-    s.beta.composer = match s.beta.composer {
-        ComposerDesign::Classic => ComposerDesign::Tray,
-        ComposerDesign::Tray => ComposerDesign::Classic,
-    };
+fn cycle_home(s: &mut Settings) {
+    s.beta.home = s.beta.home.toggle();
 }
 
 fn cycle_model_picker(s: &mut Settings) {

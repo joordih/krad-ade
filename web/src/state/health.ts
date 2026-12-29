@@ -211,6 +211,7 @@ export function healthPlaceOf(environment: EnvironmentData | undefined, root: st
 export function hostLabel(host: Host): string {
   if (host.kind === "local") return THIS_COMPUTER_LABEL;
   if (host.kind === "ssh") return host.destination;
+  if (host.kind === "wsl") return `WSL: ${host.distro}`;
   return host.machine.label;
 }
 

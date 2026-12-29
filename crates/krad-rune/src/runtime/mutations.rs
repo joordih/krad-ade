@@ -5,8 +5,8 @@ mod tests;
 use krad_client::InProcess;
 use krad_domain::{
     AgentPreset, AgentState, ChatBookmarks, ChatCheckpoints, ChatChoice, ChatUsage,
-    EnvironmentData, EnvironmentEdit, GroupId, NodeEdit, NodeKind, NodePlace, SessionEdit,
-    SessionId, TerminalId, TerminalNode, TextScale, NEW_CHAT_LABEL,
+    EnvironmentData, EnvironmentEdit, GroupId, NodeEdit, NodeField, NodeKind, NodePlace, ResumeId,
+    SessionEdit, SessionId, TerminalId, TerminalNode, TextScale, NEW_CHAT_LABEL,
 };
 use krad_protocol::{Command, Reply, Scope};
 use krad_runtime::runs_in_runtime;
@@ -59,6 +59,8 @@ fn snapshot(
     match &data.host {
         krad_domain::Host::Local => {}
         krad_domain::Host::Ssh { .. }
+        | krad_domain::Host::Wsl { .. }
+        | krad_domain::Host::Extension { .. }
             if state
                 .hosts
                 .hosts
@@ -111,6 +113,7 @@ fn pane_node(
     group: GroupId,
     harness: Option<AgentPreset>,
     choice: ChatChoice,
+    resume: Option<ResumeId>,
 ) -> TerminalNode {
     let (kind, label) = if harness.is_some() {
         (NodeKind::Chat, NEW_CHAT_LABEL)
@@ -122,7 +125,7 @@ fn pane_node(
         title: TerminalNode::first_title(label, id),
         state: AgentState::Idle,
         harness,
-        resume: None,
+        resume,
         group: Some(group),
         text_scale: TextScale::default(),
         kind,
@@ -138,7 +141,7 @@ fn pane_node(
 
 fn local_root(environment: &str, root: &Path) -> Result<(), String> {
     if environment.trim().is_empty()
-        || !root.is_absolute()
+        || !krad_domain::is_rooted(root)
         || root
             .components()
             .any(|part| matches!(part, Component::ParentDir))
@@ -222,7 +225,28 @@ pub(crate) fn named<'a>(
 ) -> Result<(EnvironmentData, TerminalId), String> {
     let environment = environment.into();
     checked(environment.environment, root, harness)?;
-    first_node(client, environment, root, Some(harness), choice, name)
+    first_node(client, environment, root, Some(harness), choice, name, None)
+}
+
+pub(crate) fn create_resumed<'a>(
+    client: &InProcess,
+    environment: impl Into<Destination<'a>>,
+    root: &Path,
+    harness: AgentPreset,
+    choice: ChatChoice,
+    resume: ResumeId,
+) -> Result<(EnvironmentData, TerminalId), String> {
+    let environment = environment.into();
+    checked(environment.environment, root, harness)?;
+    first_node(
+        client,
+        environment,
+        root,
+        Some(harness),
+        choice,
+        String::new(),
+        Some(resume),
+    )
 }
 
 pub(crate) fn create_terminal(
@@ -238,6 +262,7 @@ pub(crate) fn create_terminal(
         None,
         ChatChoice::default(),
         String::new(),
+        None,
     )
 }
 
@@ -248,19 +273,26 @@ fn first_node(
     provider: Option<AgentPreset>,
     choice: ChatChoice,
     name: String,
+    resume: Option<ResumeId>,
 ) -> Result<(EnvironmentData, TerminalId), String> {
     let harness = provider.unwrap_or(AgentPreset::Shell);
     let (opened, group, session, id) = empty_session(client, environment, root, harness, name)?;
-    let node = pane_node(id, group, provider, choice);
+    let expected = resume.clone();
+    let node = pane_node(id, group, provider, choice, resume);
     let kind = node.kind;
-    edit(
+    if let Err(error) = edit(
         client,
         &opened,
         NodeEdit::Open {
             node: Box::new(node),
             place: NodePlace::Tab { anchor: None },
         },
-    )?;
+    ) {
+        if let Err(cleanup) = close_empty_session(client, environment, harness, &opened, session) {
+            return Err(format!("{error} ({cleanup})"));
+        }
+        return Err(error);
+    }
     let confirmed = snapshot(client, environment, harness)?;
     if project(&confirmed, root)? != group
         || confirmed.active_session != Some(session)
@@ -272,11 +304,31 @@ fn first_node(
                 && n.harness == provider
                 && n.group == Some(group)
                 && n.cloud.is_none()
+                && n.resume == expected
         })
     {
         return Err(CHANGED.to_owned());
     }
     Ok((confirmed, id))
+}
+
+fn close_empty_session(
+    client: &InProcess,
+    environment: Destination<'_>,
+    harness: AgentPreset,
+    fallback: &EnvironmentData,
+    session: SessionId,
+) -> Result<(), String> {
+    let current = snapshot(client, environment, harness).unwrap_or_else(|_| fallback.clone());
+    let is_empty = current
+        .sessions
+        .iter()
+        .find(|existing| existing.id == session)
+        .is_some_and(|existing| existing.tiles().next().is_none());
+    if !is_empty {
+        return Ok(());
+    }
+    edit(client, &current, SessionEdit::Close { session })
 }
 
 fn empty_session(
@@ -365,9 +417,42 @@ pub(crate) fn add_terminal<'a>(
 }
 
 #[derive(Clone, Copy)]
-enum Placement {
+enum Placement<'a> {
     Tab(Option<TerminalId>),
     Wsl(TerminalId),
+    Titled(&'a str),
+}
+
+pub(crate) fn add_titled(
+    client: &InProcess,
+    environment: Destination<'_>,
+    root: &Path,
+    preferred: Option<SessionId>,
+    title: &str,
+) -> Result<TerminalId, String> {
+    local_root(environment.environment, root)?;
+    let data = snapshot(client, environment, AgentPreset::Shell)?;
+    let group = project(&data, root)?;
+    let is_usable = |id: &SessionId| local_tiles(&data, *id, group).is_ok();
+    let session = preferred
+        .or(data.active_session)
+        .filter(is_usable)
+        .or_else(|| {
+            let sessions = data.sessions_of(Some(group)).map(|session| session.id);
+            sessions.filter(is_usable).last()
+        });
+    let choice = ChatChoice::default();
+    let Some(session) = session else {
+        let (data, id) = first_node(client, environment, root, None, choice, String::new(), None)?;
+        let named = NodeEdit::Set {
+            terminal: id,
+            field: NodeField::Title(title.to_owned()),
+        };
+        edit(client, &data, named)?;
+        return Ok(id);
+    };
+    let place = Placement::Titled(title);
+    add_node(client, environment, root, session, None, choice, place).map(|(_, id)| id)
 }
 
 pub(crate) fn add_wsl(
@@ -408,11 +493,12 @@ fn add_node(
     session: SessionId,
     provider: Option<AgentPreset>,
     choice: ChatChoice,
-    placement: Placement,
+    placement: Placement<'_>,
 ) -> Result<(EnvironmentData, TerminalId), String> {
     let anchor = match placement {
         Placement::Tab(anchor) => anchor,
         Placement::Wsl(id) => Some(id),
+        Placement::Titled(_) => None,
     };
     let harness = provider.unwrap_or(AgentPreset::Shell);
     let mut data = snapshot(client, environment, harness)?;
@@ -422,7 +508,7 @@ fn add_node(
         return Err(CHANGED.to_owned());
     }
     if provider.is_none()
-        && anchor.is_none()
+        && matches!(placement, Placement::Tab(None))
         && data.nodes.iter().any(|node| {
             siblings.contains(&node.id) && node.kind == NodeKind::Terminal && node.harness.is_none()
         })
@@ -443,9 +529,11 @@ fn add_node(
         return Err(CHANGED.to_owned());
     }
     let id = TerminalId(data.next_id);
-    let mut node = pane_node(id, group, provider, choice);
-    if matches!(placement, Placement::Wsl(_)) {
-        node.title = TerminalNode::first_title("WSL", id);
+    let mut node = pane_node(id, group, provider, choice, None);
+    match placement {
+        Placement::Tab(_) => {}
+        Placement::Wsl(_) => node.title = TerminalNode::first_title("WSL", id),
+        Placement::Titled(title) => title.clone_into(&mut node.title),
     }
     let kind = node.kind;
     edit(

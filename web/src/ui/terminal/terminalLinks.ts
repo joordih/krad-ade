@@ -1,30 +1,43 @@
+import { isAbsolutePath, joinPath, normalizePath } from "../../state/paths";
+import { endsClearly } from "./windowsPathText";
+
 export type FileLink = { text: string; path: string; line: number; column?: number; start: number; end: number };
 export type WebLink = { text: string; start: number; end: number };
 
-const FILE_LINK =
-  /(?<![\w./:-])((?:\.{1,2}\/|\/)?(?:[\w@.+-]+\/)*[\w@.+-]+\.[A-Za-z][\w.-]*):(\d+)(?::(\d+))?(?![\w/])/g;
+const LINK_START = /(?<![\w./\\:-])/.source;
+const LINE_AND_COLUMN = /:\d+(?::\d+)?(?![\w\\/])/.source;
+const POSITION_AT_END = /:(\d+)(?::(\d+))?$/;
+const EXTENSION = /\.[A-Za-z][\w.-]*/.source;
+const NAME_CHARACTER = /[^\\/:*?"<>|\s]/.source;
+const WINDOWS_NAME = `${NAME_CHARACTER}+(?: +${NAME_CHARACTER}+)*`;
+const DRIVE = /(?<!\w|(?<!\/\/)\/)[A-Za-z]:/.source;
+const EXTENDED_DRIVE = /(?<![\w./\\])\\\\[?.]\\[A-Za-z]:/.source;
+const SHARE = String.raw`(?<![\w./\\])\\\\(?:[?.]\\)?${NAME_CHARACTER}+`;
+const WINDOWS_ROOT = String.raw`(?:${DRIVE}|${EXTENDED_DRIVE}|${SHARE})[\\/]+`;
+const WINDOWS_FILE = String.raw`${WINDOWS_ROOT}(?:${WINDOWS_NAME}[\\/]+)*${WINDOWS_NAME}${EXTENSION}`;
+const PLAIN_FILE = `${LINK_START}${/(?:\.{1,2}[\\/]|\/)?(?:[\w@.+-]+[\\/])*[\w@.+-]+/.source}${EXTENSION}`;
+const QUOTED_FILE = `(?<=(?<quote>["'\`]))(?<quoted>${WINDOWS_FILE})(?:${LINE_AND_COLUMN}(?=\\k<quote>)|\\k<quote>${LINE_AND_COLUMN})`;
+const BARE_FILE = `(?:(?<windows>${WINDOWS_FILE})|(?<plain>${PLAIN_FILE}))${LINE_AND_COLUMN}`;
+const FILE_LINK = new RegExp(`${QUOTED_FILE}|${BARE_FILE}`, "g");
 const WEB_LINK = /\bhttps?:\/\/[^\s<>"'`]+/g;
 const TRAILING_WEB_PUNCTUATION = /[.,;:!?)\]}>]+$/;
 
 export function fileLinksIn(text: string): FileLink[] {
-  FILE_LINK.lastIndex = 0;
   const links: FileLink[] = [];
-  let match = FILE_LINK.exec(text);
-  while (match !== null) {
-    const whole = match[0];
-    const path = match[1];
-    const line = Number(match[2]);
-    if (path && Number.isFinite(line) && line > 0) {
-      links.push({
-        text: whole,
-        path,
-        line,
-        column: match[3] === undefined ? undefined : Number(match[3]),
-        start: match.index,
-        end: match.index + whole.length - 1,
-      });
-    }
-    match = FILE_LINK.exec(text);
+  for (const match of text.matchAll(FILE_LINK)) {
+    const { quoted, windows, plain } = match.groups ?? {};
+    const path = quoted ?? windows ?? plain;
+    const [whole] = match;
+    const [, line, column] = POSITION_AT_END.exec(whole) ?? [];
+    if (!path || Number(line) === 0 || (windows && !endsClearly(windows))) continue;
+    links.push({
+      text: whole,
+      path,
+      line: Number(line),
+      column: column === undefined ? undefined : Number(column),
+      start: match.index,
+      end: match.index + whole.length - 1,
+    });
   }
   return links;
 }
@@ -43,26 +56,8 @@ export function webLinksIn(text: string): WebLink[] {
   return links;
 }
 
-export function normalizePath(path: string): string {
-  const absolute = path.startsWith("/");
-  const parts: string[] = [];
-  for (const part of path.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      if (parts.length > 0 && parts.at(-1) !== "..") parts.pop();
-      else if (!absolute) parts.push(part);
-      continue;
-    }
-    parts.push(part);
-  }
-  const joined = parts.join("/");
-  if (absolute) return `/${joined}`;
-  return joined === "" ? "." : joined;
-}
-
 export function resolveFileLink(root: string | null | undefined, path: string): string {
-  if (path.startsWith("/")) return normalizePath(path);
-  return root ? normalizePath(`${root}/${path}`) : normalizePath(path);
+  return normalizePath(root && !isAbsolutePath(path) ? joinPath(root, path) : path);
 }
 
 export function linkAt<T extends { start: number; end: number }>(links: readonly T[], column: number): T | undefined {

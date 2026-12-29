@@ -139,7 +139,11 @@ fn every_demo_asks_for_a_frame_only_when_its_picture_changes() {
                 frames += usize::from(asked);
             }
             assert!(frames > 0, "{game:?} never moved");
-            assert!(frames < DEMO_TICKS, "{game:?} redrew on every tick");
+            let scrolls = matches!(game, Game::Orbit | Game::Classic(ArcadeGame::ByteRun));
+            assert!(
+                scrolls || frames < DEMO_TICKS,
+                "{game:?} redrew on every tick"
+            );
         });
     }
 }
@@ -171,7 +175,8 @@ fn releasing_an_arrow_stops_the_line_break_paddle() {
     press(&mut rt, FOCUS_KEY);
     rt.update(|s, tx| assert!(s.home.arcade.key(&event(Key::Right), tx)));
     assert!(rt.state.home.arcade.release(&event(Key::Right)));
-    assert!(!rt.state.home.arcade.release(&space()));
+    assert!(rt.state.home.arcade.release(&space()));
+    assert!(!rt.state.home.arcade.release(&event(Key::Tab)));
     assert_eq!(steer_of(&Key::Right), Some(Steer::Turn(Heading::Right)));
 }
 

@@ -2,7 +2,7 @@ use krad_domain::{AppearanceMode, Settings, SyntaxColors, Theme, ThemeAppearance
 use std::fmt::Write as _;
 
 use crate::builtin::themed;
-use crate::library::{krad_palette, krad_theme};
+use crate::library::{krad_palette, krad_theme, selected_theme};
 use crate::palette::{Palette, ShadowLayer, Tint};
 use crate::tokens;
 use crate::tuning::{tune, PaletteTuning};
@@ -190,11 +190,7 @@ pub fn settled_palette(theme: &Theme, tuning: &ThemeTuning) -> Palette {
 }
 
 fn slot(settings: &Settings, library: &[Theme], slot: ThemeAppearance) -> Slot {
-    let selection = settings.theme_selection(None);
-    let wanted = selection.for_appearance(slot);
-    let theme = library
-        .iter()
-        .find(|theme| &theme.id == wanted)
+    let theme = selected_theme(settings, library, slot)
         .cloned()
         .unwrap_or_else(|| krad_theme(slot));
     Slot {

@@ -1,8 +1,11 @@
 target/
-!crates/krad-domain/src/target/
+!crates/krad-domain/src/agents_api/target/
 .opencode/
 .krad-ade/
-.claude/
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/krad-add-harness/
 *.local*
 /docs/
 DESIGN.md

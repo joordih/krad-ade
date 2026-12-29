@@ -2,6 +2,7 @@ use super::{
     button, col, dot, el, icon, ink, label, mono, row, spacer, Color, El, Model, Phase, State,
     AMBER, DIM, FG, GREEN, PROMPT, RAISED, RED, SOFT,
 };
+use crate::ui::glyphs::{Glyph, Mark};
 const MODELS: [(&str, &str, &str); 5] = [
     ("anthropic", "Claude Opus 5.5", "200k"),
     ("anthropic", "Claude Sonnet 5.5", "1M"),
@@ -57,7 +58,11 @@ fn workers(m: &Model, width: f32) -> El {
     ] {
         let status = match (name, m.phase) {
             ("bus", Phase::Permission) => dot(AMBER),
-            ("bus", Phase::Merged) => icon("m1.5 5.5 2.2 2.2L8.5 2.5", 10., GREEN),
+            ("bus", Phase::Merged) => icon(
+                Mark::new(Glyph::Check, "m1.5 5.5 2.2 2.2L8.5 2.5"),
+                10.,
+                GREEN,
+            ),
             ("bus", Phase::Denied) => dot(RED),
             _ => super::indicators::ring(10., true),
         };
@@ -123,14 +128,20 @@ fn permission() -> El {
         .child(actions.mt(2.))
 }
 pub(crate) fn controls(m: &Model, new: bool, reduced: bool) -> El {
-    let down = || icon("m2.5 4 2.5 2.5L7.5 4", 10., DIM);
+    let down = || {
+        icon(
+            Mark::new(Glyph::ChevronDown, "m2.5 4 2.5 2.5L7.5 4"),
+            10.,
+            DIM,
+        )
+    };
     let enabled = !new && m.phase == Phase::Idle;
     let mut send = button("Send")
         .w(32.)
         .radius(8.)
         .fill(ink(if enabled { LIGHT } else { 0x003a_3a3a }))
         .child(icon(
-            "M7 11.5v-9M3 6.5l4-4 4 4",
+            Mark::new(Glyph::ArrowUp, "M7 11.5v-9M3 6.5l4-4 4 4"),
             14.,
             if enabled { DARK } else { DIM },
         ));
@@ -155,11 +166,11 @@ pub(crate) fn controls(m: &Model, new: bool, reduced: bool) -> El {
         .gap(4.)
         .padding(8.)
         .center_y()
-        .child(
-            el().size(32., 32.)
-                .center()
-                .child(icon("M8 3v10M3 8h10", 16., DIM)),
-        )
+        .child(el().size(32., 32.).center().child(icon(
+            Mark::new(Glyph::Add, "M8 3v10M3 8h10"),
+            16.,
+            DIM,
+        )))
         .child(
             row()
                 .gap(6.)

@@ -40,6 +40,12 @@ pub(crate) fn as_lead(from: Caller, request: &Request, data: Option<&Environment
     let Some(session) = data.session_led_by(TerminalId(terminal.terminal)) else {
         return from;
     };
+    let is_first = data
+        .lead(session)
+        .is_some_and(|lead| lead.terminal == Some(TerminalId(terminal.terminal)));
+    if !is_first && matches!(request, Request::Spawn { .. }) {
+        return from;
+    }
     let follows_own_worker = request
         .followed_terminal()
         .and_then(|target| data.worker(TerminalId(target)))
@@ -50,6 +56,7 @@ pub(crate) fn as_lead(from: Caller, request: &Request, data: Option<&Environment
     Caller::Lead(LeadHandle {
         environment: terminal.environment.clone(),
         session: session.as_u64(),
+        chat: Some(terminal.terminal),
     })
 }
 
@@ -118,6 +125,7 @@ mod tests {
         data.nodes.push(node);
         let spawn = WorkerSpawn {
             lead: Some(lead),
+            led_by: None,
             task: "Fix the webhook retries\nwith tests".to_owned(),
         };
         data.open_worker_session(worker, spawn);

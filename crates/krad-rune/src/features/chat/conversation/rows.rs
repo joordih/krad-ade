@@ -1,7 +1,7 @@
 use super::{answer, bubble, is_writing, label, El, Model, Speaker, State, Tx, ERROR};
 use crate::ui::motion;
 use crate::{
-    features::chat::{Messages, PAGE_SIZE},
+    features::chat::{editing::allows_edits, Messages, Seat, PAGE_SIZE},
     runtime::chat::feed::SharedChat,
 };
 use rune::col;
@@ -11,17 +11,17 @@ const MESSAGE: &str = "chat-message-";
 const ESTIMATE: f32 = 72.;
 const GAP: f32 = 16.;
 
-pub(super) fn message_key(index: usize) -> String {
-    format!("{MESSAGE}{index}")
+pub(super) fn message_key(seat: Seat, index: usize) -> String {
+    format!("{}{index}", seat.key(MESSAGE))
 }
 
-pub(super) fn list(source: Messages, first: usize, reduced: bool) -> El {
+pub(super) fn list(seat: Seat, source: Messages, first: usize, reduced: bool) -> El {
     let animate_tail = !reduced && matches!(&source, Messages::Live(_));
     let count = source.len() - first;
     let start = source.from() + first;
     let at_start = start == 0 && !matches!(&source, Messages::Live(chat) if chat.state.earlier);
     col()
-        .key(ROWS)
+        .key(seat.key(ROWS))
         .w_full()
         .gap(GAP)
         .growth(motion::ANSWERS)
@@ -29,22 +29,36 @@ pub(super) fn list(source: Messages, first: usize, reduced: bool) -> El {
         .virtual_rows(
             count,
             ESTIMATE * super::factor(),
-            move |_: &State, row| message_key(start + row).into(),
+            move |_: &State, row| message_key(seat, start + row).into(),
             move |s: &State, row| {
                 let message = source.at(first + row);
+                let live = match &source {
+                    Messages::Live(chat) => Some(chat),
+                    Messages::Saved(..) => None,
+                };
                 let item = match message.speaker {
                     Speaker::User => {
-                        bubble(&s.home.chat, message, start + row, at_start && row == 0)
+                        let editable = seat == Seat::Main
+                            && live.is_some_and(|chat| allows_edits(chat))
+                            && s.home.can_edit_chat();
+                        bubble(
+                            seat.chat(s),
+                            message,
+                            start + row,
+                            at_start && row == 0,
+                            editable,
+                        )
                     }
                     Speaker::Assistant => answer(
-                        (&s.home.chat, s.home.bridge.subagents()),
+                        (seat.chat(s), s.home.bridge.subagents()),
                         &source,
                         first + row,
                         animate_tail && row + 1 == count,
+                        seat == Seat::Main && live.is_some() && s.home.can_fork_chat(),
                     ),
                 };
                 let is_growing =
-                    animate_tail && row + 1 == count && is_writing(&s.home.chat, message);
+                    animate_tail && row + 1 == count && is_writing(seat.chat(s), message);
                 let item = if let Some(error) = &message.error {
                     col()
                         .w_full()
@@ -61,34 +75,35 @@ pub(super) fn list(source: Messages, first: usize, reduced: bool) -> El {
 
 pub(super) fn viewport(model: &Model) -> El {
     let position = model.reading.position.clone();
+    let seat = model.seat;
     col()
         .selection_group(true)
-        .on_selection_change(|s: &mut State, change, tx| {
+        .on_selection_change(move |s: &mut State, change, tx| {
             if change.dragging() {
                 tx.live_only();
                 return;
             }
-            s.home.chat.selection = change
+            seat.chat_mut(s).selection = change
                 .selection()
                 .filter(|v| !v.truncated() && !v.text().trim().is_empty())
                 .map(|v| v.text().into());
         })
         .on_mount(move |s: &mut State, tx: &mut Tx| {
-            s.home.chat.reading.restoring = false;
+            seat.chat_mut(s).reading.restoring = false;
             tx.live_only();
             if let Some((key, y)) = &position {
                 tx.scroll_key_to(key.clone(), *y);
             }
         })
-        .on_scroll_offset_state(|s: &mut State, pos, tx| {
+        .on_scroll_offset_state(move |s: &mut State, pos, tx| {
             tx.live_only();
             if pos.max[1] - pos.offset[1] <= 1.
-                && matches!(s.home.chat.reading.page, super::Page::Latest)
+                && matches!(seat.chat_mut(s).reading.page, super::Page::Latest)
             {
-                s.home.chat.reading.position = None;
+                seat.chat_mut(s).reading.position = None;
             } else {
-                tx.read_anchor(ROWS, |s: &mut State, anchor, tx| {
-                    s.home.chat.reading.position = anchor;
+                tx.read_anchor(seat.key(ROWS), move |s: &mut State, anchor, tx| {
+                    seat.chat_mut(s).reading.position = anchor;
                     tx.live_only();
                 });
             }
@@ -98,7 +113,9 @@ pub(super) fn viewport(model: &Model) -> El {
 impl Model {
     fn reading_index(&self) -> Option<usize> {
         let (key, _) = self.reading.position.as_ref()?;
-        key.strip_prefix(MESSAGE)?.parse().ok()
+        key.strip_prefix(self.seat.key(MESSAGE).as_ref())?
+            .parse()
+            .ok()
     }
 
     pub(crate) fn preserve_page(&mut self, before: &SharedChat, after: &SharedChat) {

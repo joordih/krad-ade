@@ -1,0 +1,1260 @@
+{
+ "attention": {
+  "history": [
+   {
+    "at": "2026-12-29T08:55:00.000Z",
+    "kind": "finished",
+    "target": {
+     "environment": "demo",
+     "terminal": 1
+    },
+    "title": "Fix the unfinished string"
+   }
+  ],
+  "waiting": [
+   {
+    "kind": "ask",
+    "since": "2026-12-29T09:12:00.000Z",
+    "target": {
+     "environment": "demo",
+     "terminal": 2
+    }
+   },
+   {
+    "kind": "permission",
+    "since": "2026-12-29T09:14:00.000Z",
+    "target": {
+     "environment": "demo",
+     "terminal": 3
+    }
+   },
+   {
+    "kind": "ask",
+    "since": "2026-12-29T09:20:00.000Z",
+    "target": {
+     "environment": "demo",
+     "terminal": 4
+    }
+   },
+   {
+    "kind": "finished",
+    "since": "2026-12-29T09:21:00.000Z",
+    "target": {
+     "environment": "demo",
+     "terminal": 5
+    }
+   }
+  ]
+ },
+ "bus": {
+  "asks": [],
+  "statuses": []
+ },
+ "chats": [
+  {
+   "asks": [],
+   "state": {
+    "account": null,
+    "acp": null,
+    "alive": true,
+    "chosen_model": "opus",
+    "commands": [],
+    "context": {
+     "tokens": 48200,
+     "window": 200000
+    },
+    "earlier": false,
+    "effort": "high",
+    "harness": "ClaudeCode",
+    "launch": "answered",
+    "mcp_trust": null,
+    "model": "claude-opus",
+    "notices": [],
+    "origin": null,
+    "permission_mode": "manual",
+    "problem": null,
+    "queue_delivery": "after_turn",
+    "queued": [],
+    "resume": null,
+    "resume_at": null,
+    "working": false,
+    "working_since": null
+   },
+   "tail": {
+    "chat": {
+     "environment": "demo",
+     "terminal": 1
+    },
+    "from": 0,
+    "len": 26,
+    "messages": [
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 1 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 1 passes. The scanner reads **3** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 2 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 2 passes. The scanner reads **10** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 3 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 3 passes. The scanner reads **17** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 4 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 4 passes. The scanner reads **24** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 5 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 5 passes. The scanner reads **31** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 6 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 6 passes. The scanner reads **38** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 7 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 7 passes. The scanner reads **45** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 8 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 8 passes. The scanner reads **52** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 9 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 9 passes. The scanner reads **59** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 10 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 10 passes. The scanner reads **66** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 11 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 11 passes. The scanner reads **73** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Check case 12 of the scanner",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Case 12 passes. The scanner reads **80** tokens and stops where it should."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "The scanner panics on an unfinished string. Can you fix it?",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": [
+       {
+        "status": "done",
+        "text": "Find the panic"
+       },
+       {
+        "status": "done",
+        "text": "Add a test"
+       }
+      ],
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "thinking": "The loop never checks the length."
+       },
+       {
+        "tool": {
+         "id": "t1",
+         "kind": "Read",
+         "name": "Read",
+         "summary": "crates/parser/src/scan.rs"
+        }
+       },
+       {
+        "tool": {
+         "edits": [
+          {
+           "lines": [
+            {
+             "change": "Kept",
+             "text": "fn scan(text: &str) -> Vec<Token> {"
+            },
+            {
+             "change": "Removed",
+             "text": "    while bytes[at] != b'\"' {"
+            },
+            {
+             "change": "Added",
+             "text": "    while at < bytes.len() && bytes[at] != b'\"' {"
+            },
+            {
+             "change": "Kept",
+             "text": "        at += 1;"
+            }
+           ],
+           "path": "crates/parser/src/scan.rs"
+          }
+         ],
+         "id": "t2",
+         "kind": "Edit",
+         "name": "Edit",
+         "summary": "crates/parser/src/scan.rs"
+        }
+       },
+       {
+        "tool": {
+         "id": "t3",
+         "kind": "Shell",
+         "name": "Bash",
+         "summary": "cargo test -p parser"
+        }
+       },
+       {
+        "text": "The unfinished string was read past its end. I stopped the scan at the last byte and added a test:\n\n```rust\n#[test]\nfn stops_at_the_end() {\n    let tokens = scan(\"\\\"open\");\n    assert_eq!(tokens.len(), 1); // one broken token\n}\n```\n\n- **Before:** the scanner panicked.\n- **After:** it returns `Token::Broken`.\n\nSee the [Rust reference](https://doc.rust-lang.org/reference/tokens.html) for the rules.\n"
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {
+       "t1": {
+        "failure": null,
+        "text": "fn scan(text: &str) -> Vec<Token> {"
+       },
+       "t2": {
+        "failure": null,
+        "text": "Edited"
+       },
+       "t3": {
+        "failure": null,
+        "text": "test stops_at_the_end ... ok\n\ntest result: ok. 14 passed"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "asks": [
+    {
+     "ask": 21,
+     "can_allow_always": false,
+     "chat": {
+      "environment": "demo",
+      "terminal": 2
+     },
+     "kind": {
+      "plan": {
+       "plan": "## Plan\n\n1. Move the parser into its own module, `parser/tokens.rs`.\n2. Cover the empty input and the unfinished string with tests.\n3. Delete the old path once both callers use the new one.\n\n> Nothing outside `crates/parser` changes.\n\n| Step | Risk |\n|---|---|\n| Move | Low |\n| Delete | Medium |\n\n[tokens]: https://example.invalid/ \"Also update the fixtures.\"\n"
+      }
+     }
+    }
+   ],
+   "state": {
+    "account": null,
+    "acp": null,
+    "alive": true,
+    "chosen_model": "opus",
+    "commands": [],
+    "context": {
+     "tokens": 48200,
+     "window": 200000
+    },
+    "earlier": false,
+    "effort": "high",
+    "harness": "ClaudeCode",
+    "launch": "answered",
+    "mcp_trust": null,
+    "model": "claude-opus",
+    "notices": [],
+    "origin": null,
+    "permission_mode": "plan",
+    "problem": null,
+    "queue_delivery": "after_turn",
+    "queued": [],
+    "resume": null,
+    "resume_at": null,
+    "working": false,
+    "working_since": null
+   },
+   "tail": {
+    "chat": {
+     "environment": "demo",
+     "terminal": 2
+    },
+    "from": 0,
+    "len": 2,
+    "messages": [
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Split the parser into its own module.",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "I read both callers. The plan is ready for you."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     }
+    ]
+   }
+  },
+  {
+   "asks": [
+    {
+     "ask": 31,
+     "can_allow_always": false,
+     "chat": {
+      "environment": "demo",
+      "terminal": 3
+     },
+     "kind": {
+      "permission": {
+       "edit": null,
+       "kind": "Shell",
+       "summary": "cargo clean -p parser",
+       "title": null,
+       "tool": "Codex"
+      }
+     }
+    }
+   ],
+   "state": {
+    "account": null,
+    "acp": null,
+    "alive": true,
+    "chosen_model": null,
+    "commands": [],
+    "context": {
+     "tokens": null,
+     "window": null
+    },
+    "earlier": false,
+    "effort": null,
+    "harness": "Codex",
+    "launch": "answered",
+    "mcp_trust": null,
+    "model": "gpt-codex",
+    "notices": [],
+    "origin": null,
+    "permission_mode": "manual",
+    "problem": null,
+    "queue_delivery": "after_turn",
+    "queued": [],
+    "resume": null,
+    "resume_at": null,
+    "working": true,
+    "working_since": null
+   },
+   "tail": {
+    "chat": {
+     "environment": "demo",
+     "terminal": 3
+    },
+    "from": 0,
+    "len": 2,
+    "messages": [
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Write the tests for parser/tokens.rs",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "tool": {
+         "id": "c1",
+         "kind": "Shell",
+         "name": "shell",
+         "summary": "cargo test -p parser tokens"
+        }
+       }
+      ],
+      "rewind": null,
+      "running": true,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     }
+    ]
+   }
+  },
+  {
+   "asks": [
+    {
+     "ask": 41,
+     "can_allow_always": false,
+     "chat": {
+      "environment": "demo",
+      "terminal": 4
+     },
+     "kind": {
+      "questions": [
+       {
+        "header": "Cache",
+        "multiSelect": false,
+        "options": [
+         {
+          "description": "Fast, lost on restart",
+          "label": "In memory"
+         },
+         {
+          "description": "Slower, survives a restart",
+          "label": "On disk"
+         }
+        ],
+        "question": "Where should the cache live?"
+       },
+       {
+        "header": "Pages",
+        "multiSelect": true,
+        "options": [
+         {
+          "description": null,
+          "label": "Home"
+         },
+         {
+          "description": null,
+          "label": "Blog"
+         },
+         {
+          "description": null,
+          "label": "Docs"
+         }
+        ],
+        "question": "Which pages should it cover?"
+       }
+      ]
+     }
+    }
+   ],
+   "state": {
+    "account": null,
+    "acp": null,
+    "alive": true,
+    "chosen_model": "opus",
+    "commands": [],
+    "context": {
+     "tokens": 48200,
+     "window": 200000
+    },
+    "earlier": false,
+    "effort": "high",
+    "harness": "ClaudeCode",
+    "launch": "answered",
+    "mcp_trust": null,
+    "model": "claude-opus",
+    "notices": [],
+    "origin": null,
+    "permission_mode": "manual",
+    "problem": null,
+    "queue_delivery": "after_turn",
+    "queued": [],
+    "resume": null,
+    "resume_at": null,
+    "working": false,
+    "working_since": null
+   },
+   "tail": {
+    "chat": {
+     "environment": "demo",
+     "terminal": 4
+    },
+    "from": 0,
+    "len": 2,
+    "messages": [
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Pages load slowly. Add a cache.",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "Two choices depend on you."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     }
+    ]
+   }
+  },
+  {
+   "asks": [],
+   "state": {
+    "account": null,
+    "acp": null,
+    "alive": true,
+    "chosen_model": null,
+    "commands": [],
+    "context": {
+     "tokens": null,
+     "window": null
+    },
+    "earlier": false,
+    "effort": null,
+    "harness": "Opencode",
+    "launch": "answered",
+    "mcp_trust": null,
+    "model": "demo-model",
+    "notices": [],
+    "origin": null,
+    "permission_mode": "manual",
+    "problem": null,
+    "queue_delivery": "after_turn",
+    "queued": [],
+    "resume": null,
+    "resume_at": null,
+    "working": false,
+    "working_since": null
+   },
+   "tail": {
+    "chat": {
+     "environment": "demo",
+     "terminal": 5
+    },
+    "from": 0,
+    "len": 2,
+    "messages": [
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [],
+      "rewind": null,
+      "running": false,
+      "speaker": "user",
+      "text": "Update the release notes",
+      "tool_outputs": {}
+     },
+     {
+      "checklist": null,
+      "error": null,
+      "mentions": [],
+      "parts": [
+       {
+        "text": "The notes for 2.4 are ready in `CHANGELOG.md`."
+       }
+      ],
+      "rewind": null,
+      "running": false,
+      "speaker": "assistant",
+      "text": "",
+      "tool_outputs": {}
+     }
+    ]
+   }
+  }
+ ],
+ "environments": [
+  {
+   "groups": [
+    {
+     "id": 1,
+     "name": "parser",
+     "root": "/demo/parser"
+    },
+    {
+     "id": 2,
+     "name": "website",
+     "root": "/demo/website"
+    }
+   ],
+   "meta": {},
+   "name": "demo",
+   "next_id": 6,
+   "nodes": [
+    {
+     "group": 1,
+     "harness": "ClaudeCode",
+     "id": 1,
+     "kind": "Chat",
+     "state": "Idle",
+     "text_scale": 1.0,
+     "title": "Fix the unfinished string"
+    },
+    {
+     "group": 1,
+     "harness": "ClaudeCode",
+     "id": 2,
+     "kind": "Chat",
+     "state": "WaitingForInput",
+     "text_scale": 1.0,
+     "title": "Plan the parser split"
+    },
+    {
+     "group": 1,
+     "harness": "Codex",
+     "id": 3,
+     "kind": "Chat",
+     "state": "Working",
+     "text_scale": 1.0,
+     "title": "Test the new module"
+    },
+    {
+     "group": 2,
+     "harness": "ClaudeCode",
+     "id": 4,
+     "kind": "Chat",
+     "state": "WaitingForInput",
+     "text_scale": 1.0,
+     "title": "Choose a cache"
+    },
+    {
+     "group": 2,
+     "harness": "Opencode",
+     "id": 5,
+     "kind": "Chat",
+     "state": "Done",
+     "text_scale": 1.0,
+     "title": "Update the release notes"
+    }
+   ],
+   "sessions": [
+    {
+     "group": 1,
+     "id": 1,
+     "last_chat": 1,
+     "name": "Fix the unfinished string",
+     "panes": {
+      "next_id": 2,
+      "panes": [
+       {
+        "id": 1,
+        "shown": 1,
+        "tabs": [
+         1
+        ]
+       }
+      ],
+      "root": {
+       "pane": 1
+      }
+     },
+     "tabs": {
+      "active": 1,
+      "next_tab": 2,
+      "tabs": [
+       {
+        "arrangement": "Grid",
+        "id": 1,
+        "main_ratio": 0.5,
+        "name": "",
+        "tiles": [
+         {
+          "id": 1,
+          "share": 1.0
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "group": 1,
+     "id": 2,
+     "last_chat": 2,
+     "name": "Split the parser",
+     "panes": {
+      "next_id": 2,
+      "panes": [
+       {
+        "id": 1,
+        "shown": 2,
+        "tabs": [
+         2,
+         3
+        ]
+       }
+      ],
+      "root": {
+       "pane": 1
+      }
+     },
+     "tabs": {
+      "active": 1,
+      "next_tab": 3,
+      "tabs": [
+       {
+        "arrangement": "Grid",
+        "id": 1,
+        "main_ratio": 0.5,
+        "name": "",
+        "tiles": [
+         {
+          "id": 2,
+          "share": 1.0
+         }
+        ]
+       },
+       {
+        "arrangement": "Grid",
+        "id": 2,
+        "main_ratio": 0.5,
+        "name": "",
+        "tiles": [
+         {
+          "id": 3,
+          "share": 1.0
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "group": 2,
+     "id": 3,
+     "last_chat": 4,
+     "name": "Choose a cache",
+     "panes": {
+      "next_id": 2,
+      "panes": [
+       {
+        "id": 1,
+        "shown": 4,
+        "tabs": [
+         4
+        ]
+       }
+      ],
+      "root": {
+       "pane": 1
+      }
+     },
+     "tabs": {
+      "active": 1,
+      "next_tab": 2,
+      "tabs": [
+       {
+        "arrangement": "Grid",
+        "id": 1,
+        "main_ratio": 0.5,
+        "name": "",
+        "tiles": [
+         {
+          "id": 4,
+          "share": 1.0
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "group": 2,
+     "id": 4,
+     "last_chat": 5,
+     "name": "Update the release notes",
+     "panes": {
+      "next_id": 2,
+      "panes": [
+       {
+        "id": 1,
+        "shown": 5,
+        "tabs": [
+         5
+        ]
+       }
+      ],
+      "root": {
+       "pane": 1
+      }
+     },
+     "tabs": {
+      "active": 1,
+      "next_tab": 2,
+      "tabs": [
+       {
+        "arrangement": "Grid",
+        "id": 1,
+        "main_ratio": 0.5,
+        "name": "",
+        "tiles": [
+         {
+          "id": 5,
+          "share": 1.0
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "title": "Demo computer"
+  }
+ ],
+ "feed": "snapshot",
+ "gateway": {
+  "state": "unset"
+ },
+ "git": [],
+ "health": {
+  "checks": []
+ },
+ "hosted": [],
+ "hosts": {
+  "adapters": [],
+  "hosts": [],
+  "local": [
+   {
+    "agents": [
+     "ClaudeCode",
+     "Codex",
+     "Opencode"
+    ],
+    "place": {
+     "place": "native"
+    }
+   }
+  ],
+  "prompts": []
+ },
+ "kraddies": {
+  "digests": [
+   {
+    "book": [],
+    "owner": "ordinary"
+   }
+  ],
+  "kraddies": []
+ },
+ "models": {
+  "listed": [
+   {
+    "harness": "ClaudeCode",
+    "host": {
+     "kind": "local"
+    },
+    "models": [
+     {
+      "aliases": [],
+      "context": null,
+      "default_effort": "high",
+      "description": "Most capable",
+      "efforts": [
+       "low",
+       "medium",
+       "high"
+      ],
+      "name": "Opus",
+      "recommended": true,
+      "source": null,
+      "thinking_off": false,
+      "value": "opus"
+     },
+     {
+      "aliases": [],
+      "context": null,
+      "default_effort": "medium",
+      "description": "Balanced",
+      "efforts": [
+       "low",
+       "medium",
+       "high"
+      ],
+      "name": "Sonnet",
+      "recommended": false,
+      "source": null,
+      "thinking_off": false,
+      "value": "sonnet"
+     },
+     {
+      "aliases": [],
+      "context": null,
+      "default_effort": null,
+      "description": "Fastest",
+      "efforts": [],
+      "name": "Haiku",
+      "recommended": false,
+      "source": null,
+      "thinking_off": false,
+      "value": "haiku"
+     }
+    ]
+   }
+  ]
+ },
+ "opencode": {
+  "servers": []
+ },
+ "runners": {
+  "buses": [],
+  "logins": [
+   {
+    "claude_token": false,
+    "logins": [],
+    "runner": 0
+   }
+  ],
+  "shown": [
+   {
+    "runner": 0,
+    "state": {
+     "linger": "enabled",
+     "state": "ready"
+    }
+   }
+  ]
+ },
+ "scope": "runtime",
+ "seq": 0,
+ "settings": {
+  "app_updates": "Automatic",
+  "appearance": "Light",
+  "code_tools": "on",
+  "copy_mode": "Shortcut",
+  "default_harness": "ClaudeCode",
+  "editor_font": {
+   "ligatures": "On"
+  },
+  "extension_tools": "on",
+  "harness_commands": {},
+  "interface_font": {
+   "ligatures": "On"
+  },
+  "terminal_font": {
+   "ligatures": "On"
+  },
+  "window_material": "Glass"
+ },
+ "terminals": [],
+ "type": "feed",
+ "usage": {
+  "shown": [
+   {
+    "harness": "ClaudeCode",
+    "host": {
+     "kind": "local"
+    },
+    "note": null,
+    "reading": {
+     "fresh": {
+      "alert": null,
+      "plan": "Max",
+      "windows": [
+       {
+        "limited": false,
+        "resets_at": 1798542000,
+        "scope": null,
+        "span": "five_hours",
+        "used": 38
+       },
+       {
+        "limited": false,
+        "resets_at": 1798801200,
+        "scope": null,
+        "span": "weekly",
+        "used": 61
+       }
+      ]
+     }
+    }
+   }
+  ]
+ }
+}

@@ -2,7 +2,7 @@ use super::super::schedule::tests::{local, utc};
 use super::super::schedule::{IntervalMinutes, Weekdays};
 use super::*;
 use crate::attention::TimeOfDay;
-use crate::code_host::CodeHost;
+use crate::review::code_host::CodeHost;
 use chrono::{Datelike, Utc, Weekday};
 
 fn automation(triggers: Vec<Trigger>) -> Automation {

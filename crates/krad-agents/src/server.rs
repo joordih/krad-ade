@@ -9,6 +9,7 @@ use crate::protocol::{ApiError, BusToken, Envelope, ErrorCode, Request, Response
 use futures::channel::{mpsc, oneshot};
 use futures::executor::block_on;
 use futures::SinkExt;
+use krad_domain::MAX_ARTIFACT_BYTES;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::thread;
@@ -16,7 +17,9 @@ use std::time::{Duration, Instant};
 
 const ACCEPT_THREAD_NAME: &str = "krad-agents-accept";
 const CONNECTION_THREAD_NAME: &str = "krad-agents-connection";
-const MAX_LINE_BYTES: usize = 64 * 1024;
+const JSON_ESCAPE_BYTES: usize = 6;
+const ENVELOPE_BYTES: usize = 64 * 1024;
+const MAX_LINE_BYTES: usize = JSON_ESCAPE_BYTES * MAX_ARTIFACT_BYTES + ENVELOPE_BYTES;
 const NO_SUCH_REQUEST: &str = "The agents API has no request of that name";
 const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const REPLY_POLL_INTERVAL: Duration = Duration::from_millis(20);

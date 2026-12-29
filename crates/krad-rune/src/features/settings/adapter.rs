@@ -1,15 +1,18 @@
 use super::Action;
+use crate::runtime::connect;
 use futures::{FutureExt, StreamExt};
 use krad_client::{Feeds, InProcess, RuntimeClient};
 use krad_domain::{
-    AgentPreset, CloudRunnerId, Host, IntegrationReport, IntegrationState, IntegrationTask,
-    ModelOffer, Settings,
+    AcpAgentId, AgentPreset, CloudRunnerId, Host, IntegrationReport, IntegrationState,
+    IntegrationTask, Settings,
 };
 use krad_protocol::{
-    AgentPlace, Answer, Command, EventKind, Feed, GatewayCommand, GatewayState, HarnessChecked,
-    HarnessSpot, HealthCommand, IntegrationCommand, ListedModels, LocalAgents, ModelsCommand,
-    Reply, RunnerLogins, RunnerShown, RunnersSnapshot, Scope, SettingsCommand, Snapshot,
+    AcpAuthListing, AcpAuthShown, AgentPlace, Answer, ChatCommand, Command, EventKind, Feed,
+    GatewayCommand, GatewayState, HarnessChecked, HarnessSpot, HealthCommand, IntegrationCommand,
+    ListedModels, LocalAgents, ModelsCommand, Reply, RunnerLogins, RunnerShown, RunnersSnapshot,
+    Scope, SettingsCommand, Snapshot,
 };
+use krad_runtime::Pending;
 use std::time::Duration;
 
 const BATCH: usize = 256;
@@ -52,21 +55,29 @@ pub(crate) struct Loaded {
     pub(crate) settings: Settings,
     pub(crate) health: Vec<HarnessChecked>,
     pub(crate) gateway: GatewayState,
-    pub(crate) models: Vec<(AgentPreset, Vec<ModelOffer>)>,
-    pub(crate) agents: Option<Vec<AgentPreset>>,
+    pub(crate) models: Vec<ListedModels>,
+    pub(crate) agents: Vec<(Host, Vec<AgentPreset>)>,
     pub(crate) runners: RunnersSnapshot,
 }
 
 impl From<Snapshot> for Loaded {
     fn from(snapshot: Snapshot) -> Self {
+        let environments = &snapshot.environments;
+        let agents = snapshot
+            .hosts
+            .hosts
+            .into_iter()
+            .filter_map(|found| {
+                let env = environments
+                    .iter()
+                    .find(|env| env.name == found.environment)?;
+                (!env.host.is_local()).then(|| (env.host.clone(), found.agents))
+            })
+            .chain(snapshot.hosts.local.into_iter().filter_map(found_here))
+            .collect();
         Self {
-            models: snapshot
-                .models
-                .listed
-                .into_iter()
-                .filter_map(listed_here)
-                .collect(),
-            agents: snapshot.hosts.local.into_iter().find_map(found_here),
+            models: snapshot.models.listed,
+            agents,
             settings: *snapshot.settings,
             health: snapshot.health.checks,
             gateway: snapshot.gateway,
@@ -75,12 +86,8 @@ impl From<Snapshot> for Loaded {
     }
 }
 
-fn listed_here(listed: ListedModels) -> Option<(AgentPreset, Vec<ModelOffer>)> {
-    (listed.host == Host::Local).then_some((listed.harness, listed.models))
-}
-
-fn found_here(local: LocalAgents) -> Option<Vec<AgentPreset>> {
-    (local.place == AgentPlace::Native).then_some(local.agents)
+fn found_here(local: LocalAgents) -> Option<(Host, Vec<AgentPreset>)> {
+    (local.place == AgentPlace::Native).then_some((Host::Local, local.agents))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -92,11 +99,15 @@ pub(crate) enum Update {
     Health(HarnessChecked),
     Gateway(GatewayState),
     Integration(Integration),
-    Models(AgentPreset, Vec<ModelOffer>),
-    Agents(Vec<AgentPreset>),
+    Models(ListedModels),
+    Agents(Host, Vec<AgentPreset>),
     Runner(RunnerShown),
     RunnerLogins(RunnerLogins),
     RunnerGone(CloudRunnerId),
+    AcpAuth(AcpAuthShown),
+    AcpAuthAnswered(HarnessSpot, AcpAgentId, Option<AcpAuthListing>),
+    AcpLogoutFailed(HarnessSpot, AcpAgentId, String),
+    Connect(connect::Update),
     Refused(String),
 }
 
@@ -133,42 +144,94 @@ fn update_of(kind: EventKind) -> Option<Update> {
         EventKind::SettingsNotSaved { error } => Some(Update::NotSaved(not_saved(&error))),
         EventKind::HarnessChecked(checked) => Some(Update::Health(checked)),
         EventKind::GatewayChanged { state } => Some(Update::Gateway(state)),
-        EventKind::ModelsListed { listed, .. } => {
-            listed_here(listed).map(|(harness, models)| Update::Models(harness, models))
+        EventKind::ModelsListed { listed, .. } => Some(Update::Models(listed)),
+        EventKind::LocalAgentsFound(local) => {
+            found_here(local).map(|(host, agents)| Update::Agents(host, agents))
         }
-        EventKind::LocalAgentsFound(local) => found_here(local).map(Update::Agents),
+        EventKind::HostAgentsFound { host, agents, .. } => Some(Update::Agents(host, agents)),
         EventKind::RunnerChanged(shown) => Some(Update::Runner(shown)),
         EventKind::RunnerLoginsChanged(logins) => Some(Update::RunnerLogins(logins)),
         EventKind::RunnerRemoved(removed) => Some(Update::RunnerGone(removed.runner)),
+        EventKind::AcpAuth(shown) => Some(Update::AcpAuth(shown)),
         _ => None,
+    }
+}
+
+pub(crate) struct AuthAsk {
+    spot: HarnessSpot,
+    agent: AcpAgentId,
+    answer: Pending<Answer>,
+}
+
+impl AuthAsk {
+    pub(crate) fn send(
+        client: &InProcess,
+        spot: HarnessSpot,
+        agent: AcpAgentId,
+    ) -> Result<Self, AcpAuthListing> {
+        let handle = client.handle();
+        let command = Command::Chat(ChatCommand::AcpAuthStatus {
+            spot: spot.clone(),
+            agent,
+        });
+        let (reply, answer) = handle.send_asking(handle.next_request(), command);
+        let error = match reply.wait_timeout(REPLY_TIMEOUT) {
+            Ok(Reply::Accepted) => {
+                return Ok(Self {
+                    spot,
+                    agent,
+                    answer,
+                })
+            }
+            Ok(Reply::Refused { message, .. }) => message,
+            Err(_) => UNCONFIRMED.to_owned(),
+        };
+        Err(AcpAuthListing::Failed { error })
+    }
+
+    pub(crate) fn poll(&mut self) -> Option<Update> {
+        let answer = (&mut self.answer).now_or_never()?;
+        let listing = match answer {
+            Ok(Answer::AcpAuth(listing)) => Some(*listing),
+            Ok(Answer::Failed { message, .. }) => Some(AcpAuthListing::Failed { error: message }),
+            _ => None,
+        };
+        Some(Update::AcpAuthAnswered(
+            self.spot.clone(),
+            self.agent,
+            listing,
+        ))
     }
 }
 
 pub(crate) fn run(client: &InProcess, action: Action) -> Option<Update> {
     let outcome = match action {
-        Action::Subscribe => return None,
+        Action::Subscribe | Action::AcpAuthStatus { .. } | Action::Connect(_) => return None,
         Action::Save(settings) => save(client, settings).map(Some),
-        Action::CheckHealth => send(
-            client,
-            Command::Health(HealthCommand::Check {
-                spot: HarnessSpot::default(),
-            }),
-        )
-        .map(|()| None),
+        Action::CheckHealth(spot) => {
+            send(client, Command::Health(HealthCommand::Check { spot })).map(|()| None)
+        }
         Action::CheckGateway(url) => send(
             client,
             Command::Gateway(GatewayCommand::Check { url, key: None }),
         )
         .map(|()| None),
-        Action::ListModels(harness) => send(
+        Action::ListModels(spot, harness) => send(
             client,
-            Command::Models(ModelsCommand::List {
-                spot: HarnessSpot::default(),
-                harness,
-            }),
+            Command::Models(ModelsCommand::List { spot, harness }),
         )
         .map(|()| None),
         Action::Runner(command) => send(client, Command::Runner(command)).map(|()| None),
+        Action::AcpLogout { spot, agent } => {
+            let command = Command::Chat(ChatCommand::AcpLogout {
+                spot: spot.clone(),
+                agent,
+            });
+            Ok(match send(client, command) {
+                Ok(()) => None,
+                Err(error) => Some(Update::AcpLogoutFailed(spot, agent, error)),
+            })
+        }
         Action::IntegrationStatus => integration(client, IntegrationTask::Status).map(Some),
         Action::InstallIntegration => integration(client, IntegrationTask::Setup).map(Some),
     };

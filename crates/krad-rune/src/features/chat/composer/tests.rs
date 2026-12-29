@@ -7,6 +7,8 @@ use crate::{
 use krad_domain::ModelId;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
+mod growth;
+
 const WINDOW: (f32, f32) = (800., 600.);
 
 fn choice(provider: &str, name: &str, id: &str) -> Option<ModelChoice> {
@@ -124,7 +126,7 @@ fn the_picker_opens_on_the_running_model_and_toggles_closed() {
     press(&mut rt, "chat-model");
     assert_eq!(
         rt.state.home.chat.picker,
-        Some(crate::features::chat::Picker::Model(1))
+        Some(crate::features::chat::Picker::Model)
     );
     assert!(rt.find("chat-model-picker").is_some());
     press(&mut rt, "chat-model");
@@ -144,7 +146,7 @@ fn hovering_does_not_rebuild_the_chat_and_picking_closes_the_picker() {
     press(&mut rt, "chat-model");
     assert_eq!(
         rt.state.home.chat.picker,
-        Some(crate::features::chat::Picker::Model(0))
+        Some(crate::features::chat::Picker::Model)
     );
     rt.settle_all();
     rt.frame(0.);
@@ -157,7 +159,7 @@ fn hovering_does_not_rebuild_the_chat_and_picking_closes_the_picker() {
     assert_eq!(BUILDS.get(), 0);
     assert_eq!(
         rt.state.home.chat.picker,
-        Some(crate::features::chat::Picker::Model(0))
+        Some(crate::features::chat::Picker::Model)
     );
     press(&mut rt, "chat-model-option-2");
     assert!(rt.state.home.chat.picker.is_none());
@@ -219,7 +221,7 @@ fn a_known_harness_without_a_list_offers_only_a_custom_id() {
     let rt = open_unlisted();
     assert_eq!(
         rt.state.home.chat.picker,
-        Some(crate::features::chat::Picker::Model(0))
+        Some(crate::features::chat::Picker::Model)
     );
     assert!(rt.find("chat-model-picker").is_some());
     assert!(rt.find("chat-model-option-0").is_none());
@@ -306,6 +308,7 @@ fn editor_chat_keeps_send_and_all_three_pickers_inside_the_panel() -> Result<(),
                 models: &models,
                 can_attach: true,
                 effort: Some(krad_domain::Effort::High),
+                efforts: &krad_domain::Effort::ALL,
                 permission_mode: Some(krad_domain::PermissionMode::AcceptEdits),
                 ..Meta::default()
             };
@@ -323,12 +326,6 @@ fn editor_chat_keeps_send_and_all_three_pickers_inside_the_panel() -> Result<(),
     let (send, lower) = rt.find("chat-send").ok_or("send")?;
     let (model, upper) = rt.find("chat-model").ok_or("model")?;
     assert!((lower - upper).abs() < 4. && send < 332. && model < 330.);
-    let (team, _) = rt.presented("chat-team").ok_or("orchestrator")?;
-    let (picker, _) = rt.presented("chat-model").ok_or("model")?;
-    assert!(
-        picker[0] + picker[2] <= team[0] && team[0] + team[2] <= 332.,
-        "{picker:?} {team:?}"
-    );
     for (trigger, option) in [
         ("chat-model", "chat-model-option-2"),
         ("chat-effort", "chat-effort-option-0"),
@@ -341,6 +338,10 @@ fn editor_chat_keeps_send_and_all_three_pickers_inside_the_panel() -> Result<(),
         assert!((0. ..348.).contains(&x) && y < upper);
         press(&mut rt, option);
         assert!(rt.state.home.chat.take_action().is_some());
+        rt.update(|s, _| {
+            s.home.chat.close_popovers();
+        });
+        rt.frame(0.);
     }
     Ok(())
 }
@@ -426,6 +427,11 @@ fn editor_toolbar(s: &State, cx: &mut Cx<State>, mode: Option<krad_domain::Permi
         model_label: &s.home.chat.custom_id.text,
         permission_mode: mode,
         effort: mode.is_none().then_some(krad_domain::Effort::Medium),
+        efforts: if mode.is_none() {
+            &krad_domain::Effort::ALL
+        } else {
+            &[]
+        },
         can_attach: true,
         ..Meta::default()
     };
@@ -483,7 +489,6 @@ fn editor_toolbar_adapts_to_the_panel_and_model_name() -> Result<(), &'static st
             "chat-attach",
             "chat-harness",
             "chat-model",
-            "chat-team",
             if mode.is_some() {
                 "chat-mode"
             } else {
@@ -508,4 +513,76 @@ fn editor_toolbar_adapts_to_the_panel_and_model_name() -> Result<(), &'static st
         }
     }
     Ok(())
+}
+
+#[test]
+fn the_effort_slider_sends_only_the_level_it_is_released_on() -> Result<(), &'static str> {
+    let mut rt = picker_runtime(|s, _| {
+        let meta = Meta {
+            harness: Some(krad_domain::AgentPreset::ClaudeCode),
+            effort: Some(krad_domain::Effort::Low),
+            efforts: &krad_domain::Effort::ALL,
+            ..Meta::default()
+        };
+        view_with_meta(&s.home.chat, &[], false, None, &[], &meta)
+    });
+    let last = krad_domain::Effort::ALL.len() - 1;
+    press(&mut rt, "chat-effort");
+    rt.settle_all();
+    rt.frame(0.);
+    let (from, y) = rt.find("chat-effort-option-0").ok_or("first level")?;
+    let (to, _) = rt
+        .find(&format!("chat-effort-option-{last}"))
+        .ok_or("last level")?;
+    rt.pointer_down(from, y);
+    rt.frame(0.);
+    rt.pointer_move(to, y);
+    rt.frame(0.);
+    assert_eq!(rt.state.home.chat.take_action(), None);
+    rt.pointer_up(to, y);
+    rt.frame(0.);
+    let highest = krad_domain::Effort::ALL[last];
+    assert_eq!(
+        rt.state.home.chat.take_action(),
+        Some(ComposerAction::SetEffort(highest))
+    );
+    assert!(rt.find("chat-effort-picker").is_some());
+    rt.key(KeyEvent {
+        key: Key::Left,
+        mods: Mods::default(),
+    });
+    rt.frame(0.);
+    assert_eq!(
+        rt.state.home.chat.take_action(),
+        Some(ComposerAction::SetEffort(
+            krad_domain::Effort::ALL[last - 1]
+        ))
+    );
+    rt.pointer_down(from, y);
+    rt.pointer_up(from, y);
+    rt.frame(0.);
+    assert_eq!(
+        rt.state.home.chat.take_action(),
+        Some(ComposerAction::SetEffort(krad_domain::Effort::Low))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_chat_without_an_effort_still_offers_the_levels_of_its_model() {
+    let mut rt = picker_runtime(|s, _| {
+        let meta = Meta {
+            harness: Some(krad_domain::AgentPreset::ClaudeCode),
+            efforts: &[krad_domain::Effort::Low, krad_domain::Effort::High],
+            ..Meta::default()
+        };
+        view_with_meta(&s.home.chat, &[], false, None, &[], &meta)
+    });
+    press(&mut rt, "chat-effort");
+    assert!(rt.find("chat-effort-option-2").is_none());
+    press(&mut rt, "chat-effort-option-1");
+    assert_eq!(
+        rt.state.home.chat.take_action(),
+        Some(ComposerAction::SetEffort(krad_domain::Effort::High))
+    );
 }

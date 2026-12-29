@@ -20,7 +20,7 @@ impl Model {
         self.bridge.context_chat().map(|chat| chat.state.harness)
     }
 
-    fn suggest_place(&self) -> Option<Place> {
+    pub(super) fn suggest_place(&self) -> Option<Place> {
         Some((self.environment()?.id.clone(), self.group()?.root.clone()))
     }
 
@@ -30,7 +30,7 @@ impl Model {
             root: self
                 .group()
                 .map(|group| group.root.clone())
-                .filter(|root| root.is_absolute()),
+                .filter(|root| krad_domain::is_rooted(root)),
         })
     }
 

@@ -1,7 +1,9 @@
 use krad_domain::{ChatMessage, Effort, PermissionMode, Prompt, ResumeId, Speaker};
 use krad_protocol::{AgentRef, ChatLaunch, EventKind, Reply};
 
-use super::{asks_of, Chat, ChatWork, Chats};
+use super::chat::TurnStop;
+use super::summary::asks_of;
+use super::{Chat, ChatWork, Chats};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Launch {
@@ -28,6 +30,13 @@ impl Chat {
             .map(launch_of)
             .find(|launch| *launch != Launch::Pending)
             .unwrap_or(Launch::Pending)
+    }
+
+    fn start_failure(&self) -> Option<&str> {
+        if self.generation != 0 || self.place.cloud.is_some() || !self.has_work() {
+            return None;
+        }
+        self.problem.as_deref()
     }
 
     pub(super) fn shown_launch(&self) -> ChatLaunch {
@@ -70,10 +79,16 @@ impl Chats {
             .any(|key| key.environment.as_str() == environment && self.is_busy(key))
     }
 
-    pub(crate) fn is_busy(&self, id: &AgentRef) -> bool {
+    pub(crate) fn was_stopped(&self, id: &AgentRef) -> bool {
         self.open
             .get(id)
-            .is_some_and(|chat| chat.working || !chat.outbox.is_empty() || !chat.asks.is_empty())
+            .is_some_and(|chat| chat.stop == TurnStop::Stopped)
+    }
+
+    pub(crate) fn is_busy(&self, id: &AgentRef) -> bool {
+        self.open.get(id).is_some_and(|chat| {
+            chat.working || chat.is_importing() || !chat.outbox.is_empty() || !chat.asks.is_empty()
+        })
     }
 
     pub(crate) fn permission_mode(&self, id: &AgentRef) -> Option<PermissionMode> {
@@ -95,6 +110,10 @@ impl Chats {
         Some(reason)
     }
 
+    pub(crate) fn start_failure(&self, id: &AgentRef) -> Option<&str> {
+        self.open.get(id)?.start_failure()
+    }
+
     pub(crate) fn launch(&self, id: &AgentRef) -> Launch {
         self.open
             .get(id)
@@ -112,8 +131,9 @@ impl Chats {
         reply
     }
 
-    pub(crate) fn stop_turn(&mut self, id: &AgentRef) {
-        drop(self.interrupt(id));
+    pub(crate) fn stop_turn(&mut self, id: &AgentRef, outbox: &mut Vec<EventKind>) {
+        let (reply, _) = self.interrupt(id, outbox);
+        drop(reply);
     }
 
     pub(crate) fn resumes(&self) -> impl Iterator<Item = (&AgentRef, &ResumeId, bool)> {

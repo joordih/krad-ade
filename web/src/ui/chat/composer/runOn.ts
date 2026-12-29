@@ -26,6 +26,7 @@ const STATE_LABEL: Record<RunnerState["state"], string> = {
 
 export function hostLabel(host: Host | undefined): string {
   if (!host || host.kind === "local") return LOCAL_LABEL;
+  if (host.kind === "wsl") return `WSL: ${host.distro}`;
   return host.kind === "ssh" ? host.destination : host.machine.label;
 }
 

@@ -1,4 +1,7 @@
-use super::{super::Problem, tone};
+use super::{
+    super::{Model, Problem},
+    tone,
+};
 use crate::{
     ui::widgets::{hair, label, strip, BODY},
     State,
@@ -77,15 +80,37 @@ fn ask_button(index: usize, problem: &Problem) -> El {
     })
 }
 
-pub(in crate::features::editor) fn annotation(s: &State, index: usize, problem: &Problem) -> El {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Ask {
+    #[default]
+    Hidden,
+    Offered,
+}
+
+impl Ask {
+    pub(crate) fn offered(can_ask: bool) -> Self {
+        if can_ask {
+            Self::Offered
+        } else {
+            Self::Hidden
+        }
+    }
+}
+
+pub(in crate::features::editor) fn annotation(
+    m: &Model,
+    ask: Ask,
+    index: usize,
+    problem: &Problem,
+) -> El {
     let message = label(&problem.message, LENS_FONT_SIZE, tone(problem.severity))
         .key(format!("editor-lens-{index}"))
         .ml(LENS_GAP);
     let mut row = strip(0.).child(message);
-    if s.home.editor.language.fixable(problem) {
+    if m.language.fixable(problem) {
         row = row.child(fix_button(index, problem));
     }
-    if s.home.can_ask_agent() {
+    if ask == Ask::Offered {
         row.child(ask_button(index, problem))
     } else {
         row

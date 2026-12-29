@@ -1,4 +1,7 @@
 mod ci_fix;
+pub(crate) mod code_host;
+pub(crate) mod github;
+pub(crate) mod gitlab;
 mod issue;
 mod job_log;
 mod remote;

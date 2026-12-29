@@ -2,6 +2,7 @@ use super::blocks::{Item, Marker};
 use super::inline::{is_url, link, Inline};
 use super::table::Table;
 use super::{blocks, settled, Block};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::ui::{
     motion,
     syntax::highlight,
@@ -36,7 +37,7 @@ const CHECKBOX: f32 = 14.;
 const CELL_X: f32 = 12.;
 const CELL_Y: f32 = 7.;
 const BULLET: &str = "•";
-const CHECK: &str = "m4 8.5 2.5 2.5L12 5.5";
+const CHECK: Mark = Mark::new(Glyph::Check, "m4 8.5 2.5 2.5L12 5.5");
 const BLOCK_FADE: rune::Curve = motion::critical(motion::WORD_FADE);
 const GONE: rune::Curve = rune::Curve::tween(0., rune::Easing::LINEAR);
 

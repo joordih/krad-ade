@@ -11,6 +11,9 @@ through web access (ADR-0056, `../../crates/krad-web-listener`).
   8-byte big-endian terminal id, then raw PTY bytes. `src/runtime/frames.ts` does both.
 - The socket only opens from the page's own origin; the pairing token rides in an `HttpOnly` cookie
   and the server puts it into the `hello`. Script never sees the token.
+- Paths come as the runtime's platform writes them: a runtime on Windows sends `C:\work\src`, while
+  git's own paths always use `/`. Take names, parents and joins from `src/state/paths.ts`, never from
+  splitting on `/`.
 
 ## Session
 
@@ -95,6 +98,34 @@ browser cannot do what was asked.
 | `DELETE /pairing` | forget this browser's cookie (`forgetPairing`) |
 | `POST /upload?environment=&dir=&name=` | raw file body into a folder, needs `drive` (`upload`); for attachments, then pass the returned path |
 | `GET /theme.css` | the `--krad-*` properties for the runtime's theme and tuning |
+| `GET /themes` | the active theme's id and the user's own themes as JSON, needs `read`; no wrapper in `http.ts`, native clients use it |
+
+### Theme catalog
+
+`GET /themes` answers `{"version":1,"active":"my-theme","themes":[…]}` as `application/json`, read
+again on every request:
+
+- `themes` holds only the user's own themes, each in the desktop's theme format (the one of
+  `assets/themes/`), sorted by name. The shipped themes are not in it. A file that does
+  not read as a theme is left out, unknown fields are dropped, and so is a theme whose id is already
+  taken by a shipped one or by an earlier one, because the desktop never paints with it.
+- `active` is the id the runtime's settings resolve to, of a shipped theme or of one in `themes`. A
+  selected theme that no longer exists resolves to `krad-light` or `krad-dark`, as in `/theme.css`.
+  It is `null` when the appearance follows the system and the light and dark themes differ: the
+  runtime does not know the system's appearance. Theme tuning and per-environment themes are not
+  part of it.
+- The request needs the pairing cookie, a pairing with `read` and an `Origin` equal to the page's
+  own, which a native client sends itself. Anything else is a `403` with `{"error"}`; a stopped
+  runtime is a `503`.
+- The catalog is whole or refused. At most 256 `.json` files are read, of 64 KiB each and 1 MiB
+  together, counting the ones that turn out not to be themes. Past any of them the answer is a `500`
+  with `{"error":"the themes are over the size limit"}`; a folder or a file that cannot be read, or a
+  file that changes size while it is read, is a `500` with `{"error":"the themes could not be read"}`.
+  The error names no file or path. On any of these keep the last valid catalog.
+- A computer without a themes folder has no themes of its own: a `200` with `"themes":[]`, which
+  does replace the last catalog.
+- An older computer has no such path and answers its web page (`200` with `text/html`) or a `404`:
+  treat any answer that is not JSON of a known `version` as no catalog.
 
 ## Gotchas
 

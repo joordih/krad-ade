@@ -525,3 +525,103 @@ fn outside_press_closes_the_menu_and_preserves_the_draft() {
     assert_draft_kept(&rt);
     assert!(rt.state.home.start_chat.take_intent().is_none());
 }
+
+fn effort_view(s: &State, cx: &mut rune::Cx<State>) -> El {
+    let offers = [ModelOffer {
+        value: "opus".to_owned(),
+        name: "Opus".to_owned(),
+        efforts: vec![Effort::Low, Effort::High],
+        ..ModelOffer::default()
+    }];
+    home_view(
+        &s.home.start_chat,
+        "Project",
+        (&offers, None),
+        false,
+        None,
+        &Stage {
+            games: None,
+            available: cx.window_size().0,
+            height: 720.,
+            beta: BetaSettings::default(),
+        },
+        true,
+    )
+}
+
+#[test]
+fn the_effort_chosen_before_the_first_message_follows_the_model() {
+    let mut rt = with_draft(effort_view);
+    press(&mut rt, "Choose effort");
+    press(&mut rt, "start-effort-4");
+    assert_eq!(
+        rt.state.home.start_chat.chat_choice(&[]).effort,
+        Some(Effort::Max)
+    );
+    press(&mut rt, "Choose effort");
+    rt.state.home.start_chat.choice = ModelId::parse("opus");
+    rt.frame(0.);
+    press(&mut rt, "Choose effort");
+    assert!(rt.find("start-effort-1").is_some());
+    assert!(rt.find("start-effort-2").is_none());
+    press(&mut rt, "start-effort-0");
+    assert_eq!(rt.state.home.start_chat.effort, Some(Effort::Low));
+    assert_draft_kept(&rt);
+}
+
+#[test]
+fn home_controls_stay_apart_with_an_effort_at_every_width() -> Result<(), &'static str> {
+    for width in [420., 520., 671., 672., 731., 732., 760., 1120.] {
+        let mut state = State::default();
+        state.home.start_chat.permission_mode = PermissionMode::BypassPermissions;
+        state.home.start_chat.effort = Some(Effort::ExtraHigh);
+        state.home.start_chat.choice = ModelId::parse("a-very-long-name-for-a-custom-model");
+        let mut rt = Runtime::new(state, effort_view, (width, 848.), Env::new(true, 2.));
+        rt.add_static_font(include_bytes!(
+            "../../../../../../assets/fonts/Inter-Regular.ttf"
+        ));
+        rt.set_font_families("Inter", "Inter");
+        rt.frame(0.);
+        let mut end = 0.;
+        for key in [
+            "Choose harness",
+            "Choose model",
+            "Choose effort",
+            "Choose permission",
+            "Dictate with Whisper",
+            "Send",
+        ] {
+            let (b, _) = rt.presented(key).ok_or("missing control")?;
+            assert!(
+                b[0] >= end && b[0] + b[2] <= width - 16.,
+                "{width} {key} {b:?}"
+            );
+            end = b[0] + b[2];
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_palette_button_fits_beside_the_templates_on_every_platform() {
+    for platform in [
+        rune::KeyPlatform::Mac,
+        rune::KeyPlatform::Windows,
+        rune::KeyPlatform::Linux,
+    ] {
+        for width in [388_u16, 480, 508, 559, 560, 705, 706, 720] {
+            let width = f32::from(width);
+            let mut rt = Runtime::new(
+                (width, platform),
+                |&(width, platform), _| rune::col().w(width).child(templates(width, platform)),
+                (width, 200.),
+                Env::new(true, 1.),
+            );
+            rt.frame(0.);
+            let right = rt
+                .presented("Command palette")
+                .map_or(f32::INFINITY, |(bounds, _)| bounds[0] + bounds[2]);
+            assert!(right <= width, "{platform:?} at {width}: {right}");
+        }
+    }
+}

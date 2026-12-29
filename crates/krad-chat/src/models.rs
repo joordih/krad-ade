@@ -1,20 +1,25 @@
-use krad_domain::{AcpAgentStart, AcpConfigOption, AcpModes, AcpOffered, ChatEvent};
+use krad_domain::{AcpAgentStart, AcpOffered, AcpSessionList, ResumeId};
 use std::path::Path;
 use std::sync::mpsc::channel;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::acp::{AcpConfig, AcpWanted, OpenBuffers};
-use crate::control::{AcpEvent, LiveEvent, ModelOffer};
-use crate::error::ChatError;
-use crate::live::{new_session_id, start_chat, ChatBackend, LiveConfig};
+use crate::harness::acp::{
+    delete_with, list_with, logout_with, offers_with, status_with, with_agent,
+};
+use crate::live::control::{LiveEvent, ModelOffer};
+use crate::live::error::ChatError;
+use crate::live::{new_session_id, LiveConfig};
 use crate::live::{BusVars, LiveSession};
-use crate::process::Runner;
+use crate::start::{start_chat, ChatBackend};
+use crate::transport::process::Runner;
 
 const CATALOG_WAIT: Duration = Duration::from_secs(30);
-const ACP_LISTING_WAIT: Duration = Duration::from_mins(2);
 const ACP_SIGN_IN_TEXT: &str = "sign in to the agent in a chat first, then its models show here";
-const ACP_SILENT_TEXT: &str = "the agent did not answer in time";
+const ACP_SESSIONS_SIGN_IN_TEXT: &str =
+    "sign in to the agent in a chat first, then its earlier sessions show here";
+const ACP_STATUS_SIGN_IN_TEXT: &str = "sign in to the agent in a chat first";
+const ACP_LOGOUT_SIGN_IN_TEXT: &str = "sign in to the agent in a chat first";
 
 /// # Errors
 ///
@@ -46,177 +51,112 @@ pub fn claude_models(runner: &Runner, cwd: &Path) -> Result<Vec<ModelOffer>, Cha
     Ok(models)
 }
 
-struct NoBuffers;
-
-impl OpenBuffers for NoBuffers {
-    fn unsaved_text(&self, _: &Path) -> Option<String> {
-        None
-    }
-
-    fn written(&self, _: &Path, _: &str) {}
-}
-
-#[derive(Debug)]
-enum AcpListing {
-    Listed(Vec<ModelOffer>),
-    Failed(String),
-}
-
-#[derive(Debug)]
-enum Heard {
-    Modes(AcpModes),
-    Options(Vec<AcpConfigOption>),
-    Ended(AcpListing),
-}
-
-fn heard(event: LiveEvent) -> Option<Heard> {
-    match event {
-        LiveEvent::Acp(AcpEvent::Modes(modes)) => Some(Heard::Modes(modes)),
-        LiveEvent::Acp(AcpEvent::Options(options)) => Some(Heard::Options(options)),
-        event => acp_listing(event).map(Heard::Ended),
-    }
-}
-
-fn acp_listing(event: LiveEvent) -> Option<AcpListing> {
-    match event {
-        LiveEvent::Acp(AcpEvent::Models(models)) => Some(AcpListing::Listed(
-            models.available.iter().map(ModelOffer::from).collect(),
-        )),
-        LiveEvent::Ready(_) => Some(AcpListing::Listed(Vec::new())),
-        LiveEvent::Acp(AcpEvent::SignInNeeded(_)) => {
-            Some(AcpListing::Failed(ACP_SIGN_IN_TEXT.to_owned()))
-        }
-        LiveEvent::Chat(ChatEvent::Error(text)) => Some(AcpListing::Failed(text)),
-        _ => None,
-    }
-}
-
 /// # Errors
 ///
 /// Fails when the agent cannot be started, asks to sign in or reports an error
-/// before it opens a session.
+/// before it offers its models and options.
 #[tracing::instrument(skip_all, fields(agent = %agent.agent.id))]
 pub fn acp_offers(
     runner: &Runner,
     cwd: &Path,
     agent: AcpAgentStart,
 ) -> Result<AcpOffered, ChatError> {
-    let config = AcpConfig {
-        runner: runner.clone(),
+    with_agent(
+        runner,
+        cwd,
         agent,
-        cwd: cwd.to_path_buf(),
-        mcp: Vec::new(),
-        bus_vars: BusVars::default(),
-        buffers: Arc::new(NoBuffers),
-        model: None,
-        wanted: AcpWanted::default(),
-        system_prompt: None,
-        trusted_commands: Vec::new(),
-    };
-    let (sender, receiver) = channel();
-    let chat = start_chat(
-        ChatBackend::Acp(Box::new(config)),
-        &LiveSession::Start(new_session_id()),
-        move |event| {
-            if let Some(heard) = heard(event) {
-                sender.send(heard).unwrap_or_default();
-            }
+        |connection, capabilities, agent_cwd, deadline| {
+            offers_with(connection, &capabilities, agent_cwd, deadline)
         },
-    )?;
-    let deadline = Instant::now() + ACP_LISTING_WAIT;
-    let mut offered = AcpOffered::default();
-    let ended = loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match receiver.recv_timeout(left) {
-            Ok(Heard::Modes(modes)) => offered.modes = Some(modes),
-            Ok(Heard::Options(options)) => offered.options = options,
-            Ok(Heard::Ended(listing)) => break Some(listing),
-            Err(_) => break None,
-        }
-    };
-    chat.stop();
-    match ended {
-        Some(AcpListing::Listed(models)) => Ok(AcpOffered { models, ..offered }),
-        Some(AcpListing::Failed(text)) => Err(ChatError::Agent(text)),
-        None => Err(ChatError::Agent(ACP_SILENT_TEXT.to_owned())),
-    }
+    )
+    .map_err(|error| ChatError::Agent(error.into_text(ACP_SIGN_IN_TEXT)))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use krad_domain::{AcpModel, AcpModelId, AcpModels};
+/// # Errors
+///
+/// Fails when the agent cannot be started, does not list sessions, asks to sign
+/// in or reports an error.
+#[tracing::instrument(skip_all, fields(agent = %agent.agent.id))]
+pub fn acp_list_sessions(
+    runner: &Runner,
+    cwd: &Path,
+    agent: AcpAgentStart,
+) -> Result<AcpSessionList, ChatError> {
+    with_agent(
+        runner,
+        cwd,
+        agent,
+        |connection, capabilities, agent_cwd, deadline| {
+            list_with(connection, &capabilities, agent_cwd, deadline)
+        },
+    )
+    .map_err(|error| ChatError::Agent(error.into_text(ACP_SESSIONS_SIGN_IN_TEXT)))
+}
 
-    fn model(id: &str, name: &str) -> AcpModel {
-        AcpModel {
-            id: AcpModelId(id.to_owned()),
-            name: name.to_owned(),
-            description: Some(format!("about {id}")),
-        }
-    }
+/// # Errors
+///
+/// Fails when the agent cannot be started, asks to sign in or reports an error.
+#[tracing::instrument(skip_all, fields(agent = %agent.agent.id))]
+pub fn acp_auth_status(
+    runner: &Runner,
+    cwd: &Path,
+    agent: AcpAgentStart,
+) -> Result<crate::harness::acp::AcpAuthInfo, ChatError> {
+    with_agent(
+        runner,
+        cwd,
+        agent,
+        |connection, capabilities, _, deadline| status_with(connection, &capabilities, deadline),
+    )
+    .map_err(|error| ChatError::Agent(error.into_text(ACP_STATUS_SIGN_IN_TEXT)))
+}
 
-    #[test]
-    fn the_models_an_acp_agent_reports_become_offers_in_its_order() {
-        let models = AcpModels {
-            current: AcpModelId("default".to_owned()),
-            available: vec![
-                model("default", "Default (recommended)"),
-                model("opus", "Opus"),
-            ],
-        };
-        let listed = acp_listing(LiveEvent::Acp(AcpEvent::Models(models)));
-        let Some(AcpListing::Listed(offers)) = listed else {
-            unreachable!("the models are listed: {listed:?}");
-        };
-        let shown: Vec<(&str, &str, Option<&str>)> = offers
-            .iter()
-            .map(|offer| {
-                (
-                    offer.value.as_str(),
-                    offer.name.as_str(),
-                    offer.description.as_deref(),
-                )
+/// # Errors
+///
+/// Fails when the agent cannot be started, asks to sign in, cannot sign out or
+/// reports an error.
+#[tracing::instrument(skip_all, fields(agent = %agent.agent.id))]
+pub fn acp_logout(
+    runner: &Runner,
+    cwd: &Path,
+    agent: AcpAgentStart,
+) -> Result<crate::harness::acp::AcpAuthInfo, ChatError> {
+    with_agent(
+        runner,
+        cwd,
+        agent,
+        |connection, capabilities, _, deadline| {
+            logout_with(connection, &capabilities, deadline)?;
+            let status = status_with(connection, &capabilities, deadline)
+                .ok()
+                .and_then(|info| info.status);
+            Ok(crate::harness::acp::AcpAuthInfo {
+                status,
+                can_logout: capabilities.auth.logout.is_offered(),
             })
-            .collect();
-        assert_eq!(
-            shown,
-            [
-                ("default", "Default (recommended)", Some("about default")),
-                ("opus", "Opus", Some("about opus")),
-            ]
-        );
-    }
+        },
+    )
+    .map_err(|error| ChatError::Agent(error.into_text(ACP_LOGOUT_SIGN_IN_TEXT)))
+}
 
-    #[test]
-    fn a_sign_in_or_an_error_ends_the_listing_with_its_reason() {
-        assert!(matches!(
-            acp_listing(LiveEvent::Acp(AcpEvent::SignInNeeded(Vec::new()))),
-            Some(AcpListing::Failed(text)) if text == ACP_SIGN_IN_TEXT
-        ));
-        assert!(matches!(
-            acp_listing(LiveEvent::Chat(ChatEvent::Error("cannot run".to_owned()))),
-            Some(AcpListing::Failed(text)) if text == "cannot run"
-        ));
-        assert!(acp_listing(LiveEvent::Notice("hi".to_owned())).is_none());
-    }
-
-    #[test]
-    fn the_probe_keeps_the_modes_and_options_it_hears_before_the_models_end_it() {
-        let modes = AcpModes {
-            current: krad_domain::AcpModeId("default".to_owned()),
-            available: Vec::new(),
-        };
-        assert!(matches!(
-            heard(LiveEvent::Acp(AcpEvent::Modes(modes.clone()))),
-            Some(Heard::Modes(kept)) if kept == modes
-        ));
-        assert!(matches!(
-            heard(LiveEvent::Acp(AcpEvent::Options(Vec::new()))),
-            Some(Heard::Options(options)) if options.is_empty()
-        ));
-        assert!(matches!(
-            heard(LiveEvent::Chat(ChatEvent::Error("cannot run".to_owned()))),
-            Some(Heard::Ended(AcpListing::Failed(_)))
-        ));
-    }
+/// # Errors
+///
+/// Fails when the agent cannot be started, does not delete sessions, asks to
+/// sign in or reports an error.
+#[tracing::instrument(skip_all, fields(agent = %agent.agent.id))]
+pub fn acp_delete_session(
+    runner: &Runner,
+    cwd: &Path,
+    agent: AcpAgentStart,
+    session: &ResumeId,
+) -> Result<(), ChatError> {
+    with_agent(
+        runner,
+        cwd,
+        agent,
+        |connection, capabilities, _, deadline| {
+            delete_with(connection, &capabilities, session, deadline)
+        },
+    )
+    .map_err(|error| ChatError::Agent(error.into_text(ACP_SESSIONS_SIGN_IN_TEXT)))
 }

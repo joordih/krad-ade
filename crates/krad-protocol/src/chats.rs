@@ -1,8 +1,8 @@
 use krad_domain::{
-    AcpAuthMethod, AcpAuthMethodId, AcpConfigOption, AcpConfigOptionId, AcpConfigValue, AcpModeId,
-    AcpModels, AcpModes, AgentPreset, AskAnswer, AskKind, ChatImage, ChatMessage, ChatOrigin,
-    CommandOffer, ContextSource, Effort, EnvironmentName, ImageFormat, McpProjectTrust, ModelId,
-    PermissionMode, PickedAnswer, Prompt, ResumeId, RewindScope,
+    AcpAgentId, AcpAuthMethod, AcpAuthMethodId, AcpAuthStatus, AcpConfigOption, AcpConfigOptionId,
+    AcpConfigValue, AcpModeId, AcpModels, AcpModes, AgentPreset, AskAnswer, AskKind, ChatImage,
+    ChatMessage, ChatOrigin, CommandOffer, ContextSource, Effort, EnvironmentName, ImageFormat,
+    McpProjectTrust, ModelId, PermissionMode, PickedAnswer, Prompt, ResumeId, RewindScope,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -10,6 +10,7 @@ use std::time::SystemTime;
 
 use crate::bus::AgentRef;
 use crate::event::EventKind;
+use crate::spots::HarnessSpot;
 
 mod history;
 mod mcp_trust;
@@ -65,6 +66,27 @@ pub enum ChatCommand {
     History {
         environment: EnvironmentName,
         ask: HistoryAsk,
+    },
+    AcpSessions {
+        environment: EnvironmentName,
+        root: PathBuf,
+        agent: AcpAgentId,
+    },
+    DeleteAcpSession {
+        environment: EnvironmentName,
+        root: PathBuf,
+        agent: AcpAgentId,
+        session: ResumeId,
+    },
+    AcpAuthStatus {
+        #[serde(default)]
+        spot: HarnessSpot,
+        agent: AcpAgentId,
+    },
+    AcpLogout {
+        #[serde(default)]
+        spot: HarnessSpot,
+        agent: AcpAgentId,
     },
     Send {
         chat: AgentRef,
@@ -206,6 +228,10 @@ impl ChatCommand {
             | Self::Transcript { .. }
             | Self::Subagents { .. }
             | Self::History { .. }
+            | Self::AcpSessions { .. }
+            | Self::DeleteAcpSession { .. }
+            | Self::AcpAuthStatus { .. }
+            | Self::AcpLogout { .. }
             | Self::Unknown => None,
         }
     }
@@ -259,6 +285,8 @@ pub struct AcpShown {
     pub reported: bool,
     #[serde(default)]
     pub sign_in: Option<AcpSignInAsk>,
+    #[serde(default)]
+    pub status: Option<AcpAuthStatus>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]

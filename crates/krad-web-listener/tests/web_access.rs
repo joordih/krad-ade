@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use krad_domain::{InstallId, Pairing, PairingPermission, PairingPermissions};
 use krad_protocol::{
     read_frame, write_frame, Feed, Frame, Hello, Message, PairingAnswer, PairingCommand, RequestId,
@@ -8,6 +6,7 @@ use krad_runner::{pair_over_ssh, RuntimeServer};
 use krad_runtime::{Runtime, RuntimeSetup};
 use krad_web_listener::{bind_web_access, serve_web_access, WebAccess};
 use std::error::Error;
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -157,6 +156,35 @@ fn the_page_is_served_with_its_security_headers() -> TestResult {
 }
 
 #[test]
+fn heads_match_their_gets_without_a_body_and_keep_the_connection() -> TestResult {
+    let served = served("heads")?;
+    let known = served.address.to_string();
+    let targets = [
+        ("/", known.as_str(), "HTTP/1.1 200"),
+        ("/assets/missing.js", known.as_str(), "HTTP/1.1 404"),
+        ("/", "evil.example", "HTTP/1.1 403"),
+    ];
+    let mut requests = String::new();
+    let mut expected = String::new();
+    for (path, host, status) in targets {
+        let get = served.http(&format!(
+            "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        ))?;
+        assert_status(&get, status);
+        let (head, body) = get.split_once("\r\n\r\n").ok_or("no end of the head")?;
+        assert!(head.contains(&format!("Content-Length: {}\r\n", body.len())));
+        write!(requests, "HEAD {path} HTTP/1.1\r\nHost: {host}\r\n\r\n")?;
+        expected.push_str(head);
+        expected.push_str("\r\n\r\n");
+    }
+    let last = format!("GET / HTTP/1.1\r\nHost: {known}\r\nConnection: close\r\n\r\n");
+    expected.push_str(&served.http(&last)?);
+    requests.push_str(&last);
+    assert_eq!(served.http(&requests)?, expected);
+    Ok(())
+}
+
+#[test]
 fn the_theme_is_served_as_css_from_the_runtime_settings() -> TestResult {
     let served = served("theme")?;
     let answer = served.http(&format!(
@@ -277,9 +305,7 @@ fn web_access_served_in_process_pairs_a_browser_and_stops_when_turned_off() -> T
         root,
         address: web.address,
     };
-    let (code, _) = runtime_server
-        .offer_pairing_code(browser_permissions())
-        .ok_or("no pairing code")?;
+    let (code, _) = runtime_server.offer_pairing_code(browser_permissions())?;
     let body = format!(
         r#"{{"code":"{}","install":"{BROWSER_INSTALL}","device":"Phone"}}"#,
         code.expose()

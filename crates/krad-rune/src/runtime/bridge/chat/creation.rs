@@ -1,7 +1,8 @@
 pub(in crate::runtime::bridge) mod templates;
 use super::super::{Bridge, Request};
 use crate::{
-    runtime::chat::commands as chat_commands, runtime::mutations as create_chat, ui::Load,
+    features::chat::start::Fork, runtime::chat::commands as chat_commands,
+    runtime::mutations as create_chat, ui::Load,
 };
 use krad_domain::{AgentPreset, EnvironmentData, SessionId, TerminalId};
 use krad_protocol::AgentRef;
@@ -23,11 +24,18 @@ enum Task {
     FirstTerminal,
     Terminal(SessionId, Option<TerminalId>),
     Wsl(SessionId, TerminalId),
+    Fork {
+        session: SessionId,
+        harness: AgentPreset,
+        choice: krad_domain::ChatChoice,
+        fork: Fork,
+    },
     Chat {
         session: Option<SessionId>,
         harness: AgentPreset,
         choice: krad_domain::ChatChoice,
         text: Option<String>,
+        resume: Option<krad_domain::ResumeId>,
     },
 }
 
@@ -37,6 +45,26 @@ pub(in crate::runtime::bridge) struct Job {
     root: PathBuf,
     task: Task,
     reply: Sender<Result<Created, String>>,
+}
+
+type Forked = (EnvironmentData, TerminalId, Option<(String, String)>);
+
+fn open_fork(
+    client: &krad_client::InProcess,
+    destination: create_chat::Destination<'_>,
+    root: &std::path::Path,
+    (session, harness, choice): (SessionId, AgentPreset, krad_domain::ChatChoice),
+    fork: &Fork,
+) -> Result<Forked, String> {
+    let (data, id) = create_chat::add(client, destination, root, session, harness, choice)?;
+    let started = match fork {
+        Fork::Whole(from) => chat_commands::fork(client, &data, id, from),
+        Fork::Quoted(text) => {
+            chat_commands::send(client, &data, id, text, chat_commands::Conversation::New)
+        }
+    };
+    let rejected = started.err().map(|message| (String::new(), message));
+    Ok((data, id, rejected))
 }
 
 impl Job {
@@ -94,11 +122,22 @@ impl Job {
                     create_chat::add_terminal(client, destination, &self.root, *session, *anchor)?;
                 (data, id, Some(*session), None)
             }
+            Task::Fork {
+                session,
+                harness,
+                choice,
+                fork,
+            } => {
+                let chat = (*session, *harness, choice.clone());
+                let (data, id, rejected) = open_fork(client, destination, &self.root, chat, fork)?;
+                (data, id, Some(*session), rejected)
+            }
             Task::Chat {
                 session,
                 harness,
                 choice,
                 text,
+                resume,
             } => {
                 let (data, id) = match session {
                     Some(session) => create_chat::add(
@@ -109,13 +148,23 @@ impl Job {
                         *harness,
                         choice.clone(),
                     )?,
-                    None => create_chat::create(
-                        client,
-                        destination,
-                        &self.root,
-                        *harness,
-                        choice.clone(),
-                    )?,
+                    None => match resume {
+                        Some(resume) => create_chat::create_resumed(
+                            client,
+                            destination,
+                            &self.root,
+                            *harness,
+                            choice.clone(),
+                            resume.clone(),
+                        )?,
+                        None => create_chat::create(
+                            client,
+                            destination,
+                            &self.root,
+                            *harness,
+                            choice.clone(),
+                        )?,
+                    },
                 };
                 let rejected = text.as_ref().and_then(|text| {
                     chat_commands::send(client, &data, id, text, chat_commands::Conversation::New)
@@ -152,6 +201,28 @@ impl Bridge {
                 harness,
                 choice,
                 text,
+                resume: None,
+            },
+        )
+    }
+
+    pub(crate) fn create_resumed(
+        &self,
+        environment: String,
+        root: PathBuf,
+        harness: AgentPreset,
+        choice: krad_domain::ChatChoice,
+        resume: krad_domain::ResumeId,
+    ) -> Load<Created> {
+        self.request(
+            environment,
+            root,
+            Task::Chat {
+                session: None,
+                harness,
+                choice,
+                text: None,
+                resume: Some(resume),
             },
         )
     }
@@ -190,6 +261,27 @@ impl Bridge {
                 harness,
                 choice,
                 text,
+                resume: None,
+            },
+        )
+    }
+
+    pub(crate) fn fork_chat(
+        &self,
+        environment: String,
+        root: PathBuf,
+        session: SessionId,
+        (harness, choice): (AgentPreset, krad_domain::ChatChoice),
+        fork: Fork,
+    ) -> Load<Created> {
+        self.request(
+            environment,
+            root,
+            Task::Fork {
+                session,
+                harness,
+                choice,
+                fork,
             },
         )
     }
@@ -297,6 +389,7 @@ mod tests {
                     ..Default::default()
                 },
                 text: None,
+                resume: None,
             },
             reply: channel().0,
         };

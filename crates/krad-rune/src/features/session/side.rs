@@ -1,4 +1,5 @@
 use super::{changes, Model, GAP};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     runtime::profile::{Group, Session},
     ui::tokens::{button, icon, ink, DIM, SOFT},
@@ -23,9 +24,9 @@ const GRIP_ALPHA: f32 = 0.5;
 pub(crate) const OPEN: &str = "Show side panel";
 pub(crate) const CLOSE: &str = "Hide side panel";
 pub(crate) const RESIZE: &str = "Resize side panel";
-const OPEN_ICON: &str = "M2 2h12v12H2zM10 2v12";
-const CLOSE_ICON: &str = "M6 3l5 5-5 5";
-const REFRESH_ICON: &str = "M3 8a5 5 0 1 0 1.5-3.5M3 2.5v2.5h2.5";
+const OPEN_ICON: Mark = Mark::new(Glyph::Panel, "M2 2h12v12H2zM10 2v12");
+const CLOSE_ICON: Mark = Mark::new(Glyph::ChevronRight, "M6 3l5 5-5 5");
+const REFRESH_ICON: Mark = Mark::new(Glyph::Refresh, "M3 8a5 5 0 1 0 1.5-3.5M3 2.5v2.5h2.5");
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Layout {
@@ -91,6 +92,7 @@ pub(super) struct State {
     pub(super) context: Option<super::context::Inspector>,
     pub(super) shell: Option<krad_domain::TerminalId>,
     choice: SidePanelChoice,
+    shows_extension: bool,
     adding: bool,
     layout: Layout,
     drag: Option<f32>,
@@ -109,7 +111,7 @@ impl Model {
     pub(crate) fn side_preferences(&self) -> SidePreferences {
         SidePreferences {
             layout: self.side.layout,
-            current: self.side.choice.current(),
+            current: self.side.current(),
             shell: self.side.shell,
             selection: self.changes.selection(),
         }
@@ -184,7 +186,7 @@ impl Model {
 
     fn show_tab(&mut self, tab: SideTab, room: f32) {
         self.side.adding = false;
-        self.side.choice.show(tab);
+        self.side.show(tab);
         if let Placement::Closed { wide } = self.side.layout.place(room) {
             self.side.layout.show(wide, true);
         }
@@ -193,14 +195,14 @@ impl Model {
     pub(crate) fn show_shell(&mut self, id: krad_domain::TerminalId) {
         self.side.shell = Some(id);
         self.split.pane = None;
-        self.side.choice.show(SideTab::Terminal);
+        self.side.show(SideTab::Terminal);
         self.side.layout.show(true, true);
         self.side.layout.show(false, true);
     }
 
     #[cfg(debug_assertions)]
     pub(crate) fn snapshot_side(&mut self, tab: SideTab, adding: bool) {
-        self.side.choice.show(tab);
+        self.side.show(tab);
         self.side.layout.show(true, true);
         self.side.adding = adding;
     }
@@ -259,8 +261,7 @@ impl Model {
     }
 
     fn shows(&self, tab: SideTab) -> bool {
-        self.side.choice.current() == Some(tab)
-            && (self.side.layout.beside || self.side.layout.cover)
+        self.side.current() == Some(tab) && (self.side.layout.beside || self.side.layout.cover)
     }
 
     pub(crate) fn context_open(&self) -> bool {
@@ -271,7 +272,7 @@ impl Model {
         let is_open = self.context_open();
         if !is_open {
             self.side.adding = false;
-            self.side.choice.show(SideTab::Context);
+            self.side.show(SideTab::Context);
         }
         self.side.layout.show(true, !is_open);
         self.side.layout.show(false, !is_open);
@@ -287,9 +288,21 @@ impl Model {
 
     pub(crate) fn show_agents(&mut self) {
         self.side.adding = false;
-        self.side.choice.show(SideTab::Agents);
+        self.side.show(SideTab::Agents);
         self.side.layout.show(true, true);
         self.side.layout.show(false, true);
+    }
+
+    pub(crate) fn show_artifacts(&mut self, tx: &mut Tx) {
+        self.side.adding = false;
+        self.side.show(SideTab::Artifacts);
+        self.side.layout.show(true, true);
+        self.side.layout.show(false, true);
+        tx.focus(bar::title(SideTab::Artifacts), false);
+    }
+
+    pub(crate) fn artifacts_open(&self) -> bool {
+        self.shows(SideTab::Artifacts)
     }
 
     #[cfg(test)]
@@ -299,18 +312,27 @@ impl Model {
     }
 
     pub(crate) fn offer_agents(&mut self) -> bool {
-        let shows_another = self.side.layout.beside
-            && self
-                .side
-                .choice
-                .current()
-                .is_some_and(|tab| tab != SideTab::Agents);
+        let current = self.side.current();
+        let is_taken =
+            self.side.shows_extension || current.is_some_and(|tab| tab != SideTab::Agents);
+        let shows_another = self.side.layout.beside && is_taken;
         if self.side.adding || shows_another {
             return false;
         }
-        self.side.choice.show(SideTab::Agents);
+        self.side.show(SideTab::Agents);
         self.side.layout.show(true, true);
         true
+    }
+
+    pub(crate) fn show_extension(&mut self) {
+        self.side.adding = false;
+        self.side.shows_extension = true;
+        self.side.layout.show(true, true);
+        self.side.layout.show(false, true);
+    }
+
+    pub(crate) const fn keep_extension(&mut self, is_open: bool) {
+        self.side.shows_extension = self.side.shows_extension && is_open;
     }
 
     pub(crate) fn agents_open(&self) -> bool {
@@ -322,7 +344,7 @@ impl Model {
     }
 
     pub(crate) fn terminal_tab(&self) -> bool {
-        self.side.choice.current() == Some(SideTab::Terminal)
+        self.side.current() == Some(SideTab::Terminal)
     }
 
     pub(crate) fn showing_terminal(&self, room: f32) -> bool {
@@ -422,6 +444,15 @@ fn divider(span: Span) -> El {
 }
 
 impl State {
+    fn current(&self) -> Option<SideTab> {
+        self.choice.current().filter(|_| !self.shows_extension)
+    }
+
+    fn show(&mut self, tab: SideTab) {
+        self.shows_extension = false;
+        self.choice.show(tab);
+    }
+
     fn resize(&mut self, width: f32, max: f32) {
         self.layout.resize(width, max);
     }
@@ -461,10 +492,13 @@ fn side(
     wide: bool,
     frame: &super::Frame<'_>,
 ) -> El {
-    let tab = model.side.choice.current();
-    let bar = bar::view(model, tab, width, wide);
+    let tab = model.side.current();
+    let bar = bar::view(model, tab, (width, wide), frame);
+    let aside = frame.aside.and_then(|aside| aside.shown.as_ref());
     let terminal = tab == Some(SideTab::Terminal);
-    let body = if terminal {
+    let body = if let Some((_, view)) = aside.filter(|_| model.side.shows_extension) {
+        view()
+    } else if terminal {
         if let Some(index) = model.split_index(session) {
             super::terminal::view(&model.split.terminal, Some(&session.panes[index]))
         } else if let Some(index) = model.shell(session) {
@@ -489,8 +523,12 @@ fn side(
         rune::col().key("agents-content").grow(1.).min_h(0.).child(
             frame
                 .agents
-                .map_or_else(|| super::empty("No subagents yet"), |render| render()),
+                .map_or_else(|| super::empty("No subagents yet"), |render| render(width)),
         )
+    } else if tab == Some(SideTab::Artifacts) {
+        frame
+            .artifacts
+            .map_or_else(|| super::empty("No artifacts yet"), |render| render())
     } else if tab == Some(SideTab::Files) {
         frame.files.map_or_else(
             || super::empty("Project files unavailable"),

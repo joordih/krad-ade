@@ -1,11 +1,15 @@
 use super::{button, inspector, label, El, Filter, Inspector, Load, Parts, State, Tx, DIM, SOFT};
+use crate::ui::glyphs::{Glyph, Mark};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 use std::sync::Arc;
 
 const SAVE: &str = "Export context";
 const SAVE_FILTER: &str = "Export filtered context";
-const ICON: &str = "M8 1.5v9M4.5 7 8 10.5 11.5 7M2 10.5V14h12v-3.5";
+const ICON: Mark = Mark::new(
+    Glyph::Download,
+    "M8 1.5v9M4.5 7 8 10.5 11.5 7M2 10.5V14h12v-3.5",
+);
 
 #[derive(Default)]
 pub(in crate::features::session::context) struct Export {

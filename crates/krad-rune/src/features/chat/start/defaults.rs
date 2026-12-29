@@ -1,5 +1,6 @@
 use super::{Model, HARNESSES};
-use krad_domain::{AgentPreset, ModelId, ModelOffer, Settings, DEFAULT_CHAT_HARNESS};
+use crate::features::chat::effort;
+use krad_domain::{AgentPreset, Effort, ModelId, ModelOffer, Settings, DEFAULT_CHAT_HARNESS};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -19,6 +20,7 @@ pub(crate) struct Defaults {
     agents: Arc<[(AgentPreset, String)]>,
     preferred: krad_domain::ModelPreferences,
     recent: HashMap<AgentPreset, ModelId>,
+    efforts: HashMap<AgentPreset, Effort>,
 }
 
 impl From<&Settings> for Defaults {
@@ -38,6 +40,11 @@ impl From<&Settings> for Defaults {
                 .iter()
                 .filter_map(|(agent, choice)| Some((*agent, choice.model.clone()?)))
                 .collect(),
+            efforts: settings
+                .chat_defaults
+                .iter()
+                .filter_map(|(agent, choice)| Some((*agent, choice.effort?)))
+                .collect(),
         }
     }
 }
@@ -51,6 +58,39 @@ impl Defaults {
             self.candidates.iter().copied(),
         )
     }
+    fn slots(
+        &self,
+        preferred: AgentPreset,
+        available: &[AgentPreset],
+    ) -> [AgentPreset; HARNESSES.len()] {
+        HARNESSES.map(|native| {
+            if preferred.adapted_harness() == native {
+                return preferred;
+            }
+            available
+                .iter()
+                .copied()
+                .find(|&agent| {
+                    agent.adapted_harness() == native
+                        && agent != native
+                        && (!available.contains(&native)
+                            || native.as_offered(available, self.twin) == agent)
+                        && self.agents.iter().any(|&(preset, _)| preset == agent)
+                })
+                .unwrap_or(native)
+        })
+    }
+
+    pub(crate) fn offered(
+        &self,
+        current: AgentPreset,
+        available: &[AgentPreset],
+    ) -> Vec<(AgentPreset, String)> {
+        providers(&self.slots(current, available), &self.agents)
+            .map(|agent| (agent, provider_name(&self.agents, agent).to_owned()))
+            .collect()
+    }
+
     fn model(&self, harness: AgentPreset, offers: &[ModelOffer]) -> Option<ModelId> {
         let offered = |id: &ModelId| offers.iter().any(|offer| offer.answers_to(id.as_str()));
         self.preferred.new_chat_model(
@@ -65,6 +105,24 @@ impl Defaults {
     }
 }
 
+fn providers<'a>(
+    primary: &'a [AgentPreset],
+    agents: &'a [(AgentPreset, String)],
+) -> impl Iterator<Item = AgentPreset> + 'a {
+    primary.iter().copied().chain(
+        agents.iter().filter_map(|&(agent, _)| {
+            (!HARNESSES.contains(&agent.adapted_harness())).then_some(agent)
+        }),
+    )
+}
+
+fn provider_name(agents: &[(AgentPreset, String)], harness: AgentPreset) -> &str {
+    agents
+        .iter()
+        .find(|(preset, _)| *preset == harness)
+        .map_or_else(|| harness.display_name(), |(_, name)| name.as_str())
+}
+
 pub(super) struct Applied {
     generation: Arc<()>,
     harness: AgentPreset,
@@ -73,9 +131,19 @@ pub(super) struct Applied {
 }
 
 impl Model {
-    pub(crate) fn chat_choice(&self) -> krad_domain::ChatChoice {
+    pub(super) fn effort_levels(&self, offers: &[ModelOffer]) -> Vec<Effort> {
+        let model = self.choice.as_ref().map(ModelId::as_str);
+        effort::offered(self.harness, model, offers)
+    }
+
+    pub(super) fn active_effort(&self, levels: &[Effort]) -> Option<Effort> {
+        effort::fitted(self.effort.or(self.remembered_effort), levels)
+    }
+
+    pub(crate) fn chat_choice(&self, offers: &[ModelOffer]) -> krad_domain::ChatChoice {
         krad_domain::ChatChoice {
             model: self.choice.clone(),
+            effort: self.active_effort(&self.effort_levels(offers)),
             mode: Some(self.permission_mode),
             ..Default::default()
         }
@@ -83,6 +151,7 @@ impl Model {
 
     pub(crate) fn follow_chat(&mut self, agent: AgentPreset, model: Option<ModelId>) {
         self.harness = agent;
+        self.effort = None;
         self.choice = model;
         self.selection = if self.choice.is_some() {
             Selection::Explicit
@@ -102,18 +171,11 @@ impl Model {
     }
 
     pub(crate) fn providers(&self) -> impl Iterator<Item = AgentPreset> + '_ {
-        self.primary
-            .into_iter()
-            .chain(self.agents.iter().filter_map(|&(agent, _)| {
-                (!HARNESSES.contains(&agent.adapted_harness())).then_some(agent)
-            }))
+        providers(&self.primary, &self.agents)
     }
 
     pub(crate) fn provider_name(&self, harness: AgentPreset) -> &str {
-        self.agents
-            .iter()
-            .find(|(preset, _)| *preset == harness)
-            .map_or_else(|| harness.display_name(), |(_, name)| name.as_str())
+        provider_name(&self.agents, harness)
     }
 
     pub(crate) fn sync_defaults<'a>(
@@ -132,7 +194,10 @@ impl Model {
         {
             return false;
         }
-        let changed = self.apply_defaults(defaults, available, &offers);
+        let mut changed = self.apply_defaults(defaults, available, &offers);
+        let remembered = defaults.efforts.get(&self.harness).copied();
+        changed |= self.remembered_effort != remembered;
+        self.remembered_effort = remembered;
         let active =
             super::models::active(self.harness, self.choice.as_ref(), offers(self.harness));
         let updated = self
@@ -159,28 +224,12 @@ impl Model {
             self.agents = Arc::clone(&defaults.agents);
         }
         let selected = defaults.workspace_harness(available);
-        // Each provider owns one stable slot, including when its ACP adapter is selected.
         let preferred = if self.selection == Selection::Automatic {
             selected
         } else {
             self.harness
         };
-        let primary = HARNESSES.map(|native| {
-            if preferred.adapted_harness() == native {
-                return preferred;
-            }
-            available
-                .iter()
-                .copied()
-                .find(|&agent| {
-                    agent.adapted_harness() == native
-                        && agent != native
-                        && (!available.contains(&native)
-                            || native.as_offered(available, defaults.twin) == agent)
-                        && self.agents.iter().any(|&(preset, _)| preset == agent)
-                })
-                .unwrap_or(native)
-        });
+        let primary = defaults.slots(preferred, available);
         changed |= self.primary != primary;
         self.primary = primary;
         let harness = match self.selection {
@@ -329,9 +378,6 @@ mod tests {
                 [native]
             );
         }
-        assert!(model
-            .providers()
-            .any(|h| model.provider_name(h) == "Gemini CLI"));
         for &(agent, _) in defaults
             .agents
             .iter()

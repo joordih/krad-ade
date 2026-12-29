@@ -1,3 +1,4 @@
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::tokens::{button, icon, ink, label, DIM, FG, RAISED, SOFT},
     State,
@@ -42,11 +43,11 @@ pub(crate) fn tabs(
         .gap(TAB_GAP)
         .center_y();
     for (is_terminal, title, path) in [
-        (false, FILES_CHANGED, "M7 2v5M4.5 4.5h5M4.5 11h5"),
+        (false, FILES_CHANGED, Mark::new(Glyph::Diff, "M7 2v5M4.5 4.5h5M4.5 11h5")),
         (
             true,
             TERMINAL,
-            "M3 2.5h8q1.5 0 1.5 1.5v6q0 1.5-1.5 1.5H3Q1.5 11.5 1.5 10V4Q1.5 2.5 3 2.5ZM4 5.5 6 7 4 8.5M7.5 9H10",
+            Mark::new(Glyph::Command, "M3 2.5h8q1.5 0 1.5 1.5v6q0 1.5-1.5 1.5H3Q1.5 11.5 1.5 10V4Q1.5 2.5 3 2.5ZM4 5.5 6 7 4 8.5M7.5 9H10"),
         ),
     ] {
         let selected = active == is_terminal;

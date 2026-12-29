@@ -95,7 +95,7 @@ impl Response {
                     .child(description)
                     .on_press(move |s: &mut State| {
                         s.home
-                            .chat
+                            .asked_chat(&id.0)
                             .response
                             .bind(&id)
                             .fields
@@ -170,6 +170,7 @@ impl Response {
             } else {
                 label("Answer each question to continue.", 13., SOFT)
             });
+            actions = actions.center_y().child(super::skip(request));
         }
         col().gap(10.).child(scroll).child(actions)
     }

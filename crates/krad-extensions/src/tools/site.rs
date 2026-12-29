@@ -64,6 +64,10 @@ impl LanguageTools {
             manifests: &self.manifests,
             link,
             managed,
+            home: match link {
+                HostLink::Remote(ssh) => ssh.home(),
+                HostLink::Local => None,
+            },
             requirements,
         }
     }
@@ -244,12 +248,10 @@ impl LanguageTools {
             let mut vars: Vars = installing.vars(package, dir)?;
             vars.set(
                 "workspace",
-                site.root
-                    .join(WORKSPACES_DIR)
-                    .join(flattened(root))
-                    .to_string_lossy(),
+                site.link
+                    .path_text(&site.root.join(WORKSPACES_DIR).join(flattened(root))),
             );
-            vars.set("root", root.to_string_lossy());
+            vars.set("root", site.link.path_text(root));
             for (id, program) in found {
                 vars.set(
                     format!("{SERVER_RUNTIME_PREFIX}{id}"),

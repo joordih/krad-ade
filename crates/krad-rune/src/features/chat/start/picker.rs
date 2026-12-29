@@ -1,9 +1,11 @@
 use super::{DRAFT, PERMISSIONS};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
+    features::chat::effort::slider::{Slide, Slider},
     ui::tokens::{icon, ink, label, DIM, FG, SOFT},
     State,
 };
-use krad_domain::{AgentPreset, ModelId, PermissionMode};
+use krad_domain::{AgentPreset, Effort, ModelId, PermissionMode};
 use rune::{col, row, spacer, Color, El, FocusGroupMove, HasPopup, Key, KeyEvent, ScrollSpec, Tx};
 
 const SURFACE: u32 = 0x1c_1c1c;
@@ -11,7 +13,8 @@ const SELECTION: u32 = 0x2e_2e2e;
 const ROW_HEIGHT: f32 = 32.;
 const PADDING: f32 = 5.;
 const MAX_VISIBLE: usize = 8;
-const GAP: f32 = 6.;
+pub(super) const GAP: f32 = 6.;
+const EFFORT_TRACK: &str = "start-effort-track";
 const CHECK: &str = "✓";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +22,7 @@ pub(super) enum Kind {
     Harness,
     Model,
     CustomModel,
+    Effort,
     Permission,
 }
 
@@ -32,7 +36,7 @@ impl Kind {
     pub(super) const fn owner(self) -> Self {
         match self {
             Self::CustomModel => Self::Model,
-            Self::Harness | Self::Model | Self::Permission => self,
+            Self::Harness | Self::Model | Self::Effort | Self::Permission => self,
         }
     }
 
@@ -40,6 +44,7 @@ impl Kind {
         match self {
             Self::Harness => "Choose harness",
             Self::Model | Self::CustomModel => "Choose model",
+            Self::Effort => "Choose effort",
             Self::Permission => "Choose permission",
         }
     }
@@ -49,6 +54,7 @@ impl Kind {
             Self::Harness => "Harnesses",
             Self::Model => "Models",
             Self::CustomModel => "Custom model ID",
+            Self::Effort => "Effort",
             Self::Permission => "Permissions",
         }
     }
@@ -58,6 +64,7 @@ impl Kind {
             Self::Harness => "harness",
             Self::Model => "model",
             Self::CustomModel => "custom-model",
+            Self::Effort => "effort",
             Self::Permission => "permission",
         }
     }
@@ -66,6 +73,7 @@ impl Kind {
         available.min(match self {
             Self::Harness => 220.,
             Self::Model | Self::CustomModel => 340.,
+            Self::Effort => 180.,
             Self::Permission => 250.,
         })
     }
@@ -84,20 +92,17 @@ impl super::Model {
         self.picker_kind().map(Kind::owner)
     }
 
-    pub(super) fn toggle_picker(&mut self, kind: Kind, selected: usize, tx: &mut Tx) {
-        if self.opened_from() == Some(kind) {
-            self.close_picker(tx);
-        } else {
-            self.open_picker(kind, selected, tx);
-        }
-    }
-
     pub(super) fn open_picker(&mut self, kind: Kind, selected: usize, tx: &mut Tx) {
         self.picker = Some(Picker {
             kind,
             active: selected,
         });
-        tx.focus(kind.option_key(selected), false);
+        self.slide = Slide::default();
+        if kind == Kind::Effort {
+            tx.focus(EFFORT_TRACK, false);
+        } else {
+            tx.focus(kind.option_key(selected), false);
+        }
     }
 
     pub(crate) fn close_picker(&mut self, tx: &mut Tx) -> bool {
@@ -111,6 +116,7 @@ impl super::Model {
 
     pub(super) fn settle(&mut self, tx: &mut Tx) {
         self.picker = None;
+        self.keep_destination();
         self.forget_custom();
         tx.focus(DRAFT, false);
     }
@@ -125,14 +131,29 @@ impl super::Model {
     }
 
     fn choose_harness(&mut self, harness: AgentPreset, tx: &mut Tx) {
+        self.set_harness(harness);
+        self.settle(tx);
+    }
+
+    pub(super) fn browse_harness(&mut self, harness: AgentPreset) {
+        self.set_harness(harness);
+        self.forget_custom();
+        self.slide = Slide::default();
+        self.picker = Some(Picker {
+            kind: Kind::Model,
+            active: 0,
+        });
+    }
+
+    fn set_harness(&mut self, harness: AgentPreset) {
         if self.harness != harness {
             self.selection = super::defaults::Selection::Harness;
             self.harness = harness;
+            self.effort = None;
             self.choice = None;
         } else if self.selection == super::defaults::Selection::Automatic {
             self.selection = super::defaults::Selection::Harness;
         }
-        self.settle(tx);
     }
 
     pub(super) fn choose_default(&mut self, tx: &mut Tx) {
@@ -183,7 +204,11 @@ pub(super) fn trigger(
     item = item
         .focusable(true)
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            s.home.start_chat.toggle_picker(kind, selected, tx);
+            if s.home.start_chat.opened_from() == Some(kind) {
+                s.home.close_start_picker(tx);
+            } else {
+                s.home.start_chat.open_picker(kind, selected, tx);
+            }
         })
         .on_key(move |s: &mut State, event: &KeyEvent, tx: &mut Tx| {
             if !matches!(event.key, Key::Down | Key::Up) || event.mods != rune::Mods::default() {
@@ -203,7 +228,11 @@ pub(super) fn trigger(
 }
 
 pub(super) fn chevron() -> El {
-    icon("m2.5 4 2.5 2.5L7.5 4", 10., DIM)
+    icon(
+        Mark::new(Glyph::ChevronDown, "m2.5 4 2.5 2.5L7.5 4"),
+        10.,
+        DIM,
+    )
 }
 
 pub(super) fn option(
@@ -241,35 +270,34 @@ pub(super) fn check(selected: bool) -> Option<El> {
     selected.then(|| label(CHECK, 14., FG).a11y_hidden())
 }
 
-pub(super) fn shell(kind: Kind, count: usize, items: El, available: f32) -> El {
-    let width = kind.width(available);
+pub(super) fn listbox(kind: Kind, count: usize, items: El) -> El {
     let visible = count.clamp(1, MAX_VISIBLE);
     let inner_height = ROW_HEIGHT * f32::from(u8::try_from(visible).unwrap_or(1));
     let mut content = col();
     if count > MAX_VISIBLE {
         content = content.max_h(inner_height).scroll(ScrollSpec::default());
     }
-    let list = items
-        .hover_group_pointer()
-        .role("listbox")
-        .label(kind.title())
-        .focus_group()
-        .focus_group_wrap(true)
-        .on_focus_group_move(move |s: &mut State, step: FocusGroupMove, _: &mut Tx| {
-            s.home.start_chat.move_focus(kind, step.index);
-        });
+    content.child(
+        items
+            .hover_group_pointer()
+            .role("listbox")
+            .label(kind.title())
+            .focus_group()
+            .focus_group_wrap(true)
+            .on_focus_group_move(move |s: &mut State, step: FocusGroupMove, _: &mut Tx| {
+                s.home.start_chat.move_focus(kind, step.index);
+            }),
+    )
+}
+
+pub(super) fn card(width: f32) -> El {
     col()
-        .key("start-chat-picker")
-        .anchored_fit(kind.trigger(), rune::Side::Top, rune::Align::Start, GAP)
         .w(width)
         .padding(PADDING)
         .radius(8.)
         .fill(ink(SURFACE))
         .border(1., crate::ui::theme::wash().alpha(0.1))
         .hit()
-        .on_escape(|s: &mut State, tx: &mut Tx| {
-            s.home.start_chat.close_picker(tx);
-        })
         .transition(rune::Transition::scale(0.96))
         .transition_motion(crate::ui::motion::PICKER, rune::Curve::linear(0.))
         .box_shadow(rune::Shadow {
@@ -279,7 +307,20 @@ pub(super) fn shell(kind: Kind, count: usize, items: El, available: f32) -> El {
             color: Color::BLACK.alpha(0.60),
             ..rune::Shadow::default()
         })
-        .child(content.child(list))
+}
+
+pub(super) fn anchored(popup: El, kind: Kind) -> El {
+    popup
+        .key("start-chat-picker")
+        .anchored_fit(kind.trigger(), rune::Side::Top, rune::Align::Start, GAP)
+        .anchored_in(crate::features::editor::CHAT_PANEL)
+        .on_escape(|s: &mut State, tx: &mut Tx| {
+            s.home.close_start_picker(tx);
+        })
+}
+
+pub(super) fn shell(kind: Kind, count: usize, items: El, available: f32) -> El {
+    anchored(card(kind.width(available)), kind).child(listbox(kind, count, items))
 }
 
 fn harness_list(model: &super::Model, active: usize, width: f32) -> El {
@@ -299,6 +340,38 @@ fn harness_list(model: &super::Model, active: usize, width: f32) -> El {
         items = items.child(item);
     }
     shell(kind, count, items, width)
+}
+
+pub(super) fn effort_card(model: &super::Model, levels: &[Effort], width: f32) -> El {
+    Slider {
+        track: EFFORT_TRACK,
+        stop: "start-effort",
+        levels,
+        effort: model.active_effort(levels),
+        slide: model.slide,
+        act: |s, change, _| {
+            let start = &mut s.home.start_chat;
+            if let Some(effort) = start.slide.apply(change) {
+                start.effort = Some(effort);
+                start.keep_destination();
+            }
+        },
+    }
+    .view(width)
+}
+
+fn effort_slider(model: &super::Model, levels: &[Effort], width: f32) -> El {
+    effort_card(model, levels, width)
+        .key("start-chat-picker")
+        .anchored_fit(
+            Kind::Effort.trigger(),
+            rune::Side::Top,
+            rune::Align::Start,
+            GAP,
+        )
+        .on_escape(|s: &mut State, tx: &mut Tx| {
+            s.home.close_start_picker(tx);
+        })
 }
 
 fn permission_list(model: &super::Model, active: usize, width: f32) -> El {
@@ -340,6 +413,13 @@ pub(super) fn view(
             super::model_list::view(model, &options, picker.active, width)
         }
         Kind::CustomModel => return super::custom::view(model, GAP, width),
+        Kind::Effort => {
+            let levels = model.effort_levels(offers);
+            if levels.is_empty() {
+                return None;
+            }
+            effort_slider(model, &levels, width)
+        }
         Kind::Permission => permission_list(model, picker.active, width),
     })
 }

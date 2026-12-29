@@ -1,0 +1,34 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1000"
+    android:viewportHeight="1000">
+    <group
+        android:translateX="260"
+        android:translateY="239">
+        <group
+            android:pivotX="240"
+            android:pivotY="261"
+            android:rotation="0">
+            <path
+                android:fillColor="@color/launcher_mark"
+                android:pathData="M240,16C328,16 402,78 402,155C402,206 373,252 340,270C326,278 314,273 311,255C300,179 249,140 171,132C144,129 130,115 130,91C130,49 181,16 240,16Z" />
+        </group>
+        <group
+            android:pivotX="240"
+            android:pivotY="261"
+            android:rotation="120">
+            <path
+                android:fillColor="@color/launcher_mark"
+                android:pathData="M240,16C328,16 402,78 402,155C402,206 373,252 340,270C326,278 314,273 311,255C300,179 249,140 171,132C144,129 130,115 130,91C130,49 181,16 240,16Z" />
+        </group>
+        <group
+            android:pivotX="240"
+            android:pivotY="261"
+            android:rotation="240">
+            <path
+                android:fillColor="@color/launcher_mark"
+                android:pathData="M240,16C328,16 402,78 402,155C402,206 373,252 340,270C326,278 314,273 311,255C300,179 249,140 171,132C144,129 130,115 130,91C130,49 181,16 240,16Z" />
+        </group>
+    </group>
+</vector>

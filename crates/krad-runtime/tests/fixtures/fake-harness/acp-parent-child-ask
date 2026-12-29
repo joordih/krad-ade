@@ -1,0 +1,18 @@
+#!/bin/sh
+answer() {
+    printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"
+}
+while IFS= read -r line; do
+    id="$(printf '%s' "$line" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p')"
+    case "$line" in
+        *'"method":"initialize"'*)
+            answer "$id" '{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}' ;;
+        *'"method":"session/new"'*)
+            answer "$id" '{"sessionId":"sess_family"}' ;;
+        *'"method":"session/prompt"'*)
+            sleep 0.2
+            printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess_family","update":{"sessionUpdate":"subagent_update","sessionId":"child_1","title":"Kid","state":{"state":"running"}}}}\n'
+            printf '{"jsonrpc":"2.0","id":"el-parent","method":"elicitation/create","params":{"message":"Pick","mode":"form","sessionId":"sess_family","requestedSchema":{"type":"object","properties":{"name":{"type":"string","title":"Name"}},"required":["name"]}}}\n'
+            printf '{"jsonrpc":"2.0","id":"perm-child","method":"session/request_permission","params":{"sessionId":"child_1","toolCall":{"toolCallId":"t1","title":"run","kind":"execute"},"options":[{"optionId":"yes","name":"Allow","kind":"allow_once"}]}}\n' ;;
+    esac
+done

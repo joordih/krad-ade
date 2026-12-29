@@ -2,6 +2,7 @@ use super::{
     badge, button, col, el, icon, ink, label, mono, row, spacer, Color, El, Model, Phase, State,
     TextStyle, DIM, FG, GREEN, PROMPT, RAISED, REPLY, SOFT, TABS,
 };
+use crate::ui::glyphs::{Glyph, Mark};
 const FIRST:&str="Move session state out of the GPUI layer and put an event bus between the runtime and the views.";
 const ANSWER:&str="Three crates moved as they were. The sidebar and the session list now read from the bus instead of calling cx.notify, so the runtime runs without a window. I split the rest across three workers.";
 pub(super) fn header(m: &Model) -> El {
@@ -26,7 +27,11 @@ pub(super) fn header(m: &Model) -> El {
             button("Replay demo")
                 .size(28., 28.)
                 .ml(8.)
-                .child(icon("M3 8a5 5 0 1 0 1.5-3.5M3 2.5v2.5h2.5", 16., DIM))
+                .child(icon(
+                    Mark::new(Glyph::Refresh, "M3 8a5 5 0 1 0 1.5-3.5M3 2.5v2.5h2.5"),
+                    16.,
+                    DIM,
+                ))
                 .on_press(|s: &mut State| s.session = Model::default()),
         )
 }
@@ -51,9 +56,9 @@ fn tools(open: bool) -> El {
             .child(label("Explored 3 files, edited 1", 14., SOFT))
             .child(icon(
                 if open {
-                    "M3 4.5 6 7.5 9 4.5"
+                    Mark::new(Glyph::ChevronDown, "M3 4.5 6 7.5 9 4.5")
                 } else {
-                    "m4.5 3 3 3-3 3"
+                    Mark::new(Glyph::ChevronRight, "m4.5 3 3 3-3 3")
                 },
                 12.,
                 SOFT,
@@ -98,9 +103,9 @@ pub(super) fn messages(m: &Model, width: f32) -> El {
     let copy = button("Copy reply")
         .size(28., 28.)
         .child(if m.copy_left > 0. {
-            icon("m3.5 8.5 3 3 6-7", 16., FG)
+            icon(Mark::new(Glyph::Check, "m3.5 8.5 3 3 6-7"), 16., FG)
         } else {
-            icon("M7 5.5h5q1.5 0 1.5 1.5v5q0 1.5-1.5 1.5H7q-1.5 0-1.5-1.5V7q0-1.5 1.5-1.5ZM10.5 3.5v-.5a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h.5",16.,DIM)
+            icon(Mark::new(Glyph::Copy, "M7 5.5h5q1.5 0 1.5 1.5v5q0 1.5-1.5 1.5H7q-1.5 0-1.5-1.5V7q0-1.5 1.5-1.5ZM10.5 3.5v-.5a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h.5"),16.,DIM)
         })
         .on_press(|s: &mut State, tx: &mut rune::Tx| {
             tx.copy(ANSWER);

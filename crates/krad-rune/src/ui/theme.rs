@@ -3,21 +3,24 @@ mod material;
 
 use crate::{ui::Load, State};
 use krad_domain::{
-    AppearanceMode, EnvironmentName, EnvironmentThemes, Settings, Theme, ThemeAppearance,
-    ThemeSelection, ThemeTuning, WindowMaterial,
+    AppearanceMode, BetaSettings, EnvironmentName, EnvironmentThemes, IconSet, InterfaceScale,
+    Settings, SidebarSurface, Theme, ThemeAppearance, ThemeSelection, ThemeTuning, WindowMaterial,
 };
 use krad_palette::{krad_palette, krad_theme, settled_palette, theme_library, Palette};
 use rune::{ColorScheme, Cx, El, Provided, Tx};
 use std::sync::Arc;
 
-pub(crate) use colors::{color, is_light, overlay, syntax, wash};
+pub(crate) use colors::{color, icon_set, is_light, on_accent, overlay, syntax, wash};
 pub(crate) use material::background;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Source {
     mode: AppearanceMode,
     arcade: krad_domain::Visibility,
+    beta: BetaSettings,
+    sidebar: SidebarSurface,
     material: WindowMaterial,
+    icons: IconSet,
     selection: ThemeSelection,
     overrides: EnvironmentThemes,
     tuning: ThemeTuning,
@@ -49,7 +52,10 @@ impl Source {
         Self {
             mode: settings.appearance,
             arcade: settings.arcade,
+            beta: settings.beta,
+            sidebar: settings.sidebar.surface,
             material: settings.window_material,
+            icons: settings.icon_set,
             tuning: settings.theme_tuning,
             selection,
             overrides,
@@ -60,7 +66,10 @@ impl Source {
     pub(crate) fn matches(&self, settings: &Settings) -> bool {
         self.mode == settings.appearance
             && self.arcade == settings.arcade
+            && self.beta == settings.beta
+            && self.sidebar == settings.sidebar.surface
             && self.material == settings.window_material
+            && self.icons == settings.icon_set
             && self.tuning == settings.theme_tuning
             && self.overrides == settings.environment_themes
             && self.selection == settings.theme_selection(None)
@@ -115,8 +124,29 @@ impl Display {
             .is_none_or(|active| active.source.arcade.is_visible())
     }
 
+    pub(crate) fn sidebar(&self) -> SidebarSurface {
+        self.applied
+            .as_ref()
+            .map_or_else(SidebarSurface::default, |active| active.source.sidebar)
+    }
+
+    pub(crate) fn beta(&self) -> BetaSettings {
+        self.applied
+            .as_ref()
+            .map_or_else(BetaSettings::default, |active| active.source.beta)
+    }
+
     pub(crate) fn system_dark(&self) -> bool {
         self.system_dark.get()
+    }
+
+    pub(crate) fn scale(&self) -> f32 {
+        self.applied
+            .as_ref()
+            .map_or_else(InterfaceScale::default, |active| {
+                active.source.tuning.interface_scale
+            })
+            .factor()
     }
 
     pub(crate) fn reload(&mut self) {
@@ -161,6 +191,7 @@ impl Display {
             Provided::new(colors::Paint::new(
                 source.palette(&selection, slot),
                 source.material,
+                source.icons,
                 slot == ThemeAppearance::Light,
             ))
         };

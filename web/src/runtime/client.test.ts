@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import runtimeProtocol from "../../../sdk/schema/krad-runtime-protocol.json";
 import type { Message } from "../protocol/Message";
 import { incompatibility, PROTOCOL_REVISION, RuntimeClient, type SocketLike } from "./client";
 import { decodeFrame, encodeMessage, RUNNER_TERMINAL_FRAME, TERMINAL_FRAME } from "./frames";
@@ -182,6 +183,10 @@ describe("RuntimeClient", () => {
     sockets[0]!.close();
     expect(statuses).toContain("refused");
     expect(scheduled).toHaveLength(0);
+  });
+
+  it("announces the revision of the protocol it is built with", () => {
+    expect(PROTOCOL_REVISION).toBe(runtimeProtocol.revision);
   });
 
   it("stops as incompatible on another major version or a newer minimum revision", () => {

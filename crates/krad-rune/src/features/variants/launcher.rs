@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{
     runtime::profile::Environment,
+    ui::field::growing,
     ui::widgets::{
         c, clipped_panel as panel, dot, font, hair, heading, label, sized_button as button, space,
         strip, ACTIVE, DARK, GOLD, GREEN, MUTED, SUB, WHITE,
@@ -17,6 +18,8 @@ use rune::{col, el, text_input, El, ScrollSpec};
 
 pub(super) const FORM: &str = "variant-form";
 const LAUNCHER_WIDTH: f32 = 640.;
+const PROMPT_HEIGHT: f32 = 96.;
+const PROMPT_PADDING: f32 = 12.;
 const LAUNCHER_HARNESSES: [AgentPreset; 3] = [
     AgentPreset::ClaudeCode,
     AgentPreset::Codex,
@@ -165,19 +168,22 @@ fn card(model: &Model, bridge: &crate::runtime::bridge::Bridge, env: &Environmen
     if matches!(model.busy_on(&env.id), Some(Intent::Start)) {
         return label("Preparing isolated worktrees…", 14., SUB).padding(24.);
     }
-    let prompt_input = text_input(&model.draft, font(14., 400.).lh(20.))
-        .key("variant-prompt")
-        .label("Variant prompt")
-        .placeholder("Describe the task every variant will attempt…", c(MUTED))
-        .color(c(WHITE))
-        .return_inserts_newline(true)
-        .w_full()
-        .h(96.)
-        .padding(12.)
-        .radius(8.)
-        .fill(c(DARK))
-        .border(1., hair())
-        .on_edit(|s: &mut State| &mut s.home.variants.draft);
+    let prompt_input = growing(
+        text_input(&model.draft, font(14., 400.).lh(20.))
+            .key("variant-prompt")
+            .label("Variant prompt")
+            .placeholder("Describe the task every variant will attempt…", c(MUTED))
+            .color(c(WHITE))
+            .return_inserts_newline(true)
+            .px(PROMPT_PADDING)
+            .pb(PROMPT_PADDING)
+            .on_edit(|s: &mut State| &mut s.home.variants.draft),
+        PROMPT_HEIGHT,
+        PROMPT_PADDING,
+    )
+    .radius(8.)
+    .fill(c(DARK))
+    .border(1., hair());
     col()
         .w_full()
         .max_w(LAUNCHER_WIDTH)

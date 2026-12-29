@@ -27,6 +27,12 @@ export function withSeed(seeds: AcpSeeds, host: Host, agent: AcpAgentId, seed: A
   return { ...seeds, [acpSeedKey(host, agent)]: seed };
 }
 
+export function withoutSeed(seeds: AcpSeeds, host: Host, agent: AcpAgentId): AcpSeeds {
+  const next = { ...seeds };
+  delete next[acpSeedKey(host, agent)];
+  return next;
+}
+
 export function acpAgent(harness: AgentPreset | undefined): AcpAgentId | undefined {
   if (!harness || !harness.startsWith(ACP_PREFIX)) return undefined;
   return harness.slice(ACP_PREFIX.length);

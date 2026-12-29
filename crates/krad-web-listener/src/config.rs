@@ -4,6 +4,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
+use crate::private_file::write_private;
 use crate::reach::{is_loopback, is_private_network};
 
 const WEB_ACCESS_FILE: &str = "web-access.json";
@@ -29,6 +30,8 @@ pub enum WebAccessError {
     PublicBind(SocketAddr),
     #[error("web access off loopback needs a certificate and its key")]
     NeedsTls,
+    #[error("could not listen on {0}; another program may be using it")]
+    Bind(SocketAddr, #[source] io::Error),
     #[error("the web access settings could not be read or written")]
     Io(#[from] io::Error),
     #[error("the web access settings are not valid")]
@@ -85,7 +88,7 @@ pub fn read_web_access(root: &Path) -> Result<Option<WebAccess>, WebAccessError>
 /// Refuses settings that fail [`WebAccess::check`], and fails when the file cannot be written.
 pub fn write_web_access(root: &Path, access: &WebAccess) -> Result<(), WebAccessError> {
     access.check()?;
-    fs::write(web_access_file(root), serde_json::to_vec_pretty(access)?)?;
+    write_private(&web_access_file(root), &serde_json::to_vec_pretty(access)?)?;
     Ok(())
 }
 

@@ -16,8 +16,9 @@ impl ProtocolVersion {
 pub struct ProtocolRevision(pub u32);
 
 impl ProtocolRevision {
-    pub const CURRENT: Self = Self(10);
+    pub const CURRENT: Self = Self(14);
     pub const MIN: Self = Self(0);
+    pub const LINK_ASKS: Self = Self(11);
 
     #[must_use]
     pub const fn is_unset(&self) -> bool {

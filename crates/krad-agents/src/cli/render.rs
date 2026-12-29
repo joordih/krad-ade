@@ -1,3 +1,4 @@
+use super::artifacts::{render_artifact, render_saved};
 use super::memory::{render_chat_opened, render_entry, render_hits, render_recall, render_shared};
 use super::request::FLAG_ENVIRONMENT;
 use super::status::AgentStates;
@@ -103,6 +104,8 @@ pub(super) fn render(verb: Verb, request: &Request, response: &Response) -> Stri
         Response::KraddieShared(shared) => render_shared(shared),
         Response::MemoryHits(hits) => render_hits(hits),
         Response::MemoryEntry(entry) => render_entry(entry),
+        Response::ArtifactSaved(info) => render_saved(info),
+        Response::Artifact(content) => render_artifact(content),
         Response::VariantsStarted { run } => format!("Started variant run {run}"),
         Response::Variants(runs) => render_runs(runs, std::time::SystemTime::now()),
         Response::VariantPicked { run, variant } => {

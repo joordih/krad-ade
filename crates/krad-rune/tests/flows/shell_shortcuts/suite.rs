@@ -135,25 +135,39 @@ fn side_panel_shortcut_uses_the_rendered_width_and_preserves_the_tab() {
 
 #[test]
 fn sidebar_shortcut_folds_or_opens_the_project_menu_and_skips_tab_commands() {
-    let combo = Mods {
-        ctrl: true,
-        ..COMMAND
+    let (platform, key, combo, close) = if cfg!(target_os = "macos") {
+        let combo = Mods {
+            ctrl: true,
+            ..COMMAND
+        };
+        (KeyPlatform::Mac, 's', combo, COMMAND)
+    } else {
+        let combo = Mods {
+            shift: true,
+            ..CONTROL
+        };
+        (KeyPlatform::Linux, 'b', combo, CONTROL)
+    };
+    let scene = |width| {
+        let mut rt = scene(width);
+        rt.set_key_platform(platform);
+        rt
     };
     let mut rt = scene(1440.);
-    assert!(send(&mut rt, 's', combo));
+    assert!(send(&mut rt, key, combo));
     assert!(rt.state.home.collapsed);
-    assert!(send(&mut rt, 's', combo));
+    assert!(send(&mut rt, key, combo));
     assert!(!rt.state.home.collapsed);
     let mut rt = scene(780.);
-    assert!(send(&mut rt, 's', combo));
+    assert!(send(&mut rt, key, combo));
     assert!(rt.state.home.collapsed);
     assert!(rt.state.home.menu == Menu::Closed);
     let mut rt = scene(680.);
-    assert!(send(&mut rt, 's', combo));
+    assert!(send(&mut rt, key, combo));
     assert!(rt.state.home.menu == Menu::Projects);
-    assert!(!send(&mut rt, 'w', COMMAND));
+    assert!(!send(&mut rt, 'w', close));
     assert!(rt.state.home.detail.hidden.is_empty());
-    assert!(send(&mut rt, 's', combo));
+    assert!(send(&mut rt, key, combo));
     assert!(rt.state.home.menu == Menu::Closed);
 }
 

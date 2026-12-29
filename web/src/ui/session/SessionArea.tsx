@@ -9,6 +9,10 @@ import { FilesPanel } from "../files/FilesPanel";
 import type { FilesPanel as FilesPanelState } from "../files/useFilesPanel";
 import { useFileTabs } from "../files/useFileTabs";
 import { sendCommand } from "../primitives/send";
+import { SubagentsPanel } from "../workers/SubagentsPanel";
+import { useSubagentsPanel } from "../workers/useSubagentsPanel";
+import { Home } from "./Home";
+import type { SessionLinks } from "./SessionHeader";
 import { SessionView } from "./SessionView";
 
 export type QuickOpenRequest = {
@@ -28,6 +32,11 @@ export function SessionArea({
   wide,
   quickOpen,
   files,
+  tabSlot,
+  links,
+  onSearch,
+  onSettings,
+  home,
 }: {
   store: AppStore;
   state: AppState;
@@ -38,6 +47,11 @@ export function SessionArea({
   wide: boolean;
   quickOpen?: QuickOpenRequest;
   files: FilesPanelState;
+  tabSlot: HTMLElement | null;
+  links: SessionLinks;
+  onSearch: () => void;
+  onSettings: () => void;
+  home: string | undefined;
 }) {
   const fileTabs = useFileTabs(selected);
   const found = placedSession(state, selected);
@@ -51,6 +65,27 @@ export function SessionArea({
   const [jump, setJump] = useState<ProblemJump | undefined>(undefined);
   const jumps = useRef(0);
   const seen = useRef({ key: fileTabs.key, picked });
+  const subagents = useSubagentsPanel({
+    view: runtime ? state.views[runtime] : undefined,
+    runtime,
+    chat: environment && active?.kind === "Chat" ? { environment: environment.name, terminal: active.id } : undefined,
+    offers: wide && !files.shown,
+  });
+  const lead = subagents.lead;
+  const leadShown =
+    runtime !== undefined &&
+    lead?.runtime === runtime &&
+    lead.chat.environment === environment?.name &&
+    nodes.some((node) => node.id === lead.chat.terminal);
+
+  function toggleFiles() {
+    if (!leadShown) {
+      files.toggle();
+      return;
+    }
+    subagents.close();
+    if (!files.shown) files.toggle();
+  }
 
   useEffect(() => {
     const last = seen.current;
@@ -90,24 +125,43 @@ export function SessionArea({
 
   return (
     <>
-      <main className="main">
-        <SessionView
+      <main className="main session-main">
+        {selected ? (
+          <SessionView
+            store={store}
+            state={state}
+            selected={selected}
+            picked={picked}
+            onPick={onPick}
+            onBack={onBack}
+            wide={wide}
+            fileTabs={fileTabs}
+            filesShown={files.shown && !leadShown}
+            filesHint={files.hint}
+            tabSlot={tabSlot}
+            links={links}
+            onFiles={toggleFiles}
+            subagents={subagents}
+            jump={jump}
+            onJump={jumpTo}
+          />
+        ) : (
+          <Home environment={home} onNewSession={links.onNewSession} onSearch={onSearch} onSettings={onSettings} />
+        )}
+      </main>
+      {leadShown && (
+        <SubagentsPanel
+          key={`${runtime}/${lead.chat.environment}/${lead.chat.terminal}`}
           store={store}
           state={state}
-          selected={selected}
-          picked={picked}
-          onPick={onPick}
-          onBack={onBack}
+          runtime={runtime}
+          lead={lead.chat}
           wide={wide}
-          fileTabs={fileTabs}
-          filesShown={files.shown}
-          filesHint={files.hint}
-          onFiles={files.toggle}
-          jump={jump}
-          onJump={jumpTo}
+          onPick={onPick}
+          onClose={subagents.close}
         />
-      </main>
-      {files.shown && runtime && environment && (
+      )}
+      {files.shown && !leadShown && runtime && environment && (
         <FilesPanel
           key={`${runtime}/${environment.name}/${group?.root ?? ""}`}
           store={store}

@@ -1,4 +1,5 @@
 import type { TerminalNode } from "../protocol/TerminalNode";
+import { isAbsolutePath, joinPath } from "./paths";
 import type { RuntimeKey } from "./runtimes";
 import { environmentNames, groupsOf, placedSession, sessionNodes, type SessionPlace } from "./sessions";
 import type { AppState } from "./store";
@@ -288,16 +289,12 @@ export function tabEntries(state: AppState, selected: SessionPlace | undefined):
   }));
 }
 
-function isAbsolutePath(path: string): boolean {
-  return path.startsWith("/") || path.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(path);
-}
-
 export function absoluteFilePath(root: string, path: string): string {
-  if (isAbsolutePath(path)) return path;
+  if (isAbsolutePath(path) || path.startsWith("\\")) return path;
   const base = root.replace(/[\\/]+$/, "");
   const tail = path.replace(/^[\\/]+/, "");
   if (!base) return path;
-  return `${base}/${tail}`;
+  return joinPath(base, tail);
 }
 
 export function relativeFilePath(path: string, root: string): string {

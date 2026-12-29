@@ -142,3 +142,16 @@ fn a_closed_program_fails_what_waits_and_says_it_stopped() -> TestResult {
     assert_eq!(block_on(events.next()), Some(ProgramEvent::Stopped));
     Ok(())
 }
+
+#[test]
+fn a_program_that_stops_reading_never_blocks_the_app() -> TestResult {
+    let (connection, _events, program) = connect(REQUEST_TIMEOUT)?;
+    let filler = krad_extension_api::protocol::ToastParams {
+        message: "x".repeat(4096),
+        tone: krad_extension_api::view::Tone::Info,
+    };
+    let refused = (0..ROUTER_QUEUE * 4).find_map(|_| connection.notify::<Toast>(&filler).err());
+    assert!(matches!(refused, Some(ProgramError::Busy)));
+    drop(program);
+    Ok(())
+}

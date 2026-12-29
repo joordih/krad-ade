@@ -1,7 +1,10 @@
+mod accounts;
+mod connect;
 mod context_windows;
 mod extensions;
 mod fonts;
 mod harnesses;
+mod icons;
 pub(crate) mod mcp;
 mod preferences;
 mod runners;
@@ -10,6 +13,7 @@ pub(crate) mod skills;
 mod tests;
 mod view;
 use context_windows as windows;
+pub(crate) use extensions::ProgramAsk;
 pub(crate) use view::view;
 use view::visible;
 pub(crate) mod adapter;
@@ -31,8 +35,13 @@ use defaults::{defaults_rows, Defaults};
 use krad_domain::HarnessHealth;
 #[cfg(test)]
 use krad_domain::SignIn;
-use krad_domain::{AgentPreset, FontSize, GatewayUrl, Settings, TimeOfDay};
-use krad_protocol::{GatewayState, HarnessCheck, HarnessChecked, HealthPlace, RunnerCommand};
+use krad_domain::{
+    AcpAgentId, AgentPreset, EnvironmentName, FontSize, GatewayUrl, Host, ScaleStep, Settings,
+    TimeOfDay,
+};
+use krad_protocol::{
+    GatewayState, HarnessCheck, HarnessChecked, HarnessSpot, HealthPlace, RunnerCommand,
+};
 use rune::{col, el, icon, El, Icon, TextEdit};
 use std::{collections::VecDeque, io::ErrorKind};
 use summaries::{
@@ -53,9 +62,10 @@ const GATEWAY: usize = 4;
 const MCP_SERVERS: usize = 5;
 const SKILLS: usize = 6;
 const EXTENSIONS: usize = 9;
-const CLOUD_RUNNERS: usize = 11;
-const NOTIFICATIONS: usize = 13;
-const TERMINAL: usize = 14;
+const KRAD_CONNECT: usize = 10;
+const CLOUD_RUNNERS: usize = 12;
+const NOTIFICATIONS: usize = 14;
+const TERMINAL: usize = 15;
 const HOVER: u32 = 0xffff_ff0f;
 const INPUT_BORDER: u32 = 0xffff_ff1a;
 const HARNESS_MARK_BG: u32 = 0x2e_2e_2e;
@@ -76,12 +86,21 @@ static CHEVRON: Icon = Icon::svg(
 pub(crate) enum Action {
     Subscribe,
     Save(Box<Settings>),
-    CheckHealth,
+    CheckHealth(HarnessSpot),
     CheckGateway(Option<GatewayUrl>),
-    ListModels(AgentPreset),
+    ListModels(HarnessSpot, AgentPreset),
     IntegrationStatus,
     InstallIntegration,
     Runner(RunnerCommand),
+    Connect(crate::runtime::connect::Order),
+    AcpAuthStatus {
+        spot: HarnessSpot,
+        agent: AcpAgentId,
+    },
+    AcpLogout {
+        spot: HarnessSpot,
+        agent: AcpAgentId,
+    },
 }
 
 #[derive(PartialEq, Eq)]
@@ -104,17 +123,23 @@ pub(crate) struct Model {
     quiet_start: TextEdit,
     quiet_end: TextEdit,
     health: Vec<HarnessChecked>,
+    remote: Option<(EnvironmentName, Host)>,
     gateway: GatewayState,
     windows: windows::Windows,
     integration: IntegrationView,
     checking_health: bool,
     extensions: extensions::Browser,
+    installer: Box<extensions::Installer>,
+    uncommitted: Option<Box<Settings>>,
     themes: themes::Browser,
     fonts: fonts::Picker,
+    icons: icons::Picker,
     library: Box<skills::Library>,
     mcp: Box<mcp::Servers>,
     runners: Box<runners::Runners>,
+    connect: Box<connect::Phones>,
     defaults: Defaults,
+    accounts: Box<accounts::Accounts>,
     save_status: SaveStatus,
     pending: VecDeque<Action>,
 }
@@ -133,17 +158,23 @@ impl Model {
             quiet_start: TextEdit::new(""),
             quiet_end: TextEdit::new(""),
             health: Vec::new(),
+            remote: None,
             gateway: GatewayState::default(),
             windows: windows::Windows::default(),
             integration: IntegrationView::Unknown,
             checking_health: false,
             extensions: extensions::Browser::default(),
+            installer: Box::default(),
+            uncommitted: None,
             themes: themes::Browser::default(),
             fonts: fonts::Picker::default(),
+            icons: icons::Picker::default(),
             library: Box::default(),
             mcp: Box::default(),
             runners: Box::default(),
+            connect: Box::default(),
             defaults: Defaults::default(),
+            accounts: Box::default(),
             save_status: SaveStatus::Idle,
             pending: VecDeque::from([Action::Subscribe]),
         };
@@ -156,6 +187,7 @@ impl Model {
         let mut model = Self::from_settings(settings);
         model.pending.clear();
         model.access = Access::Live;
+        model.installer.secrets = krad_store::Secrets::in_memory();
         model.sample_library(skills::samples());
         model
     }
@@ -221,6 +253,18 @@ impl Model {
         self.mutate(|settings| step_size(&mut settings.editor_font, delta));
     }
 
+    fn step_interface_scale(&mut self, delta: i16) {
+        let step = if delta < 0 {
+            ScaleStep::Smaller
+        } else {
+            ScaleStep::Bigger
+        };
+        self.mutate(|settings| {
+            let scale = &mut settings.theme_tuning.interface_scale;
+            *scale = scale.stepped(step);
+        });
+    }
+
     fn step_terminal_font_size(&mut self, delta: i16) {
         self.mutate(|settings| step_size(&mut settings.terminal_font, delta));
     }
@@ -241,8 +285,50 @@ impl Model {
         });
     }
 
+    pub(crate) fn look_at(&mut self, remote: Option<(EnvironmentName, Host)>) {
+        if self.remote != remote {
+            self.remote = remote;
+            self.checking_health = self.any_checking();
+            self.pending.retain(|action| {
+                !matches!(
+                    action,
+                    Action::ListModels(..) | Action::AcpAuthStatus { .. }
+                )
+            });
+            self.defaults.asked.clear();
+            *self.accounts = accounts::Accounts::default();
+            self.ask_host();
+        }
+    }
+
+    fn host(&self) -> &Host {
+        self.remote.as_ref().map_or(&Host::Local, |(_, host)| host)
+    }
+
+    fn ask_host(&mut self) {
+        if self.current_section() == Some(HARNESSES) {
+            self.request_models();
+            self.request_acp_auth();
+        }
+    }
+
+    fn spot(&self) -> HarnessSpot {
+        HarnessSpot {
+            environment: self.remote.as_ref().map(|(name, _)| name.clone()),
+            root: None,
+        }
+    }
+
+    fn is_shown(&self, place: &HealthPlace) -> bool {
+        match (&self.remote, place) {
+            (Some((_, shown)), HealthPlace::Ssh { host }) => shown == host,
+            (None, HealthPlace::ThisComputer | HealthPlace::Wsl { .. }) => true,
+            _ => false,
+        }
+    }
+
     fn request_health_check(&mut self) {
-        if !self.checking_health && self.queue(Action::CheckHealth) {
+        if !self.checking_health && self.queue(Action::CheckHealth(self.spot())) {
             self.checking_health = true;
         }
     }
@@ -293,6 +379,7 @@ impl Model {
         match page {
             SettingsPage::Gateway => self.select(GATEWAY),
             SettingsPage::Skills => self.select(SKILLS),
+            SettingsPage::Connect => self.select(KRAD_CONNECT),
             SettingsPage::CloudRunners => self.select(CLOUD_RUNNERS),
             SettingsPage::McpServers { is_adding } => {
                 self.select(MCP_SERVERS);
@@ -305,6 +392,7 @@ impl Model {
 
     fn section_changed(&mut self) {
         self.defaults.chooser = None;
+        self.icons = icons::Picker::Closed;
         let active = self.current_section();
         self.extensions = extensions::Browser::default();
         self.mcp.close_form();
@@ -315,14 +403,25 @@ impl Model {
         if active == Some(HARNESSES) {
             self.request_integration_status();
             self.request_models();
+            self.request_acp_auth();
+        } else {
+            self.accounts.close();
         }
     }
 
     fn health_for(&self, preset: AgentPreset) -> Option<&HarnessCheck> {
         self.health
             .iter()
-            .find(|item| item.harness == preset && item.place == HealthPlace::ThisComputer)
-            .or_else(|| self.health.iter().find(|item| item.harness == preset))
+            .find(|item| {
+                item.harness == preset
+                    && self.remote.is_none()
+                    && item.place == HealthPlace::ThisComputer
+            })
+            .or_else(|| {
+                self.health
+                    .iter()
+                    .find(|item| item.harness == preset && self.is_shown(&item.place))
+            })
             .map(|item| &item.check)
     }
 }
@@ -360,7 +459,7 @@ fn divider() -> El {
     el().h(1.).fill(hair())
 }
 
-fn heading_block(title: &'static str, subtitle: &'static str) -> El {
+fn heading_block(title: &'static str, subtitle: &str) -> El {
     col()
         .child(label(title, 16., WHITE).font(font(16., 600.)))
         .child(label(subtitle, 14., SUB).mt(4.).mb(20.).wrap())
@@ -393,5 +492,5 @@ fn dropdown(key: &'static str, value: &str, on_press: impl Fn(&mut State) + 'sta
         .hover_fill(crate::ui::theme::overlay(HOVER))
         .on_press(on_press)
         .child(label(value, 14., WHITE))
-        .child(icon(&CHEVRON, 12.).color(c(MUTED)))
+        .child(icon(crate::ui::glyphs::Glyph::ChevronDown.or(&CHEVRON), 12.).color(c(MUTED)))
 }

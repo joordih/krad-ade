@@ -29,7 +29,7 @@ fn utilities_drawer_and_embedded_chat_work_in_view_full() {
     ];
     m.tabs = vec![tab("bus.rs")];
     m.selected = Some(0);
-    m.source = Load::Ready(highlight_lines(Path::new("bus.rs"), "pub fn main() {}\n"));
+    m.source = Load::Ready(highlight_lines(Path::new("bus.rs"), "pub fn main() {}\n").into());
     m.chat_subtitle = Some("Claude Code · Opus".into());
     m.problems = vec![Problem {
         severity: ProblemSeverity::Warning,
@@ -118,10 +118,9 @@ fn normal_view_has_no_sample_chat_or_terminal_and_keeps_the_draft_in_read_only()
         preview: true,
     }];
     state.home.editor.selected = Some(0);
-    state.home.editor.source = Load::Ready(highlight_lines(
-        Path::new("Cargo.toml"),
-        "[package]\nname = \"krad\"\n",
-    ));
+    state.home.editor.source = Load::Ready(
+        highlight_lines(Path::new("Cargo.toml"), "[package]\nname = \"krad\"\n").into(),
+    );
     state
         .home
         .drafts
@@ -341,10 +340,9 @@ fn preview_selection_excludes_the_gutter() -> Result<(), &'static str> {
     let m = &mut state.home.editor;
     m.tabs = vec![tab("sample.rs")];
     m.selected = Some(0);
-    m.source = Load::Ready(highlight::highlight_lines(
-        std::path::Path::new("sample.rs"),
-        "alpha\nbeta",
-    ));
+    m.source = Load::Ready(
+        highlight::highlight_lines(std::path::Path::new("sample.rs"), "alpha\nbeta").into(),
+    );
     let mut rt = runtime(state);
     rt.frame(0.);
     let ([x, y, _, _], _) = rt.presented("source").ok_or("missing source")?;

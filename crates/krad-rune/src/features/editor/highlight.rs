@@ -1,5 +1,5 @@
 use super::languages::Language;
-use crate::ui::widgets::{FAINT, GREEN, MUTED};
+use crate::ui::widgets::{GREEN, MUTED};
 use std::path::Path;
 
 pub(super) const KEYWORD: u32 = 0xf7_99_c6;
@@ -10,15 +10,10 @@ pub(super) const NUMBER: u32 = 0xa2_bc_ff;
 pub(super) const CONSTANT: u32 = 0xff_c1_a4;
 pub(super) const COMMENT: u32 = MUTED;
 
-const MAX_COLUMNS: usize = 80;
-const MIN_BAR_PERCENT: usize = 8;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct SourceLine {
     pub(super) text: String,
     pub(super) spans: Vec<(usize, usize, u32)>,
-    pub(super) bar_ratio: u8,
-    pub(super) bar_color: u32,
 }
 
 fn is_ident_start(ch: char) -> bool {
@@ -223,7 +218,11 @@ fn scan_code_tokens(
     }
 }
 
-fn highlight_code(line: &str, language: Language, in_block: &mut bool) -> Vec<(usize, usize, u32)> {
+pub(super) fn code_spans(
+    line: &str,
+    language: Language,
+    in_block: &mut bool,
+) -> Vec<(usize, usize, u32)> {
     if language == Language::Markdown {
         return highlight_markdown(line);
     }
@@ -254,39 +253,16 @@ fn highlight_code(line: &str, language: Language, in_block: &mut bool) -> Vec<(u
     spans
 }
 
-fn bar_metrics(line: &str, spans: &[(usize, usize, u32)]) -> (u8, u32) {
-    let count = line.trim().chars().count();
-    if count == 0 {
-        return (0, FAINT);
-    }
-    let percent = ((count.min(MAX_COLUMNS) * 100) / MAX_COLUMNS).max(MIN_BAR_PERCENT);
-    let ratio = u8::try_from(percent).unwrap_or(100);
-    let color = spans.first().map_or(
-        FAINT,
-        |&(_, _, tone)| {
-            if tone == COMMENT {
-                FAINT
-            } else {
-                tone
-            }
-        },
-    );
-    (ratio, color)
-}
-
 pub(super) fn highlight_lines(path: &Path, text: &str) -> Vec<SourceLine> {
     let language = Language::from_path(path);
     let mut in_block = false;
     text.lines()
         .map(|raw| {
             let expanded = raw.replace('\t', "    ");
-            let spans = highlight_code(&expanded, language, &mut in_block);
-            let (bar_ratio, bar_color) = bar_metrics(&expanded, &spans);
+            let spans = code_spans(&expanded, language, &mut in_block);
             SourceLine {
                 text: expanded,
                 spans,
-                bar_ratio,
-                bar_color,
             }
         })
         .collect()

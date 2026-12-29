@@ -27,6 +27,10 @@ impl Model {
         let path = match self.page {
             Page::Notes => self.notes_mut().and_then(|model| model.selected_path()),
             Page::Editor => self.editor.selected_path().map(std::path::Path::to_owned),
+            Page::Session => self
+                .session_file
+                .document_path(&self.drafts)
+                .map(std::path::Path::to_owned),
             _ => None,
         };
         path.is_some_and(|path| self.drafts.save(&path, &self.bridge))
@@ -48,6 +52,9 @@ impl Model {
         }
         if self.workspace_shortcut(event, tx) {
             return true;
+        }
+        if event.mods.cmd && event.mods.alt {
+            return false;
         }
         if event.is_command('s') {
             return self.save_active_draft();
@@ -78,7 +85,7 @@ impl Model {
                 )
             });
             self.select_group(0);
-            self.kraddies = live_kraddies::Model::default();
+            *self.kraddies = live_kraddies::Model::default();
             self.settings = Load::Idle;
             self.profile = Load::Idle;
         } else if event.is_command('e') {
@@ -90,8 +97,6 @@ impl Model {
         } else if event.key == Key::Escape {
             if self.menu == Menu::CloseWorkspace {
                 self.dismiss_workspace_close(tx);
-            } else if self.menu == Menu::Team {
-                self.dismiss_team(tx);
             } else if matches!(self.menu, Menu::RemoveProject | Menu::GroupRail { .. }) {
                 self.dismiss_removal(tx);
             } else if matches!(self.menu, Menu::Archive | Menu::Rail { .. }) {

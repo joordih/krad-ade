@@ -96,6 +96,11 @@ impl Model {
         tx.focus(QUERY_KEY, false);
     }
 
+    pub(crate) fn ask(&mut self, query: &str) {
+        self.query = TextEdit::new(query);
+        self.reset_selection();
+    }
+
     pub(crate) fn add_control(
         &mut self,
         title: &str,
@@ -289,6 +294,7 @@ pub(crate) enum Outcome {
     ToggleEditorPanel,
     ToggleUsage,
     ToggleFps,
+    Extension(usize),
     CheckUpdates,
     ToggleMinimap,
     Activation,
@@ -307,6 +313,7 @@ pub(crate) enum Outcome {
     Issues,
     RemoveWorktree,
     OpenFolder(crate::shell::FolderAction),
+    NewMachine(usize),
     TextSize(crate::shell::text_size::Step, krad_domain::TerminalId),
     ToggleSidePanel,
     ReviewChanges,

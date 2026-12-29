@@ -1,5 +1,7 @@
 use super::{Load, Model};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
+    features::chat::Seat,
     ui::tokens::{button, icon, SOFT},
     Page, State,
 };
@@ -15,8 +17,11 @@ use std::sync::{
 #[derive(Default, Clone)]
 pub(super) struct Engine(Arc<Mutex<Option<(krad_domain::VoiceModel, Transcriber)>>>);
 
-const MIC: &str = "M5 4a3 3 0 0 1 6 0v3a3 3 0 0 1-6 0ZM2.5 7a5.5 5.5 0 0 0 11 0M8 12.5V15M5 15h6";
-const STOP: &str = "M4 4h8v8H4Z";
+const MIC: Mark = Mark::new(
+    Glyph::Mic,
+    "M5 4a3 3 0 0 1 6 0v3a3 3 0 0 1-6 0ZM2.5 7a5.5 5.5 0 0 0 11 0M8 12.5V15M5 15h6",
+);
+const STOP: Mark = Mark::new(Glyph::Stop, "M4 4h8v8H4Z");
 
 #[derive(Default)]
 pub(crate) struct Dictation {
@@ -51,7 +56,7 @@ impl Dictation {
         }
     }
 
-    pub(crate) fn control(&self, pending: bool) -> El {
+    pub(crate) fn control(&self, pending: bool, seat: Seat) -> El {
         if matches!(self.result, Load::Pending(_)) {
             let text = if self.displayed > 0 && self.displayed < 100 {
                 format!("↓ {}%", self.displayed)
@@ -69,7 +74,7 @@ impl Dictation {
         if pending {
             control.disabled(true)
         } else {
-            control.on_press(|s: &mut State| s.home.toggle_voice())
+            control.on_press(move |s: &mut State| s.home.toggle_voice(seat))
         }
     }
 
@@ -131,21 +136,24 @@ impl Model {
         self.page == Page::NewChat || self.start_chat.switching()
     }
 
-    fn toggle_voice(&mut self) {
+    fn toggle_voice(&mut self, seat: Seat) {
         let settings = self
             .settings_ref()
             .map_or_else(krad_domain::VoiceSettings::default, |m| {
                 m.applied().voice.clone()
             });
-        let voice = if self.uses_start_draft() {
-            &mut self.start_chat.voice
-        } else {
-            &mut self.chat.voice
+        let in_start = self.uses_start_draft();
+        let mut active = self.recording.take();
+        let whisper = self.whisper.clone();
+        let voice = match seat {
+            Seat::Main if in_start => &mut self.start_chat.voice,
+            Seat::Main => &mut self.chat.voice,
+            Seat::Subagent => &mut self.subagent_chat_mut().voice,
         };
-        if let Some(active) = self.recording.take() {
+        if let Some(active) = active.take() {
             active.owner.set(false);
             if Rc::ptr_eq(&active.owner, &voice.recording) {
-                let engine = self.whisper.clone();
+                let engine = whisper;
                 let progress = Arc::clone(&voice.progress);
                 voice.displayed = 0;
                 progress.store(0, Ordering::Relaxed);
@@ -169,21 +177,25 @@ impl Model {
             Page::Session | Page::Editor if self.chat_key().is_some() => Some(&self.chat.voice),
             _ => None,
         };
-        if self
-            .recording
-            .as_ref()
-            .is_some_and(|active| current.is_none_or(|v| !Rc::ptr_eq(&active.owner, &v.recording)))
-        {
+        let beside = self.subagent_shown().then(|| &self.subagent_chat().voice);
+        if self.recording.as_ref().is_some_and(|active| {
+            ![current, beside]
+                .into_iter()
+                .flatten()
+                .any(|voice| Rc::ptr_eq(&active.owner, &voice.recording))
+        }) {
             if let Some(active) = self.recording.take() {
                 active.owner.set(false);
             }
             return true;
         }
-        if self.uses_start_draft() {
+        let heard_beside = self.subagent_chat_mut().poll_voice(tx);
+        let heard = if self.uses_start_draft() {
             self.start_chat.voice.poll(&mut self.start_chat.draft, tx)
         } else {
             self.chat.poll_voice(tx)
-        }
+        };
+        heard | heard_beside
     }
 }
 

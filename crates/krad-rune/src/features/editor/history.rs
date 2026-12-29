@@ -118,7 +118,7 @@ impl Model {
             self.line = Some(line);
         }
         let explicit = selected && self.line.is_some();
-        let moved = if explicit && edits.has_draft(path) {
+        let moved = if explicit && edits.is_open(path) {
             let line = self.line.unwrap_or(1).saturating_sub(1);
             let column = restoring.as_ref().map_or(0, |place| place.column as usize);
             if edits.move_cursor(path, line, column, tx) {

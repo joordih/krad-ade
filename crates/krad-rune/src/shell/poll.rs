@@ -3,7 +3,9 @@ use crate::{
     features::notes as live_notes, features::review as live_review,
     features::settings as live_settings, Page,
 };
+use krad_domain::EnvironmentName;
 use rune::Tx;
+use std::path::PathBuf;
 
 impl Model {
     fn poll_profile(&mut self, tx: &mut Tx) -> bool {
@@ -37,6 +39,7 @@ impl Model {
             | self.poll_creation(tx)
             | self.poll_new_terminal(tx)
             | self.poll_archive(tx)
+            | self.poll_closings(tx)
             | self.poll_cloud(tx)
             | self.poll_transfer(tx)
             | self.poll_activation(tx)
@@ -46,6 +49,10 @@ impl Model {
     pub(crate) fn poll(&mut self, tx: &mut Tx) -> bool {
         self.poll_with_search(tx, false)
     }
+    fn poll_panels(&mut self, tx: &mut Tx) -> bool {
+        self.poll_subagents(tx) | self.poll_artifacts(tx)
+    }
+
     pub(crate) fn poll_with_search(&mut self, tx: &mut Tx, searching: bool) -> bool {
         if matches!(self.profile, Load::Idle) {
             self.profile.start(profile::load);
@@ -60,25 +67,28 @@ impl Model {
         if self.page == Page::Session {
             self.settle_selection();
         }
-        let created = self.poll_projects(tx) | self.poll_side_panel(tx);
+        let created = self.poll_projects(tx) | self.poll_side_panel(tx) | self.poll_folds(tx);
         let key = self.chat_key();
         let live_changed =
             self.bridge
                 .poll(&mut self.chat, key, matches!(self.profile, Load::Ready(_)));
+        let created = created | self.poll_sessions();
         let live_changed = self.bridge.poll_neighbors(tx) || live_changed;
         let context_changed =
             self.page == Page::Session && self.detail.poll_context(&self.bridge, tx);
         let live_changed = context_changed
             | self.sync_terminal_preferences()
-            | self.poll_teams(tx)
             | self.poll_mark(tx)
             | self.poll_sizes(tx)
             | self.poll_panes(tx)
+            | self.sync_chat_folder()
             | self.chat.advance_text(tx)
             | self.chat.expire_copy(std::time::Instant::now())
             | self.poll_voice(tx)
             | self.poll_suggest(tx)
-            | self.poll_subagents(tx)
+            | self.poll_panels(tx)
+            | self.poll_message_edit()
+            | self.poll_fork(tx)
             || live_changed;
         let appearance_changed = self.sync_appearance(tx);
         let preferences_changed = self.poll_switch() | self.sync_new_chat();
@@ -99,7 +109,7 @@ impl Model {
             | self.poll_browser(tx)
             | self.poll_notes(tx, searching);
         let transcript_changed =
-            self.ensure_editor_terminal(tx) | self.poll_detail(tx) | self.poll_panel_shell(tx);
+            self.ensure_terminals(tx) | self.poll_detail(tx) | self.poll_panel_shell(tx);
         let scope = self
             .environment()
             .filter(|env| env.local)
@@ -111,15 +121,16 @@ impl Model {
             self.drafts.scope(scope, self.bridge.connected());
         }
         let editor_synced = self.sync_editor() | self.poll_toolchain(tx);
-        let edits_changed = self.drafts.poll(tx, |path, text| {
-            if self.remote_files.ready().is_some() == self.editor.is_remote() {
-                self.editor.reload_saved(path, text);
-            }
-            if let Load::Ready(notes) = &mut self.notes {
-                notes.reload_saved(path, text);
-            }
-        });
+        if self.page == Page::Editor {
+            self.editor.sync_documents(&mut self.drafts);
+        } else {
+            self.session_file.sync_document(&mut self.drafts);
+        }
+        let mut saved = Vec::new();
+        let edits_changed = self.poll_drafts(&mut saved, tx);
         let editor_changed = self.poll_editor(tx);
+        let extensions_changed = self.poll_extension_programs(&saved, tx);
+        self.connect_shown_remote();
         live_changed
             || appearance_changed
             || preferences_changed
@@ -135,23 +146,44 @@ impl Model {
             || editor_changed
             || transcript_changed
             || settings_live
+            || extensions_changed
             || settings_changed
             || editor_synced
     }
+    fn poll_drafts(&mut self, saved: &mut Vec<PathBuf>, tx: &mut Tx) -> bool {
+        let root = self.drafts.project_root().map(std::path::Path::to_owned);
+        self.drafts.poll(tx, |path, text| {
+            saved.extend(root.as_ref().map(|root| root.join(path)));
+            if self.remote_files.ready().is_some() == self.editor.is_remote() {
+                self.editor.reload_saved(path, text);
+            }
+            if let Load::Ready(notes) = &mut self.notes {
+                notes.reload_saved(path, text);
+            }
+        })
+    }
+
     fn poll_editor(&mut self, tx: &mut Tx) -> bool {
         if self.page == Page::Editor && self.editor_project().is_some() {
             let root = self
                 .group()
                 .map(|g| g.root.clone())
-                .filter(|path| path.is_absolute());
+                .filter(|path| krad_domain::is_rooted(path));
             let session = self.session.and_then(|i| self.group()?.sessions.get(i)?.id);
+            let link = self.project_files().map(|(_, link)| link);
             root.is_some_and(|path| {
                 let moved = self
                     .editor
                     .track_location(&path, session, &mut self.drafts, tx);
-                self.editor.poll(&path, tx) | self.editor.finish_fix(&mut self.drafts) | moved
+                self.editor.poll(&path, tx)
+                    | self.editor.finish_fix(&mut self.drafts)
+                    | self.editor.poll_mention(link, &self.drafts, tx)
+                    | moved
             })
         } else {
+            if self.page != Page::Editor {
+                self.editor.forget_mention();
+            }
             false
         }
     }
@@ -172,10 +204,16 @@ impl Model {
 
     fn sync_settings(&mut self, tx: &mut Tx) -> bool {
         let place = self.library_place();
+        let remote = self.environment().and_then(|env| {
+            let host = self.bridge.workspace_host(&env.id);
+            host.is_remote_shell()
+                .then(|| (EnvironmentName::new(env.id.clone()), host.clone()))
+        });
         let is_menu_open = self.detail.tools_open();
         let Load::Ready(model) = &mut self.settings else {
             return false;
         };
+        model.look_at(remote);
         let requested = self.settings_requested.take();
         if let Some(page) = requested {
             model.show(page);
@@ -184,7 +222,12 @@ impl Model {
             | requested.is_some()
             | ((is_menu_open || self.page == Page::Settings)
                 && model.poll_library(place, is_menu_open, &self.bridge, tx))
-            | model.poll_mcp(tx);
+            | model.poll_mcp(tx)
+            | model.poll_installer(
+                self.bridge.profile_dir.as_deref(),
+                self.page == Page::Settings,
+                tx,
+            );
         (self.page == Page::Settings
             && (model.poll_themes(tx) | model.poll_fonts(tx) | model.poll_extensions(tx)))
             || changed

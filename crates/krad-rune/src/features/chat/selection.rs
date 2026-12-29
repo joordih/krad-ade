@@ -1,4 +1,5 @@
 use super::Model;
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     ui::tokens::{button, icon, ink, label, DIM, FG, PANEL, RAISED},
     State,
@@ -6,8 +7,8 @@ use crate::{
 use rune::{row, Cx, El, TextEdit, Tx};
 use std::fmt::Write;
 
-const QUOTE: &str = "M2 3h5v6l-3 4H2l2-5H2ZM9 3h5v6l-3 4H9l2-5H9Z";
-const CHAT: &str = "M2 2h9v7H5l-3 2ZM13 6h1v8l-3-2H7v-1";
+const QUOTE: Mark = Mark::new(Glyph::Quote, "M2 3h5v6l-3 4H2l2-5H2ZM9 3h5v6l-3 4H9l2-5H9Z");
+const CHAT: Mark = Mark::new(Glyph::Chat, "M2 2h9v7H5l-3 2ZM13 6h1v8l-3-2H7v-1");
 
 pub(crate) fn append_quote(draft: &mut TextEdit, text: &str) {
     let mut next = String::new();
@@ -21,7 +22,7 @@ pub(crate) fn append_quote(draft: &mut TextEdit, text: &str) {
     super::pictures::append(draft, &next);
 }
 
-fn action(name: &'static str, path: &str) -> El {
+fn action(name: &'static str, path: Mark) -> El {
     button(name)
         .px(9.)
         .gap(6.)
@@ -39,6 +40,7 @@ pub(crate) fn selection_menu(m: &Model, cx: &Cx<State>, side: bool) -> Option<El
     let x = x.clamp(6., (cx.window_size().0 - menu_width - 6.).max(6.));
     let y = if y >= top + 42. { y - 42. } else { y + h + 5. };
     let quote = selection.clone();
+    let seat = m.seat;
     let mut menu = row()
         .key("chat-selection-actions")
         .role("toolbar")
@@ -51,10 +53,11 @@ pub(crate) fn selection_menu(m: &Model, cx: &Cx<State>, side: bool) -> Option<El
         .border(1., ink(RAISED))
         .child(
             action("Cite", QUOTE).on_press(move |s: &mut State, tx: &mut Tx| {
-                if !s.home.chat.sending() {
-                    append_quote(&mut s.home.chat.draft, &quote);
+                let chat = seat.chat_mut(s);
+                if !chat.sending() {
+                    append_quote(&mut chat.draft, &quote);
                     tx.clear_text_selection();
-                    tx.focus(super::composer::DRAFT, false);
+                    tx.focus(seat.key(super::composer::DRAFT), false);
                 }
             }),
         );

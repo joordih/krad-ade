@@ -1,5 +1,6 @@
 use krad_domain::{
-    model_label, split_context, AgentPreset, EnvironmentData, Host, ModelId, ModelOffer, Settings,
+    model_label, split_context, AcpAgentId, AgentPreset, EnvironmentData, Host, ModelId,
+    ModelOffer, Settings,
 };
 use krad_protocol::{AgentPlace, HostsSnapshot, LocalAgents};
 use std::collections::HashMap;
@@ -23,7 +24,9 @@ pub(in crate::runtime::bridge) enum Asked {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(in crate::runtime::bridge) struct Listings {
     pub(super) runners: Vec<krad_domain::CloudRunner>,
-    pub(super) configured: Vec<AgentPreset>,
+    configured: Vec<AgentPreset>,
+    usable_here: Vec<AgentPreset>,
+    pub(super) acp_agents: Vec<(AcpAgentId, String)>,
     found: HashMap<Host, Vec<AgentPreset>>,
     pub(super) appearance: Option<std::sync::Arc<crate::ui::theme::Source>>,
     pub(super) terminal: (krad_domain::CopyMode, krad_domain::FontChoice),
@@ -60,6 +63,14 @@ impl Listings {
             .is_some_and(|agents| agents.contains(&harness))
     }
 
+    pub(super) fn is_missing(&self, host: &Host, harness: AgentPreset) -> bool {
+        listed_by_runtime(harness)
+            && self
+                .found
+                .get(host)
+                .is_some_and(|agents| !agents.contains(&harness))
+    }
+
     pub(in crate::runtime::bridge) fn failure(&self, key: &Key) -> Option<&str> {
         self.failed.get(key).map(String::as_str)
     }
@@ -85,6 +96,17 @@ impl Listings {
                 self.found_at(env.host.clone(), found.agents.clone());
             }
         }
+        self.refresh_usable_here();
+    }
+
+    fn refresh_usable_here(&mut self) {
+        let mut usable = self.found.get(&Host::Local).cloned().unwrap_or_default();
+        for agent in AgentPreset::NATIVE {
+            if self.configured.contains(&agent) && !usable.contains(&agent) {
+                usable.push(agent);
+            }
+        }
+        self.usable_here = usable;
     }
 
     pub(super) fn local_agents(&self) -> &[AgentPreset] {
@@ -92,6 +114,9 @@ impl Listings {
     }
 
     pub(super) fn agents(&self, host: &Host) -> &[AgentPreset] {
+        if host.is_local() {
+            return &self.usable_here;
+        }
         self.found.get(host).map_or(&[], Vec::as_slice)
     }
 
@@ -103,6 +128,7 @@ impl Listings {
 
     pub(in crate::runtime::bridge) fn found_at(&mut self, host: Host, agents: Vec<AgentPreset>) {
         self.found.insert(host, agents);
+        self.refresh_usable_here();
     }
 
     pub(in crate::runtime::bridge) fn listed(&mut self, key: &Key) {
@@ -122,6 +148,13 @@ impl Listings {
             .harness_commands
             .iter()
             .filter_map(|(agent, cmd)| (!cmd.trim().is_empty()).then_some(*agent))
+            .collect();
+        self.refresh_usable_here();
+        self.acp_agents = settings
+            .acp
+            .all_agents()
+            .into_iter()
+            .map(|agent| (agent.id, agent.name))
             .collect();
         let family = |name: Option<&str>, fallback: &str| {
             name.map(str::trim)
@@ -178,5 +211,38 @@ pub(in crate::runtime::bridge) fn state<'a>(
         }
         Some(Asked::Pending(_)) => ModelListing::Listing,
         None => ModelListing::Unavailable,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_with_its_own_command_counts_as_installed_here_only(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut settings = Settings::default();
+        settings
+            .harness_commands
+            .insert(AgentPreset::ClaudeCode, "/opt/claude".into());
+        settings
+            .harness_commands
+            .insert(AgentPreset::Opencode, "  ".into());
+        let away = Host::Ssh {
+            destination: "devbox".parse()?,
+        };
+        let mut listings = Listings::default();
+        listings.found_at(Host::Local, vec![AgentPreset::Codex]);
+        listings.found_at(away.clone(), vec![AgentPreset::Codex]);
+        listings.settings(&settings);
+        assert_eq!(
+            listings.local_agents(),
+            [AgentPreset::Codex, AgentPreset::ClaudeCode]
+        );
+        assert_eq!(listings.agents(&away), [AgentPreset::Codex]);
+        listings.found_at(Host::Local, vec![AgentPreset::ClaudeCode]);
+        assert_eq!(listings.local_agents(), [AgentPreset::ClaudeCode]);
+        assert!(!listings.installed(&Host::Local, AgentPreset::Codex));
+        Ok(())
     }
 }

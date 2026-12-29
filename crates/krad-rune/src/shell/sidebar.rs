@@ -1,14 +1,20 @@
 use super::Model;
+use crate::features::extension_view::shape;
+use crate::runtime::extensions::{Dock, DockItem};
+use crate::ui::glyphs::{Glyph, Mark};
+use crate::ui::plain_text::plain_title;
 use crate::{
     runtime::profile::{Environment, Group, Session},
     ui::tokens::{button, icon, ink, label, FG, RAISED, SOFT},
     ui::{self, DIM, WAITING},
     State,
 };
+use branch::{Branch, Depth};
 use krad_domain::AttentionKind;
 use krad_protocol::AttentionNotice;
-use rail::Rail;
+use rail::{Listed, Place, Rail};
 use rune::{col, el, row, Current, El, GrowthSpec, ScrollSpec, TextStyle, Tx};
+use std::f32::consts::FRAC_PI_2;
 
 pub(super) const WIDTH: f32 = 240.;
 pub(super) const ROW: f32 = 32.;
@@ -18,8 +24,10 @@ const LIST_GAP: f32 = 2.;
 const INSET: f32 = 4.;
 const RADIUS: f32 = 6.;
 const HOVER: f32 = 0.06;
-const FOLDER_PLUS: &str =
-    "M2 4a1 1 0 0 1 1-1h3l2 2h5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1ZM6 9h4M8 7v4";
+pub(super) const FOLDER_PLUS: Mark = Mark::new(
+    Glyph::FolderAdd,
+    "M2 4a1 1 0 0 1 1-1h3l2 2h5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1ZM6 9h4M8 7v4",
+);
 const ICON: f32 = 16.;
 const ACTION_TEXT: f32 = 14.;
 const ROW_TEXT: f32 = 13.;
@@ -32,11 +40,17 @@ const BADGE_TEXT: f32 = 11.;
 const BADGE_WEIGHT: f32 = 600.;
 const BADGE_FILL: u32 = 0x3a_3a3a;
 const BADGE_INK: u32 = 0xdb_dbdb;
-const FAILED: u32 = 0xf1_7471;
+pub(super) const FAILED: u32 = 0xf1_7471;
 const UNREAD: u32 = 0x3b_5cf6;
 const DOT_START_SCALE: f32 = 0.5;
 const DOT: f32 = 6.;
 const SECTION_GAP: f32 = 12.;
+const FOLD: f32 = 18.;
+const FOLD_INSET: f32 = 5.;
+const FOLD_GAP: f32 = 4.;
+const TITLE_INSET: f32 = FOLD_INSET + FOLD + FOLD_GAP;
+const CHEVRON_SIZE: f32 = 12.;
+const CHEVRON: Mark = Mark::new(Glyph::ChevronRight, "m6 3.5 4.5 4.5L6 12.5");
 const RAIL_ROWS: &str = "rail-rows";
 const WAITING_STATUS: &str = "Waiting for input";
 const FAILED_STATUS: &str = "Failed";
@@ -108,7 +122,7 @@ fn ink_for(selected: bool) -> u32 {
     }
 }
 
-fn action(name: &'static str, path: &str, selected: bool) -> El {
+fn action(name: &'static str, path: Mark, selected: bool) -> El {
     let action = button(name)
         .px(GAP)
         .gap(ROW_GAP)
@@ -123,6 +137,27 @@ fn action(name: &'static str, path: &str, selected: bool) -> El {
     } else {
         action
     }
+}
+
+fn extension_item(item: &DockItem) -> El {
+    let title = plain_title(&item.title);
+    let color = ink_for(item.is_shown);
+    let (extension, view) = (item.extension.clone(), item.view.clone());
+    let shown = entry(item.is_shown)
+        .key(format!("sidebar-extension-{extension}-{view}"))
+        .label(title.clone())
+        .press_on_return()
+        .hover_fill(crate::ui::theme::wash().alpha(HOVER))
+        .child(rune::icon(shape(item.icon), ICON).color(ink(color)))
+        .child(
+            label(title, ACTION_TEXT, color)
+                .font(TextStyle::new(ACTION_TEXT, REGULAR).lh(LINE))
+                .grow(1.)
+                .min_w(0.)
+                .truncate(),
+        )
+        .on_press(move |s: &mut State| s.home.press_extension_item(&extension, &view));
+    marked(shown, item.is_shown, Current::Page)
 }
 
 fn actions(m: &Model) -> El {
@@ -148,31 +183,123 @@ fn actions(m: &Model) -> El {
                 .on_press(|s: &mut State, tx: &mut Tx| s.home.new_chat(tx)),
         );
     }
-    list
+    let items = m.extensions.dock_items(Dock::Sidebar);
+    list.children(items.iter().map(extension_item))
 }
 
-fn project(m: &Model, index: usize, group: &Group) -> El {
-    let current = index == m.group;
+fn chevron(index: usize, is_folded: bool) -> El {
+    row()
+        .key(format!("project-{index}-fold"))
+        .size(FOLD, FOLD)
+        .min_w(FOLD)
+        .center()
+        .child(
+            icon(CHEVRON, CHEVRON_SIZE, SOFT)
+                .rotate(if is_folded { 0. } else { FRAC_PI_2 })
+                .rotate_motion(crate::ui::motion::FOLD),
+        )
+}
+
+fn project(m: &Model, env: &Environment, (index, group): (usize, &Group), sessions: &Listed) -> El {
+    let open = m.selected().map(|at| (m.group, at));
+    let current = index == m.group || open.is_some_and(|open| sessions.holds(open));
     let target = group.id;
-    marked(entry(false), current, Current::Location)
+    let is_folded = m.folds.is_folded(env, group);
+    let header = marked(entry(false), current, Current::Location)
+        .grow(1.)
+        .min_w(0.)
+        .pl(FOLD_INSET)
         .hover_fill(crate::ui::theme::wash().alpha(HOVER))
         .key(format!("project-{index}"))
         .label(group.name.clone())
         .child(
-            label(&group.name, ROW_TEXT, ink_for(current))
-                .font(TextStyle::new(ROW_TEXT, MEDIUM).lh(LINE))
+            row()
                 .grow(1.)
                 .min_w(0.)
                 .shrink()
-                .truncate_fade(),
-        )
-        .child(label(group.sessions.len().to_string(), ROW_TEXT, DIM))
+                .center_y()
+                .gap(FOLD_GAP)
+                .child(if target.is_some() {
+                    chevron(index, is_folded)
+                } else {
+                    el().size(FOLD, FOLD)
+                })
+                .child(
+                    label(&group.name, ROW_TEXT, ink_for(current))
+                        .font(TextStyle::new(ROW_TEXT, MEDIUM).lh(LINE))
+                        .grow(1.)
+                        .min_w(0.)
+                        .shrink()
+                        .truncate_fade(),
+                ),
+        );
+    let header = if target.is_some() {
+        header.expanded(!is_folded)
+    } else {
+        header
+    };
+    let header = if is_folded {
+        let status = sessions
+            .places()
+            .filter_map(|(group, at)| env.groups.get(group)?.sessions.get(at))
+            .filter_map(|item| status(m, env, item))
+            .min_by_key(|kind| urgency(*kind));
+        described(header, status)
+            .child(label(sessions.len().to_string(), ROW_TEXT, DIM))
+            .children(status.map(|kind| dot(&format!("project-{index}"), kind)))
+    } else {
+        header
+    };
+    let header = header
         .on_secondary_press(move |s: &mut State, press, tx: &mut Tx| {
             if let Some(id) = target {
                 s.home.group_menu(id, press.x, press.y, tx);
             }
         })
-        .on_press(move |s: &mut State| s.home.select_group(index))
+        .on_press(move |s: &mut State| {
+            if s.home.group == index && s.home.page == crate::Page::Session {
+                s.home.toggle_project(index);
+            } else {
+                s.home.unfold_project(index);
+                s.home.select_group(index);
+            }
+        });
+    row().h(ROW).child(header)
+}
+
+fn urgency(kind: AttentionKind) -> u8 {
+    match kind {
+        AttentionKind::Permission | AttentionKind::Ask => 0,
+        AttentionKind::Error => 1,
+        AttentionKind::Finished => 2,
+    }
+}
+
+fn notice<'a>(m: &'a Model, env: &Environment, item: &Session) -> Option<&'a AttentionNotice> {
+    m.bridge
+        .connected()
+        .then(|| notice_for(&m.bridge.inbox.items, &env.id, item))
+        .flatten()
+}
+
+fn status(m: &Model, env: &Environment, item: &Session) -> Option<AttentionKind> {
+    notice(m, env, item)
+        .map(|notice| notice.kind)
+        .or_else(|| (!m.bridge.connected() && item.waiting).then_some(AttentionKind::Ask))
+}
+
+fn dot(key: &str, kind: AttentionKind) -> El {
+    let (name, color) = match kind {
+        AttentionKind::Permission | AttentionKind::Ask => ("waiting", WAITING),
+        AttentionKind::Error => ("failed", FAILED),
+        AttentionKind::Finished => ("unread", UNREAD),
+    };
+    el().key(format!("{key}-{name}"))
+        .size(DOT, DOT)
+        .radius(DOT / 2.)
+        .transition(rune::Transition::scale(DOT_START_SCALE).allow_small_scale())
+        .transition_motion(crate::ui::motion::POP, crate::ui::motion::INSTANT)
+        .fill(ink(color))
 }
 
 pub(super) fn notice_for<'a>(
@@ -189,39 +316,24 @@ pub(super) fn notice_for<'a>(
                     .iter()
                     .any(|pane| pane.id == notice.target.terminal)
         })
-        .min_by_key(|notice| match notice.kind {
-            AttentionKind::Permission | AttentionKind::Ask => 0,
-            AttentionKind::Error => 1,
-            AttentionKind::Finished => 2,
-        })
+        .min_by_key(|notice| urgency(notice.kind))
 }
 
-fn session(
-    group: &Group,
-    item: &Session,
-    selected: bool,
-    key: &str,
-    status: Option<AttentionKind>,
-    worker: bool,
-) -> El {
-    let dot = el()
-        .size(DOT, DOT)
-        .radius(DOT / 2.)
-        .transition(rune::Transition::scale(DOT_START_SCALE).allow_small_scale())
-        .transition_motion(crate::ui::motion::POP, crate::ui::motion::INSTANT);
+fn session(item: &Session, selected: bool, key: &str, status: Option<AttentionKind>) -> El {
+    let button = entry(selected);
+    let button = if selected {
+        button
+    } else {
+        button.hover_fill(crate::ui::theme::wash().alpha(HOVER))
+    };
     described(
-        marked(entry(selected), selected, Current::Page)
+        marked(button, selected, Current::Page)
             .key(key)
             .label(item.title.clone()),
         status,
     )
-    .child(if worker {
-        label("  └─", ROW_TEXT, SOFT)
-            .key(format!("{key}-worker"))
-            .label("Worker")
-    } else {
-        badge(&group.name)
-    })
+    .grow(1.)
+    .min_w(0.)
     .child(
         label(&item.title, ROW_TEXT, ink_for(selected))
             .grow(1.)
@@ -229,21 +341,24 @@ fn session(
             .shrink()
             .truncate_fade(),
     )
-    .child(match status {
-        Some(AttentionKind::Permission | AttentionKind::Ask) => {
-            dot.key(format!("{key}-waiting")).fill(ink(WAITING))
-        }
-        Some(AttentionKind::Error) => dot.key(format!("{key}-failed")).fill(ink(FAILED)),
-        Some(AttentionKind::Finished) => dot.key(format!("{key}-unread")).fill(ink(UNREAD)),
-        None => el().size(DOT, DOT),
-    })
+    .child(status.map_or_else(|| el().size(DOT, DOT), |kind| dot(key, kind)))
 }
 
 fn session_key(group: usize, index: usize) -> String {
     format!("rail-session-{group}-{index}")
 }
 
-fn session_row(m: &Model, env: &Environment, group_index: usize, index: usize) -> El {
+fn is_worker(m: &Model, env: &Environment, (group, at): Place) -> bool {
+    env.groups
+        .get(group)
+        .and_then(|group| group.sessions.get(at)?.id)
+        .is_some_and(|id| m.bridge.worker_session(&env.id, id))
+}
+
+fn session_row(m: &Model, env: &Environment, sessions: &Listed, at: usize) -> El {
+    let Some((group_index, index)) = sessions.get(at) else {
+        return el();
+    };
     let (Some(group), selected) = (env.groups.get(group_index), m.selected()) else {
         return el();
     };
@@ -252,41 +367,35 @@ fn session_row(m: &Model, env: &Environment, group_index: usize, index: usize) -
     };
     let current = group_index == m.group;
     let chosen = current && selected == Some(index);
-    let live = m.bridge.connected();
-    let notice = if live {
-        notice_for(&m.bridge.inbox.items, &env.id, item).cloned()
-    } else {
-        None
-    };
-    let status = notice
-        .as_ref()
-        .map(|n| n.kind)
-        .or_else(|| (!live && item.waiting).then_some(AttentionKind::Ask));
+    let notice = notice(m, env, item).cloned();
     let target = group.id.zip(item.id);
-    session(
-        group,
-        item,
-        chosen,
-        &session_key(group_index, index),
-        status,
-        item.id
-            .is_some_and(|id| m.bridge.worker_session(&env.id, id)),
-    )
-    .on_secondary_press(move |s: &mut State, press, tx: &mut Tx| {
-        if let Some((project, id)) = target {
-            s.home.rail_menu(project, id, press.x, press.y, tx);
-        }
-    })
-    .on_press(move |s: &mut State| {
-        if let Some(active) = notice
-            .as_ref()
-            .filter(|n| s.home.bridge.inbox.items.contains(n))
-        {
-            s.home.open_notice(active);
-        } else {
-            s.home.open_in_group(group_index, index);
-        }
-    })
+    let key = session_key(group_index, index);
+    let branch = Branch::of(at, sessions.len(), |at| {
+        sessions
+            .get(at)
+            .is_some_and(|place| is_worker(m, env, place))
+    });
+    let line = match branch.depth {
+        Depth::Session => branch.view(),
+        Depth::Worker => branch.view().key(format!("{key}-worker")).label("Worker"),
+    };
+    let button = session(item, chosen, &key, status(m, env, item))
+        .on_secondary_press(move |s: &mut State, press, tx: &mut Tx| {
+            if let Some((project, id)) = target {
+                s.home.rail_menu(project, id, press.x, press.y, tx);
+            }
+        })
+        .on_press(move |s: &mut State| {
+            if let Some(active) = notice
+                .as_ref()
+                .filter(|n| s.home.bridge.inbox.items.contains(n))
+            {
+                s.home.open_notice(active);
+            } else {
+                s.home.open_in_group(group_index, index);
+            }
+        });
+    row().h(ROW).child(line).child(button)
 }
 
 pub(super) fn menu(m: &Model, x: f32, y: f32, width: f32, height: f32) -> El {
@@ -295,7 +404,7 @@ pub(super) fn menu(m: &Model, x: f32, y: f32, width: f32, height: f32) -> El {
     const PADDING: f32 = 6.;
     let group = matches!(m.menu, super::Menu::GroupRail { .. });
     let (key, title, rows) = if group {
-        ("rail-group-menu", "Group actions", 2.)
+        ("rail-group-menu", "Group actions", 3.)
     } else {
         ("rail-session-menu", "Session actions", 3.)
     };
@@ -343,11 +452,13 @@ fn empty(group: usize) -> El {
     label("No sessions", ROW_TEXT, DIM)
         .key(format!("project-{group}-empty"))
         .h(ROW)
-        .px(GAP)
+        .pl(TITLE_INSET)
 }
 
-fn rows(env: &Environment) -> El {
-    let rail = Rail::new(env);
+fn rows(m: &Model, env: &Environment) -> El {
+    let rail = Rail::new(env, m.bridge.worker_nest(&env.id), |group| {
+        m.folds.is_folded(env, group)
+    });
     let keys = rail.clone();
     let build = rail.clone();
     col()
@@ -373,7 +484,7 @@ pub(super) fn view(m: &Model, env: &Environment) -> El {
     list = if env.groups.is_empty() {
         list.child(ui::label("No saved projects", ui::MUTED).px(GAP))
     } else {
-        list.child(rows(env))
+        list.child(rows(m, env))
     };
     let rail = col()
         .grow(1.)
@@ -399,6 +510,8 @@ pub(super) fn view(m: &Model, env: &Environment) -> El {
     )
 }
 
+mod branch;
+pub(super) mod fold;
 mod rail;
 #[cfg(test)]
 mod tests;

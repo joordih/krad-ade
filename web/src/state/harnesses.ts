@@ -11,7 +11,7 @@ export type HarnessSource = {
   acp?: { agents?: readonly AcpAgent[] } | null;
 };
 
-export type HarnessTone = "brand" | "gemini" | "antigravity" | "strong" | "accent" | "subtle";
+export type HarnessTone = "brand" | "antigravity" | "strong" | "accent" | "subtle";
 
 type NativeHarness = Exclude<AgentPreset, `Acp:${string}`>;
 
@@ -21,7 +21,7 @@ export type HarnessChoice = {
   icon: string;
 };
 
-type AcpMark = "gemini" | "antigravity" | "command-code";
+type AcpMark = "antigravity" | "command-code";
 
 type BuiltInAcp = {
   id: string;
@@ -53,7 +53,6 @@ const BUILT_IN_ACP: readonly BuiltInAcp[] = [
   { id: "claude-code-acp", name: "Claude Code", standsFor: "ClaudeCode", adapts: "ClaudeCode" },
   { id: "codex-acp", name: "Codex", adapts: "Codex" },
   { id: "opencode", name: "opencode", adapts: "Opencode" },
-  { id: "gemini-cli", name: "Gemini CLI", mark: "gemini" },
   { id: "antigravity", name: "Antigravity", adapts: "Antigravity", historyWith: "Antigravity", mark: "antigravity" },
   { id: "command-code", name: "Command Code", adapts: "CommandCode", historyWith: "CommandCode", mark: "command-code" },
 ];
@@ -89,13 +88,11 @@ const NATIVE_TONE: Record<NativeHarness, HarnessTone> = {
 };
 
 const MARK_ICON: Record<AcpMark, string> = {
-  gemini: "brand-gemini",
   antigravity: "brand-antigravity",
   "command-code": "brand-command-code",
 };
 
 const MARK_TONE: Record<AcpMark, HarnessTone> = {
-  gemini: "gemini",
   antigravity: "antigravity",
   "command-code": "strong",
 };

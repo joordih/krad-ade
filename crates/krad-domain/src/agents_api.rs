@@ -1,10 +1,13 @@
+pub(crate) mod app_command;
 mod code;
 mod deprecated;
 mod error;
 mod extension_tools;
 mod handle;
+pub(crate) mod prompt;
 mod protocol;
 mod sessions;
+pub(crate) mod target;
 
 pub use code::{
     parse_target, CodeAnswer, CodeError, CodeLine, CodePosition, CodeRequest, CodeTool,

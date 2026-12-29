@@ -89,7 +89,7 @@ fn new_kraddie_button() -> El {
                 s.home.kraddies.hatch(tx);
             }
         })
-        .child(icon(&PLUS_ICON, 16.).color(c(SUB)))
+        .child(icon(crate::ui::glyphs::Glyph::Add.or(&PLUS_ICON), 16.).color(c(SUB)))
 }
 
 pub(super) fn sidebar(m: &Model, records: &[KraddieRecord], width: f32) -> El {

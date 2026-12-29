@@ -1,9 +1,9 @@
 use krad_domain::InstallId;
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use crate::local::set_permissions;
 use crate::mode::FileMode;
 
 const CLIENTS_DIR: &str = "clients";
@@ -14,7 +14,7 @@ const PAIRING_EXTENSION: &str = "pairing";
 /// Fails when the folder cannot be made or its mode cannot be set.
 pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    fs::set_permissions(dir, fs::Permissions::from_mode(FileMode::PRIVATE_DIR.0))
+    set_permissions(dir, FileMode::PRIVATE_DIR.0)
 }
 
 #[must_use]

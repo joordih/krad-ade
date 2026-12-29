@@ -1,0 +1,113 @@
+plugins {
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.compose.compiler) apply false
+    alias(libs.plugins.kotlin.android) apply false
+    alias(libs.plugins.hilt) apply false
+}
+
+def rootPackage = 'dev.getkrad'
+
+ext {
+    kradCompileSdk = 37
+    kradCompileSdkMinor = 1
+    kradTargetSdk = 36
+    kradMinSdk = 31
+    kradJava = JavaVersion.VERSION_17
+}
+
+def allowedEdges = [
+    ':domain'      : [],
+    ':protocol'    : [],
+    ':data'        : [':domain', ':protocol'],
+    ':presentation': [':domain'],
+    ':ui'          : [':presentation'],
+    ':app'         : [':data', ':domain', ':presentation', ':ui'],
+]
+
+tasks.register('checkLanguages') {
+    group = 'verification'
+    description = 'Fails when Kotlin leaves :ui, a script is not Groovy or :ui holds Java'
+    def root = layout.projectDirectory.asFile
+    def sources = fileTree(root) {
+        include '**/*.kt', '**/*.kts', '**/*.java'
+        exclude '**/build/**', '**/.gradle/**'
+    }
+    inputs.files(sources)
+    doLast {
+        def wrong = sources.files.findAll { file ->
+            def path = root.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+            path.endsWith('.kts') ||
+                (path.endsWith('.kt') && !path.startsWith('ui/src/')) ||
+                (path.endsWith('.java') && path.startsWith('ui/'))
+        }
+        if (wrong) {
+            throw new GradleException("Wrong language for its module:\n${wrong.join('\n')}")
+        }
+    }
+}
+
+tasks.register('checkPackages') {
+    group = 'verification'
+    description = "Fails when a source file, its folder or a namespace is outside ${rootPackage}.<module>"
+    def root = layout.projectDirectory.asFile
+    def base = rootPackage
+    def sources = fileTree(root) {
+        include '*/src/**/*.java', '*/src/**/*.kt'
+        exclude '**/build/**'
+    }
+    def scripts = fileTree(root) {
+        include '*/build.gradle'
+    }
+    inputs.files(sources, scripts)
+    inputs.property('base', base)
+    doLast {
+        def moduleOf = { file -> root.toPath().relativize(file.toPath()).getName(0).toString() }
+        def wrong = sources.files.findAll { file ->
+            def line = file.readLines().find { it.startsWith('package ') } ?: ''
+            def declared = line.replaceFirst('package ', '').replace(';', '').trim()
+            def owner = "${base}.${moduleOf(file)}".toString()
+            def folder = file.parentFile.path.replace('\\', '/')
+            !(declared == owner || declared.startsWith("${owner}.")) ||
+                !(folder ==~ /.*\/src\/[A-Za-z]+\/(java|kotlin)\/${declared.replace('.', '/')}/)
+        }
+        wrong += scripts.files.findAll { file ->
+            def named = file.readLines().find { it.trim().startsWith('namespace') }
+            named && !named.contains("'${base}.${moduleOf(file)}'")
+        }
+        if (wrong) {
+            throw new GradleException("Outside ${base}.<module>:\n${wrong.join('\n')}")
+        }
+    }
+}
+
+tasks.register('checkModules') {
+    group = 'verification'
+    description = 'Fails when a module depends on one the architecture does not allow'
+    def found = providers.provider {
+        allowedEdges.keySet().collectEntries { path ->
+            def edges = project(path).configurations.findAll { it.name in ['api', 'implementation', 'compileOnly', 'runtimeOnly'] }
+                .collectMany { it.dependencies.withType(ProjectDependency).collect { edge -> edge.path } }
+            [path, edges.toSet().toList()]
+        }
+    }
+    def allowed = allowedEdges
+    inputs.property('edges', found)
+    doLast {
+        def wrong = found.get().collectMany { path, edges -> (edges - allowed[path]).collect { "$path -> $it" } }
+        if (wrong) {
+            throw new GradleException("Module edges that are not allowed: ${wrong.join(', ')}")
+        }
+    }
+}
+
+subprojects {
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.compilerArgs += ['-Xlint:deprecation', '-Xlint:unchecked', '-parameters']
+    }
+    tasks.matching { it.name == 'check' }.configureEach {
+        dependsOn rootProject.tasks.named('checkLanguages'), rootProject.tasks.named('checkModules'),
+            rootProject.tasks.named('checkPackages')
+    }
+}

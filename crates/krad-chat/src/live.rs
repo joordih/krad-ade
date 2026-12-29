@@ -1,28 +1,29 @@
-mod claude;
+pub(crate) mod control;
+pub(crate) mod error;
+pub(crate) mod exit;
+pub(crate) mod refused;
+pub(crate) mod responder;
+pub(crate) mod rewind;
 
 use krad_domain::{
-    AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, Effort, GatewayAccess, ModelId,
-    PermissionMode, Prompt, UsageBudget,
+    AcpAuthMethodId, AcpConfigOptionId, AcpConfigValue, AcpModeId, Effort, ModelId, PermissionMode,
+    Prompt, SlashCommand, UsageBudget,
 };
 use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use crate::acp::{spawn_acp, AcpConfig};
-use crate::codex::spawn_codex;
-use crate::control::{AskAnswer, LiveEvent, ToolAsk};
-use crate::engine::{spawn_engine, EngineConfig};
-use crate::error::ChatError;
-use crate::message::SlashCommand;
-use crate::opencode::{spawn_opencode, OpencodeServer};
-use crate::process::Runner;
-use crate::rewind::RewindRequest;
-use claude::spawn_claude;
+use crate::live::control::{AskAnswer, ToolAsk};
+use crate::live::rewind::RewindRequest;
+use crate::transport::process::Runner;
 pub(crate) use krad_domain::new_uuid;
 pub use krad_domain::{new_session_id, LiveSession};
 
 const STDERR_TAIL_CHARS: usize = 600;
+const DROP_SHUTDOWN_WAIT: Duration = Duration::from_secs(1);
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct BusVars(pub Vec<(String, String)>);
 
@@ -65,6 +66,7 @@ pub(crate) enum AcpOrder {
     Mode(AcpModeId),
     Option(AcpConfigOptionId, AcpConfigValue),
     SignIn(AcpAuthMethodId),
+    Title { title: String, request: u64 },
 }
 
 pub(crate) trait LiveHarness: Send {
@@ -73,6 +75,20 @@ pub(crate) trait LiveHarness: Send {
     fn is_alive(&self) -> bool;
 
     fn stop(&self) {}
+
+    fn deferred_cleanup(&self) -> bool {
+        false
+    }
+
+    fn wait_stopped(&self, _deadline: Instant) {}
+
+    fn kill(&self) {}
+
+    fn shutdown(&self, deadline: Instant) {
+        self.stop();
+        self.wait_stopped(deadline);
+        self.kill();
+    }
 
     fn run(&self, command: &SlashCommand) {
         match command {
@@ -85,9 +101,17 @@ pub(crate) trait LiveHarness: Send {
 
 pub struct LiveChat {
     harness: Box<dyn LiveHarness>,
+    finished: AtomicBool,
 }
 
 impl LiveChat {
+    pub(crate) const fn new(harness: Box<dyn LiveHarness>) -> Self {
+        Self {
+            harness,
+            finished: AtomicBool::new(false),
+        }
+    }
+
     pub fn answer(&self, ask: &ToolAsk, answer: &AskAnswer) {
         self.harness
             .order(Order::Answer(Box::new(ask.clone()), answer.clone()));
@@ -122,6 +146,11 @@ impl LiveChat {
         self.harness.order(Order::Acp(AcpOrder::SignIn(method)));
     }
 
+    pub fn set_acp_title(&self, title: String, request: u64) {
+        self.harness
+            .order(Order::Acp(AcpOrder::Title { title, request }));
+    }
+
     pub fn run(&self, command: &SlashCommand) {
         self.harness.run(command);
     }
@@ -142,43 +171,40 @@ impl LiveChat {
     pub fn stop(&self) {
         self.harness.stop();
     }
+
+    pub fn retire(self) -> Option<Self> {
+        self.harness.stop();
+        if self.harness.deferred_cleanup() {
+            Some(self)
+        } else {
+            self.finished.store(true, Ordering::SeqCst);
+            None
+        }
+    }
+
+    pub fn wait_stopped(&self, deadline: Instant) {
+        self.harness.wait_stopped(deadline);
+    }
+
+    pub fn kill(&self) {
+        if !self.finished.swap(true, Ordering::SeqCst) {
+            self.harness.kill();
+        }
+    }
+
+    pub fn shutdown(&self, deadline: Instant) {
+        if !self.finished.swap(true, Ordering::SeqCst) {
+            self.harness.shutdown(deadline);
+        }
+    }
 }
 
 impl Drop for LiveChat {
     fn drop(&mut self) {
-        self.stop();
+        if !self.finished.swap(true, Ordering::SeqCst) {
+            self.harness.shutdown(Instant::now() + DROP_SHUTDOWN_WAIT);
+        }
     }
-}
-
-#[derive(Clone)]
-pub enum ChatBackend {
-    Claude(LiveConfig),
-    Codex(LiveConfig),
-    Opencode(Arc<OpencodeServer>, LiveConfig),
-    Gateway(GatewayAccess, EngineConfig),
-    Acp(Box<AcpConfig>),
-}
-
-/// # Errors
-///
-/// Fails when the harness cannot be started.
-pub fn start_chat(
-    backend: ChatBackend,
-    session: &LiveSession,
-    sink: impl FnMut(LiveEvent) + Send + 'static,
-) -> Result<LiveChat, ChatError> {
-    let harness: Box<dyn LiveHarness> = match backend {
-        ChatBackend::Claude(config) => Box::new(spawn_claude(&config, session, sink)?),
-        ChatBackend::Codex(config) => Box::new(spawn_codex(config, session, sink)),
-        ChatBackend::Opencode(server, config) => {
-            Box::new(spawn_opencode(server, config, session, sink))
-        }
-        ChatBackend::Gateway(access, config) => {
-            Box::new(spawn_engine(access, config, session, sink))
-        }
-        ChatBackend::Acp(config) => Box::new(spawn_acp(*config, session, sink)),
-    };
-    Ok(LiveChat { harness })
 }
 
 pub(crate) fn keep_stderr_tail(stderr: impl Read, tail: &Mutex<String>) {

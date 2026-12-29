@@ -75,19 +75,22 @@ fn inspector_button(model: &Model) -> El {
         "notes-panel",
         r#"<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 3v10"/></svg>"#,
     );
-    crate::ui::button("Toggle note inspector", &PANEL)
-        .role("button")
-        .expanded(!model.inspector_hidden)
-        .help(if model.inspector_hidden {
-            "Show note inspector"
-        } else {
-            "Hide note inspector"
-        })
-        .on_press(|s: &mut State| {
-            if let Some(notes) = s.home.notes_mut() {
-                notes.toggle_inspector();
-            }
-        })
+    crate::ui::button(
+        "Toggle note inspector",
+        crate::ui::glyphs::Glyph::Panel.or(&PANEL),
+    )
+    .role("button")
+    .expanded(!model.inspector_hidden)
+    .help(if model.inspector_hidden {
+        "Show note inspector"
+    } else {
+        "Hide note inspector"
+    })
+    .on_press(|s: &mut State| {
+        if let Some(notes) = s.home.notes_mut() {
+            notes.toggle_inspector();
+        }
+    })
 }
 
 pub(super) fn header(

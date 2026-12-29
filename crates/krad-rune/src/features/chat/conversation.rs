@@ -1,31 +1,30 @@
 use super::{pictures, ring, Earlier, Model, COPY_FEEDBACK, ERROR, GREEN};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
-    features::subagents::{self, Subagent},
-    ui::thumbnail,
+    features::subagents::{self, Started, Subagent},
     ui::tokens::{icon, ink, DIM, FG, SOFT},
     State,
 };
-use krad_domain::{AnswerPart, AskVerdict, ChatMessage, Mention, Speaker, ToolCall};
+use krad_domain::{AnswerPart, AskVerdict, ChatMessage, Speaker, ToolCall};
 use markdown::arrival;
 pub(crate) use markdown::{assistant_text, Place};
 use rune::{col, row, spacer, El, ScrollSpec, Tx};
-use std::{
-    f32::consts::FRAC_PI_2,
-    time::{Instant, SystemTime},
-};
+use std::{f32::consts::FRAC_PI_2, time::Instant};
 
+mod actions;
+mod images;
 mod markdown;
+mod mentioned;
 mod references;
 mod tools;
-use super::{Messages, ReplyId};
+use super::{Messages, ReplyId, Seat};
 use crate::ui::text_scale::chat as factor;
 #[cfg(test)]
 pub(super) use tools::tool_group_summary;
+use tools::tool_line;
 use tools::{flush_tools, tool_verb};
 
-const IMAGE_GAP: f32 = 8.;
-const IMAGES_PER_ROW: usize = 4;
-const BUBBLE: u32 = 0x2e_2e2e;
+pub(super) const BUBBLE: u32 = 0x2e_2e2e;
 
 fn label(value: impl Into<String>, size: f32, color: u32) -> El {
     let scale = factor();
@@ -48,14 +47,14 @@ fn mono(value: impl Into<String>, size: f32, color: u32) -> El {
 const HISTORY: &str = "chat-history";
 const BODY_WIDTH: f32 = 620.;
 const BODY_GUTTER: f32 = 24.;
-const PROMPT_WIDTH: f32 = 460.;
+pub(super) const PROMPT_WIDTH: f32 = 460.;
 const WORKING_RING: f32 = 12.;
 const WORKING: &str = "Working…";
 const SHOW_EARLIER: &str = "Show earlier messages";
 const LOADING_EARLIER: &str = "Loading earlier messages…";
-const COPY: &str = "M7 5.5h5q1.5 0 1.5 1.5v5q0 1.5-1.5 1.5H7q-1.5 0-1.5-1.5V7q0-1.5 1.5-1.5ZM10.5 3.5v-.5a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h.5";
-const CHECK: &str = "m3.5 8.5 3 3 6-7";
-const CHEVRON_RIGHT: &str = "m4.5 3 3 3-3 3";
+const COPY: Mark = Mark::new(Glyph::Copy, "M7 5.5h5q1.5 0 1.5 1.5v5q0 1.5-1.5 1.5H7q-1.5 0-1.5-1.5V7q0-1.5 1.5-1.5ZM10.5 3.5v-.5a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h.5");
+const CHECK: Mark = Mark::new(Glyph::Check, "m3.5 8.5 3 3 6-7");
+const CHEVRON_RIGHT: Mark = Mark::new(Glyph::ChevronRight, "m4.5 3 3 3-3 3");
 const CHECK_SCALE: f32 = 0.7;
 const CHECK_GROW: rune::Curve = crate::ui::motion::critical(0.15);
 const CHECK_EXIT: rune::Curve = rune::Curve::tween(0., rune::Easing::LINEAR);
@@ -105,43 +104,8 @@ fn prompt_text(current: &str) -> El {
         .selectable(true)
 }
 
-fn prompt_images(message: &ChatMessage, index: usize) -> Option<El> {
-    let images: Vec<_> = message
-        .mentions
-        .iter()
-        .filter_map(|mention| match mention {
-            Mention::Image(image) => Some(image),
-            Mention::Path(_) => None,
-        })
-        .collect();
-    if images.is_empty() {
-        return None;
-    }
-    let names: Vec<&str> = pictures::tokens(&message.text)
-        .map(|token| token.name)
-        .collect();
-    let mut rows = col().key(format!("prompt-images-{index}")).gap(IMAGE_GAP);
-    for (line, chunk) in images.chunks(IMAGES_PER_ROW).enumerate() {
-        let mut tiles = row().gap(IMAGE_GAP);
-        for (at, image) in chunk.iter().enumerate() {
-            let at = line * IMAGES_PER_ROW + at;
-            let name = names
-                .get(at)
-                .map_or_else(|| format!("Image {}", at + 1), |name| (*name).to_owned());
-            tiles = tiles.child(thumbnail::tile(
-                format!("prompt-image-{index}-{at}"),
-                &name,
-                super::format_label(image.format),
-                thumbnail::of_file(&image.path).as_ref(),
-            ));
-        }
-        rows = rows.child(tiles);
-    }
-    Some(rows)
-}
-
 fn question(message: &ChatMessage, index: usize) -> El {
-    let mut body = prompt_body().children(prompt_images(message, index));
+    let mut body = prompt_body().children(images::shown(message, index));
     let history = crate::features::chat::start::split_history(&message.text);
     let current = history.map_or(message.text.as_str(), |(_, question)| question);
     if !current.is_empty() {
@@ -175,12 +139,7 @@ pub(crate) fn adjacent_message(model: &Model, scope: u64, messages: &Messages, l
                 body = body.child(words(text, position));
             }
             AnswerPart::Tool(call) => {
-                let title = if call.summary.is_empty() {
-                    tool_verb(call).to_owned()
-                } else {
-                    format!("{} {}", tool_verb(call), call.summary)
-                };
-                body = body.child(label(title, 13., SOFT).truncate());
+                body = body.child(label(tool_line(call), 13., SOFT).truncate());
             }
             AnswerPart::Ask(ask) => body = body.child(label(ask.subject.clone(), 13., SOFT).wrap()),
             AnswerPart::Thinking(_) => {}
@@ -197,11 +156,27 @@ pub(crate) fn adjacent_message(model: &Model, scope: u64, messages: &Messages, l
     body
 }
 
-fn bubble(model: &Model, message: &ChatMessage, index: usize, at_start: bool) -> El {
+fn bubble(
+    model: &Model,
+    message: &ChatMessage,
+    index: usize,
+    at_start: bool,
+    editable: bool,
+) -> El {
     if let Some(reports) = crate::features::subagents::cards(model, &message.text, index) {
         return reports;
     }
-    let question = question(message, index);
+    let editing = model.editing.as_ref().filter(|edit| edit.is_at(message));
+    let question = match editing {
+        Some(editing) => super::editing::view(editing),
+        None if editable && message.rewind.is_some() => col()
+            .w_full()
+            .items_end()
+            .gap(4.)
+            .child(question(message, index).w_full())
+            .child(actions::edit(index)),
+        None => question(message, index),
+    };
     let history = crate::features::chat::start::split_history(&message.text);
     if let Some((quoted, _)) = history {
         return col()
@@ -235,6 +210,7 @@ fn answer(
     source: &Messages,
     local: usize,
     animate: bool,
+    forkable: bool,
 ) -> El {
     let message = source.at(local);
     let index = source.from() + local;
@@ -252,6 +228,7 @@ fn answer(
     let mut body = col().gap(10.);
     let mut has_text = false;
     let mut pending_tools: Vec<(usize, &ToolCall)> = Vec::new();
+    let mut started: Vec<Started<'_>> = Vec::new();
     let uses_tools = message
         .parts
         .iter()
@@ -260,23 +237,27 @@ fn answer(
         match part {
             AnswerPart::Thinking(_) => {}
             AnswerPart::Tool(call) => {
-                let place = (local, part_index);
-                let Some(agent) = subagents::started_by(agents, source, place, call) else {
+                let Some(agent) = subagents::started_by(agents, source, local, call) else {
+                    body = subagents::flush(body, m, index, &mut started);
                     pending_tools.push((part_index, call));
                     continue;
                 };
                 body = flush_tools(body, m, source, local, &mut pending_tools);
-                let key = (index, part_index);
-                body = body.child(subagents::timeline_row(agent, key, SystemTime::now()));
+                started.push(Started {
+                    agent,
+                    part: part_index,
+                });
             }
             AnswerPart::Text(text) => {
                 body = flush_tools(body, m, source, local, &mut pending_tools);
+                body = subagents::flush(body, m, index, &mut started);
                 has_text = true;
                 body = body.child(words(text, part_index));
             }
             AnswerPart::Ask(outcome) if outcome.verdict == AskVerdict::Allowed && uses_tools => {}
             AnswerPart::Ask(outcome) => {
                 body = flush_tools(body, m, source, local, &mut pending_tools);
+                body = subagents::flush(body, m, index, &mut started);
                 let status = match outcome.verdict {
                     AskVerdict::Allowed => "Allowed",
                     AskVerdict::AllowedAlways => "Always allowed",
@@ -291,15 +272,23 @@ fn answer(
         }
     }
     body = flush_tools(body, m, source, local, &mut pending_tools);
+    body = subagents::flush(body, m, index, &mut started);
     if !message.text.is_empty() {
         if !has_text {
             body = body.child(words(&message.text, message.parts.len()));
         }
         if !live {
+            body = body.children(images::mentioned(m, message, index));
             let reply = source.clone();
-            body = body.child(copy_button(m, ReplyId::Live(index), move |tx| {
-                tx.copy(&reply.at(local).text);
-            }));
+            let mut bar = row()
+                .gap(2.)
+                .child(copy_button(m, ReplyId::Live(index), move |tx| {
+                    tx.copy(&reply.at(local).text);
+                }));
+            if forkable {
+                bar = bar.child(actions::fork(index));
+            }
+            body = body.child(bar);
         }
     }
     body
@@ -356,6 +345,7 @@ fn copy_control(
     copy: impl Fn(&mut Tx) + 'static,
 ) -> El {
     let copied = model.is_copied(id);
+    let seat = model.seat;
     let name = match id {
         ReplyId::Live(i) => format!("reply-{i}"),
         ReplyId::Restored(i) => format!("restored-reply-{i}"),
@@ -381,18 +371,13 @@ fn copy_control(
         })
         .on_press(move |s: &mut State, tx: &mut Tx| {
             copy(tx);
-            s.home.chat.copied = Some((id, Instant::now()));
+            seat.chat_mut(s).copied = Some((id, Instant::now()));
             tx.wake_after(COPY_FEEDBACK);
         })
 }
 
-fn copy_icon(path: &str, size: f32, color: u32) -> El {
-    rune::canvas(
-        rune::Shape::new()
-            .view_box(COPY_VIEW, COPY_VIEW)
-            .stroke_svg(path, 1.2, rune::LineCap::Round, ink(color)),
-    )
-    .size(size, size)
+fn copy_icon(mark: Mark, size: f32, color: u32) -> El {
+    mark.view(COPY_VIEW, size, color)
 }
 
 fn active_tool_label(source: &super::Messages) -> String {
@@ -413,11 +398,11 @@ fn active_tool_label(source: &super::Messages) -> String {
     if call.summary.is_empty() {
         format!("{}…", tool_verb(call))
     } else {
-        format!("{} {}", tool_verb(call), call.summary)
+        tool_line(call)
     }
 }
 
-fn earlier_row(local: bool, earlier: Earlier) -> Option<El> {
+fn earlier_row(seat: Seat, local: bool, earlier: Earlier) -> Option<El> {
     let shown = if local { Earlier::Available } else { earlier };
     let row = row().key("chat-earlier").center().min_h(32.).radius(6.);
     match shown {
@@ -430,8 +415,7 @@ fn earlier_row(local: bool, earlier: Earlier) -> Option<El> {
                 .hover_fill(crate::ui::theme::wash().alpha(0.06))
                 .child(label(SHOW_EARLIER, 13., SOFT))
                 .on_press(move |s: &mut State| {
-                    s.home
-                        .chat
+                    seat.chat_mut(s)
                         .show_earlier(if local { Earlier::None } else { earlier });
                 }),
         ),
@@ -478,7 +462,7 @@ pub(crate) fn timeline(
         .pt(12.)
         .pb(24.)
         .gap(16.);
-    if let Some(row) = earlier_row(first > 0, earlier) {
+    if let Some(row) = earlier_row(m.seat, first > 0, earlier) {
         list = list.child(row);
     }
     if count == 0 && !busy {
@@ -490,7 +474,7 @@ pub(crate) fn timeline(
     }
     let working = busy.then(|| active_tool_label(&source));
     if first < count {
-        list = list.child(rows::list(source, first, reduced));
+        list = list.child(rows::list(m.seat, source, first, reduced));
     }
     if let Some(status) = working {
         list = list.child(
@@ -504,7 +488,7 @@ pub(crate) fn timeline(
         );
     }
     rows::viewport(m)
-        .key(HISTORY)
+        .key(m.seat.key(HISTORY))
         .grow(1.)
         .min_h(0.)
         .w_full()

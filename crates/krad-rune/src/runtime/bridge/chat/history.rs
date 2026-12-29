@@ -1,6 +1,7 @@
 use super::super::{Bridge, Request};
+use super::neighbors::Observers;
 use crate::features::chat::Earlier;
-use crate::runtime::chat::feed::SharedChat;
+use crate::runtime::chat::feed::{SharedChat, Watch};
 use krad_protocol::{AgentRef, ChatCommand};
 
 const UNAVAILABLE: &str = "Runtime unavailable";
@@ -30,8 +31,8 @@ impl Bridge {
     pub(in crate::runtime::bridge) fn earlier(&self, chat: &SharedChat) -> Earlier {
         let reading = self
             .reading
-            .as_ref()
-            .is_some_and(|reading| reading.chat == chat.tail.chat);
+            .iter()
+            .any(|reading| reading.chat == chat.tail.chat);
         if reading
             || (chat.tail.from > 0 && chat.tail.messages.len() < crate::features::chat::PAGE_SIZE)
         {
@@ -52,10 +53,10 @@ impl Bridge {
     }
 
     pub(crate) fn request_earlier(&mut self, key: &AgentRef) {
-        if !self.connected || self.read_only() || self.active.as_ref() != Some(key) {
+        if !self.connected || self.read_only() {
             return;
         }
-        let Some(summary) = self.summary.as_deref().filter(|s| s.tail.chat == *key) else {
+        let Some(summary) = self.live_chat(key) else {
             return;
         };
         if self.earlier(summary) != Earlier::Available {
@@ -87,30 +88,18 @@ impl Bridge {
             .as_ref()
             .is_some_and(|link| link.send.send(request).is_ok());
         if sent {
-            self.reading = Some(reading);
+            self.reading.push(reading);
         } else {
             self.errors.insert(key.clone(), UNAVAILABLE.into());
         }
     }
 
     pub(in crate::runtime::bridge) fn earlier_shown(&mut self, summary: &SharedChat) {
-        if self
-            .reading
-            .as_ref()
-            .is_some_and(|reading| reading.settled_by(summary))
-        {
-            self.reading = None;
-        }
+        self.reading.retain(|reading| !reading.settled_by(summary));
     }
 
     pub(in crate::runtime::bridge) fn earlier_failed(&mut self, key: &AgentRef) {
-        if self
-            .reading
-            .as_ref()
-            .is_some_and(|reading| reading.chat == *key)
-        {
-            self.reading = None;
-        }
+        self.reading.retain(|reading| reading.chat != *key);
     }
 }
 
@@ -118,8 +107,9 @@ impl Bridge {
     pub(in crate::runtime::bridge) fn restore_reading(
         &self,
         model: &mut crate::features::chat::Model,
+        summary: &SharedChat,
     ) {
-        let (Some(link), Some(summary)) = (&self.link, &self.summary) else {
+        let Some(link) = &self.link else {
             return;
         };
         let chat = &summary.tail.chat;
@@ -132,17 +122,34 @@ impl Bridge {
     }
 }
 
+fn stream_of<'a>(
+    watch: &'a mut Option<(AgentRef, Watch)>,
+    neighbors: &'a mut Observers,
+    key: &AgentRef,
+) -> Option<&'a mut Watch> {
+    match watch {
+        Some((active, stream)) if active == key => Some(stream),
+        _ => neighbors.watch(key),
+    }
+}
+
 pub(in crate::runtime::bridge) fn read(
     client: &krad_client::InProcess,
-    watch: &mut Option<(AgentRef, crate::runtime::chat::feed::Watch)>,
+    watch: &mut Option<(AgentRef, Watch)>,
+    neighbors: &mut Observers,
     request: Request,
 ) {
-    let Some((active, stream)) = watch else {
-        return;
-    };
     match request {
-        Request::Seek(key, before) if *active == key => stream.seek(client, before),
-        Request::Window(key, count) if *active == key => stream.show(count),
+        Request::Seek(key, before) => {
+            if let Some(stream) = stream_of(watch, neighbors, &key) {
+                stream.seek(client, before);
+            }
+        }
+        Request::Window(key, count) => {
+            if let Some(stream) = stream_of(watch, neighbors, &key) {
+                stream.show(count);
+            }
+        }
         _ => {}
     }
 }

@@ -275,3 +275,46 @@ fn an_mcp_trust_ask_shows_servers_without_their_variables() -> serde_json::Resul
     assert_eq!(serde_json::from_str::<ChatState>(&json)?, state);
     Ok(())
 }
+
+#[test]
+fn agent_session_commands_and_answer_round_trip() -> serde_json::Result<()> {
+    let agent: krad_domain::AcpAgentId = "antigravity".parse().map_err(serde::de::Error::custom)?;
+    let session: krad_domain::ResumeId = "sess_1".parse().map_err(serde::de::Error::custom)?;
+    let list = Command::Chat(ChatCommand::AcpSessions {
+        environment: EnvironmentName::new("main".to_owned()),
+        root: std::path::PathBuf::from("/work"),
+        agent,
+    });
+    let json = serde_json::to_string(&list)?;
+    assert_eq!(
+        json,
+        r#"{"area":"chat","verb":"acp_sessions","environment":"main","root":"/work","agent":"antigravity"}"#
+    );
+    assert_eq!(serde_json::from_str::<Command>(&json)?, list);
+    let delete = Command::Chat(ChatCommand::DeleteAcpSession {
+        environment: EnvironmentName::new("main".to_owned()),
+        root: std::path::PathBuf::from("/work"),
+        agent,
+        session: session.clone(),
+    });
+    let json = serde_json::to_string(&delete)?;
+    assert_eq!(
+        json,
+        r#"{"area":"chat","verb":"delete_acp_session","environment":"main","root":"/work","agent":"antigravity","session":"sess_1"}"#
+    );
+    assert_eq!(serde_json::from_str::<Command>(&json)?, delete);
+    let answer = crate::Answer::AcpSessions(Box::new(krad_domain::AcpSessionList {
+        sessions: vec![krad_domain::AcpSession {
+            id: session,
+            title: Some("Fix".to_owned()),
+            updated_at: Some("2025-10-29T14:22:15Z".to_owned()),
+        }],
+        can_delete: true,
+        can_open: true,
+    }));
+    let json = serde_json::to_value(&answer)?;
+    assert_eq!(json["kind"], "acp_sessions");
+    assert_eq!(json["sessions"][0]["updated_at"], "2025-10-29T14:22:15Z");
+    assert_eq!(serde_json::from_value::<crate::Answer>(json)?, answer);
+    Ok(())
+}

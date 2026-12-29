@@ -3,6 +3,7 @@ use crate::{
     runtime::bridge::Bridge,
     runtime::model_id::{CustomProblem, CustomRule},
     runtime::profile::Environment,
+    ui::field::growing,
     ui::widgets::{c, font, hair, label, strip, DARK, GOLD, MUTED, SUB, WHITE},
     State,
 };
@@ -11,6 +12,8 @@ use rune::{col, text_input, El, ScrollSpec, TextEdit};
 
 const LIST_HEIGHT: f32 = 156.;
 const NAME_WIDTH: f32 = 128.;
+const FIELD_HEIGHT: f32 = 32.;
+const TEXT_PADDING: f32 = 6.;
 
 pub(super) struct Attempt {
     pub(super) id: usize,
@@ -120,26 +123,29 @@ fn choices(item: &Attempt, offers: &[ModelOffer], hint: Option<&str>) -> El {
 
 fn instruction(item: &Attempt, badge: &str) -> El {
     let id = item.id;
-    text_input(&item.instruction, font(13., 400.))
-        .key(format!("attempt-{id}-instruction"))
-        .label(format!("Extra instruction for attempt {badge}"))
-        .placeholder(format!("Instruction for {badge} only (optional)"), c(MUTED))
-        .color(c(WHITE))
-        .w_full()
-        .h(32.)
-        .px(8.)
-        .radius(6.)
-        .fill(c(DARK))
-        .border(1., hair())
-        .on_edit_opt(move |s: &mut State| {
-            let item = s
-                .home
-                .variants
-                .attempts
-                .iter_mut()
-                .find(|item| item.id == id)?;
-            Some(&mut item.instruction)
-        })
+    growing(
+        text_input(&item.instruction, font(13., 400.))
+            .key(format!("attempt-{id}-instruction"))
+            .label(format!("Extra instruction for attempt {badge}"))
+            .placeholder(format!("Instruction for {badge} only (optional)"), c(MUTED))
+            .color(c(WHITE))
+            .px(8.)
+            .pb(TEXT_PADDING)
+            .on_edit_opt(move |s: &mut State| {
+                let item = s
+                    .home
+                    .variants
+                    .attempts
+                    .iter_mut()
+                    .find(|item| item.id == id)?;
+                Some(&mut item.instruction)
+            }),
+        FIELD_HEIGHT,
+        TEXT_PADDING,
+    )
+    .radius(6.)
+    .fill(c(DARK))
+    .border(1., hair())
 }
 
 pub(super) fn fields(model: &Model, bridge: &Bridge, local: bool) -> El {
@@ -157,12 +163,14 @@ pub(super) fn fields(model: &Model, bridge: &Bridge, local: bool) -> El {
         let input = text_input(&item.input, font(13., 400.))
             .key(format!("{key}-model"))
             .label(format!("{badge} · {} model", harness.display_name()))
+            .single_line()
             .placeholder(placeholder, c(MUTED))
             .color(c(WHITE))
             .grow(1.)
             .min_w(0.)
-            .h(32.)
+            .h(FIELD_HEIGHT)
             .px(8.)
+            .pt(TEXT_PADDING)
             .radius(6.)
             .fill(c(DARK))
             .border(1., hair())

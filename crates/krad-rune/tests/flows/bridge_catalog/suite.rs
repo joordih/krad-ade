@@ -28,6 +28,7 @@ fn worker(terminal: TerminalId, task: &str, open: bool) -> Worker {
         session: open.then_some(krad_domain::SessionId(9)),
         reopen: None,
         reports_to: None,
+        led_by: None,
         spent: krad_domain::Spend::default(),
     }
 }
@@ -219,6 +220,7 @@ fn a_subagent_in_another_environment_shows_with_its_place_and_its_own_state() {
         terminal: BUSY,
         task: "Run the migration".to_owned(),
         owes_report: true,
+        led_by: None,
     };
     for session in &mut home.sessions {
         if let Some(lead) = &mut session.lead {
@@ -291,48 +293,6 @@ fn models_come_from_the_listing_of_the_chats_host_and_harness() {
     assert_eq!(shown.models[0].id.as_str(), "gpt-5");
     shown.show(Some(&summary(AgentPreset::ClaudeCode)));
     assert_eq!(shown.models[0].id.as_str(), "sonnet");
-}
-
-#[test]
-fn a_new_model_moves_or_clears_an_effort_it_does_not_offer() -> Result<(), &'static str> {
-    use krad_domain::{Effort, EffortSnap};
-    let with = |value: &str, efforts: &[Effort]| ModelOffer {
-        efforts: efforts.to_vec(),
-        ..offer(value, value, None)
-    };
-    let mut fold = fold();
-    fold.event(listed(
-        AgentPreset::Codex,
-        vec![
-            with("full", &[Effort::Low, Effort::High, Effort::Max]),
-            with("short", &[Effort::Low, Effort::High]),
-            with("plain", &[]),
-        ],
-    ));
-    let mut chat = summary(AgentPreset::Codex);
-    let mut shown = Shown::default();
-    shown.replace(fold.catalog(), Some(&chat));
-    chat.state.effort = Some(Effort::Max);
-    let id = |name| ModelId::parse(name).ok_or("invalid model");
-    assert_eq!(shown.fitted_effort(&chat, &id("full")?), EffortSnap::Kept);
-    assert_eq!(
-        shown.fitted_effort(&chat, &id("short")?),
-        EffortSnap::Moved {
-            from: Effort::Max,
-            to: Effort::High
-        }
-    );
-    assert_eq!(
-        shown.fitted_effort(&chat, &id("plain")?),
-        EffortSnap::Dropped(Effort::Max)
-    );
-    assert_eq!(
-        shown.fitted_effort(&chat, &id("unlisted")?),
-        EffortSnap::Kept
-    );
-    chat.state.effort = None;
-    assert_eq!(shown.fitted_effort(&chat, &id("plain")?), EffortSnap::Kept);
-    Ok(())
 }
 
 #[test]
@@ -502,7 +462,11 @@ fn linked(
     let (send, input) = std::sync::mpsc::channel();
     let (_, receive) = std::sync::mpsc::channel();
     let mut bridge = crate::runtime::bridge::Bridge {
-        link: Some(super::super::Link { send, receive }),
+        link: Some(super::super::Link {
+            send,
+            receive,
+            worker: None,
+        }),
         connected: true,
         ..crate::runtime::bridge::Bridge::default()
     };
@@ -666,8 +630,8 @@ fn the_open_chat_asks_for_the_models_of_its_own_host_and_harness() {
     let (mut bridge, input) = linked(&fold);
     let chat = summary(AgentPreset::Codex);
     bridge.summary = Some(std::sync::Arc::new(chat.clone()));
-    bridge.request_chat_models();
-    bridge.request_chat_models();
+    bridge.request_models_of(&chat);
+    bridge.request_models_of(&chat);
     assert_eq!(
         asked(&input),
         [(
@@ -680,6 +644,71 @@ fn the_open_chat_asks_for_the_models_of_its_own_host_and_harness() {
         bridge.chat_model_listing(&key(BUSY)),
         ModelListing::Unavailable
     );
+}
+
+#[test]
+fn a_model_moves_or_drops_the_effort_it_does_not_take() -> Result<(), &'static str> {
+    use krad_domain::EffortSnap;
+
+    let with = |value: &str, efforts: &[Effort]| ModelOffer {
+        efforts: efforts.to_vec(),
+        ..offer(value, value, None)
+    };
+    let mut fold = fold();
+    fold.event(listed(
+        AgentPreset::Codex,
+        vec![
+            with("full", &Effort::ALL),
+            with("short", &[Effort::Low, Effort::High]),
+            with("plain", &[]),
+        ],
+    ));
+    let mut shown = Shown::default();
+    shown.replace(fold.catalog(), None);
+    let mut chat = summary(AgentPreset::Codex);
+    chat.state.effort = Some(Effort::Max);
+    let snap = |chat: &SharedChat, model: &str| {
+        ModelId::parse(model)
+            .map(|model| shown.effort_for(chat, &model))
+            .ok_or("invalid model")
+    };
+    assert_eq!(snap(&chat, "full")?, EffortSnap::Kept);
+    assert_eq!(
+        snap(&chat, "short")?,
+        EffortSnap::Moved {
+            from: Effort::Max,
+            to: Effort::High
+        }
+    );
+    assert_eq!(snap(&chat, "plain")?, EffortSnap::Dropped(Effort::Max));
+    assert_eq!(snap(&chat, "unlisted")?, EffortSnap::Kept);
+
+    let (mut bridge, input, _output) = crate::runtime::bridge::tests::setup();
+    bridge.composer = shown;
+    chat.tail.chat = bridge.active.clone().ok_or("no active chat")?;
+    chat.tail.chat.environment = key(LEAD).environment;
+    bridge.active = Some(chat.tail.chat.clone());
+    let target = chat.tail.chat.clone();
+    bridge.summary = Some(chat.into());
+    let model = ModelId::parse("plain").ok_or("invalid model")?;
+    let mut view = crate::features::chat::Model::default();
+    view.pending_action = Some(crate::features::chat::ComposerAction::SetModel(model));
+    bridge.poll(&mut view, Some(target), true);
+    let sent: Vec<_> = input
+        .try_iter()
+        .filter_map(|request| match request {
+            crate::runtime::bridge::Request::Configure(_, command) => Some(*command),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(
+        sent.as_slice(),
+        [
+            krad_protocol::ChatCommand::SetEffort { effort: None, .. },
+            krad_protocol::ChatCommand::SetModel { .. }
+        ]
+    ));
+    Ok(())
 }
 
 #[test]

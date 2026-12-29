@@ -1,0 +1,1046 @@
+[
+ {
+  "feed": "event",
+  "kind": {
+   "request": 77,
+   "type": "pong"
+  },
+  "seq": 1,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "state": {
+    "account": null,
+    "acp": null,
+    "alive": true,
+    "chosen_model": "opus",
+    "commands": [],
+    "context": {
+     "tokens": 48200,
+     "window": 200000
+    },
+    "earlier": false,
+    "effort": "high",
+    "harness": "ClaudeCode",
+    "launch": "answered",
+    "mcp_trust": null,
+    "model": "claude-opus",
+    "notices": [],
+    "origin": null,
+    "permission_mode": "manual",
+    "problem": null,
+    "queue_delivery": "after_turn",
+    "queued": [],
+    "resume": null,
+    "resume_at": null,
+    "working": false,
+    "working_since": null
+   },
+   "type": "chat_opened"
+  },
+  "seq": 2,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "state": {
+    "account": null,
+    "acp": {
+     "models": null,
+     "modes": {
+      "available": [
+       {
+        "description": null,
+        "id": "ask",
+        "name": "Ask"
+       }
+      ],
+      "current": "ask"
+     },
+     "options": [],
+     "reported": true,
+     "sign_in": null,
+     "status": null
+    },
+    "alive": true,
+    "chosen_model": "opus",
+    "commands": [],
+    "context": {
+     "tokens": 48200,
+     "window": 200000
+    },
+    "earlier": false,
+    "effort": "high",
+    "harness": "Acp:goose",
+    "launch": "answered",
+    "mcp_trust": null,
+    "model": "claude-opus",
+    "notices": [],
+    "origin": null,
+    "permission_mode": "manual",
+    "problem": null,
+    "queue_delivery": "after_turn",
+    "queued": [],
+    "resume": null,
+    "resume_at": null,
+    "working": false,
+    "working_since": null
+   },
+   "type": "chat_state"
+  },
+  "seq": 3,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "index": 26,
+   "message": {
+    "checklist": [
+     {
+      "status": "done",
+      "text": "Find the panic"
+     },
+     {
+      "status": "done",
+      "text": "Add a test"
+     }
+    ],
+    "error": null,
+    "mentions": [],
+    "parts": [
+     {
+      "thinking": "The loop never checks the length."
+     },
+     {
+      "tool": {
+       "id": "t1",
+       "kind": "Read",
+       "name": "Read",
+       "summary": "crates/parser/src/scan.rs"
+      }
+     },
+     {
+      "tool": {
+       "edits": [
+        {
+         "lines": [
+          {
+           "change": "Kept",
+           "text": "fn scan(text: &str) -> Vec<Token> {"
+          },
+          {
+           "change": "Removed",
+           "text": "    while bytes[at] != b'\"' {"
+          },
+          {
+           "change": "Added",
+           "text": "    while at < bytes.len() && bytes[at] != b'\"' {"
+          },
+          {
+           "change": "Kept",
+           "text": "        at += 1;"
+          }
+         ],
+         "path": "crates/parser/src/scan.rs"
+        }
+       ],
+       "id": "t2",
+       "kind": "Edit",
+       "name": "Edit",
+       "summary": "crates/parser/src/scan.rs"
+      }
+     },
+     {
+      "tool": {
+       "id": "t3",
+       "kind": "Shell",
+       "name": "Bash",
+       "summary": "cargo test -p parser"
+      }
+     },
+     {
+      "text": "The unfinished string was read past its end. I stopped the scan at the last byte and added a test:\n\n```rust\n#[test]\nfn stops_at_the_end() {\n    let tokens = scan(\"\\\"open\");\n    assert_eq!(tokens.len(), 1); // one broken token\n}\n```\n\n- **Before:** the scanner panicked.\n- **After:** it returns `Token::Broken`.\n\nSee the [Rust reference](https://doc.rust-lang.org/reference/tokens.html) for the rules.\n"
+     }
+    ],
+    "rewind": null,
+    "running": false,
+    "speaker": "assistant",
+    "text": "",
+    "tool_outputs": {
+     "t1": {
+      "failure": null,
+      "text": "fn scan(text: &str) -> Vec<Token> {"
+     },
+     "t2": {
+      "failure": null,
+      "text": "Edited"
+     },
+     "t3": {
+      "failure": null,
+      "text": "test stops_at_the_end ... ok\n\ntest result: ok. 14 passed"
+     }
+    }
+   },
+   "type": "chat_message_added"
+  },
+  "seq": 4,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "index": 26,
+   "message": {
+    "checklist": [
+     {
+      "status": "done",
+      "text": "Find the panic"
+     },
+     {
+      "status": "done",
+      "text": "Add a test"
+     }
+    ],
+    "error": null,
+    "mentions": [],
+    "parts": [
+     {
+      "thinking": "a"
+     },
+     {
+      "ask": {
+       "subject": "Bash",
+       "verdict": "Allowed"
+      }
+     },
+     {
+      "ask": {
+       "subject": "Plan",
+       "verdict": {
+        "PlanApproved": "manual"
+       }
+      }
+     },
+     {
+      "text": "b"
+     }
+    ],
+    "rewind": null,
+    "running": false,
+    "speaker": "assistant",
+    "text": "",
+    "tool_outputs": {
+     "t1": {
+      "failure": null,
+      "text": "fn scan(text: &str) -> Vec<Token> {"
+     },
+     "t2": {
+      "failure": null,
+      "text": "Edited"
+     },
+     "t3": {
+      "failure": null,
+      "text": "test stops_at_the_end ... ok\n\ntest result: ok. 14 passed"
+     }
+    }
+   },
+   "type": "chat_message_changed"
+  },
+  "seq": 5,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "index": 26,
+   "text": " more",
+   "type": "chat_message_appended"
+  },
+  "seq": 6,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "len": 20,
+   "type": "chat_messages_cut"
+  },
+  "seq": 7,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "count": 4,
+   "type": "chat_messages_prepended"
+  },
+  "seq": 8,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "ask": 5,
+   "can_allow_always": false,
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "kind": {
+    "acp_permission": {
+     "options": [
+      {
+       "id": "y",
+       "kind": "allow_once",
+       "name": "Allow"
+      },
+      {
+       "id": "n",
+       "kind": "reject_once",
+       "name": "No"
+      }
+     ],
+     "tool": {
+      "id": "t9",
+      "kind": "Edit",
+      "name": "Edit",
+      "summary": "a.rs"
+     }
+    }
+   },
+   "type": "chat_ask"
+  },
+  "seq": 9,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "ask": 6,
+   "can_allow_always": false,
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "kind": {
+    "url": {
+     "agent": "Goose",
+     "message": "Sign in",
+     "url": "https://example.com/"
+    }
+   },
+   "type": "chat_ask"
+  },
+  "seq": 10,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "ask": 5,
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "type": "chat_ask_settled"
+  },
+  "seq": 11,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "type": "chat_closed"
+  },
+  "seq": 12,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "environment": {
+    "groups": [
+     {
+      "id": 1,
+      "name": "parser",
+      "root": "/demo/parser"
+     },
+     {
+      "id": 2,
+      "name": "website",
+      "root": "/demo/website"
+     }
+    ],
+    "meta": {},
+    "name": "demo",
+    "next_id": 6,
+    "nodes": [
+     {
+      "group": 1,
+      "harness": "ClaudeCode",
+      "id": 1,
+      "kind": "Chat",
+      "state": "Idle",
+      "text_scale": 1.0,
+      "title": "Fix the unfinished string"
+     },
+     {
+      "group": 1,
+      "harness": "ClaudeCode",
+      "id": 2,
+      "kind": "Chat",
+      "state": "WaitingForInput",
+      "text_scale": 1.0,
+      "title": "Plan the parser split"
+     },
+     {
+      "group": 1,
+      "harness": "Codex",
+      "id": 3,
+      "kind": "Chat",
+      "state": "Working",
+      "text_scale": 1.0,
+      "title": "Test the new module"
+     },
+     {
+      "group": 2,
+      "harness": "ClaudeCode",
+      "id": 4,
+      "kind": "Chat",
+      "state": "WaitingForInput",
+      "text_scale": 1.0,
+      "title": "Choose a cache"
+     },
+     {
+      "group": 2,
+      "harness": "Opencode",
+      "id": 5,
+      "kind": "Chat",
+      "state": "Done",
+      "text_scale": 1.0,
+      "title": "Update the release notes"
+     }
+    ],
+    "sessions": [
+     {
+      "group": 1,
+      "id": 1,
+      "last_chat": 1,
+      "name": "Fix the unfinished string",
+      "panes": {
+       "next_id": 2,
+       "panes": [
+        {
+         "id": 1,
+         "shown": 1,
+         "tabs": [
+          1
+         ]
+        }
+       ],
+       "root": {
+        "pane": 1
+       }
+      },
+      "tabs": {
+       "active": 1,
+       "next_tab": 2,
+       "tabs": [
+        {
+         "arrangement": "Grid",
+         "id": 1,
+         "main_ratio": 0.5,
+         "name": "",
+         "tiles": [
+          {
+           "id": 1,
+           "share": 1.0
+          }
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "group": 1,
+      "id": 2,
+      "last_chat": 2,
+      "name": "Split the parser",
+      "panes": {
+       "next_id": 2,
+       "panes": [
+        {
+         "id": 1,
+         "shown": 2,
+         "tabs": [
+          2,
+          3
+         ]
+        }
+       ],
+       "root": {
+        "pane": 1
+       }
+      },
+      "tabs": {
+       "active": 1,
+       "next_tab": 3,
+       "tabs": [
+        {
+         "arrangement": "Grid",
+         "id": 1,
+         "main_ratio": 0.5,
+         "name": "",
+         "tiles": [
+          {
+           "id": 2,
+           "share": 1.0
+          }
+         ]
+        },
+        {
+         "arrangement": "Grid",
+         "id": 2,
+         "main_ratio": 0.5,
+         "name": "",
+         "tiles": [
+          {
+           "id": 3,
+           "share": 1.0
+          }
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "group": 2,
+      "id": 3,
+      "last_chat": 4,
+      "name": "Choose a cache",
+      "panes": {
+       "next_id": 2,
+       "panes": [
+        {
+         "id": 1,
+         "shown": 4,
+         "tabs": [
+          4
+         ]
+        }
+       ],
+       "root": {
+        "pane": 1
+       }
+      },
+      "tabs": {
+       "active": 1,
+       "next_tab": 2,
+       "tabs": [
+        {
+         "arrangement": "Grid",
+         "id": 1,
+         "main_ratio": 0.5,
+         "name": "",
+         "tiles": [
+          {
+           "id": 4,
+           "share": 1.0
+          }
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "group": 2,
+      "id": 4,
+      "last_chat": 5,
+      "name": "Update the release notes",
+      "panes": {
+       "next_id": 2,
+       "panes": [
+        {
+         "id": 1,
+         "shown": 5,
+         "tabs": [
+          5
+         ]
+        }
+       ],
+       "root": {
+        "pane": 1
+       }
+      },
+      "tabs": {
+       "active": 1,
+       "next_tab": 2,
+       "tabs": [
+        {
+         "arrangement": "Grid",
+         "id": 1,
+         "main_ratio": 0.5,
+         "name": "",
+         "tiles": [
+          {
+           "id": 5,
+           "share": 1.0
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "title": "Demo computer"
+   },
+   "type": "environment_opened"
+  },
+  "seq": 13,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "environment": "demo",
+   "type": "environment_closed"
+  },
+  "seq": 14,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "order": [
+    "demo"
+   ],
+   "type": "environments_ordered"
+  },
+  "seq": 15,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "changes": [
+    {
+     "change": "node",
+     "index": 0,
+     "node": {
+      "group": 1,
+      "harness": "ClaudeCode",
+      "id": 1,
+      "kind": "Chat",
+      "state": "Idle",
+      "text_scale": 1.0,
+      "title": "Fix the unfinished string"
+     }
+    },
+    {
+     "change": "node_removed",
+     "id": 5
+    },
+    {
+     "change": "group",
+     "group": {
+      "id": 1,
+      "name": "parser",
+      "root": "/demo/parser"
+     },
+     "index": 0
+    },
+    {
+     "change": "group_removed",
+     "id": 2
+    },
+    {
+     "change": "session",
+     "index": 0,
+     "session": {
+      "group": 1,
+      "id": 1,
+      "last_chat": 1,
+      "name": "Fix the unfinished string",
+      "panes": {
+       "next_id": 2,
+       "panes": [
+        {
+         "id": 1,
+         "shown": 1,
+         "tabs": [
+          1
+         ]
+        }
+       ],
+       "root": {
+        "pane": 1
+       }
+      },
+      "tabs": {
+       "active": 1,
+       "next_tab": 2,
+       "tabs": [
+        {
+         "arrangement": "Grid",
+         "id": 1,
+         "main_ratio": 0.5,
+         "name": "",
+         "tiles": [
+          {
+           "id": 1,
+           "share": 1.0
+          }
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "change": "session_removed",
+     "id": 4
+    },
+    {
+     "change": "next_id",
+     "next": 9
+    },
+    {
+     "change": "title",
+     "title": "T"
+    },
+    {
+     "change": "host",
+     "host": {
+      "kind": "local"
+     }
+    },
+    {
+     "change": "active_session",
+     "session": null
+    }
+   ],
+   "environment": "demo",
+   "type": "environment_changed"
+  },
+  "seq": 16,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "settings": {
+    "app_updates": "Automatic",
+    "appearance": "Light",
+    "code_tools": "on",
+    "copy_mode": "Shortcut",
+    "default_harness": "ClaudeCode",
+    "editor_font": {
+     "ligatures": "On"
+    },
+    "extension_tools": "on",
+    "harness_commands": {},
+    "interface_font": {
+     "ligatures": "On"
+    },
+    "terminal_font": {
+     "ligatures": "On"
+    },
+    "window_material": "Glass"
+   },
+   "type": "settings_changed"
+  },
+  "seq": 17,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "listed": {
+    "harness": "ClaudeCode",
+    "host": {
+     "kind": "local"
+    },
+    "models": [
+     {
+      "aliases": [],
+      "context": null,
+      "default_effort": "high",
+      "description": "Most capable",
+      "efforts": [
+       "low",
+       "medium",
+       "high"
+      ],
+      "name": "Opus",
+      "recommended": true,
+      "source": null,
+      "thinking_off": false,
+      "value": "opus"
+     },
+     {
+      "aliases": [],
+      "context": null,
+      "default_effort": "medium",
+      "description": "Balanced",
+      "efforts": [
+       "low",
+       "medium",
+       "high"
+      ],
+      "name": "Sonnet",
+      "recommended": false,
+      "source": null,
+      "thinking_off": false,
+      "value": "sonnet"
+     },
+     {
+      "aliases": [],
+      "context": null,
+      "default_effort": null,
+      "description": "Fastest",
+      "efforts": [],
+      "name": "Haiku",
+      "recommended": false,
+      "source": null,
+      "thinking_off": false,
+      "value": "haiku"
+     }
+    ]
+   },
+   "origin": "listing",
+   "type": "models_listed"
+  },
+  "seq": 18,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "agents": [
+    "ClaudeCode"
+   ],
+   "place": {
+    "place": "native"
+   },
+   "type": "local_agents_found"
+  },
+  "seq": 19,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "agents": [
+    "Codex"
+   ],
+   "environment": "demo",
+   "host": {
+    "kind": "local"
+   },
+   "type": "host_agents_found"
+  },
+  "seq": 20,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "state": {
+    "state": "unset"
+   },
+   "type": "gateway_changed"
+  },
+  "seq": 21,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "at": "2026-12-29T08:55:00.000Z",
+   "kind": "finished",
+   "target": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "title": "Done",
+   "type": "attention_raised"
+  },
+  "seq": 22,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "target": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "type": "attention_left"
+  },
+  "seq": 23,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "type": "attention_history_cleared"
+  },
+  "seq": 24,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "harness": "ClaudeCode",
+   "host": {
+    "kind": "local"
+   },
+   "note": null,
+   "reading": {
+    "fresh": {
+     "alert": null,
+     "plan": "Max",
+     "windows": [
+      {
+       "limited": false,
+       "resets_at": 1798542000,
+       "scope": null,
+       "span": "five_hours",
+       "used": 38
+      },
+      {
+       "limited": false,
+       "resets_at": 1798801200,
+       "scope": null,
+       "span": "weekly",
+       "used": 61
+      }
+     ]
+    }
+   },
+   "type": "usage_shown"
+  },
+  "seq": 25,
+  "type": "feed"
+ },
+ {
+  "feed": "event",
+  "kind": {
+   "code": "failed",
+   "message": "It broke",
+   "scope": {
+    "on": "unknown"
+   },
+   "type": "problem"
+  },
+  "seq": 26,
+  "type": "feed"
+ },
+ {
+  "answer": {
+   "chat": {
+    "environment": "demo",
+    "terminal": 1
+   },
+   "from": 0,
+   "kind": "chat_page",
+   "len": 26,
+   "messages": [
+    {
+     "checklist": null,
+     "error": null,
+     "mentions": [],
+     "parts": [],
+     "rewind": null,
+     "running": false,
+     "speaker": "user",
+     "text": "Check case 1 of the scanner",
+     "tool_outputs": {}
+    },
+    {
+     "checklist": null,
+     "error": null,
+     "mentions": [],
+     "parts": [
+      {
+       "text": "Case 1 passes. The scanner reads **3** tokens and stops where it should."
+      }
+     ],
+     "rewind": null,
+     "running": false,
+     "speaker": "assistant",
+     "text": "",
+     "tool_outputs": {}
+    }
+   ]
+  },
+  "id": 4,
+  "type": "answered"
+ },
+ {
+  "id": 5,
+  "reply": {
+   "outcome": "accepted"
+  },
+  "type": "reply"
+ },
+ {
+  "id": 6,
+  "reply": {
+   "code": "failed",
+   "message": "No",
+   "outcome": "refused"
+  },
+  "type": "reply"
+ },
+ {
+  "code": "unsupported",
+  "message": "old",
+  "type": "refused"
+ },
+ {
+  "answer": {
+   "code": "failed",
+   "kind": "failed",
+   "message": "No page"
+  },
+  "id": 7,
+  "type": "answered"
+ }
+]

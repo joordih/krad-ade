@@ -4,8 +4,10 @@ use crate::features::settings::{
     adapter::{Loaded, Update},
     view, Access, HARNESSES,
 };
-use krad_domain::{Effort, GatewayModel, LoginPlace, PermissionMode, Vendor};
-use krad_protocol::GatewayState;
+use krad_domain::{
+    AcpAgentId, Effort, EnvironmentName, GatewayModel, LoginPlace, PermissionMode, Vendor,
+};
+use krad_protocol::{AcpAuthListing, AcpAuthShown, GatewayState, HarnessSpot};
 use rune::{Env, Runtime};
 
 fn id(name: &str) -> ModelId {
@@ -29,9 +31,88 @@ fn live(settings: Settings) -> Model {
         health: Vec::new(),
         gateway: GatewayState::Unset,
         models: Vec::new(),
-        agents: None,
+        agents: Vec::new(),
     })));
     model
+}
+
+fn offered(harness: AgentPreset, models: Vec<ModelOffer>) -> Update {
+    offered_on(Host::Local, harness, models)
+}
+
+fn offered_on(host: Host, harness: AgentPreset, models: Vec<ModelOffer>) -> Update {
+    Update::Models(ListedModels {
+        host,
+        harness,
+        models,
+    })
+}
+
+fn auth_shown(agent: AcpAgentId, auth: AcpAuthListing) -> Update {
+    let host = Host::Local;
+    Update::AcpAuth(AcpAuthShown { host, agent, auth })
+}
+
+#[test]
+fn a_remote_workspace_lists_the_models_and_accounts_of_its_own_host(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let host = Host::Wsl {
+        distro: "Ubuntu".parse()?,
+    };
+    let name = EnvironmentName::new("linux".into());
+    let spot = HarnessSpot::at(name.clone(), None);
+    let codex = AgentPreset::Codex;
+    let mut model = live(Settings {
+        default_harness: codex,
+        ..Settings::default()
+    });
+    let agent = model
+        .settings
+        .acp
+        .all_agents()
+        .first()
+        .ok_or("no agent")?
+        .id;
+    model.apply(offered(codex, vec![offer("here")]));
+    model.select(HARNESSES);
+    model.apply(auth_shown(agent, AcpAuthListing::NotInstalled));
+    while model.take_action().is_some() {}
+
+    model.look_at(Some((name, host.clone())));
+    assert_eq!(model.model_offers(codex), []);
+    assert_eq!(model.accounts.listed.get(&agent), None);
+    let ask = Action::ListModels(spot.clone(), codex);
+    let status = Action::AcpAuthStatus {
+        spot: spot.clone(),
+        agent,
+    };
+    assert_eq!(model.take_action(), Some(ask.clone()));
+    assert_eq!(model.take_action(), Some(status.clone()));
+    model.apply(Update::AcpAuthAnswered(
+        HarnessSpot::default(),
+        agent,
+        Some(AcpAuthListing::NotInstalled),
+    ));
+    assert_eq!(model.accounts.listed.get(&agent), None);
+
+    model.apply(Update::Agents(host.clone(), vec![codex]));
+    assert_eq!(model.agents_here(), [codex]);
+    assert_eq!(model.take_action(), Some(ask));
+    assert_eq!(model.take_action(), Some(status));
+    let auth = AcpAuthListing::Read {
+        status: None,
+        can_logout: true,
+    };
+    model.apply(offered_on(host.clone(), codex, vec![offer("there")]));
+    model.apply(Update::AcpAuth(AcpAuthShown { host, agent, auth }));
+    assert_eq!(model.model_offers(codex), [offer("there")]);
+    model.confirm_logout(agent);
+    assert_eq!(model.take_action(), Some(Action::AcpLogout { spot, agent }));
+
+    model.look_at(None);
+    assert_eq!(model.model_offers(codex), [offer("here")]);
+    assert_eq!(model.accounts.listed.get(&agent), None);
+    Ok(())
 }
 
 fn render(model: Model) -> Runtime<Model> {
@@ -109,9 +190,12 @@ fn choices_stay_a_draft_and_only_the_applied_settings_reach_new_chats() -> Resul
     model.choose_harness(AgentPreset::Codex);
     assert_eq!(
         model.take_action(),
-        Some(Action::ListModels(AgentPreset::Codex))
+        Some(Action::ListModels(
+            HarnessSpot::default(),
+            AgentPreset::Codex
+        ))
     );
-    model.apply(Update::Models(
+    model.apply(offered(
         AgentPreset::Codex,
         vec![offer("gpt-5.5"), offer("gpt-5.5-mini")],
     ));
@@ -169,15 +253,40 @@ fn models_are_asked_once_per_harness_and_offers_fall_back_to_saved_or_gateway_li
     assert_eq!(model.take_action(), Some(Action::IntegrationStatus));
     assert_eq!(
         model.take_action(),
-        Some(Action::ListModels(AgentPreset::ClaudeCode))
+        Some(Action::ListModels(
+            HarnessSpot::default(),
+            AgentPreset::ClaudeCode
+        ))
     );
+    for agent in model.settings.acp.all_agents() {
+        assert_eq!(
+            model.take_action(),
+            Some(Action::AcpAuthStatus {
+                spot: HarnessSpot::default(),
+                agent: agent.id
+            })
+        );
+        assert_eq!(model.take_action(), None);
+        model.apply(auth_shown(
+            agent.id,
+            krad_protocol::AcpAuthListing::NotInstalled,
+        ));
+        model.apply(Update::AcpAuthAnswered(
+            HarnessSpot::default(),
+            agent.id,
+            None,
+        ));
+    }
     model.request_models();
     assert_eq!(model.take_action(), None);
     model.apply(Update::Refused("No CLI".into()));
     model.request_models();
     assert_eq!(
         model.take_action(),
-        Some(Action::ListModels(AgentPreset::ClaudeCode))
+        Some(Action::ListModels(
+            HarnessSpot::default(),
+            AgentPreset::ClaudeCode
+        ))
     );
 
     model.choose_harness(AgentPreset::Opencode);
@@ -226,7 +335,7 @@ fn the_harnesses_page_renders_both_choosers_and_the_saved_state() {
         ..Settings::default()
     });
     model.selected = HARNESSES;
-    model.apply(Update::Models(
+    model.apply(offered(
         AgentPreset::ClaudeCode,
         vec![offer("opus"), offer("haiku")],
     ));
@@ -275,7 +384,7 @@ fn the_default_selector_preserves_the_saved_adapter_in_one_provider_slot(
         .find(|agent| *agent != claude && agent.adapted_harness() == claude)
         .ok_or("missing Claude adapter")?;
     model.settings.default_harness = AgentPreset::Codex;
-    model.defaults.agents = vec![adapter];
+    model.defaults.agents.insert(Host::Local, vec![adapter]);
     assert!(harness_choices(&model).contains(&adapter));
     model.selected = HARNESSES;
     assert!(harness_choices(&model).contains(&adapter));

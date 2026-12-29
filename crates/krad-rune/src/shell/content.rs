@@ -1,5 +1,6 @@
 mod archive;
-mod fold;
+mod empty;
+pub(super) mod fold;
 mod overview;
 mod switcher;
 mod templates;
@@ -8,6 +9,7 @@ mod tests;
 pub(super) mod views;
 
 use super::{Load, Menu, Model};
+use crate::runtime::extensions::Dock;
 use crate::{
     features::kraddies as live_kraddies,
     features::notes as live_notes,
@@ -19,7 +21,7 @@ use crate::{
     ui::{self, INK, MUTED, SECONDARY, SELECTED, SURFACE},
     Page, State,
 };
-use fold::Fold;
+pub(super) use fold::Fold;
 pub(super) use overview::SessionSearch;
 use rune::{col, el, row, text, Cx, El, ScrollSpec, TextStyle, Tx};
 pub(super) fn caption(value: &str, color: u32) -> El {
@@ -54,7 +56,13 @@ fn rail(m: &Model, env: &Environment, overlay: bool) -> El {
         .gap(2.)
         .scroll(ScrollSpec::default())
         .child(ui::label("Projects", MUTED).padding(10.));
-    for (index, group) in env.groups.iter().enumerate() {
+    let nest = m.bridge.worker_nest(&env.id);
+    let is_project = |group: &Group| {
+        let for_workers = nest.zip(group.id);
+        !for_workers.is_some_and(|(nest, id)| nest.groups.contains(&id))
+    };
+    let projects = env.groups.iter().enumerate();
+    for (index, group) in projects.filter(|(_, group)| is_project(group)) {
         list = list.child(
             item(index == m.group)
                 .key(format!("project-{index}"))
@@ -89,12 +97,10 @@ fn heading(title: &str) -> El {
         .py(8.)
 }
 fn panel(content: El) -> El {
-    col()
+    ui::island::surface(col())
         .grow(1.)
         .min_w(0.)
-        .radius(10.)
         .padding(16.)
-        .fill(crate::ui::theme::color(SURFACE))
         .scroll(ScrollSpec::default())
         .child(content)
 }
@@ -116,22 +122,17 @@ fn body(m: &Model, width: f32, height: f32, fold: Fold, reduced: bool) -> El {
         return live_kraddies::view(&m.kraddies, p, m.page, width);
     }
     let Some(env) = m.environment() else {
-        return panel(super::workspace::actions(
-            m,
-            col().gap(8.).child(ui::label("No saved workspaces", MUTED)),
-        ));
+        return empty::view(m, width, height);
     };
     if m.page == Page::Variants {
         return live_variants::view(&m.variants, &m.bridge, env, width);
     }
     let Some(group) = m.group() else {
-        return panel(super::workspace::actions(
-            m,
-            col()
-                .gap(8.)
-                .child(ui::label("No saved projects in this workspace", MUTED)),
-        ));
+        return empty::view(m, width, height);
     };
+    if m.page == Page::Extension {
+        return super::extensions::page::view(m, env, width, fold);
+    }
     if matches!(m.page, Page::Session | Page::NewChat) {
         return sessions_page(m, env, group, width, height, fold, reduced);
     }
@@ -145,14 +146,14 @@ fn body(m: &Model, width: f32, height: f32, fold: Fold, reduced: bool) -> El {
                 live_notes::view(model, &m.drafts, reduced, super::templates::docs::tools(m))
             }
             Load::Failed(message) => panel(caption(message, SECONDARY)),
-            _ if !env.local && m.ssh_ready(env) && group.root.is_absolute() => {
+            _ if !env.local && m.ssh_ready(env) && krad_domain::is_rooted(&group.root) => {
                 panel(ui::label("Loading notes…", MUTED))
             }
             _ if !env.local => panel(ui::label(
                 "Remote notes require a runtime connection",
                 MUTED,
             )),
-            _ if !group.root.is_absolute() => {
+            _ if !krad_domain::is_rooted(&group.root) => {
                 panel(ui::label("Select a project to view notes", MUTED))
             }
             _ => panel(ui::label("Loading notes…", MUTED)),
@@ -160,7 +161,7 @@ fn body(m: &Model, width: f32, height: f32, fold: Fold, reduced: bool) -> El {
         Page::Editor if !env.local && m.editor_project().is_none() => {
             panel(caption(m.remote_editor_status(), MUTED))
         }
-        Page::Editor if !group.root.is_absolute() => {
+        Page::Editor if !krad_domain::is_rooted(&group.root) => {
             panel(ui::label("Select a project to browse files", MUTED))
         }
         Page::Editor => super::editor::view(m, reduced, width - fold.width(m, width), height),
@@ -193,12 +194,7 @@ fn empty_project(m: &Model, group: &Group) -> El {
                 .on_press(|s: &mut State, tx: &mut Tx| s.home.new_chat(tx)),
         );
     }
-    col()
-        .grow(1.)
-        .min_w(0.)
-        .radius(10.)
-        .fill(crate::ui::theme::color(SURFACE))
-        .child(content)
+    ui::island::surface(col()).grow(1.).min_w(0.).child(content)
 }
 fn sessions_page(
     m: &Model,
@@ -220,8 +216,8 @@ fn sessions_page(
         } else if m.bridge.read_only() {
             Some("Read only · You can draft a message. Reconnect with ⌘R to send.")
         } else if m.bridge.ssh_state(env).is_some() {
-            Some("Connect via SSH to send a message.")
-        } else if !env.local || !group.root.is_absolute() {
+            Some(super::ssh::connect_hint(m.bridge.workspace_host(&env.id)))
+        } else if !env.local || !krad_domain::is_rooted(&group.root) {
             Some("Choose a local project to send a message.")
         } else {
             Some("Connecting to Krad…")
@@ -232,16 +228,23 @@ fn sessions_page(
             m.bridge.workspace_models(&env.id, m.start_chat.harness),
             m.creation.pending(),
             reason,
-            (
-                m.display.arcade_enabled().then_some(&m.arcade),
-                width - fold.width(m, width),
+            &crate::features::chat::start::Stage {
+                games: m.display.arcade_enabled().then_some(&m.arcade),
+                available: width - fold.width(m, width),
                 height,
-            ),
+                beta: m.display.beta(),
+            },
             m.can_create_chat(),
         )
         .key("home-composer")
     } else if let Some(session) = m.selected().and_then(|i| group.sessions.get(i)) {
         let key = m.selected_chat_key();
+        let shown_view = || super::extensions::page::docked(m, Dock::SidePanel);
+        let aside = live_session::Aside {
+            items: m.extensions.dock_items(Dock::SidePanel),
+            shown: super::extensions::page::docked_title(m, Dock::SidePanel)
+                .map(|title| (title, &shown_view as &dyn Fn() -> El)),
+        };
         live_session::view(
             &m.detail,
             &m.chat,
@@ -253,12 +256,15 @@ fn sessions_page(
                     .then_some((m, &env.id, height)),
                 split: m.can_split().then_some(Model::split_terminal),
                 file: Some(&|path| m.session_file.view(&group.root, path, m)),
+                extension: Some(&|id| super::extensions::page::tab(m, id)),
+                aside: Some(&aside),
                 mark: Some(&|| m.mark_control()),
                 rename: m.can_rename().then_some(Model::begin_rename),
                 metrics: m.bridge.chat_metrics(key.as_ref()),
                 samples: m.chat.context.samples(),
                 can_create: m.can_create_chat(),
-                agents: Some(&|| m.subagents_panel()),
+                agents: Some(&|width| m.subagents_panel(width, reduced)),
+                artifacts: Some(&|| m.artifacts_panel()),
                 files: Some(&|width| crate::features::editor::browse::view(m, width)),
                 tools: m
                     .settings_ref()
@@ -339,12 +345,14 @@ fn popup(m: &Model, cx: &rune::Cx<State>, height: f32) -> El {
         Menu::Rail { x, y } | Menu::GroupRail { x, y } => {
             return overlay(super::sidebar::menu(m, x, y, width, height))
         }
+        Menu::ExtensionFile { x, y } => {
+            return overlay(super::extensions::menus::view(m, (x, y), width, height))
+        }
         Menu::Tab { x, .. } => return overlay(super::tab_menu::view(m, x, width, height)),
         Menu::Transfer => return overlay(super::cloud::transfer::view(m, width, height)),
         Menu::Cloud => return overlay(super::cloud::view(m, width, height)),
         Menu::Activation => return overlay(super::activation::view(m, width, height)),
         Menu::Toolchain => return overlay(super::toolchain::view(m, width, height)),
-        Menu::Team => return overlay(super::team::view(m, width, height)),
         Menu::EditorAgents => return overlay(super::editor_chat::agents(m, width, height)),
         Menu::EditorTerminals => return overlay(super::editor_terminals::popup(m, height)),
         Menu::EditorChat => return overlay(super::editor_chat::popup(m, width, height)),
@@ -462,8 +470,10 @@ fn workspace_warning(m: &Model) -> Option<&str> {
         .or(m.sizes.error.as_deref())
         .or(m.pane_edits.error.as_deref())
         .or_else(|| m.archive_error())
+        .or_else(|| m.closings.problem())
         .or_else(|| m.split_error())
         .or_else(|| m.side_panel.problem())
+        .or_else(|| m.folds.problem())
         .or_else(|| {
             (m.bridge.connected() && matches!(&m.profile, Load::Ready(p) if p.legacy))
                 .then_some("Legacy profile · Workspace and session changes are temporary")
@@ -496,7 +506,7 @@ pub(crate) fn view(s: &State, cx: &Cx<State>) -> El {
         Page::Settings => 760.,
         Page::Session if m.selected().is_some() => rail + 400.,
         Page::Session => rail + if m.can_create() { 452. } else { 400. },
-        Page::NewChat => rail + 384.,
+        Page::NewChat | Page::Extension => rail + 384.,
         _ => 0.,
     };
     let content = if available < minimum {
@@ -577,6 +587,13 @@ fn overlays(mut root: El, m: &Model, cx: &Cx<State>, height: f32, attention_dock
             &m.chat,
             cx,
             m.can_create_chat(),
+        ));
+    }
+    if m.menu == Menu::Closed && m.subagent_shown() && !m.bridge.read_only() {
+        root = root.children(crate::features::chat::selection_menu(
+            m.subagent_chat(),
+            cx,
+            false,
         ));
     }
     if m.menu == Menu::Usage {

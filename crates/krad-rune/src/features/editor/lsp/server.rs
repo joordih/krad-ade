@@ -2,10 +2,10 @@ use super::ServerPlan;
 use super::{
     adapter::{self, Roots},
     fixes::{FixAsk, Found},
+    install::{platform, Missing},
 };
 use futures::{future::BoxFuture, FutureExt, StreamExt};
 use krad_domain::ServerRuntimePaths;
-use krad_extensions::host::HostLink;
 use krad_lsp::lsp_types::{
     request::DocumentDiagnosticRequest, Diagnostic, DocumentDiagnosticParams, PartialResultParams,
     TextDocumentIdentifier, WorkDoneProgressParams,
@@ -73,7 +73,7 @@ pub(super) enum Event {
         pulls: bool,
         roots: Arc<Roots>,
     },
-    Unavailable(String),
+    Unavailable(Missing),
     Failed(String),
     Diagnostics {
         path: PathBuf,
@@ -146,12 +146,12 @@ fn configure(
     let options = search.options(scope.clone(), None)?;
     let effective =
         krad_domain::EffectiveToolchain::resolve(&options.selection, &options.candidates);
-    let link = HostLink::Local;
+    let link = &search.link;
     let overlay = krad_extensions::handoff(spec, effective.toolchain(), |c| {
-        krad_extensions::project_config_present(&link, folder, c)
+        krad_extensions::project_config_present(link, folder, c)
     });
     Ok((
-        krad_extensions::launch_with(launch, &overlay, &link),
+        krad_extensions::launch_with(launch, &overlay, link),
         krad_extensions::merged_settings(sections, &overlay),
     ))
 }
@@ -161,19 +161,14 @@ fn locate(launch: &Launch, folder: &std::path::Path) -> Option<krad_domain::Serv
     let chosen = &launch.chosen;
     let plan = &reply.plan.server;
     let tools = &launch.search.tools;
-    let link = HostLink::Local;
-    if let Some(missing) = tools.missing_server_runtime_on(&link, None, plan, chosen) {
-        reply.send(Event::Unavailable(format!(
-            "{} needs {}, which is not installed",
-            plan.package, missing.name
-        )));
+    let link = &launch.search.link;
+    let platform = platform(link);
+    if let Some(missing) = tools.missing_server_runtime_on(link, platform, plan, chosen) {
+        reply.send(Event::Unavailable(Missing::runtime(plan, &missing, link)));
         return None;
     }
-    let Some(found) = tools.locate_on(&link, None, plan, folder, chosen) else {
-        reply.send(Event::Unavailable(format!(
-            "{} is not installed",
-            plan.package
-        )));
+    let Some(found) = tools.locate_on(link, platform, plan, folder, chosen) else {
+        reply.send(Event::Unavailable(Missing::server(plan, link)));
         return None;
     };
     Some(found)
@@ -192,7 +187,7 @@ fn run(launch: &Launch) {
         .scope
         .as_ref()
         .map_or_else(|| root.clone(), krad_domain::ToolchainScope::folder);
-    let link = HostLink::Local;
+    let link = search.link.clone();
     let Some(found) = locate(launch, &folder) else {
         return;
     };
@@ -217,7 +212,7 @@ fn run(launch: &Launch) {
     if !reply.send(Event::Spawned(Box::new(server))) {
         return;
     }
-    let roots = Arc::new(Roots::new(root));
+    let roots = Arc::new(Roots::new(&link, root));
     let root = folder;
     let task = reply.clone();
     let mut events = events;
@@ -347,6 +342,7 @@ mod tests {
     use super::*;
     use crate::features::editor::language::LanguageServers;
     use futures::channel::oneshot;
+    use krad_host::HostLink;
 
     #[test]
     fn scheduled_work_waits_for_its_deadline_then_yields_until_a_reply() {
@@ -476,6 +472,7 @@ mod tests {
             config: dir.0.clone(),
             tools: Arc::new(krad_extensions::LanguageTools::load(&dir.0, &[])?),
             timeout: Duration::from_secs(3),
+            link: HostLink::Local,
         };
         let file = Path::new("pkg/file.py");
         let options = search.for_file(&root, file, None)?;

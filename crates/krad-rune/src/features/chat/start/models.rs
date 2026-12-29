@@ -40,7 +40,6 @@ pub(super) fn default_provider(harness: AgentPreset) -> &'static str {
         AgentPreset::Gateway => "gateway",
         AgentPreset::Antigravity => "Antigravity",
         AgentPreset::CommandCode => "Command Code",
-        AgentPreset::Acp(id) if id.as_str() == "gemini-cli" => "Gemini",
         AgentPreset::Shell | AgentPreset::Acp(_) => "agent",
     }
 }

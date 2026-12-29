@@ -1,13 +1,15 @@
-use super::{divider, dropdown, edit_settings, setting_row, Action, Model, HOVER};
+use super::{
+    accounts::Accounts, divider, dropdown, edit_settings, setting_row, Action, Model, HOVER,
+};
 use crate::{
     ui::widgets::{label, strip, WHITE},
     ui::widgets::{GOOD, MUTED, SUB},
     State,
 };
 use krad_domain::{
-    model_label, AgentPreset, ChatChoice, ModelId, ModelOffer, Settings, DEFAULT_CHAT_HARNESS,
+    model_label, AgentPreset, ChatChoice, Host, ModelId, ModelOffer, Settings, DEFAULT_CHAT_HARNESS,
 };
-
+use krad_protocol::ListedModels;
 use rune::{col, El};
 use std::collections::{HashMap, HashSet};
 
@@ -26,8 +28,8 @@ pub(super) enum Chooser {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Defaults {
-    pub(super) listed: HashMap<AgentPreset, Vec<ModelOffer>>,
-    pub(super) agents: Vec<AgentPreset>,
+    pub(super) listed: HashMap<(Host, AgentPreset), Vec<ModelOffer>>,
+    pub(super) agents: HashMap<Host, Vec<AgentPreset>>,
     pub(super) asked: HashSet<AgentPreset>,
     pub(super) chooser: Option<Chooser>,
 }
@@ -154,8 +156,26 @@ impl Model {
     fn listed_offers(&self, harness: AgentPreset) -> &[ModelOffer] {
         self.defaults
             .listed
-            .get(&harness)
+            .get(&(self.host().clone(), harness))
             .map_or(&[][..], Vec::as_slice)
+    }
+
+    fn agents_here(&self) -> &[AgentPreset] {
+        self.defaults
+            .agents
+            .get(self.host())
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn agents_found(&mut self, host: Host, agents: Vec<AgentPreset>) {
+        let is_shown = host == *self.host();
+        let is_new = self.defaults.agents.get(&host) != Some(&agents);
+        self.defaults.agents.insert(host, agents);
+        if is_shown && is_new && self.remote.is_some() {
+            self.defaults.asked.clear();
+            *self.accounts = Accounts::default();
+            self.ask_host();
+        }
     }
 
     pub(super) fn model_offers(&self, harness: AgentPreset) -> Vec<ModelOffer> {
@@ -174,7 +194,7 @@ impl Model {
 
     pub(super) fn saved_new_chat(&self) -> NewChatDefaults {
         let gateway = super::gateway::offers(&self.gateway, &self.saved.gateway.models);
-        self.new_chat_defaults(&self.defaults.agents, |harness| match harness {
+        self.new_chat_defaults(self.agents_here(), |harness| match harness {
             AgentPreset::Gateway => gateway.as_slice(),
             _ => self.listed_offers(harness),
         })
@@ -187,12 +207,12 @@ impl Model {
     pub(super) fn request_models(&mut self) {
         let harness = self.chosen_harness();
         if !listed_by_runtime(harness)
-            || self.defaults.listed.contains_key(&harness)
+            || !self.listed_offers(harness).is_empty()
             || self.defaults.asked.contains(&harness)
         {
             return;
         }
-        if self.queue(Action::ListModels(harness)) {
+        if self.queue(Action::ListModels(self.spot(), harness)) {
             self.defaults.asked.insert(harness);
         }
     }
@@ -231,12 +251,15 @@ impl Model {
         });
     }
 
-    pub(super) fn listed(&mut self, harness: AgentPreset, models: Vec<ModelOffer>) {
-        self.defaults.asked.remove(&harness);
-        if models.is_empty() {
-            self.defaults.listed.remove(&harness);
+    pub(super) fn listed(&mut self, listed: ListedModels) {
+        if listed.host == *self.host() {
+            self.defaults.asked.remove(&listed.harness);
+        }
+        let key = (listed.host, listed.harness);
+        if listed.models.is_empty() {
+            self.defaults.listed.remove(&key);
         } else {
-            self.defaults.listed.insert(harness, models);
+            self.defaults.listed.insert(key, listed.models);
         }
     }
 }
@@ -296,7 +319,7 @@ fn harness_choices(m: &Model) -> Vec<AgentPreset> {
             choices.push(agent);
             continue;
         };
-        let available = &m.defaults.agents;
+        let available = m.agents_here();
         let preferred = native.as_offered(available, m.settings.offered_twin);
         let rank = |candidate| {
             (

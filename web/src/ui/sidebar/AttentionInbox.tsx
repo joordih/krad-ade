@@ -16,6 +16,7 @@ import {
 } from "../../state/commands/attention";
 import type { RuntimeView } from "../../state/runtimeView";
 import type { AppState, AppStore, RuntimeKey } from "../../state/store";
+import { Glyph } from "../primitives/Glyph";
 import { Icon, type IconTone } from "../primitives/Icon";
 import { Floating } from "../primitives/Menu";
 import { sendCommand } from "../primitives/send";
@@ -25,6 +26,7 @@ const WAITING_HEADING = "Waiting for you";
 const HISTORY_HEADING = "History";
 const CLEAR_LABEL = "Clear history";
 const JUMP_LABEL = "Jump to the next agent waiting";
+const CLOSE_LABEL = "Close attention";
 const DISMISS_LABEL = "Dismiss this notice";
 const NOTHING_WAITING = "Nothing is waiting for you";
 const NO_HISTORY = "Nothing has happened yet";
@@ -70,7 +72,7 @@ export function AttentionInbox({
   function visit(runtime: RuntimeKey, target: AttentionTarget) {
     sendCommand(store, runtime, seenAttentionCommand(target));
     onOpen(runtime, target);
-    onClose();
+    if (!wide) onClose();
   }
 
   function dismiss(runtime: RuntimeKey, target: AttentionTarget) {
@@ -109,8 +111,8 @@ export function AttentionInbox({
     );
   }
 
-  return (
-    <Floating title={TITLE} wide={wide} onClose={onClose} className="attention-inbox">
+  const content = (
+    <>
       <div className="inbox-head">
         <span className="inbox-title">{TITLE}</span>
         <span className="inbox-actions">
@@ -120,7 +122,7 @@ export function AttentionInbox({
               title={JUMP_LABEL}
               aria-label={JUMP_LABEL}
               onClick={() => {
-                onClose();
+                if (!wide) onClose();
                 onJump();
               }}
             >
@@ -130,6 +132,11 @@ export function AttentionInbox({
           {hasHistory && (
             <button className="inbox-clear" onClick={clearHistory}>
               {CLEAR_LABEL}
+            </button>
+          )}
+          {wide && (
+            <button className="round inbox-action" title={CLOSE_LABEL} aria-label={CLOSE_LABEL} onClick={onClose}>
+              <Glyph name="close" />
             </button>
           )}
         </span>
@@ -152,6 +159,18 @@ export function AttentionInbox({
         <div className="inbox-heading">{HISTORY_HEADING}</div>
         {history.length > 0 ? history.map(row) : <p className="inbox-empty">{NO_HISTORY}</p>}
       </div>
+    </>
+  );
+  if (wide) {
+    return (
+      <aside className="attention-panel attention-inbox" aria-label={TITLE}>
+        {content}
+      </aside>
+    );
+  }
+  return (
+    <Floating title={TITLE} wide={wide} onClose={onClose} className="attention-inbox">
+      {content}
     </Floating>
   );
 }

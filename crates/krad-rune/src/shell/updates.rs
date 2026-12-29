@@ -1,9 +1,10 @@
 use super::{content::caption, workspace::action, Load, Model};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{ui, State};
 use krad_update::AppVersion;
 use rune::{row, El, Tx};
 const BUTTON: &str = "Open available update";
-const ARROW: &str = "M6 2v8M2.5 6.5 6 10l3.5-3.5";
+const ARROW: Mark = Mark::new(Glyph::ArrowDown, "M6 2v8M2.5 6.5 6 10l3.5-3.5");
 const DARK_BLUE: u32 = 0x12_397d;
 const PALE_BLUE: u32 = 0x9e_baff;
 const SIZE: f32 = 20.;

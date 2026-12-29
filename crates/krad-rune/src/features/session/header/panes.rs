@@ -1,7 +1,8 @@
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     features::session::{kind, title},
     shell::{OpenTab, TabItem},
-    ui::tokens::{icon, ink, label, DIM, FG, RAISED, SOFT},
+    ui::tokens::{icon, label, DIM, FG, SOFT},
     State,
 };
 use krad_domain::NodeKind;
@@ -9,12 +10,11 @@ use rune::{el, row, Cursor, Drag, El, Phase, Tx};
 
 const ICON_MIN_WIDTH: f32 = 112.;
 const HEIGHT: f32 = 28.;
-const RADIUS: f32 = 6.;
 const GAP: f32 = 6.;
 const GRIP: f32 = 5.;
-const CHAT: &str = "M2 11 11 2l3 3-9 9H2zM9 14h5";
-const SHELL: &str = "M2 3l5 5-5 5M8 13h6";
-const FILE: &str = "M3 1h7l3 3v11H3z";
+const CHAT: Mark = Mark::new(Glyph::Chat, "M2 11 11 2l3 3-9 9H2zM9 14h5");
+const SHELL: Mark = Mark::new(Glyph::Terminal, "M2 3l5 5-5 5M8 13h6");
+const FILE: Mark = Mark::new(Glyph::File, "M3 1h7l3 3v11H3z");
 const MENU_KEY: rune::Key = rune::Key::Function(10);
 const HOVER: f32 = 0.06;
 
@@ -44,7 +44,6 @@ fn surface(tab: OpenTab, selected: bool, width: f32) -> El {
         .checked(selected)
         .focusable(true)
         .size(width, HEIGHT)
-        .radius(RADIUS)
         .center_y()
         .gap(GAP)
         .pl(8.)
@@ -56,11 +55,7 @@ fn surface(tab: OpenTab, selected: bool, width: f32) -> El {
                 s.home.focus_open_tab(tx);
             }
         });
-    if selected {
-        surface.fill(ink(RAISED))
-    } else {
-        surface
-    }
+    crate::ui::island::tab(surface, selected)
 }
 
 fn caption(name: &str, color: u32) -> El {
@@ -111,6 +106,11 @@ fn pane_tab(
             .help(help)
             .on_secondary_press(move |s: &mut State, press, tx: &mut Tx| {
                 s.home.open_tab_menu(tab, press.x, tx);
+            })
+            .on_middle_press(move |s: &mut State, tx: &mut Tx| {
+                if !s.home.inline_draft() {
+                    s.home.close_open_tab(&tab, tx);
+                }
             })
             .on_key(move |_: &mut State, event: &rune::KeyEvent, tx: &mut Tx| {
                 let shift = rune::Mods {
@@ -175,6 +175,11 @@ fn draft_tab(home: &crate::shell::Model, tab: OpenTab, selected: bool, width: f3
     surface(tab, selected, width)
         .press_on_return()
         .label("New chat · Draft")
+        .on_middle_press(move |s: &mut State, tx: &mut Tx| {
+            if !s.home.creating_tab() {
+                s.home.close_open_tab(&tab, tx);
+            }
+        })
         .children((width >= ICON_MIN_WIDTH).then(|| icon(CHAT, 14., color)))
         .child(caption("New chat", color))
         .child(

@@ -98,7 +98,7 @@ impl<F: FindServerRuntime> Installing<'_, F> {
         let mut vars = Vars::default()
             .with("version", purl.version.clone())
             .with("package", purl.name.clone())
-            .with("dir", dir.to_string_lossy())
+            .with("dir", self.link.path_text(dir))
             .with("exe", self.platform.exe())
             .with("cmd", self.platform.cmd())
             .with("extra", extra);
@@ -259,7 +259,7 @@ impl<F: FindServerRuntime> Installing<'_, F> {
         let vars = self.vars(package, dir)?;
         let Some((kind, target)) = bin_kind(value) else {
             let relative = render(value, &vars, dir)?;
-            return Ok(vec![dir.join(relative).to_string_lossy().into_owned()]);
+            return Ok(vec![self.link.path_text(&dir.join(relative))]);
         };
         let vars = vars.with("bin", target);
         match tool(self.manifests, kind) {
@@ -274,7 +274,7 @@ impl<F: FindServerRuntime> Installing<'_, F> {
                 let vars = self.with_server_runtime(vars, server_runtime)?;
                 render_all(&runner.command, &vars, dir)
             }
-            None if kind == EXEC => Ok(vec![dir.join(target).to_string_lossy().into_owned()]),
+            None if kind == EXEC => Ok(vec![self.link.path_text(&dir.join(target))]),
             None => Err(ExtensionError::UnknownKind(kind.to_owned())),
         }
     }

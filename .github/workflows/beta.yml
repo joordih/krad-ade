@@ -95,7 +95,13 @@ jobs:
           name: agents-linux-aarch64
           path: target/aarch64-unknown-linux-musl/release
       - run: chmod +x target/*-unknown-linux-musl/release/krad-ade-agents
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
       - name: Build Krad Beta.app
+        env:
+          KRAD_WEB_REQUIRED: "1"
         run: |
           python3 -B design/rune/macos/bundle.py --release --target ${{ matrix.target }} \
             --name "Krad Beta" --identifier beta --brand "$KRAD_BRAND" --output dist
@@ -138,7 +144,13 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - run: just ghostty-libs ${{ matrix.target }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
       - run: cargo build --release --locked -p krad-rune -p krad-app --target ${{ matrix.target }}
+        env:
+          KRAD_WEB_REQUIRED: "1"
       - uses: actions/download-artifact@v4
         with:
           pattern: agents-*
@@ -195,7 +207,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - run: just ghostty-libs x86_64-pc-windows-gnu
       - run: just conpty
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
       - run: cargo build --release --locked -p krad-rune -p krad-app
+        env:
+          KRAD_WEB_REQUIRED: "1"
       - uses: actions/download-artifact@v4
         with:
           pattern: agents-*

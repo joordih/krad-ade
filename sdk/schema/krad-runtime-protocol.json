@@ -28,6 +28,7 @@
     "cloud",
     "repo",
     "file",
+    "artifact",
     "target",
     "prompt",
     "client",
@@ -54,6 +55,24 @@
       "area": "agent",
       "environment": "main",
       "lead": 2
+    },
+    "artifact_list": {
+      "area": "artifact",
+      "chat": {
+        "environment": "main",
+        "terminal": 4
+      },
+      "verb": "list"
+    },
+    "artifact_read": {
+      "area": "artifact",
+      "artifact": 1,
+      "chat": {
+        "environment": "main",
+        "terminal": 4
+      },
+      "verb": "read",
+      "version": 2
     },
     "attention_dismiss": {
       "area": "attention",
@@ -89,6 +108,18 @@
       "area": "changes",
       "environment": "main",
       "session": 2
+    },
+    "chat_acp_auth_status": {
+      "agent": "codex-acp",
+      "area": "chat",
+      "spot": {},
+      "verb": "acp_auth_status"
+    },
+    "chat_acp_logout": {
+      "agent": "codex-acp",
+      "area": "chat",
+      "spot": {},
+      "verb": "acp_logout"
     },
     "chat_approve_plan": {
       "area": "chat",
@@ -409,6 +440,10 @@
       "area": "host",
       "verb": "ssh_hosts"
     },
+    "host_wsl_distros": {
+      "area": "host",
+      "verb": "wsl_distros"
+    },
     "integration_status": {
       "area": "integration",
       "environment": "main",
@@ -722,6 +757,30 @@
     "failed"
   ],
   "events": {
+    "acp_auth": {
+      "feed": "event",
+      "kind": {
+        "agent": "codex-acp",
+        "auth": {
+          "can_logout": true,
+          "listing": "read",
+          "status": {
+            "accounts": [
+              {
+                "active": true,
+                "label": "Claude Max"
+              }
+            ],
+            "state": "authenticated"
+          }
+        },
+        "host": {
+          "kind": "local"
+        },
+        "type": "acp_auth"
+      },
+      "seq": 58
+    },
     "agent_state_changed": {
       "feed": "event",
       "kind": {
@@ -735,6 +794,22 @@
         "type": "agent_state_changed"
       },
       "seq": 45
+    },
+    "artifact_saved": {
+      "feed": "event",
+      "kind": {
+        "artifact": {
+          "id": 1,
+          "latest": 2,
+          "title": "Sales"
+        },
+        "chat": {
+          "environment": "main",
+          "terminal": 4
+        },
+        "type": "artifact_saved"
+      },
+      "seq": 48
     },
     "attention_left": {
       "feed": "event",
@@ -1326,7 +1401,7 @@
     "hello": {
       "build": "0.3.3",
       "protocol": 1,
-      "revision": 10,
+      "revision": 14,
       "type": "hello"
     },
     "paired_hello": {
@@ -1539,7 +1614,7 @@
     "welcome": {
       "build": "0.3.3",
       "protocol": 1,
-      "revision": 10,
+      "revision": 14,
       "run": 7340116812,
       "type": "welcome"
     }
@@ -1548,7 +1623,7 @@
   "paths": "Paths in commands and events are paths on the environment's host, written with forward slashes; never paths of the client's machine.",
   "protocol_version": 1,
   "resume": "Subscribe without since starts from a Snapshot followed by every later Event. Subscribe with since gets exactly the Events after that Seq when the runtime still keeps them in its ring of recent events, otherwise a Snapshot followed by the later Events. A subscriber that falls behind also gets a fresh Snapshot. Events folded into a Snapshot are never sent again.",
-  "revision": 10,
+  "revision": 14,
   "scopes": [
     "runtime"
   ],

@@ -1,5 +1,5 @@
 use krad_domain::{
-    Host, Toolchain, ToolchainChoices, ToolchainScope, ToolchainSelection, ViewPreferences,
+    Toolchain, ToolchainChoices, ToolchainScope, ToolchainSelection, ViewPreferences,
     LAYOUT_SCHEMA_VERSION,
 };
 use krad_extensions::{
@@ -14,16 +14,19 @@ use std::{
     time::Duration,
 };
 
+const WHICH: &str = "which";
+
 pub(crate) fn scope(
+    link: &HostLink,
     family: &ToolchainFamilyManifest,
     root: &Path,
     file: &Path,
 ) -> Result<ToolchainScope, String> {
-    let project_folder = project_folder_for(&HostLink::Local, family, root, &root.join(file))
-        .map_err(|e| e.to_string())?;
+    let project_folder =
+        project_folder_for(link, family, root, &root.join(file)).map_err(|e| e.to_string())?;
     Ok(ToolchainScope {
         group_root: root.to_owned(),
-        host: Host::Local,
+        host: link.host(),
         project_folder,
         family: family.id.clone(),
     })
@@ -48,6 +51,22 @@ pub(crate) fn preferences(dir: &Path) -> Result<(serde_json::Value, ToolchainCho
     Ok((value, view.toolchains))
 }
 
+pub(crate) fn write_preferences(dir: &Path, value: &serde_json::Value) -> Result<(), String> {
+    let (errors, reported) = std::sync::mpsc::channel();
+    let writer = krad_store::LayoutWriter::spawn_reporting(
+        krad_store::LayoutFile::View.path_in(dir),
+        move |error| {
+            let _ = errors.send(error);
+        },
+    )
+    .ok_or("Could not start the view writer")?;
+    writer.persist(value);
+    drop(writer);
+    reported.try_recv().map_or(Ok(()), |error| {
+        Err(format!("Cannot save view.json: {error}"))
+    })
+}
+
 pub(crate) struct Options {
     pub(crate) scope: ToolchainScope,
     pub(crate) name: String,
@@ -61,6 +80,7 @@ pub(crate) struct Search {
     pub(crate) tools: Arc<LanguageTools>,
     pub(crate) config: PathBuf,
     pub(crate) timeout: Duration,
+    pub(crate) link: HostLink,
 }
 
 impl Search {
@@ -76,7 +96,7 @@ impl Search {
             .for_path(file)
             .and_then(|language| self.tools.toolchain_families(language).into_iter().next())
             .ok_or("No toolchain is registered for this file type.")?;
-        let scope = scope(family, root, file)?;
+        let scope = scope(&self.link, family, root, file)?;
         self.options(scope, entered)
     }
     pub(crate) fn options(
@@ -88,16 +108,19 @@ impl Search {
             .tools
             .toolchain_family(&scope.family)
             .ok_or("Toolchain unavailable")?;
-        let home = std::env::home_dir();
+        let home = match &self.link {
+            HostLink::Local => std::env::home_dir(),
+            HostLink::Remote(host) => host.home().map(Path::to_owned),
+        };
         let request = DiscoveryRequest {
-            link: &HostLink::Local,
+            link: &self.link,
             group_root: &scope.group_root,
             project_folder: &scope.project_folder,
             home: home.as_deref(),
             host_cli: None,
             timeout: self.timeout,
         };
-        let family = &local_family(family.clone());
+        let family = &passive_family(family.clone(), &self.link);
         let shared: Vec<_> = self
             .tools
             .shared_locators()
@@ -114,7 +137,9 @@ impl Search {
         let selection = preferences(&self.config)?.1.selection(&scope);
         let mut candidates = krad_extensions::discover(family, &shared, &request).candidates;
         if let ToolchainSelection::Chosen(t) = &selection {
-            if !candidates.iter().any(|c| c.is_same(t)) && t.path().is_some_and(Path::exists) {
+            if !candidates.iter().any(|c| c.is_same(t))
+                && t.path().is_some_and(|path| self.link.exists(path))
+            {
                 candidates.push(t.as_ref().clone());
             }
         }
@@ -150,13 +175,15 @@ fn passive(version: &mut Option<VersionSource>) {
     }
 }
 
-fn local_family(mut family: ToolchainFamilyManifest) -> ToolchainFamilyManifest {
+fn passive_family(mut family: ToolchainFamilyManifest, link: &HostLink) -> ToolchainFamilyManifest {
     family.locators.retain_mut(|locator| {
         match locator {
             LocatorSpec::Glob(g) => passive(&mut g.version),
             LocatorSpec::Env(e) => passive(&mut e.version),
-            LocatorSpec::Command(c) if c.program == "which" && cfg!(unix) => {
-                c.program = "/usr/bin/which".into();
+            LocatorSpec::Command(c) if c.program == WHICH && (cfg!(unix) || !link.is_local()) => {
+                if link.is_local() {
+                    c.program = "/usr/bin/which".into();
+                }
                 passive(&mut c.version);
             }
             LocatorSpec::Command(_) | LocatorSpec::Pet { .. } => return false,

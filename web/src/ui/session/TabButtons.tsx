@@ -1,14 +1,14 @@
 import type { TerminalNode } from "../../protocol/TerminalNode";
 import { type FileTab } from "../../state/fileTabs";
 import { type TabKey } from "../../state/panes";
-import { baseName } from "../files/treeRows";
+import { baseName } from "../../state/paths";
+import { Glyph } from "../primitives/Glyph";
 import { Icon } from "../primitives/Icon";
 import { useLongPress } from "../primitives/longPress";
 import { MenuTrigger } from "../primitives/Menu";
 import { CLOSE_TAB } from "./tabLabels";
-import { badgeLook, stateDot, tabMarks } from "./tabLook";
+import { stateDot, tabGlyph } from "./tabLook";
 
-const FILE_ICON = "file-01";
 const SHORT_SHA_LENGTH = 8;
 
 export type StripTab = { key: TabKey; node: TerminalNode } | { key: TabKey; tab: FileTab };
@@ -56,14 +56,12 @@ export function FileTabButton({
         }}
         {...longPress.handlers}
       >
-        <span className="tab-badge bare">
-          <Icon name={FILE_ICON} size="sm" />
-        </span>
+        <Glyph name="file" />
         <span className={tab.pinned ? "tab-title" : "tab-title preview"}>{name}</span>
       </button>
       {wide ? (
         <button className="tab-close" title={CLOSE_TAB} aria-label={CLOSE_TAB} onClick={onClose}>
-          <Icon name="cancel-01" size="xs" />
+          <Glyph name="close" />
         </button>
       ) : (
         <MenuTrigger title={`${name} actions`} onClick={onMenu} className="tab-more" />
@@ -90,13 +88,13 @@ export function NodeTabButton({
   onClose: () => void;
 }) {
   const longPress = useLongPress(onMenu);
-  const badge = badgeLook(node);
   const preview = node.file ? !node.file.pinned : false;
   const dot = stateDot(node.state);
   return (
     <>
       <button
         className={active ? "tab active" : "tab"}
+        title={node.title}
         onClick={() => {
           if (!longPress.consume()) onShow();
         }}
@@ -109,18 +107,14 @@ export function NodeTabButton({
         }}
         {...longPress.handlers}
       >
-        <span className={`tab-badge ${badge.fill}`}>
-          <Icon name={badge.icon} size="xs" />
-          {dot && <span className={`tab-dot ${dot}`} />}
-        </span>
+        <Glyph name={tabGlyph(node.kind ?? "Terminal")} />
         <span className={preview ? "tab-title preview" : "tab-title"}>{node.title}</span>
-        {tabMarks(node).map((mark) => (
-          <Icon key={mark} name={mark} size="xs" tone="muted" />
-        ))}
+        {node.cloud && <Icon name="cloud" size="xs" tone="muted" />}
+        {dot && <span className={`notice-dot ${dot}`} />}
       </button>
       {wide ? (
         <button className="tab-close" title={CLOSE_TAB} aria-label={CLOSE_TAB} onClick={onClose}>
-          <Icon name="cancel-01" size="xs" />
+          <Glyph name="close" />
         </button>
       ) : (
         <MenuTrigger title={`${node.title} actions`} onClick={onMenu} className="tab-more" />

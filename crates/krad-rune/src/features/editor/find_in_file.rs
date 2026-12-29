@@ -210,7 +210,7 @@ impl Model {
             return false;
         }
         if let Some(path) = self.selected_path().filter(|p| drafts.cursor(p).is_some()) {
-            tx.focus(format!("source-{}", path.display()), false);
+            tx.focus(super::sheet::field_key(path), false);
         } else {
             tx.focus(OPEN, true);
         }
@@ -255,7 +255,7 @@ impl Model {
             find.advance_draft(edit, back);
             if let Some(hit) = &find.current {
                 drafts.select_match(&path, hit.bytes.clone());
-                let key = format!("source-{}", path.display());
+                let key = super::sheet::field_key(&path);
                 // Rune reveals the caret on a focus transition. Re-enter the
                 // draft on the next frame when cycling directly from it.
                 if tx.focused() == Some(key.as_str()) {
@@ -302,12 +302,15 @@ impl Model {
 }
 
 pub(super) fn trigger() -> El {
-    crate::ui::button(OPEN, &crate::ui::SEARCH)
-        .role("button")
-        .help(OPEN)
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            s.home.editor.find_in_file(&s.home.drafts, tx);
-        })
+    crate::ui::button(
+        OPEN,
+        crate::ui::glyphs::Glyph::Search.or(&crate::ui::SEARCH),
+    )
+    .role("button")
+    .help(OPEN)
+    .on_press(|s: &mut State, tx: &mut Tx| {
+        s.home.editor.find_in_file(&s.home.drafts, tx);
+    })
 }
 
 fn step(s: &mut State, back: bool, tx: &mut Tx) {

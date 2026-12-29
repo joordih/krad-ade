@@ -32,6 +32,12 @@ fn layout(session: &Session) -> SessionPanes {
     panes
 }
 
+impl Edits {
+    pub(super) fn pending(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
 impl Model {
     pub(crate) fn can_edit_panes(&self) -> bool {
         self.can_create()
@@ -42,9 +48,12 @@ impl Model {
                 s.placement.is_none()
                     && s.id.is_some()
                     && s.panes.len() > 1
-                    && s.panes
-                        .iter()
-                        .all(|p| matches!(p.kind, NodeKind::Chat | NodeKind::Terminal) && !p.cloud)
+                    && s.panes.iter().all(|p| {
+                        matches!(
+                            p.kind,
+                            NodeKind::Chat | NodeKind::Terminal | NodeKind::Extension
+                        ) && !p.cloud
+                    })
                     && s.panes
                         .iter()
                         .filter(|p| p.kind == NodeKind::Terminal)

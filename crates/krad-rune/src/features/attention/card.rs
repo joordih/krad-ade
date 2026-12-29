@@ -3,6 +3,7 @@ use super::{
     CARD_FILL, CARD_RADIUS, FIRST, MAX_INLINE_OPTIONS,
 };
 use crate::{
+    features::chat::Weight,
     runtime::attention_feed::format_location,
     runtime::profile::Profile,
     ui::widgets::{
@@ -11,7 +12,7 @@ use crate::{
     },
     State,
 };
-use krad_domain::{AcpPermissionKind, AskAnswer, AskKind, AttentionKind, PickedAnswer};
+use krad_domain::{AcpLinkUrl, AskAnswer, AskKind, AttentionKind, PickedAnswer};
 use krad_protocol::{AttentionNotice, ChatAsk, ChatCommand};
 use rune::{col, row, El};
 use std::time::SystemTime;
@@ -28,18 +29,6 @@ pub(super) fn front_ask<'a>(notice: &AttentionNotice, asks: &'a [ChatAsk]) -> Op
 fn always_command(request: &ChatAsk) -> Option<ChatCommand> {
     let answer = match &request.kind {
         AskKind::Permission { .. } if request.can_allow_always => AskAnswer::AllowAlways,
-        AskKind::AcpPermission { options, .. } => {
-            let mut matches = options
-                .iter()
-                .filter(|option| option.kind == AcpPermissionKind::AllowAlways);
-            let option = matches.next()?;
-            if matches.next().is_some()
-                || options.iter().filter(|other| other.id == option.id).count() != 1
-            {
-                return None;
-            }
-            AskAnswer::Chosen(option.id.clone())
-        }
         _ => return None,
     };
     Some(ChatCommand::AnswerAsk {
@@ -186,6 +175,12 @@ fn card_title_and_detail(notice: &AttentionNotice, ask: Option<&ChatAsk>) -> (St
         let detail = (!rest_line.is_empty()).then(|| label(rest_line, 13., SUB).wrap());
         return (default_title, detail);
     };
+    if let AskKind::Url { agent, .. } = &request.kind {
+        return (
+            format!("{agent} wants to open a link"),
+            Some(crate::features::chat::ask_details(request)),
+        );
+    }
     if notice.kind == AttentionKind::Permission {
         let title = match &request.kind {
             AskKind::Permission {
@@ -218,7 +213,32 @@ fn open_button(notice: &AttentionNotice, key: &str, style: OpenStyle) -> El {
         .on_press(move |s: &mut State| s.home.open_notice(&selected))
 }
 
+fn agent_actions(notice: &AttentionNotice, request: &ChatAsk, key: &str) -> El {
+    let mut actions = row().w_full().gap(6.).flex_wrap();
+    for (index, option) in crate::features::chat::agent_options(request)
+        .into_iter()
+        .enumerate()
+    {
+        let shown = match option.weight {
+            Weight::Primary => button(&option.name, ACTION_HEIGHT, ACTION_PADDING, true),
+            Weight::Bordered => button(&option.name, ACTION_HEIGHT, ACTION_PADDING, false),
+            Weight::Plain => ghost_button(&option.name),
+        };
+        let command = option.command;
+        actions = actions.child(
+            shown
+                .key(format!("{key}-{}-option-{index}", request.ask.0))
+                .focusable(true)
+                .on_press(move |s: &mut State| submit_answer(s, command.clone())),
+        );
+    }
+    actions.child(open_button(notice, key, OpenStyle::Bordered))
+}
+
 fn permission_actions(notice: &AttentionNotice, ask: Option<&ChatAsk>, key: &str) -> El {
+    if let Some(request) = ask.filter(|ask| matches!(ask.kind, AskKind::AcpPermission { .. })) {
+        return agent_actions(notice, request, key);
+    }
     let mut actions = row().gap(6.);
     let mut actionable = false;
     if let Some(request) = ask {
@@ -260,6 +280,37 @@ fn permission_actions(notice: &AttentionNotice, ask: Option<&ChatAsk>, key: &str
     actions.child(open_button(notice, key, style))
 }
 
+fn link_actions(request: &ChatAsk, url: &AcpLinkUrl, key: &str) -> El {
+    let answer = |answer| ChatCommand::AnswerAsk {
+        chat: request.chat.clone(),
+        ask: request.ask,
+        answer,
+    };
+    let open = answer(AskAnswer::Allow);
+    let decline = answer(AskAnswer::Deny {
+        message: "The user declined this".into(),
+    });
+    let target = url.clone();
+    row()
+        .gap(6.)
+        .child(
+            button("Open link", ACTION_HEIGHT, ACTION_PADDING, true)
+                .key(format!("{key}-{}-Open link", request.ask.0))
+                .focusable(true)
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                    let open = open.clone();
+                    crate::features::chat::open_link(s, target.as_str(), tx, move |s| {
+                        submit_answer(s, open);
+                    });
+                }),
+        )
+        .child(
+            ghost_button("Decline")
+                .key(format!("{key}-{}-Decline", request.ask.0))
+                .on_press(move |s: &mut State| submit_answer(s, decline.clone())),
+        )
+}
+
 fn card_actions(notice: &AttentionNotice, ask: Option<&ChatAsk>, key: &str) -> El {
     match notice.kind {
         AttentionKind::Permission => permission_actions(notice, ask, key),
@@ -267,14 +318,21 @@ fn card_actions(notice: &AttentionNotice, ask: Option<&ChatAsk>, key: &str) -> E
             let mut actions = row().gap(6.);
             let mut actionable = false;
             if let Some(request) = ask {
-                for (index, (name, command)) in question_commands(request).into_iter().enumerate() {
+                if let AskKind::Url { url, .. } = &request.kind {
                     actionable = true;
-                    actions = actions.child(
-                        button(&name, ACTION_HEIGHT, ACTION_PADDING, index == 0)
-                            .key(format!("{key}-{}-option-{index}", request.ask.0))
-                            .focusable(true)
-                            .on_press(move |s: &mut State| submit_answer(s, command.clone())),
-                    );
+                    actions = link_actions(request, url, key);
+                } else {
+                    for (index, (name, command)) in
+                        question_commands(request).into_iter().enumerate()
+                    {
+                        actionable = true;
+                        actions = actions.child(
+                            button(&name, ACTION_HEIGHT, ACTION_PADDING, index == 0)
+                                .key(format!("{key}-{}-option-{index}", request.ask.0))
+                                .focusable(true)
+                                .on_press(move |s: &mut State| submit_answer(s, command.clone())),
+                        );
+                    }
                 }
             }
             let style = if actionable {

@@ -4,7 +4,7 @@ use super::{
 };
 use adapter::{Loaded, Update};
 use krad_domain::{
-    AppearanceMode, AttentionSound, HarnessVersion, Switch, ThemeAppearance, ThemeId,
+    AppearanceMode, AttentionSound, HarnessVersion, IconSet, Switch, ThemeAppearance, ThemeId,
     WindowMaterial,
 };
 use rune::{Env, Runtime};
@@ -18,7 +18,7 @@ fn live(settings: Settings) -> Model {
         health: Vec::new(),
         gateway: GatewayState::Unset,
         models: Vec::new(),
-        agents: None,
+        agents: Vec::new(),
     })));
     model
 }
@@ -41,6 +41,14 @@ fn minimap_command_never_submits_unrelated_drafts_or_repeats_a_pending_save() {
     model.set_read_only("offline");
     model.toggle_minimap();
     assert_eq!(model.take_action(), None);
+}
+
+fn auth_shown(agent: AcpAgentId, auth: krad_protocol::AcpAuthListing) -> Update {
+    Update::AcpAuth(krad_protocol::AcpAuthShown {
+        host: Host::Local,
+        agent,
+        auth,
+    })
 }
 
 fn checked(harness: AgentPreset, check: HarnessCheck) -> Update {
@@ -77,7 +85,7 @@ fn saved_settings_filter_section_names_and_hide_private_configuration() {
         .harness_commands
         .insert(AgentPreset::Codex, "private-command".into());
     let mut model = Model::from_settings(settings);
-    assert_eq!(visible(&model).len(), 16);
+    assert_eq!(visible(&model).len(), 17);
     assert_eq!(model.sections[NOTIFICATIONS].name, "Notifications");
     assert!(model
         .sections
@@ -142,7 +150,10 @@ fn model_actions_and_external_updates_work_end_to_end() {
     );
 
     model.request_health_check();
-    assert_eq!(model.take_action(), Some(Action::CheckHealth));
+    assert_eq!(
+        model.take_action(),
+        Some(Action::CheckHealth(HarnessSpot::default()))
+    );
     model.apply(checked(
         AgentPreset::ClaudeCode,
         HarnessCheck::Done(HarnessHealth::Found {
@@ -243,6 +254,14 @@ fn every_section_renders_with_strict_keys_and_fixed_sidebar() {
     assert!(rt.find("pref-code-font").is_some());
     assert!(rt.find("code-font-dec").is_some());
     assert!(rt.find("code-font-inc").is_some());
+    let scale = |rt: &Runtime<Model>| rt.state.settings.theme_tuning.interface_scale.percent();
+    assert_eq!(scale(&rt), 100);
+    rt.update(|m, _| m.step_interface_scale(1));
+    assert_eq!(scale(&rt), 110);
+    rt.update(|m, _| m.step_interface_scale(-1));
+    assert_eq!(scale(&rt), 100);
+    assert!(rt.find("interface-scale-dec").is_some());
+    assert!(rt.find("interface-scale-inc").is_some());
     rt.update(|m, _| m.selected = HARNESSES);
     rt.frame(1. / 60.);
     for i in [0, 1, 3] {
@@ -374,20 +393,149 @@ fn loading_with_a_filtered_section_requests_only_its_catalog() {
             health: Vec::new(),
             gateway: GatewayState::Unset,
             models: Vec::new(),
-            agents: None,
+            agents: Vec::new(),
         }))
     };
     model.apply(loaded());
     assert_eq!(model.take_action(), Some(Action::IntegrationStatus));
     assert_eq!(
         model.take_action(),
-        Some(Action::ListModels(AgentPreset::ClaudeCode))
+        Some(Action::ListModels(
+            HarnessSpot::default(),
+            AgentPreset::ClaudeCode
+        ))
     );
+    for agent in settings.acp.all_agents() {
+        assert_eq!(
+            model.take_action(),
+            Some(Action::AcpAuthStatus {
+                spot: HarnessSpot::default(),
+                agent: agent.id
+            })
+        );
+        assert_eq!(model.take_action(), None);
+        model.apply(auth_shown(
+            agent.id,
+            krad_protocol::AcpAuthListing::NotInstalled,
+        ));
+        assert_eq!(model.take_action(), None);
+        model.apply(Update::AcpAuthAnswered(
+            HarnessSpot::default(),
+            agent.id,
+            None,
+        ));
+    }
     assert_eq!(model.take_action(), None);
     model.selected = HARNESSES;
     model.query = TextEdit::new("Appearance");
     model.apply(loaded());
     assert_eq!(model.take_action(), None);
+}
+
+#[test]
+fn acp_agents_load_status_only_when_their_page_is_open_and_sign_out_asks_first(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use krad_domain::{AcpAuthState, AcpAuthStatus};
+    use krad_protocol::AcpAuthListing;
+
+    let mut model = live(Settings::default());
+    assert_eq!(model.take_action(), None);
+    model.select(HARNESSES);
+    let mut asked = Vec::new();
+    loop {
+        let mut advanced = false;
+        while let Some(action) = model.take_action() {
+            if let Action::AcpAuthStatus { agent, .. } = action {
+                asked.push(agent);
+                assert_eq!(model.take_action(), None);
+                model.apply(auth_shown(
+                    agent,
+                    krad_protocol::AcpAuthListing::NotInstalled,
+                ));
+                assert_eq!(model.take_action(), None);
+                model.apply(Update::AcpAuthAnswered(HarnessSpot::default(), agent, None));
+                advanced = true;
+                break;
+            }
+        }
+        if !advanced {
+            break;
+        }
+    }
+    let all: Vec<_> = model
+        .settings
+        .acp
+        .all_agents()
+        .into_iter()
+        .map(|agent| agent.id)
+        .collect();
+    assert_eq!(asked, all);
+    model.section_changed();
+    assert_eq!(model.take_action(), None);
+
+    let id: krad_domain::AcpAgentId = "claude-code-acp".parse()?;
+    model.apply(auth_shown(
+        id,
+        AcpAuthListing::Read {
+            status: Some(AcpAuthStatus {
+                state: AcpAuthState::Authenticated,
+                accounts: vec![krad_domain::AcpAccount {
+                    label: "Claude Max".to_owned(),
+                    description: None,
+                    active: Some(true),
+                    name: None,
+                    email: None,
+                    organization: None,
+                }],
+            }),
+            can_logout: true,
+        },
+    ));
+    model.selected = HARNESSES;
+    let mut state = crate::app::State::default();
+    state.home.settings = crate::ui::Load::Ready(model);
+    let mut rt = Runtime::new(
+        state,
+        |s, _| s.home.settings_ref().map_or_else(rune::el, view),
+        crate::WINDOW,
+        Env::new(true, 1.),
+    );
+    rt.set_strict_keys(true);
+    rt.frame(0.);
+    let press = |rt: &mut Runtime<crate::app::State>, key: &str| {
+        let (x, y) = rt
+            .find(key)
+            .unwrap_or_else(|| unreachable!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1. / 60.);
+    };
+    assert!(rt.find("acp-claude-code-acp").is_some());
+    assert!(rt.find("acp-logout-claude-code-acp").is_some());
+    let shown = rt.a11y_json();
+    assert!(shown.contains("Signed in"), "{shown}");
+    assert!(shown.contains("Claude Max"), "{shown}");
+    press(&mut rt, "acp-logout-claude-code-acp");
+    assert!(rt.find("acp-logout-confirm-claude-code-acp").is_some());
+    let shown = rt.a11y_json();
+    assert!(
+        shown.contains("Running chats of this agent may stop working."),
+        "{shown}"
+    );
+    assert!(rt.find("acp-logout-cancel-claude-code-acp").is_some());
+    press(&mut rt, "acp-logout-confirm-claude-code-acp");
+    let mut logout = None;
+    rt.update(|s, _| {
+        edit_settings(s, |m| {
+            while let Some(action) = m.take_action() {
+                if let Action::AcpLogout { agent, .. } = action {
+                    logout = Some(agent);
+                }
+            }
+        });
+    });
+    assert_eq!(logout, Some(id));
+    Ok(())
 }
 
 #[test]
@@ -465,4 +613,173 @@ fn a_font_is_picked_from_the_bundled_and_installed_families() -> Result<(), &'st
         .iter()
         .any(|family| family == fonts::OPEN_MONO));
     Ok(())
+}
+
+#[test]
+fn the_icons_are_picked_from_every_library() -> Result<(), &'static str> {
+    let mut model = live(Settings::default());
+    model.selected = APPEARANCE;
+    let mut state = crate::State::default();
+    state.home.settings = crate::ui::Load::Ready(model);
+    let mut rt = rune::Runtime::new(
+        state,
+        |s, _| match &s.home.settings {
+            crate::ui::Load::Ready(model) => view(model),
+            _ => el(),
+        },
+        (1200., 1400.),
+        rune::Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    rt.frame(0.);
+    for set in IconSet::ALL.into_iter().rev() {
+        crate::test_support::press(&mut rt, "pref-icon-set");
+        for offered in IconSet::ALL {
+            assert!(rt.find(&format!("icon-set-{}", offered.label())).is_some());
+        }
+        crate::test_support::press(&mut rt, &format!("icon-set-{}", set.label()));
+        assert!(rt.find("icon-set-picker").is_none());
+        let crate::ui::Load::Ready(model) = &rt.state.home.settings else {
+            return Err("settings were dropped");
+        };
+        assert_eq!(model.settings.icon_set, set);
+    }
+    Ok(())
+}
+
+#[test]
+fn an_open_font_picker_covers_the_rows_below_it() -> Result<(), &'static str> {
+    rune::ensure_el_hooks();
+    let mut model = live(Settings::default());
+    model.selected = APPEARANCE;
+    model.fonts = fonts::Picker::loaded(vec![fonts::Installed {
+        name: "Georgia".into(),
+        is_mono: false,
+    }]);
+    let mut state = crate::State::default();
+    state.home.settings = crate::ui::Load::Ready(model);
+    let mut rt = rune::Runtime::new(
+        state,
+        |s, _| match &s.home.settings {
+            crate::ui::Load::Ready(model) => view(model),
+            _ => el(),
+        },
+        (1200., 900.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    let (x, y) = rt.find("pref-code-font").ok_or("missing code font")?;
+    crate::test_support::press(&mut rt, "pref-ui-font");
+    let top = rt.element_at(x, y).ok_or("nothing drawn")?;
+    assert!(top.path.contains("font-picker"), "{}", top.path);
+    Ok(())
+}
+
+#[test]
+fn the_answer_fills_in_a_status_whose_event_was_missed_but_never_replaces_a_newer_one(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use krad_protocol::AcpAuthListing;
+
+    let mut model = live(Settings::default());
+    let missed: krad_domain::AcpAgentId = "claude-code-acp".parse()?;
+    let heard: krad_domain::AcpAgentId = "codex-acp".parse()?;
+    let newer = AcpAuthListing::Read {
+        status: None,
+        can_logout: true,
+    };
+    model.apply(auth_shown(heard, newer.clone()));
+    for agent in [missed, heard] {
+        model.apply(Update::AcpAuthAnswered(
+            HarnessSpot::default(),
+            agent,
+            Some(AcpAuthListing::NotInstalled),
+        ));
+    }
+    assert_eq!(
+        model.accounts.listed.get(&missed),
+        Some(&AcpAuthListing::NotInstalled)
+    );
+    assert_eq!(model.accounts.listed.get(&heard), Some(&newer));
+    Ok(())
+}
+
+#[test]
+fn categories_head_their_sections_and_searching_keeps_only_the_matching_ones() {
+    let mut rt = render_section(live(Settings::default()));
+    let top = |rt: &rune::Runtime<_>, key: &str| rt.presented(key).map(|(b, _)| b[1]);
+    for (category, first) in [
+        ("App", "General"),
+        ("Agents", "Harnesses"),
+        ("Development", "Languages"),
+        ("Integrations", "Code hosts"),
+        ("System", "Notifications"),
+    ] {
+        let heading = top(&rt, &format!("settings-category-{category}"));
+        assert!(heading.is_some() && heading < top(&rt, first), "{category}");
+    }
+    rt.update(|m, _| m.selected = NOTIFICATIONS);
+    rt.set_system_reduced_motion(true);
+    rt.settle_all();
+    rt.frame(1.);
+    assert_eq!(top(&rt, "settings-highlight"), top(&rt, "Notifications"));
+    rt.update(|m, _| m.query = TextEdit::new("Webhooks"));
+    rt.frame(2.);
+    assert!(rt.find("settings-category-Integrations").is_some());
+    assert!(rt.find("settings-category-Agents").is_none());
+}
+
+#[test]
+fn a_remote_workspace_shows_and_checks_the_harnesses_of_its_own_host(
+) -> Result<(), krad_domain::WslDistroError> {
+    let host = Host::Wsl {
+        distro: "Ubuntu".parse()?,
+    };
+    let name = EnvironmentName::new("linux".into());
+    let mut model = Model::sample(Settings::default());
+    let found = HarnessCheck::Done(HarnessHealth::Found {
+        version: Some(HarnessVersion::new(0, 178, 0)),
+        sign_in: SignIn::SignedIn,
+    });
+    model.apply(checked(AgentPreset::Codex, found));
+    assert_eq!(cli_status(&model, AgentPreset::Codex).state, "Ready");
+
+    model.look_at(Some((name.clone(), host.clone())));
+    assert_eq!(cli_status(&model, AgentPreset::Codex).state, "Unchecked");
+    model.request_health_check();
+    assert_eq!(
+        model.take_action(),
+        Some(Action::CheckHealth(HarnessSpot::at(name, None)))
+    );
+    model.apply(Update::Health(HarnessChecked {
+        place: HealthPlace::Ssh { host },
+        harness: AgentPreset::Codex,
+        check: HarnessCheck::Done(HarnessHealth::Missing),
+    }));
+    assert_eq!(cli_status(&model, AgentPreset::Codex).state, "Unreachable");
+
+    model.look_at(None);
+    assert_eq!(cli_status(&model, AgentPreset::Codex).state, "Ready");
+    Ok(())
+}
+
+#[test]
+fn beta_offers_the_new_home_and_the_model_picker_and_both_change_the_settings() {
+    use crate::features::settings::summaries::sections;
+    use krad_domain::{HomeDesign, ModelPickerLayout};
+    let mut settings = Settings::default();
+    let beta = sections(&settings)
+        .into_iter()
+        .find(|section| section.name == "Beta")
+        .map_or_else(Vec::new, |section| section.rows);
+    let names: Vec<_> = beta.iter().map(|row| row.title).collect();
+    assert_eq!(names, ["Home", "Model picker"]);
+    for row in beta {
+        if let super::summaries::Control::Cycle { action } = row.control {
+            action(&mut settings);
+        }
+    }
+    assert_eq!(settings.beta.home, HomeDesign::Immersive);
+    assert_eq!(settings.beta.model_picker, ModelPickerLayout::Stacked);
 }

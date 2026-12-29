@@ -1,8 +1,8 @@
 use super::*;
-use crate::test_support::press;
+use crate::test_support::{focused, key, press};
 use krad_domain::Mention;
 use krad_protocol::Scope;
-use rune::{ClipboardContent, ClipboardImage};
+use rune::{ClipboardContent, ClipboardImage, Key};
 use std::{fs, path::Path};
 
 struct Temp(PathBuf);
@@ -24,6 +24,15 @@ fn wait(rt: &mut Runtime<State>, key: &str) {
     }
 }
 
+fn look_at(rt: &mut Runtime<State>, tile: &str, heading: &str) {
+    press(rt, tile);
+    assert!(rt.find("image-viewer").is_some());
+    assert!(rt.a11y_json().contains(heading));
+    key(rt, Key::Escape);
+    assert!(rt.find("image-viewer").is_none());
+    assert_eq!(focused(rt).as_deref(), Some(tile));
+}
+
 #[test]
 fn home_sends_paste_and_drop_as_one_image_only_message() -> Result<(), Box<dyn std::error::Error>> {
     let root = Temp(std::env::temp_dir().join(krad_domain::new_uuid()));
@@ -41,7 +50,12 @@ fn home_sends_paste_and_drop_as_one_image_only_message() -> Result<(), Box<dyn s
         program.to_string_lossy().into_owned(),
     );
     let client = krad_client::InProcess::new(krad_runtime::Runtime::start(runtime)?);
-    let mut state = State::default();
+    let mut state = State {
+        gallery: Some(rune::Provided::new(crate::ui::thumbnail::Gallery::new(
+            std::sync::Arc::new(|| {}),
+        ))),
+        ..State::default()
+    };
     state.home.bridge = Bridge::for_client(client.clone())?;
     state.home.profile = Load::Ready(Profile {
         environments: vec![env.into()],
@@ -73,6 +87,8 @@ fn home_sends_paste_and_drop_as_one_image_only_message() -> Result<(), Box<dyn s
     rt.frame(0.);
     assert!(rt.find("new-image-1").is_some());
     assert!(!root.0.join("chat-images").exists());
+    look_at(&mut rt, "new-image-0", "image.png (1/2)");
+    look_at(&mut rt, "new-image-1", "other.png (2/2)");
     press(&mut rt, "Send");
     wait(&mut rt, "prompt-images-0");
     let snapshot = client
@@ -89,6 +105,7 @@ fn home_sends_paste_and_drop_as_one_image_only_message() -> Result<(), Box<dyn s
     assert_eq!(message.text, "[Image #1: image.png] [Image #2: other.png]");
     assert!(rt.find("prompt-image-0-1").is_some());
     assert!(rt.a11y_json().contains("image.png other.png"));
+    look_at(&mut rt, "prompt-image-0-1", "other.png (2/2)");
     assert!(rt.find("chat-image-0").is_none());
     Ok(())
 }

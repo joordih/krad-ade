@@ -1,11 +1,13 @@
 use super::{
     col, ink, label, permission_commands, row, AskAnswer, AskKind, ChatAsk, ChatCommand, El,
-    ScrollSpec, State, DARK, DIM, FG, LIGHT, SOFT,
+    ScrollSpec, State, DARK, DECLINED_MESSAGE, DIM, FG, LIGHT, SOFT,
 };
 use krad_domain::{PermissionMode, PickedAnswer, Question};
 use krad_protocol::{AgentRef, ChatAskId};
 use rune::{text_input, TextEdit, TextStyle};
 use std::collections::{HashMap, HashSet};
+
+const SKIP: &str = "Skip";
 
 type Target = (AgentRef, ChatAskId);
 
@@ -70,8 +72,13 @@ pub(crate) fn valid_answer(request: &ChatAsk, candidate: &ChatCommand) -> bool {
                 mode: PermissionMode::Manual,
             },
         ) => !plan.trim().is_empty(),
-        (AskKind::Plan { .. }, AskAnswer::Deny { message }) => !message.trim().is_empty(),
+        (AskKind::Plan { .. } | AskKind::Questions(_), AskAnswer::Deny { message }) => {
+            !message.trim().is_empty()
+        }
         (AskKind::Questions(q), AskAnswer::Answers(a)) => complete(q, a),
+        (AskKind::AcpPermission { .. }, _) => super::options::agent_options(request)
+            .iter()
+            .any(|option| option.command == *candidate),
         _ => permission_commands(request)
             .iter()
             .any(|(_, allowed)| allowed == candidate),
@@ -112,10 +119,22 @@ fn send(request: &ChatAsk, name: &'static str, answer: AskAnswer) -> El {
     })
 }
 
+fn skip(request: &ChatAsk) -> El {
+    let cmd = command(
+        request,
+        AskAnswer::Deny {
+            message: DECLINED_MESSAGE.to_owned(),
+        },
+    );
+    button(request, SKIP, false).on_press(move |s: &mut State| {
+        s.home.answer(cmd.clone());
+    })
+}
+
 fn review(request: &ChatAsk, name: &'static str, active: bool) -> El {
     let id = target(request);
     button(request, name, active).on_press(move |s: &mut State| {
-        s.home.chat.response.bind(&id).reviewing = active;
+        s.home.asked_chat(&id.0).response.bind(&id).reviewing = active;
     })
 }
 
@@ -153,7 +172,7 @@ impl Response {
             .on_edit(move |s: &mut State| {
                 let field = s
                     .home
-                    .chat
+                    .asked_chat(&id.0)
                     .response
                     .bind(&id)
                     .fields

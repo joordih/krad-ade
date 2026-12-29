@@ -1,11 +1,69 @@
 use super::*;
 
+fn ready_state() -> Result<Box<State>, Box<dyn std::error::Error>> {
+    let Setup { mut rt, .. } = setup()?;
+    wait_for_chat(&mut rt);
+    Ok(Box::new(std::mem::take(&mut rt.state)))
+}
+
+fn narrow_header(
+    state: Box<State>,
+    width: f32,
+    leading: f32,
+    trailing: f32,
+) -> Result<Box<State>, Box<dyn std::error::Error>> {
+    let mut window = Runtime::new(
+        *state,
+        crate::view,
+        (width, 650.),
+        Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    let mut chrome = rune::ChromeInsets::default();
+    chrome.leading = leading;
+    chrome.trailing = trailing;
+    window.set_chrome_insets(chrome);
+    window.set_strict_keys(true);
+    window.frame(0.);
+    let mut end = leading;
+    let tab = crate::test_support::tab_key(&window, 0);
+    for key in [
+        "Change view",
+        "Chat tabs",
+        tab.as_str(),
+        "New chat tab",
+        "Workspaces",
+        "Attention",
+    ] {
+        let (bounds, _) = window
+            .presented(key)
+            .ok_or_else(|| format!("{key} missing at {width}"))?;
+        assert!(
+            bounds[0] >= end && bounds[2] > 0.,
+            "{key} at {width} {bounds:?}"
+        );
+        end = bounds[0] + bounds[2];
+    }
+    assert!(end <= width - trailing);
+    assert!(window.find(&format!("close-{tab}")).is_some());
+    for key in ["Show side panel", "chat-send"] {
+        let (bounds, _) = window
+            .presented(key)
+            .ok_or_else(|| format!("{key} missing at {width}"))?;
+        assert!(
+            bounds[0] >= 0. && bounds[0] + bounds[2] <= width,
+            "{key} at {width} {bounds:?}"
+        );
+    }
+    Ok(Box::new(std::mem::take(&mut window.state)))
+}
+
 #[test]
 fn narrow_headers_keep_the_active_chat_close_control_and_plus(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let Setup { mut rt, .. } = setup()?;
-    wait_for_chat(&mut rt);
-    let mut state = std::mem::take(&mut rt.state);
+    let mut state = ready_state()?;
     for (width, leading, trailing) in [
         (420., 78., 0.),
         (480., 78., 0.),
@@ -15,52 +73,7 @@ fn narrow_headers_keep_the_active_chat_close_control_and_plus(
         (590., 0., 130.),
         (590., 0., 0.),
     ] {
-        let mut window = Runtime::new(
-            state,
-            crate::view,
-            (width, 650.),
-            Env {
-                system_dark: true,
-                scale: 1.,
-            },
-        );
-        let mut chrome = rune::ChromeInsets::default();
-        chrome.leading = leading;
-        chrome.trailing = trailing;
-        window.set_chrome_insets(chrome);
-        window.set_strict_keys(true);
-        window.frame(0.);
-        let mut end = leading;
-        let tab = crate::test_support::tab_key(&window, 0);
-        for key in [
-            "Change view",
-            "Chat tabs",
-            tab.as_str(),
-            "New chat tab",
-            "Workspaces",
-            "Attention",
-        ] {
-            let (bounds, _) = window
-                .presented(key)
-                .ok_or_else(|| format!("{key} missing at {width}"))?;
-            assert!(
-                bounds[0] >= end && bounds[2] > 0.,
-                "{key} at {width} {bounds:?}"
-            );
-            end = bounds[0] + bounds[2];
-        }
-        assert!(end <= width - trailing);
-        assert!(window.find(&format!("close-{tab}")).is_some());
-        for key in ["Show side panel", "chat-send"] {
-            let (bounds, _) = window
-                .presented(key)
-                .ok_or_else(|| format!("{key} missing at {width}"))?;
-            assert!(
-                bounds[0] >= 0. && bounds[0] + bounds[2] <= width,
-                "{key} at {width} {bounds:?}"
-            );
-        }
-        state = std::mem::take(&mut window.state);
+        state = narrow_header(state, width, leading, trailing)?;
     }
     Ok(())
 }
@@ -192,9 +205,7 @@ fn wait_for_chat(rt: &mut Runtime<State>) {
     }
 }
 
-#[test]
-fn narrow_home_keeps_attachments_pickers_and_send_inside_the_window(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn home_with_an_attachment() -> Result<Box<State>, Box<dyn std::error::Error>> {
     let Setup { mut rt, .. } = setup()?;
     rt.update(|s, tx| {
         s.home.new_chat(tx);
@@ -206,53 +217,63 @@ fn narrow_home_keeps_attachments_pickers_and_send_inside_the_window(
         s.home.start_chat.choice =
             krad_domain::ModelId::parse("provider/a-very-long-custom-model-name");
     });
-    let mut state = std::mem::take(&mut rt.state);
-    for width in [420., 540., 680., 760.] {
-        let mut window = Runtime::new(
-            state,
-            crate::view,
-            (width, 650.),
-            Env {
-                system_dark: true,
-                scale: 1.,
-            },
+    Ok(Box::new(std::mem::take(&mut rt.state)))
+}
+
+fn narrow_home(state: Box<State>, width: f32) -> Result<Box<State>, Box<dyn std::error::Error>> {
+    let mut window = Runtime::new(
+        *state,
+        crate::view,
+        (width, 650.),
+        Env {
+            system_dark: true,
+            scale: 1.,
+        },
+    );
+    window.set_strict_keys(true);
+    window.frame(0.);
+    for key in [
+        "new-chat-composer",
+        "new-chat-attach",
+        "remove-new-image-0",
+        "Choose harness",
+        "Choose model",
+        "Choose permission",
+        "Send",
+        "Cancel",
+        "Command palette",
+        "Review my diff",
+    ] {
+        let (bounds, _) = window
+            .presented(key)
+            .ok_or_else(|| format!("missing {key}"))?;
+        assert!(
+            bounds[0] >= 0. && bounds[2] > 0. && bounds[0] + bounds[2] <= width,
+            "{key} at {width} {bounds:?}"
         );
-        window.set_strict_keys(true);
+    }
+    for key in ["Choose harness", "Choose model", "Choose permission"] {
+        crate::test_support::press(&mut window, key);
+        window.settle_all();
         window.frame(0.);
-        for key in [
-            "new-chat-composer",
-            "new-chat-attach",
-            "remove-new-image-0",
-            "Choose harness",
-            "Choose model",
-            "Choose permission",
-            "Send",
-            "Cancel",
-            "Command palette",
-            "Review my diff",
-        ] {
-            let (bounds, _) = window
-                .presented(key)
-                .ok_or_else(|| format!("missing {key}"))?;
-            assert!(
-                bounds[0] >= 0. && bounds[2] > 0. && bounds[0] + bounds[2] <= width,
-                "{key} at {width} {bounds:?}"
-            );
-        }
-        for key in ["Choose harness", "Choose model", "Choose permission"] {
-            crate::test_support::press(&mut window, key);
-            window.settle_all();
-            window.frame(0.);
-            let (bounds, _) = window
-                .presented("start-chat-picker")
-                .ok_or("missing popup")?;
-            assert!(
-                bounds[0] >= 0. && bounds[0] + bounds[2] <= width,
-                "{key} at {width} {bounds:?}"
-            );
-            crate::test_support::press(&mut window, key);
-        }
-        state = std::mem::take(&mut window.state);
+        let (bounds, _) = window
+            .presented("start-chat-picker")
+            .ok_or("missing popup")?;
+        assert!(
+            bounds[0] >= 0. && bounds[0] + bounds[2] <= width,
+            "{key} at {width} {bounds:?}"
+        );
+        crate::test_support::press(&mut window, key);
+    }
+    Ok(Box::new(std::mem::take(&mut window.state)))
+}
+
+#[test]
+fn narrow_home_keeps_attachments_pickers_and_send_inside_the_window(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = home_with_an_attachment()?;
+    for width in [420., 540., 680., 760.] {
+        state = narrow_home(state, width)?;
     }
     Ok(())
 }
@@ -379,48 +400,6 @@ fn compact_draft_survives_settings_and_switches_through_history(
 
 #[cfg(debug_assertions)]
 mod handoff;
-
-#[test]
-fn team_orchestration_picker_applies_and_disables_without_sending(
-) -> Result<(), Box<dyn std::error::Error>> {
-    use crate::test_support::press;
-    let Setup { mut rt, .. } = setup()?;
-    wait_for_chat(&mut rt);
-    rt.set_strict_keys(true);
-    rt.update(|s, _| s.home.chat.restore_draft("unchanged".into()));
-    press(&mut rt, "chat-team");
-    let (panel, _) = rt.presented("team-dialog").ok_or("missing dialog")?;
-    let (button, _) = rt.presented("Use in this chat").ok_or("missing action")?;
-    let margin = panel[1] + panel[3] - button[1] - button[3];
-    assert!((margin - 16.).abs() <= 1., "bottom padding {margin}");
-    press(&mut rt, "team-agent-1");
-    press(&mut rt, "team-agent-option-1-1");
-    press(&mut rt, "team-offer-1-0");
-    press(&mut rt, "team-effort-1");
-    press(&mut rt, "team-effort-option-1-3");
-    press(&mut rt, "team-effort-3");
-    press(&mut rt, "team-effort-option-3-1");
-    press(&mut rt, "Use in this chat");
-    let team = rt.state.home.chat.team.as_ref().ok_or("missing team")?;
-    assert_eq!(team.roles[0].0, AgentPreset::Gateway);
-    assert_eq!(team.roles[1].0, AgentPreset::Codex);
-    assert_eq!(
-        team.efforts,
-        [
-            None,
-            Some(krad_domain::Effort::High),
-            None,
-            Some(krad_domain::Effort::Low)
-        ]
-    );
-    press(&mut rt, "chat-team");
-    press(&mut rt, "Use solo");
-    assert!(rt.state.home.chat.team.is_none());
-    assert_eq!(rt.state.home.chat.draft_text(), "unchanged");
-    Ok(())
-}
-
-mod team;
 
 #[test]
 fn saved_columns_keep_their_positions_and_separate_drafts() -> Result<(), Box<dyn std::error::Error>>

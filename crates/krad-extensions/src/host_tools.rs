@@ -12,7 +12,7 @@ use crate::platform::Platform;
 use crate::runtime_requirements::RuntimeRequirements;
 use crate::server_runtime::{
     download_for, download_name, home_vars, meets_minimum, source_digest, FindServerRuntime, BIN,
-    SEARCH_DEPTH,
+    SEARCH_DEPTH, TILDE,
 };
 
 const FIND_SCRIPT: &str = r#"command -v "$1""#;
@@ -45,6 +45,7 @@ pub(crate) struct HostServerRuntimes<'a> {
     pub(crate) manifests: &'a Manifests,
     pub(crate) link: &'a HostLink,
     pub(crate) managed: Option<PathBuf>,
+    pub(crate) home: Option<&'a Path>,
     pub(crate) requirements: &'a RuntimeRequirements,
 }
 
@@ -94,6 +95,17 @@ impl HostServerRuntimes<'_> {
             .into_iter()
             .filter(|entry| entry.metadata.is_dir() && !entry.symlink)
             .find_map(|entry| self.in_folder(server_runtime, &entry.path, depth - 1))
+    }
+
+    fn in_known_folders(&self, server_runtime: &ServerRuntimeManifest) -> Option<PathBuf> {
+        server_runtime
+            .search
+            .iter()
+            .filter_map(|folder| match folder.strip_prefix(TILDE) {
+                Some(inside) => Some(self.home?.join(inside)),
+                None => Some(PathBuf::from(folder)),
+            })
+            .find_map(|folder| self.in_folder(server_runtime, &folder, 0))
     }
 
     fn managed_folder(&self, id: &ServerRuntimeId) -> Option<PathBuf> {
@@ -173,10 +185,12 @@ impl FindServerRuntime for HostServerRuntimes<'_> {
         let server_runtime = self.manifests.server_runtime(id)?;
         find_on_host(self.link, &server_runtime.program)
             .filter(|program| self.usable(server_runtime, program))
+            .or_else(|| self.in_known_folders(server_runtime))
             .or_else(|| {
                 let folder = self.managed_folder(id)?;
                 self.in_folder(server_runtime, &folder, SEARCH_DEPTH)
             })
+            .map(|program| PathBuf::from(self.link.path_text(&program)))
     }
 
     fn launch_env(&self, found: &[(ServerRuntimeId, PathBuf)]) -> Vec<(String, OsString)> {
@@ -194,5 +208,42 @@ impl FindServerRuntime for HostServerRuntimes<'_> {
         }
         vars.extend(home_vars(self.manifests, found));
         vars
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::error::Error;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_runtime_outside_the_path_is_found_in_its_known_folder() -> Result<(), Box<dyn Error>> {
+        let home = std::env::temp_dir().join(format!("krad-known-folder-{}", std::process::id()));
+        let bin = home.join(".cargo/bin");
+        fs::create_dir_all(&bin)?;
+        let cargo = bin.join("cargo");
+        fs::write(&cargo, "#!/bin/sh\necho cargo 1.90.0\n")?;
+        fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755))?;
+        let manifests = crate::manifest::load_with(&[], &[]).manifests;
+        let rust = manifests
+            .server_runtime(&ServerRuntimeId::new("rust"))
+            .ok_or("no rust runtime")?;
+        let requirements = RuntimeRequirements::new();
+        let runtimes = |home| HostServerRuntimes {
+            manifests: &manifests,
+            link: &HostLink::Local,
+            managed: None,
+            home,
+            requirements: &requirements,
+        };
+        assert_eq!(
+            runtimes(Some(home.as_path())).in_known_folders(rust),
+            Some(cargo)
+        );
+        assert_eq!(runtimes(None).in_known_folders(rust), None);
+        fs::remove_dir_all(home)?;
+        Ok(())
     }
 }

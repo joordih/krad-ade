@@ -4,12 +4,15 @@ use super::{
     Action, Model, COMMENT_CARD_BG, OVERVIEW_MAX_WIDTH, PRIMARY_FILL,
 };
 use crate::{
+    ui::field::growing,
     ui::widgets::{c, dot, font, hair, heading, label, space, strip, DARK, MUTED, WHITE},
     State,
 };
 use krad_domain::review::MergeRequest;
 use krad_protocol::{Fetched, RequestRef, ReviewWrite};
 use rune::{col, el, row, text_input, El, ScrollSpec};
+
+const COMMENT_HEIGHT: f32 = 52.;
 
 fn stats_row(model: &Model, mr: &MergeRequest, open_threads: usize) -> El {
     let (ci_text, ci_color) = ci_summary(model.pipeline_status(mr));
@@ -41,13 +44,16 @@ fn comment_composer(model: &Model, request_ref: Option<RequestRef>) -> El {
         && request_ref.is_some()
         && !model.draft.comment.text.trim().is_empty()
         && model.busy.is_none();
-    let input = text_input(&model.draft.comment, font(13., 400.))
-        .key("live-review-comment-input")
-        .label("Review comment")
-        .placeholder("Write a review comment…", c(MUTED))
-        .color(c(WHITE))
-        .h(52.)
-        .on_edit(|s: &mut State| &mut s.home.review.draft.comment);
+    let input = growing(
+        text_input(&model.draft.comment, font(13., 400.))
+            .key("live-review-comment-input")
+            .label("Review comment")
+            .placeholder("Write a review comment…", c(MUTED))
+            .color(c(WHITE))
+            .on_edit(|s: &mut State| &mut s.home.review.draft.comment),
+        COMMENT_HEIGHT,
+        0.,
+    );
     let mut submit = row()
         .key("live-review-comment-submit")
         .label("Comment")

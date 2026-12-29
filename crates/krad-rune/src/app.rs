@@ -1,3 +1,4 @@
+mod login_env;
 mod notifications;
 use crate::{
     features::palette,
@@ -13,6 +14,31 @@ use std::time::Duration;
 
 pub(crate) const WINDOW: (f32, f32) = (1440., 900.);
 pub(crate) const FONT_FAMILIES: (&str, &str) = ("Inter", "IBM Plex Mono");
+const QUIT_CLEANUP_MARGIN: Duration = Duration::from_secs(1);
+pub(crate) const QUIT_CLEANUP_TIMEOUT: Duration = Duration::from_secs(
+    crate::runtime::connection::SETTLE_TIMEOUT.as_secs()
+        + krad_runtime::STOP_WAIT.as_secs()
+        + QUIT_CLEANUP_MARGIN.as_secs(),
+);
+const QUIT_THREAD: &str = "rune-quit";
+
+pub(crate) fn quit_cleanup(s: &mut State, cleanup: rune::QuitCleanup, _tx: &mut Tx) {
+    let programs = s.home.stop_extensions();
+    let worker = s.home.bridge.give_up();
+    if worker.is_none() && programs.is_empty() {
+        cleanup.finish();
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name(QUIT_THREAD.to_owned())
+        .spawn(move || {
+            drop(programs);
+            if let Some(worker) = worker {
+                let _ = worker.join();
+            }
+            cleanup.finish();
+        });
+}
 const FONTS: &[&[u8]] = &[
     include_bytes!("../../../assets/fonts/Inter-Regular.ttf"),
     include_bytes!("../../../assets/fonts/Inter-Medium.ttf"),
@@ -43,6 +69,7 @@ pub enum Page {
     Notes,
     Settings,
     NewChat,
+    Extension,
 }
 impl Page {
     pub(crate) const fn available(self) -> bool {
@@ -109,9 +136,11 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn content(s: &State, cx: &mut Cx<State>) -> El {
     if !s.preview {
-        return s.home.with_sizes(cx, |cx| {
+        cx.zoom(s.home.display.scale());
+        let shown = s.home.with_sizes(cx, |cx| {
             s.home.display.view(cx, |cx| home::commands::view(s, cx))
         });
+        return home::zoom::watched(shown);
     }
     match s.page {
         Page::Session => session::view(s, cx),
@@ -125,12 +154,17 @@ fn content(s: &State, cx: &mut Cx<State>) -> El {
         Page::Notes => notes::view(s, cx),
         Page::Settings => settings::view(s, cx),
         Page::NewChat => new_chat::view(s, cx),
+        Page::Extension => rune::el(),
     }
 }
 pub(crate) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if !s.preview {
         let searching = s.palette.wants_notes(tx);
         let changed = s.home.poll_with_search(tx, searching);
+        if let Some(path) = s.home.editor.take_mention_choice() {
+            home::commands::open_palette(s, tx);
+            s.palette.ask(&path);
+        }
         let changed = changed
             | s.alerts
                 .as_mut()
@@ -138,7 +172,8 @@ pub(crate) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         if changed && s.palette.open {
             s.palette.invalidate_sessions();
         }
-        return s.fps.poll(tx) | home::commands::poll(s, tx) | changed;
+        let decoded = s.gallery.as_ref().is_some_and(|gallery| gallery.poll());
+        return s.fps.poll(tx) | home::commands::poll(s, tx) | decoded | changed;
     }
     let dt = s
         .last_frame
@@ -194,6 +229,8 @@ pub fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     s.page == Page::NewChat && new_chat::on_key(s, event, tx)
 }
 pub fn run() {
+    login_env::adopt();
+    rune::ensure_el_hooks();
     let snapshot = std::env::args_os().any(|arg| arg == "--snap");
     let native_controls = !snapshot || std::env::args_os().any(|arg| arg == "--chrome");
     #[cfg(debug_assertions)]
@@ -215,7 +252,7 @@ pub fn run() {
     } else {
         scenes
     };
-    rune::App::new(AppSpec {
+    let app = rune::App::new(AppSpec {
         fonts: FONTS,
         families: FONT_FAMILIES,
         setup: Some(|s: &mut State, wake| {
@@ -227,6 +264,7 @@ pub fn run() {
                     s.alerts = Some(notifications::Delivery::new(wake.clone()));
                 }
                 s.home.remember_side_panel();
+                s.home.remember_folds();
                 s.home.bridge.enable(wake);
             }
         }),
@@ -236,11 +274,17 @@ pub fn run() {
         ..AppSpec::new("Krad · Rune", WINDOW, State::default, view)
     })
     .on_frame_drawn(|rt| rt.state.fps.drawn())
+    .on_ime(crate::features::artifacts::compose)
+    .on_quit_cleanup(QUIT_CLEANUP_TIMEOUT, quit_cleanup)
     .font_smoothing(rune::FontSmoothing::Windfoil)
     .chrome(rune::Chrome {
         full_size_content: native_controls,
         traffic_lights: native_controls.then_some((12., (ui::BAR_HEIGHT - 14.) / 2.)),
         ..Default::default()
-    })
+    });
+    match ui::titlebar().filter(|_| native_controls) {
+        Some(titlebar) => app.titlebar(titlebar),
+        None => app,
+    }
     .run();
 }

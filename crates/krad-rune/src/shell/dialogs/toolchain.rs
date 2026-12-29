@@ -278,7 +278,7 @@ pub(in crate::shell) fn view(m: &Model, width: f32, height: f32) -> El {
             .on_input_key(|_: &mut State, event, _| event.key == Key::Enter),
     );
     let path = PathBuf::from(picker.filter.text.trim());
-    if path.is_absolute() {
+    if krad_domain::is_rooted(&path) {
         panel = panel.child(
             row()
                 .key("toolchain-check")

@@ -1,7 +1,7 @@
 use futures::channel::mpsc;
 use futures::future::BoxFuture;
 use futures::{Stream as FeedStream, StreamExt as _};
-use krad_protocol::{write_frame, Feed, Frame, Message, TerminalBytes};
+use krad_protocol::{write_frame, Feed, Frame, Message, ProtocolRevision, TerminalBytes};
 use std::io::{BufWriter, Write};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -55,10 +55,11 @@ impl Pending {
 pub(crate) struct Outbox {
     frames: Sender<Frame>,
     pending: Arc<Pending>,
+    peer: ProtocolRevision,
 }
 
 impl Outbox {
-    pub(crate) fn start<S: Stream>(stream: S) -> Option<Self> {
+    pub(crate) fn start<S: Stream>(stream: S, peer: ProtocolRevision) -> Option<Self> {
         let hanging = stream
             .try_clone()
             .inspect_err(|error| tracing::debug!(%error, "a runtime connection was not shared"))
@@ -76,7 +77,11 @@ impl Outbox {
         spawn(WRITER_THREAD, move || {
             write_all(stream, &receiver, &writing);
         })?;
-        Some(Self { frames, pending })
+        Some(Self {
+            frames,
+            pending,
+            peer,
+        })
     }
 
     pub(crate) fn send(&self, message: Message) -> bool {
@@ -116,6 +121,13 @@ impl Outbox {
     }
 
     fn queue(&self, mut backlog: MutexGuard<'_, Backlog>, frame: Frame) -> bool {
+        let frame = match frame {
+            Frame::Message(message) => match message.readable_by(self.peer) {
+                Some(message) => Frame::Message(Box::new(message)),
+                None => return true,
+            },
+            other => other,
+        };
         backlog.unwritten += 1;
         drop(backlog);
         self.frames.send(frame).is_ok()

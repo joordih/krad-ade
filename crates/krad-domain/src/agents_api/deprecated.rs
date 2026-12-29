@@ -85,6 +85,7 @@ mod tests {
         let lead = Caller::Lead(LeadHandle {
             environment: "main".to_owned(),
             session: 1,
+            chat: None,
         });
         assert_eq!(lead_refusal(&lead, &send), None);
     }

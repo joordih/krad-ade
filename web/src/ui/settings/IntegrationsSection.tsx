@@ -212,9 +212,9 @@ function AcpPart({ settings, onChange }: Pick<Props, "settings" | "onChange">) {
         {agents.length === 0 ? <p className="settings-note">No ACP agents configured.</p> : null}
       </SettingsCard>
       <SettingsCard title={agents.some((agent) => agent.id === form.id) ? "Edit agent" : "Add agent"}>
-        <TextRow label="Id" value={form.id} onChange={(id) => setForm({ ...form, id })} placeholder="gemini-cli" />
-        <TextRow label="Name" value={form.name} onChange={(name) => setForm({ ...form, name })} placeholder="Gemini CLI" />
-        <TextRow label="Program" value={form.program} onChange={(program) => setForm({ ...form, program })} placeholder="gemini" />
+        <TextRow label="Id" value={form.id} onChange={(id) => setForm({ ...form, id })} placeholder="my-agent" />
+        <TextRow label="Name" value={form.name} onChange={(name) => setForm({ ...form, name })} placeholder="My Agent" />
+        <TextRow label="Program" value={form.program} onChange={(program) => setForm({ ...form, program })} placeholder="my-agent" />
         <TextRow label="Arguments" value={form.args} onChange={(args) => setForm({ ...form, args })} placeholder="--acp" />
         <TextRow
           label="Terminal command"

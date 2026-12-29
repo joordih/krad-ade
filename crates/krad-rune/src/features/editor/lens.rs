@@ -8,6 +8,7 @@ mod ask;
 mod tests;
 
 pub(super) use ask::annotation;
+pub(crate) use ask::Ask;
 
 pub(super) const INFO_BLUE: u32 = 0xa2_bc_ff;
 

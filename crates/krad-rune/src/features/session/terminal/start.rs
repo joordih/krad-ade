@@ -28,11 +28,7 @@ impl Target {
         let id = self.key.terminal;
         if env.name != self.key.environment
             || env.host != self.host
-            || !matches!(
-                self.host,
-                krad_domain::Host::Local | krad_domain::Host::Ssh { .. }
-            )
-            || !self.root.is_absolute()
+            || !krad_domain::is_rooted(&self.root)
         {
             return false;
         }
@@ -230,7 +226,7 @@ impl Watch {
         Ok(())
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn drop_subscription(&self) {
         if let Some(stream) = &self.stream {
             self.handle

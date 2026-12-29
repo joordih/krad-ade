@@ -3,17 +3,18 @@ use super::{
     button, col, color, el, fraction, label, mono, raw, row, spacer, tokens, wash, El, Inspector,
     State, DIM, FG, NEAR_FULL, SOFT,
 };
+use crate::ui::glyphs::{Glyph, Mark};
 
 const COLORS: [u32; 9] = [
     0xb2_8299, 0x89_99ce, 0x76_a6a7, 0x83_8387, 0xc4_9a6c, 0x8f_ae7b, 0xa5_8bc4, 0xc0_7f7a,
     0x6f_9fc4,
 ];
-const SETUP_ICON: &str = "M3 3h10v10H3zM6 6h4v4H6z";
-const ICONS: [&str; 4] = [
-    "M2 3h12v8H7l-4 3v-3H2z",
-    "M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2z",
-    "M2 2h3v3H2zM8 3.5h6M2 10h3v3H2zM8 11.5h6",
-    "M2 8h2M7 8h2M12 8h2",
+const SETUP_ICON: Mark = Mark::new(Glyph::Sliders, "M3 3h10v10H3zM6 6h4v4H6z");
+const ICONS: [Mark; 4] = [
+    Mark::new(Glyph::Chat, "M2 3h12v8H7l-4 3v-3H2z"),
+    Mark::new(Glyph::Sparkle, "M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"),
+    Mark::new(Glyph::List, "M2 2h3v3H2zM8 3.5h6M2 10h3v3H2zM8 11.5h6"),
+    Mark::new(Glyph::More, "M2 8h2M7 8h2M12 8h2"),
 ];
 pub(super) fn tint(index: usize) -> u32 {
     let own = COLORS.len() - REST - 1;
@@ -24,7 +25,7 @@ pub(super) fn tint(index: usize) -> u32 {
     }
 }
 
-fn mark(index: usize) -> &'static str {
+fn mark(index: usize) -> Mark {
     ICONS.get(index).copied().unwrap_or(SETUP_ICON)
 }
 

@@ -6,8 +6,8 @@ use super::super::backend::Unready;
 use super::super::brief::{ChatBrief, ChatRole};
 use super::super::cloud::CloudChat;
 use super::{caller, problem, LaunchFacts, LiveParts, NO_PROGRAM_TEXT};
+use crate::harnesses::launches::BusReach;
 use crate::hosts::remote_detached_caller_vars;
-use crate::launches::BusReach;
 
 const TOKEN_VAR: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 

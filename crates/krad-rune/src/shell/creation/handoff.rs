@@ -1,5 +1,6 @@
 use super::{start_chat, Model, Page};
 use crate::features::chat as chat_view;
+use krad_domain::AgentPreset;
 use krad_protocol::AgentRef;
 use rune::{col, El, Key, KeyEvent, Tx};
 
@@ -20,7 +21,7 @@ impl Model {
         }
     }
 
-    pub(crate) fn switch_agent(&mut self, tx: &mut Tx) {
+    pub(crate) fn switch_agent(&mut self, target: AgentPreset, tx: &mut Tx) {
         if !self.can_switch_agent()
             || self.chat.sending()
             || self.creation.pending()
@@ -33,12 +34,7 @@ impl Model {
         let Some(chat) = self
             .bridge
             .context_chat()
-            .filter(|chat| {
-                chat.tail.chat == key
-                    && !chat.state.working
-                    && chat.asks.is_empty()
-                    && chat.state.queued.is_empty()
-            })
+            .filter(|chat| chat.tail.chat == key && chat.asks.is_empty())
             .cloned()
         else {
             return;
@@ -48,11 +44,27 @@ impl Model {
             home: std::mem::take(&mut self.start_chat),
         }));
         self.start_chat.voice = std::mem::take(&mut self.chat.voice);
-        self.start_chat
-            .follow_chat(chat.state.harness, chat.state.chosen_model.clone());
+        self.start_chat.follow_chat(chat.state.harness, None);
         self.sync_new_chat();
         self.start_chat
-            .prepare_switch(&chat, self.chat.draft_text(), tx);
+            .prepare_switch(&chat, target, self.chat.draft_text());
+        self.sync_new_chat();
+        self.start_chat.open_models(tx);
+    }
+
+    pub(crate) fn close_start_picker(&mut self, tx: &mut Tx) -> bool {
+        let was_open = self.start_chat.close_picker(tx);
+        if was_open && self.start_chat.is_undecided() {
+            self.cancel_switch();
+            tx.focus("chat-draft", false);
+        }
+        was_open
+    }
+
+    pub(crate) fn return_to_agent(&mut self) {
+        self.cancel_switch();
+        self.chat.close_popovers();
+        self.chat.toggle_agents();
     }
 
     pub(crate) fn cancel_switch(&mut self) {
@@ -67,7 +79,7 @@ impl Model {
         if self.creation.switch.is_none() || event.key != Key::Escape {
             return false;
         }
-        if !self.start_chat.close_picker(tx) && !self.start_chat.close_preview() {
+        if !self.close_start_picker(tx) && !self.start_chat.close_preview() {
             self.cancel_switch();
             tx.focus("chat-draft", false);
         }
@@ -78,21 +90,25 @@ impl Model {
         let Some(switch) = &self.creation.switch else {
             return false;
         };
-        if self.can_switch_agent()
-            && self.chat_key().as_ref() == Some(&switch.chat)
-            && self
-                .bridge
-                .context_chat()
-                .is_some_and(|chat| self.start_chat.same_source(chat))
-        {
-            return false;
+        let source = self
+            .bridge
+            .context_chat()
+            .filter(|chat| {
+                self.can_switch_agent()
+                    && self.chat_key().as_ref() == Some(&switch.chat)
+                    && self.start_chat.same_source(chat)
+            })
+            .cloned();
+        if let Some(chat) = source {
+            return self.start_chat.follow_source(&chat);
         }
         self.cancel_switch();
         true
     }
 
     pub(super) fn submit_switch(&mut self) {
-        if self.poll_switch() || !self.start_chat.can_start(false) || self.chat.sending() {
+        self.poll_switch();
+        if !self.start_chat.can_start(false) || self.chat.sending() {
             return;
         }
         let Some(switch) = &self.creation.switch else {
@@ -109,7 +125,7 @@ impl Model {
             source: chat.state.harness,
             expected_len: chat.tail.len,
             target: self.start_chat.harness,
-            choice: self.start_chat.chat_choice(),
+            choice: self.start_chat.chat_choice(offers),
             prompt: krad_domain::Prompt::new(&self.start_chat.transfer_message(offers), Vec::new()),
         };
         if self.bridge.handoff(change) {
@@ -137,7 +153,7 @@ impl Model {
                 let history = chat_view::timeline(
                     &self.chat,
                     chat_view::Messages::Live(chat.clone()),
-                    false,
+                    chat.state.working,
                     self.bridge.context_history(chat),
                     reduced,
                 );
@@ -153,7 +169,12 @@ impl Model {
                             .pb(12.)
                             .gap(8.)
                             .child(history)
-                            .child(self.start_chat.switch_dock(offers, hint, width)),
+                            .child(self.start_chat.switch_dock(
+                                offers,
+                                hint,
+                                self.display.beta().model_picker,
+                                width,
+                            )),
                     ),
                 );
             }

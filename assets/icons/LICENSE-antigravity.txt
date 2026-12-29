@@ -1,6 +1,8 @@
 Google Antigravity - https://antigravity.google/press/
 Harness mark brand-antigravity.svg, the one-colour icon from the Google
-Antigravity press kit, cropped to its shape and tinted at render time.
+Antigravity press kit, cropped to its shape and tinted at render time, and
+brand-antigravity-color.svg, the full-colour icon from the same kit, cropped the
+same way.
 
 Google Antigravity and its logo are trademarks of Google LLC; the mark is shown
 only to identify which agent CLI a terminal runs.

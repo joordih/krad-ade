@@ -7,17 +7,17 @@ mod history_source;
 pub(super) use history_source::HistorySource;
 
 use super::brief::ChatBrief;
-use super::chat::Chat;
+use super::chat::{Chat, ImportState};
 use super::cloud;
 use super::mcp_prep::{ready_mcp, McpPrep};
 use super::queue::ChatQueue;
 use super::resolve::resolve_acp;
 use super::ChatWork;
-use crate::cloud_runs::CloudSite;
-use crate::gateway::GatewayReached;
-use crate::launches::AgentRole;
-use crate::mcp::McpLaunch;
-use crate::opencode::Reach;
+use crate::cloud::runs::CloudSite;
+use crate::harnesses::gateway::GatewayReached;
+use crate::harnesses::launches::AgentRole;
+use crate::harnesses::mcp::McpLaunch;
+use crate::harnesses::opencode::Reach;
 
 #[must_use]
 pub const fn runs_in_runtime(harness: AgentPreset) -> bool {
@@ -247,14 +247,23 @@ fn planned(
         }
         chat.start_notices.extend(resolved.notices);
         chat.start_notices.extend(mcp.problems);
-        return Ok(chosen(resolved.launch, &chat.choices));
+        let mut launch = chosen(resolved.launch, &chat.choices);
+        mark_import(chat, &mut launch);
+        return Ok(launch);
     };
     let mut launch = chosen(prepared.clone(), &chat.choices);
     if let ChatLaunch::Acp(config) = &mut launch {
         config.mcp = mcp.starts;
         chat.start_notices.extend(mcp.problems);
     }
+    mark_import(chat, &mut launch);
     Ok(launch)
+}
+
+fn mark_import(chat: &Chat, launch: &mut ChatLaunch) {
+    if let ChatLaunch::Acp(config) = launch {
+        config.import_history = chat.can_start_import();
+    }
 }
 
 fn changed_role(chat: &Chat, role: AgentRole) -> bool {
@@ -289,14 +298,25 @@ pub(super) fn ensure_live(
     generation: u64,
     work: &mut ChatWork<'_>,
 ) -> bool {
+    if chat.history == super::chat::HistoryWait::Reading {
+        return false;
+    }
+    if chat.import == ImportState::Importing {
+        return chat.live().is_some();
+    }
+    if chat.import == ImportState::ToImport
+        && chat.import_retry == super::chat::ImportRetry::Blocked
+    {
+        return false;
+    }
     let role = work.facts.role(&chat.id);
     if chat.live().is_some() {
         if !changed_role(chat, role) {
             return true;
         }
-        if let Some(live) = chat.live.take() {
-            live.stop();
-        }
+        chat.retire_live(work.outbox);
+    } else {
+        chat.resolve_pending_answers(work.outbox);
     }
     if super::history::waits_for_host(chat, &work.facts) {
         return false;
@@ -345,6 +365,9 @@ pub(super) fn ensure_live(
             chat.mcp = McpPrep::Unread;
             chat.generation = generation;
             chat.confirmed = false;
+            if chat.import == ImportState::ToImport {
+                chat.begin_import();
+            }
             true
         }
         Err(error) => {

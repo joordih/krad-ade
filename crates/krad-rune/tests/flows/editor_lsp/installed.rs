@@ -68,6 +68,7 @@ fn installed_clangd_checks_a_draft_and_offers_the_missing_semicolon() -> Result<
     home.editor.use_language(Some(LanguageSetup {
         timeout: settings.host_timeouts.command.duration(),
         project: ("local".into(), root.clone()),
+        link: krad_host::HostLink::Local,
         config_dir: root.join("config"),
         extensions: Vec::new(),
         java_engine: settings.java_engine,

@@ -6,8 +6,7 @@
   display: flex;
   flex-direction: column;
   background: var(--krad-bg-surface);
-  border-radius: var(--krad-radius-xl);
-  box-shadow: var(--krad-shadow-card);
+  border-radius: var(--krad-radius-md);
   overflow: hidden;
   container: side-panel / inline-size;
 }
@@ -19,7 +18,6 @@
   min-height: var(--krad-web-side-header-h);
   flex: none;
   padding: var(--krad-space-1) var(--krad-space-1-5);
-  border-bottom: var(--krad-web-hairline) solid var(--krad-divider);
   overflow: hidden;
 }
 .side-tabs {
@@ -78,10 +76,8 @@
   margin-left: 0;
 }
 .side-section.active {
-  background: var(--krad-bg-row-selected);
-  box-shadow: var(--krad-shadow-row);
+  background: var(--krad-web-raised);
   color: var(--krad-text-strong);
-  font-weight: 500;
 }
 .side-close {
   flex: none;

@@ -1,12 +1,12 @@
 use krad_domain::agents_api::WorktreeOutcome;
 use krad_domain::{
-    AcpAgentId, AcpPackageState, CheckpointChange, CommitFile, HistoryCommit, IndexEntry,
-    LibrarySkill, ProjectTask, RestoredCheckpoint, SourceEntry, StoredTemplate, Worktree,
-    WorktreeState,
+    AcpAgentId, AcpPackageState, ArtifactContent, ArtifactInfo, CheckpointChange, CommitFile,
+    HistoryCommit, IndexEntry, LibrarySkill, ProjectTask, RestoredCheckpoint, SourceEntry,
+    StoredTemplate, Worktree, WorktreeState,
 };
 use krad_domain::{
     DirEntry, FileStat, ImageFormat, ProjectMatches, ReplacedFile, Skill, TextMatch, UndoOutcome,
-    VaultEntry,
+    VaultEntry, WslDistro,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -37,6 +37,8 @@ pub enum Answer {
     Transcript(Box<TranscriptRead>),
     Subagents(Box<SubagentsRead>),
     History(Box<HistoryPart>),
+    AcpSessions(Box<krad_domain::AcpSessionList>),
+    AcpAuth(Box<crate::models::AcpAuthListing>),
     Mentions(FoundMentions),
     Done,
     DocsSources {
@@ -98,6 +100,9 @@ pub enum Answer {
     SshHosts {
         aliases: Vec<String>,
     },
+    WslDistros {
+        distros: Vec<WslDistro>,
+    },
     Folders {
         dir: PathBuf,
         names: Option<Vec<String>>,
@@ -122,6 +127,12 @@ pub enum Answer {
     ImageBytes {
         format: ImageFormat,
         bytes: Vec<u8>,
+    },
+    Artifacts {
+        artifacts: Vec<ArtifactInfo>,
+    },
+    Artifact {
+        content: Box<ArtifactContent>,
     },
     Stat {
         stat: Option<FileStat>,

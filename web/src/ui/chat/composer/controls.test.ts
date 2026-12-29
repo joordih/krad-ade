@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { effortLabel, effortTrigger, levelShare, meterStep, permissionLabel, sendState, windowLabel } from "./controls";
+import { effortLabel, effortTrigger, litBars, meterStep, permissionLabel, sendState, windowLabel } from "./controls";
 
 describe("composer controls", () => {
   it("labels permission modes and efforts like the desktop", () => {
-    expect(permissionLabel(undefined)).toBe("Ask before edits");
+    expect(permissionLabel(undefined)).toBe("Manual");
     expect(permissionLabel("acceptEdits")).toBe("Accept edits");
     expect(effortLabel(null)).toBe("Default");
     expect(effortLabel("xhigh")).toBe("Extra high");
@@ -16,12 +16,12 @@ describe("composer controls", () => {
     expect(effortTrigger(true, 3)).toBe("enabled");
   });
 
-  it("lights the meter up to the chosen level, else the model's default", () => {
-    expect(meterStep(["low", "medium", "high"], "medium", null)).toBe(1);
-    expect(meterStep(["low", "medium", "high"], null, "high")).toBe(2);
-    expect(meterStep(["low", "medium"], null, null)).toBeUndefined();
-    expect(levelShare(1, 3)).toBe(0.5);
-    expect(levelShare(0, 1)).toBe(1);
+  it("lights the meter up to the chosen level, and leaves it dark without one", () => {
+    expect(meterStep(["low", "medium", "high"], "medium")).toBe(1);
+    expect(meterStep(["low", "medium"], null)).toBeUndefined();
+    expect(litBars(undefined, 3)).toBe(0);
+    expect([0, 1, 2].map((position) => litBars(position, 3))).toEqual([1, 2, 4]);
+    expect(litBars(0, 1)).toBe(1);
   });
 
   it("turns the send button into stop only while the agent works and nothing is typed", () => {

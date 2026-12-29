@@ -6,8 +6,7 @@ impl Environment {
         self.id == data.name.as_str()
             && match &data.host {
                 krad_domain::Host::Local => self.local,
-                krad_domain::Host::Ssh { .. } => !self.local && self.host == data.host.to_string(),
-                krad_domain::Host::Extension { .. } => false,
+                host => !self.local && self.host == host.to_string(),
             }
     }
 
@@ -25,7 +24,11 @@ impl Environment {
         id: TerminalId,
         kind: NodeKind,
     ) -> Option<(usize, usize)> {
-        if !self.matches_workspace(data) || (!self.local && kind != NodeKind::Chat) {
+        let holds_kind = self.local
+            || kind == NodeKind::Chat
+            || data.host.distro().is_some()
+            || data.host.machine().is_some();
+        if !self.matches_workspace(data) || !holds_kind {
             return None;
         }
         let chat = data.nodes.iter().find(|node| node.id == id)?;
@@ -147,6 +150,29 @@ mod tests {
         assert_eq!(sessions[0].panes[0].lines.as_ref(), ["Saved"]);
         assert_eq!(sessions[1].last_chat, Some(id));
         assert_eq!(sessions[1].panes[0].id, id);
+        Ok(())
+    }
+
+    #[test]
+    fn a_workspace_inside_a_machine_takes_its_chats_and_terminals() -> serde_json::Result<()> {
+        let mut data = EnvironmentData::empty(EnvironmentName::new("box".into()));
+        let machine = krad_domain::ExtensionMachine {
+            extension: "docker".into(),
+            kind: "container".into(),
+            id: "0a1b".into(),
+            label: "web".into(),
+        };
+        data.host = krad_domain::Host::Extension { machine };
+        let group = data.add_group("/srv/app".into(), None);
+        let mut profile = Environment::from(data.clone());
+        let chat = add_chat(&mut data, group)?;
+        let terminal = add_chat(&mut data, group)?;
+        data.nodes[1].kind = NodeKind::Terminal;
+        assert_eq!(profile.insert_chat(&data, chat), Some((0, 0)));
+        let kind = NodeKind::Terminal;
+        assert_eq!(profile.insert_session(&data, terminal, kind), Some((0, 1)));
+        data.host = krad_domain::Host::Local;
+        assert!(!profile.matches_workspace(&data));
         Ok(())
     }
 

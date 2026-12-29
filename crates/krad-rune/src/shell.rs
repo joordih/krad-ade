@@ -2,18 +2,21 @@ mod dialogs;
 use crate::features::arcade;
 use dialogs::{
     activation, archive, close_terminal, close_workspace, cloud, question, remove_project, rename,
-    sign_in, team, templates, toolchain, workspace,
+    sign_in, templates, toolchain, workspace,
 };
 
 mod ssh;
 pub(crate) mod voice;
 pub(crate) use arcade::Model as Arcade;
 mod browser;
+mod chat_edits;
+mod closed_chats;
 mod content;
 mod creation;
 mod editor;
 mod editor_chat;
 mod editor_terminals;
+mod extensions;
 mod header;
 mod inbox;
 mod sidebar;
@@ -25,8 +28,10 @@ pub(crate) use workspace::FolderAction;
 #[path = "../tests/flows/shell/suite.rs"]
 mod tests;
 
+mod artifacts;
 pub(crate) mod commands;
 mod input;
+mod live_sessions;
 mod navigation;
 mod panes;
 mod poll;
@@ -42,6 +47,7 @@ mod usage;
 use crate::ui::Load;
 mod side_panel;
 mod workers;
+pub(crate) mod zoom;
 use crate::{
     features::editor as live_editor,
     features::kraddies as live_kraddies,
@@ -68,7 +74,6 @@ enum Menu {
     Usage,
     Archive,
     Templates,
-    Team,
     Activation,
     Cloud,
     Transfer,
@@ -84,6 +89,10 @@ enum Menu {
     EditorTerminals,
     EditorAgents,
     GroupRail {
+        x: f32,
+        y: f32,
+    },
+    ExtensionFile {
         x: f32,
         y: f32,
     },
@@ -103,6 +112,7 @@ enum Menu {
 pub(crate) enum SettingsPage {
     Gateway,
     Skills,
+    Connect,
     CloudRunners,
     McpServers { is_adding: bool },
 }
@@ -112,6 +122,8 @@ pub(crate) struct Model {
     update_check: Load<updates::Check>,
     update_button: updates::Button,
     pub(crate) display: crate::ui::theme::Display,
+    wheel: zoom::Wheel,
+    pub(crate) viewer: Option<Box<crate::features::chat::viewer::Viewer>>,
     profile: Load<Profile>,
     templates: templates::Picker,
     cloud: cloud::Panel,
@@ -123,18 +135,18 @@ pub(crate) struct Model {
     navigation: navigation::Navigation,
     restore: Option<(String, std::path::PathBuf)>,
     remote_files: ssh::Files,
+    shown_remote: Option<String>,
     notes: Load<live_notes::Model>,
     notes_owner: std::sync::Arc<()>,
     usage: usage::Panel,
     pub(crate) settings: Load<live_settings::Model>,
     settings_requested: Option<SettingsPage>,
     pub(crate) variants: live_variants::Model,
-    pub(crate) editor: live_editor::Model,
-    pub(crate) kraddies: live_kraddies::Model,
+    pub(crate) editor: Box<live_editor::Model>,
+    pub(crate) kraddies: Box<live_kraddies::Model>,
     pub(crate) start_chat: crate::features::chat::start::Model,
     creation: creation::State,
     editor_chat_filter: rune::TextEdit,
-    teams: team::Teams,
     mark: review_marks::Mark,
     folder: workspace::Folder,
     archive: archive::Sheet,
@@ -144,6 +156,7 @@ pub(crate) struct Model {
     removal: remove_project::Removal,
     sizes: text_size::Edits,
     pane_edits: panes::Edits,
+    closings: closed_chats::Closings,
     pub(crate) chat_covers: usize,
     pub(crate) changes_views: usize,
     pub(crate) terminal_views: usize,
@@ -153,10 +166,17 @@ pub(crate) struct Model {
     pub(crate) drafts: crate::features::drafts::Model,
     pub(crate) inbox: crate::features::attention::Model,
     pub(crate) bridge: crate::runtime::bridge::Bridge,
+    pub(crate) extensions: Box<crate::runtime::extensions::Host>,
+    pub(crate) extension_toasts: extensions::toasts::Toasts,
+    extension_edits: extensions::edits::Edits,
+    extension_terminals: extensions::terminals::Terminals,
+    extension_target: Option<crate::runtime::extensions::MenuPlace>,
+    extension_commands: Vec<crate::runtime::extensions::PaletteCommand>,
+    extension_machines: Vec<crate::runtime::extensions::HostKind>,
     recording: Option<voice::Active>,
     whisper: voice::Engine,
     pub(crate) chat: crate::features::chat::Model,
-    pub(crate) detail: live_session::Model,
+    pub(crate) detail: Box<live_session::Model>,
     pub(crate) session_file: live_editor::session_file::Preview,
     pub(crate) browser: Box<live_editor::browse::Browser>,
     pub(crate) review: live_review::Model,
@@ -169,13 +189,15 @@ pub(crate) struct Model {
     window_width: f32,
     menu: Menu,
     side_panel: side_panel::Memory,
+    folds: sidebar::fold::Folds,
     subagents: Box<subagents::Panel>,
+    pub(crate) artifacts: Box<crate::features::artifacts::Model>,
     search: Option<content::SessionSearch>,
 }
 impl Model {
     fn docked(&self, width: f32) -> bool {
         match self.page {
-            Page::NewChat | Page::Session => {
+            Page::NewChat | Page::Session | Page::Extension => {
                 self.workspace_width(width) + content::FRAME_INSET * 2. >= 700.
             }
             _ => false,
@@ -195,7 +217,7 @@ impl Model {
         };
         p.environments.get(p.active)
     }
-    fn group(&self) -> Option<&Group> {
+    pub(crate) fn group(&self) -> Option<&Group> {
         self.environment()?.groups.get(self.group)
     }
     fn selected(&self) -> Option<usize> {
@@ -301,6 +323,27 @@ impl Model {
         self.session = Some(0);
         self.collapsed = true;
     }
+    #[cfg(debug_assertions)]
+    pub(crate) fn show_sidebar(&mut self) {
+        self.collapsed = false;
+    }
+    fn local_chat_folder(&self) -> Option<&std::path::Path> {
+        let (_, group) = self.local_project()?;
+        let session = group.sessions.get(self.selected()?)?;
+        let pane = self
+            .detail
+            .active(session)
+            .and_then(|at| session.panes.get(at));
+        (session.placement.is_none() && pane.is_none_or(|pane| !pane.cloud))
+            .then_some(group.root.as_path())
+    }
+    fn sync_chat_folder(&mut self) -> bool {
+        if self.local_chat_folder() == self.chat.folder.as_deref() {
+            return false;
+        }
+        self.chat.folder = self.local_chat_folder().map(std::path::Path::to_owned);
+        true
+    }
     pub(crate) fn selected_chat_key(&self) -> Option<krad_protocol::AgentRef> {
         let env = self.environment()?;
         let session = self.group()?.sessions.get(self.selected()?)?;
@@ -335,9 +378,7 @@ impl Model {
             })
     }
     pub(crate) fn interrupt(&self) {
-        if !self.cancel_team() {
-            self.bridge.interrupt(self.chat_key());
-        }
+        self.bridge.interrupt(self.chat_key());
     }
     pub(crate) fn answer(&mut self, command: krad_protocol::ChatCommand) -> bool {
         let own = matches!(
@@ -351,9 +392,6 @@ impl Model {
         }
     }
     pub(crate) fn submit(&mut self, text: String) -> bool {
-        if self.chat.team.is_some() {
-            return self.submit_team(text);
-        }
         let text = self
             .chat
             .skill_message(self.chat_harness(), &self.skill_settings(), text);
@@ -383,6 +421,7 @@ impl Model {
         if self.group != group {
             self.select_group(group);
         }
+        self.unfold_project(group);
         self.open_session(index);
     }
     fn select_group(&mut self, index: usize) {

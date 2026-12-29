@@ -4,18 +4,49 @@ use crate::{
     ui::{MUTED, SURFACE},
     Page, State,
 };
+use krad_domain::Host;
 use krad_protocol::HostState;
 use rune::{row, El};
 
 const CONNECT: &str = "Connect via SSH";
 const RETRY_FILES: &str = "Retry file access";
 const RETRY: &str = "Reconnect via SSH";
+const CONNECT_WSL: &str = "Connect to WSL";
+const RETRY_WSL: &str = "Reconnect to WSL";
+const CONNECT_MACHINE: &str = "Connect";
+const RETRY_MACHINE: &str = "Reconnect";
+
+pub(super) const fn connect_hint(host: &Host) -> &'static str {
+    match host {
+        Host::Wsl { .. } => "Connect to WSL to send a message.",
+        Host::Extension { .. } => "Connect to the workspace to send a message.",
+        Host::Local | Host::Ssh { .. } => "Connect via SSH to send a message.",
+    }
+}
 
 impl Model {
     pub(super) fn ssh_ready(&self, env: &Environment) -> bool {
         self.bridge
             .ssh_state(env)
             .is_some_and(HostState::is_connected)
+    }
+
+    pub(super) fn connect_shown_remote(&mut self) {
+        let Some(env) = self.environment() else {
+            return;
+        };
+        let host = self.bridge.workspace_host(&env.id);
+        let connects = host.distro().is_some() || host.machine().is_some();
+        if self.shown_remote.as_ref() == Some(&env.id) || !connects {
+            return;
+        }
+        let Some(state) = self.bridge.ssh_state(env) else {
+            return;
+        };
+        if *state == HostState::NotShown {
+            self.bridge.connect_ssh(env);
+        }
+        self.shown_remote = Some(env.id.clone());
     }
 
     pub(super) fn ssh_banner(&self, env: &Environment) -> Option<El> {
@@ -26,6 +57,11 @@ impl Model {
             return None;
         }
         let state = self.bridge.ssh_state(env)?;
+        let (connect, retry) = match self.bridge.workspace_host(&env.id) {
+            Host::Wsl { .. } => (CONNECT_WSL, RETRY_WSL),
+            Host::Extension { .. } => (CONNECT_MACHINE, RETRY_MACHINE),
+            Host::Local | Host::Ssh { .. } => (CONNECT, RETRY),
+        };
         let (message, button) = match state {
             HostState::Connected { .. } => {
                 let Load::Failed(message) = &self.remote_files.access else {
@@ -38,14 +74,14 @@ impl Model {
                 (message.as_str(), Some(RETRY_FILES))
             }
             HostState::NotShown if self.page == Page::Editor => {
-                ("Connect to open project files", Some(CONNECT))
+                ("Connect to open project files", Some(connect))
             }
             HostState::NotShown if self.page == Page::Notes => {
-                ("Connect to open project notes", Some(CONNECT))
+                ("Connect to open project notes", Some(connect))
             }
-            HostState::NotShown => ("Connect to use chats", Some(CONNECT)),
-            HostState::Failed { reason } => (reason.as_str(), Some(RETRY)),
-            HostState::Disconnected => ("Disconnected", Some(RETRY)),
+            HostState::NotShown => ("Connect to use chats", Some(connect)),
+            HostState::Failed { reason } => (reason.as_str(), Some(retry)),
+            HostState::Disconnected => ("Disconnected", Some(retry)),
             HostState::SigningIn { .. } => ("Signing in…", None),
             HostState::Reconnecting { .. } => ("Reconnecting…", None),
             HostState::Connecting | HostState::SignedIn => ("Connecting…", None),
@@ -140,7 +176,7 @@ impl Model {
     fn remote_project(&self) -> Option<Project> {
         let env = self.environment().filter(|env| self.ssh_ready(env))?;
         let root = &self.group()?.root;
-        root.is_absolute().then(|| Project {
+        krad_domain::is_rooted(root).then(|| Project {
             environment: env.id.clone(),
             host: self.bridge.workspace_host(&env.id).clone(),
             root: root.clone(),
@@ -212,7 +248,7 @@ impl Model {
             return Some(Ok(HostLink::Local));
         }
         if !self.ssh_ready(env) {
-            return Some(Err("Connect via SSH to view changes".into()));
+            return Some(Err("Connect to the workspace to view changes".into()));
         }
         if let Load::Failed(message) = &self.remote_files.access {
             return Some(Err(message.clone()));

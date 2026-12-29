@@ -1,7 +1,7 @@
 use krad_domain::{EnvironmentName, EventRecord};
 use krad_protocol::{AgentRef, EventKind, HostState, TerminalSummary};
 
-use super::agent_states::{heard, Heard};
+use crate::runtime::terminals::agent_states::{heard, Heard};
 
 #[derive(Debug)]
 pub(super) enum Effect {

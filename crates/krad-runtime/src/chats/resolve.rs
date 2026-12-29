@@ -13,14 +13,14 @@ use super::brief::{ChatBrief, ChatRole};
 use super::cloud::{cloud_place, CloudChat};
 use super::{ChatPlace, EditorBuffers};
 use crate::bus::BusAccess;
-use crate::cloud_runs::{placement_of, site_of, NodeSite};
+use crate::cloud::runners::Runners;
+use crate::cloud::runs::{placement_of, site_of, NodeSite};
 use crate::environments::Environments;
-use crate::harness_sites::{launch_program, HarnessHere, NotHere, NO_PROGRAM_TEXT};
+use crate::harnesses::launches::{cli_name, local_caller_vars, AgentRole, BusReach};
+use crate::harnesses::models::Models;
+use crate::harnesses::sites::{launch_program, HarnessHere, NotHere, NO_PROGRAM_TEXT};
 use crate::hosts::{remote_caller_vars, Hosts, Reach};
 use crate::kraddies::Kraddies;
-use crate::launches::{cli_name, local_caller_vars, AgentRole, BusReach};
-use crate::models::Models;
-use crate::runners::Runners;
 
 mod acp;
 mod cloud;
@@ -129,7 +129,9 @@ impl LaunchFacts<'_> {
             .environments
             .data(&chat.environment)
             .and_then(|data| data.lead(data.session_led_by(chat.terminal)?))
-            .is_some_and(|lead| lead.origin == LeadOrigin::Chosen);
+            .is_some_and(|lead| {
+                lead.origin == LeadOrigin::Chosen && lead.terminal == Some(chat.terminal)
+            });
         if leads {
             AgentRole::Lead
         } else {

@@ -1,14 +1,32 @@
 use super::{Load, Menu, Model, Sheet, Target, CHANGED, FIND};
 use crate::runtime::profile::{Group, Session};
-use krad_domain::{ChatHome, EnvironmentData, EnvironmentName, NodeKind, SessionId, TerminalId};
+use krad_domain::{
+    AcpAgentId, ChatHome, EnvironmentData, EnvironmentName, NodeKind, ResumeId, SessionId,
+    TerminalId,
+};
+use krad_protocol::{Answer, ChatCommand, Command};
 use krad_runtime::{ArchiveAction, ArchiveChange, CloseMode};
 use rune::Tx;
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
 pub(in crate::shell) const CANCEL: &str = "Cancel archive action";
 
+#[derive(Clone)]
+pub(in crate::shell) struct AgentDelete {
+    pub(in crate::shell) environment: EnvironmentName,
+    pub(in crate::shell) root: PathBuf,
+    pub(in crate::shell) agent: AcpAgentId,
+    pub(in crate::shell) session: ResumeId,
+}
+
+#[derive(Clone)]
+pub(in crate::shell) enum Action {
+    Archive(ArchiveChange),
+    DeleteAgentSession(AgentDelete),
+}
+
 pub(in crate::shell) struct Confirmation {
-    change: ArchiveChange,
+    pub(in crate::shell) action: Action,
     pub(in crate::shell) title: String,
     pub(in crate::shell) detail: String,
     pub(in crate::shell) accept: &'static str,
@@ -80,7 +98,7 @@ impl Model {
         tx: &mut Tx,
     ) {
         let rail = matches!(self.menu, Menu::Rail { .. });
-        if !rail && (!self.can_reopen() || !self.can_rename() || !self.has_archive()) {
+        if !rail && (!self.can_reopen() || self.rename.pending() || !self.has_archive()) {
             return;
         }
         let Some(session) = self.close_target(rail) else {
@@ -213,7 +231,7 @@ impl Model {
             action,
         };
         self.archive.confirmation = Some(Confirmation {
-            change,
+            action: Action::Archive(change),
             title,
             detail,
             accept,
@@ -230,13 +248,13 @@ impl Model {
             return true;
         }
         self.archive.change = Load::Idle;
-        if self
-            .archive
-            .confirmation
-            .take()
-            .is_some_and(|c| matches!(c.change.action, ArchiveAction::Close { .. }))
-        {
-            return false;
+        self.archive.deleting = Load::Idle;
+        if let Some(confirmation) = self.archive.confirmation.take() {
+            if let Action::Archive(change) = confirmation.action {
+                if matches!(change.action, ArchiveAction::Close { .. }) {
+                    return false;
+                }
+            }
         }
         tx.focus(FIND, false);
         true
@@ -249,43 +267,62 @@ impl Model {
         let Some(confirmation) = &self.archive.confirmation else {
             return;
         };
-        let change = &confirmation.change;
-        if let ArchiveAction::Close {
-            session,
-            chat,
-            mode,
-            ..
-        } = change.action
-        {
-            if self
-                .close_target(self.archive.rail.is_some())
-                .and_then(|target| self.close_action(target, chat, mode))
-                .as_ref()
-                != Some(&change.action)
-                || self.start_chat.switching()
-                || self.creation.pending()
-                || self.closing.pending()
-                || self.rename.pending()
-                || self.removal.pending()
-                || self.workspace_close.pending()
-                || self.transferring()
-            {
-                self.archive.change = Load::Failed(CHANGED.to_owned());
-                return;
-            }
-            if chat.is_none()
-                && self.creation.has_session_draft(
-                    change.environment.as_str(),
+        let action = confirmation.action.clone();
+        match action {
+            Action::Archive(change) => {
+                if let ArchiveAction::Close {
                     session,
-                    &self.start_chat,
-                )
-            {
-                self.archive.change =
-                    Load::Failed("Send or clear the new chat draft first.".into());
-                return;
+                    chat,
+                    mode,
+                    ..
+                } = &change.action
+                {
+                    if self
+                        .close_target(self.archive.rail.is_some())
+                        .and_then(|target| self.close_action(target, *chat, *mode))
+                        .as_ref()
+                        != Some(&change.action)
+                        || self.start_chat.switching()
+                        || self.creation.pending()
+                        || self.closing.pending()
+                        || self.rename.pending()
+                        || self.removal.pending()
+                        || self.workspace_close.pending()
+                        || self.transferring()
+                    {
+                        self.archive.change = Load::Failed(CHANGED.to_owned());
+                        return;
+                    }
+                    if chat.is_none()
+                        && self.creation.has_session_draft(
+                            change.environment.as_str(),
+                            *session,
+                            &self.start_chat,
+                        )
+                    {
+                        self.archive.change =
+                            Load::Failed("Send or clear the new chat draft first.".into());
+                        return;
+                    }
+                }
+                self.archive.change = self.bridge.change_archive(&change, &self.chat);
+            }
+            Action::DeleteAgentSession(deleted) => {
+                if self.archive.pending() {
+                    return;
+                }
+                let command = Command::Chat(ChatCommand::DeleteAcpSession {
+                    environment: deleted.environment,
+                    root: deleted.root,
+                    agent: deleted.agent,
+                    session: deleted.session,
+                });
+                self.archive.deleting = self.bridge.ask(command, |answer| match answer {
+                    Answer::Done => Some(()),
+                    _ => None,
+                });
             }
         }
-        self.archive.change = self.bridge.change_archive(change, &self.chat);
     }
 
     pub(super) fn finish_change(&mut self, tx: &mut Tx) {
@@ -298,7 +335,9 @@ impl Model {
         let Some(confirmation) = self.archive.confirmation.take() else {
             return;
         };
-        let change = confirmation.change;
+        let Action::Archive(change) = confirmation.action else {
+            return;
+        };
         let name = change.environment.as_str();
         let same_group = self.environment().is_some_and(|env| env.id == name)
             && self.group().is_some_and(|g| g.id == Some(change.group));
@@ -338,7 +377,7 @@ impl Model {
         self.finish_close(tx);
     }
 
-    fn settle_closed(
+    pub(in crate::shell) fn settle_closed(
         &mut self,
         data: &EnvironmentData,
         session: SessionId,

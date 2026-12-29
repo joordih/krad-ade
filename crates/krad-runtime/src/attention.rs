@@ -1,3 +1,5 @@
+pub(crate) mod prompted;
+
 use krad_domain::{
     AttentionKind, AttentionLog, AttentionQueue, AttentionRecord, AttentionTarget, InboxFilter,
     StateChange, Timestamp,
@@ -112,6 +114,10 @@ impl Attention {
             title: title.to_owned(),
             at: Timestamp::now(),
         }));
+    }
+
+    pub(crate) fn kind_of(&self, target: &AttentionTarget) -> Option<AttentionKind> {
+        self.queue.kind_of(target)
     }
 
     pub(crate) fn records(&self) -> impl Iterator<Item = (&'static str, &str)> {

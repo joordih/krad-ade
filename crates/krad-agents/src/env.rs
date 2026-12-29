@@ -1,9 +1,10 @@
 use crate::cli::{exit_codes_help, DEFAULT_READ_LINES};
 use crate::discovery::ApiFile;
 use crate::handle::Caller;
-use crate::protocol::{BusToken, API_VERSION, MAILBOX_REMOVED_IN};
+use crate::protocol::{bus_name, BusToken, API_VERSION, MAILBOX_REMOVED_IN};
 use crate::server::Endpoint;
 use krad_domain::AgentPreset;
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -166,6 +167,7 @@ pub fn guide(cli: &str) -> String {
     let removed_in = MAILBOX_REMOVED_IN;
     let report_wait = WORKER_REPORT_WAIT.as_secs();
     let exit_codes = exit_codes_help();
+    let artifacts = artifact_guide(cli);
     format!(
         "Krad ADE agent bus
 You are running inside a Krad ADE terminal next to other coding agents.
@@ -186,11 +188,13 @@ Commands:
   {cli} read <id> [--lines N]
       Show the last lines of terminal <id>'s screen.
       Example: {cli} read 4 --lines {DEFAULT_READ_LINES}
-  {cli} spawn --agent <{agents}> [--worktree <name>] [--model <model>] [--title \"<short name>\"] \"<task>\"
+  {cli} spawn [--agent <{agents}>] [--worktree <name>] [--model <model>] [--title \"<short name>\"] \"<task>\"
       Start a worker agent in a session of its own in your group (or a new
       git worktree of it). Follow it with {cli} wait <id> --timeout {report_wait}
       and {cli} read <id>. --model picks its model by the name its harness
       takes; without it the worker starts on the harness's default model.
+      Give --agent, --model or both: with --model alone, the worker runs on
+      the harness that offers that model.
       An ACP agent starts by the id Settings shows for it; write acp:<id>
       when the id is also a harness program, as in acp:opencode.
       --environment <name> starts it in the same project of another
@@ -238,7 +242,7 @@ Commands:
   {cli} variants pick <run id> <variant> [--apply] --yes
       Keep the winner's worktree as its session (or, with --apply, apply its
       changes onto the base worktree) and discard the other variants.
-  {cli} agents list [--all]
+{artifacts}  {cli} agents list [--all]
       Every agent with its terminal id, title, group, harness and state.
   {cli} agents watch [--group G] [--harness H] [--terminal ID]... [--since SEQ --stream ID]
       Print the agents, then one line each time one opens, changes state or
@@ -262,6 +266,20 @@ Exit codes:
     )
 }
 
+fn artifact_guide(cli: &str) -> String {
+    format!(
+        "  {cli} artifact create \"<title>\" <folder|file|->
+      Chats only: save a small web page the user opens beside the chat, from a
+      folder with an index.html, one HTML file or standard input (-). It has no
+      internet access, so every script, style and image goes in its files.
+  {cli} artifact update <number> [folder|file|-] [--title \"<title>\"] [--remove PATH]...
+      Save a new version with only the files that change; the rest stay.
+  {cli} artifact read <number> [--version N]
+      The files of an artifact of this chat.
+"
+    )
+}
+
 #[must_use]
 pub fn orchestrator_guide(cli: &str) -> String {
     let agents = agent_programs();
@@ -269,22 +287,25 @@ pub fn orchestrator_guide(cli: &str) -> String {
     format!(
         "Krad ADE orchestration
 You answer in the Krad ADE chat and can run coding agents as workers in the
-user's group, with the shell command {cli}. Orchestrate only when the user asks
-for work to be done (build, fix, implement, review, run a task); for questions,
-just answer. You cannot edit files or run other commands yourself: delegate the
-work to agents and check it by reading files and their screens.
+user's group, with the shell command {cli}. Start them only when the user asks
+for agents, or for roles, harnesses or models to do the work; otherwise do it
+yourself. There is no fixed team: the user decides the roles, the models, how
+many workers there are and in what order they work. Never add one they did not
+ask for, such as a planner or a reviewer.
 
 Commands:
   {cli} list [--all]
       The agents of the environment: id, title, state and group. With --all,
       also the workers that were closed, as closed.
-  {cli} spawn --agent <{agents}> [--worktree <name>] [--model <model>] [--title \"<short name>\"] \"<task>\"
+  {cli} spawn [--agent <{agents}>] [--worktree <name>] [--model <model>] [--title \"<short name>\"] \"<task>\"
       Start a worker in a session of its own in the group, as a chat, and
       print its id once it has started; if it cannot start, the error says
       why. Use --worktree for workers that edit the same repository in
       parallel. Use --model when the user asks for a model, by the name the
       worker's harness takes (as in opus or sonnet for claude);
       without it the worker starts on its harness's default model.
+      Give --agent, --model or both: with --model alone, the worker runs on
+      the harness that offers that model.
       Add --environment <name> to start it in the same project of another
       environment, such as an SSH server, and to every later command about it.
   {cli} send <id> \"<instruction>\"
@@ -308,9 +329,13 @@ Commands:
       Close every worker of yours that has finished, and print their ids.
 
 How to orchestrate:
-  1. Split the work into self-contained tasks, each with acceptance criteria,
-     and write them into the spawn task so the agent needs nothing else.
-  2. Spawn one agent per task, then wait for each.
+  1. Split the work as the user asked into self-contained tasks, and write into
+     each spawn task the worker's role, if the user gave one, and its acceptance
+     criteria, so the agent needs nothing else.
+  2. Spawn independent tasks at once, one agent each, then wait for each. Spawn
+     a task that needs another's result, such as a review, only once that one
+     has finished, with its result and paths in the task. If a harness or model
+     is refused, tell the user and let them choose; never swap in another.
   3. When a worker stops, read its conversation and the files it changed, and
      check the acceptance criteria.
   4. If the work falls short or the worker is stuck, send a precise correction
@@ -327,8 +352,8 @@ How to orchestrate:
 fn agent_programs() -> String {
     AgentPreset::NATIVE
         .into_iter()
-        .filter_map(AgentPreset::program)
-        .chain([ACP_AGENT_CHOICE])
+        .filter_map(bus_name)
+        .chain([Cow::Borrowed(ACP_AGENT_CHOICE)])
         .collect::<Vec<_>>()
         .join(PROGRAM_SEPARATOR)
 }
@@ -391,8 +416,9 @@ mod tests {
     fn the_guides_name_every_agent_program_and_the_suggested_waits() {
         let member = guide(CLI_PROGRAM);
         for line in [
-            "krad-ade-agents spawn --agent <claude|codex|opencode|agy|commandcode|acp-agent-id> [--worktree <name>] [--model <model>]",
+            "krad-ade-agents spawn [--agent <claude|codex|opencode|agy|commandcode|gateway|acp-agent-id>] [--worktree <name>] [--model <model>]",
             "will be removed in the next agents API version (v2).",
+            "with --model alone, the worker runs on",
             "--environment <name> starts it in the same project of another",
             "Example: krad-ade-agents read 4 --lines 40",
             "Follow it with krad-ade-agents wait <id> --timeout 900",
@@ -408,8 +434,9 @@ mod tests {
         }
         let lead = orchestrator_guide(CLI_PROGRAM);
         for line in [
-            "krad-ade-agents spawn --agent <claude|codex|opencode|agy|commandcode|acp-agent-id> [--worktree <name>] [--model <model>]",
+            "krad-ade-agents spawn [--agent <claude|codex|opencode|agy|commandcode|gateway|acp-agent-id>] [--worktree <name>] [--model <model>]",
             "krad-ade-agents wait <id> --timeout 1500",
+            "with --model alone, the worker runs on",
             "Add --environment <name> to start it in the same project of another",
             "krad-ade-agents read <id> --lines 80",
             "krad-ade-agents list [--all]",

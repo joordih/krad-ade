@@ -1,5 +1,7 @@
+pub(crate) mod effort;
 pub(crate) mod start;
 pub(crate) mod suggest;
+pub(crate) mod viewer;
 use crate::{
     ui::tokens::{ink, label, mono, DIM, FG, RAISED, SOFT},
     State,
@@ -17,7 +19,8 @@ use std::{
 
 pub(crate) const PAGE_SIZE: usize = 48;
 const COMPOSER_WIDTH: f32 = 644.;
-const COMPOSER_HEIGHT: f32 = 106.;
+const DRAFT_ONLY_HEIGHT: f32 = 62.;
+const DRAFT_ONLY_TOP: f32 = 8.;
 const PLAN_HEIGHT: f32 = 368.;
 const SPIN: f64 = 0.8;
 const COPY_FEEDBACK: Duration = Duration::from_secs(2);
@@ -64,6 +67,7 @@ pub(crate) enum ComposerAction {
     SetModel(ModelId),
     SetEffort(Effort),
     SetPermissionMode(PermissionMode),
+    SetAgentMode(krad_domain::AcpModeId),
     AttachmentError(String),
 }
 
@@ -89,13 +93,18 @@ pub(crate) struct Meta<'a> {
     pub(crate) reduced: bool,
     pub(crate) panel_width: Option<f32>,
     pub(crate) harness: Option<krad_domain::AgentPreset>,
+    pub(crate) agents: &'a [(krad_domain::AgentPreset, String)],
     pub(crate) model_id: Option<&'a ModelId>,
     pub(crate) model_label: &'a str,
     pub(crate) models: &'a [ModelChoice],
     pub(crate) listing_hint: Option<&'a str>,
     pub(crate) effort: Option<Effort>,
+    pub(crate) efforts: &'a [Effort],
     pub(crate) permission_mode: Option<PermissionMode>,
+    pub(crate) agent_modes: Option<&'a krad_domain::AcpModes>,
     pub(crate) workers: &'a [WorkerInfo],
+    pub(crate) queued: &'a [krad_domain::Prompt],
+    pub(crate) status: Option<&'a str>,
     pub(crate) subagent_ask: Option<SubagentAsk<'a>>,
     pub(crate) can_attach: bool,
     pub(crate) images: &'a [ChatImage],
@@ -105,15 +114,10 @@ pub(crate) struct Meta<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Picker {
-    Model(usize),
-    Effort(usize),
+    Agent,
+    Model,
+    Effort,
     Mode(usize),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TeamStatus {
-    Working(&'static str),
-    Idle(&'static str),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -123,13 +127,19 @@ enum ReplyId {
     Block(u64),
 }
 
+const SHIELD: crate::ui::glyphs::Mark = crate::ui::glyphs::Mark::new(
+    crate::ui::glyphs::Glyph::Shield,
+    "M8 2L13 4V8C13 11 11 13 8 14C5 13 3 11 3 8V4Z",
+);
+
 pub(crate) struct Model {
-    pub(crate) team: Option<krad_store::TeamProfile>,
-    pub(crate) team_status: Option<TeamStatus>,
+    pub(crate) seat: Seat,
+    pub(crate) folder: Option<std::path::PathBuf>,
     pub(crate) voice: crate::shell::voice::Dictation,
     selection: Option<std::rc::Rc<str>>,
     response: permission::Response,
     draft: TextEdit,
+    pub(crate) editing: Option<editing::Editing>,
     suggest: suggest::Suggest,
     pending: bool,
     expanded: HashSet<(usize, usize)>,
@@ -137,6 +147,7 @@ pub(crate) struct Model {
     expanded_outputs: HashSet<(usize, usize)>,
     copied: Option<(ReplyId, Instant)>,
     picker: Option<Picker>,
+    effort: effort::slider::Slide,
     custom_id: TextEdit,
     pub(crate) pending_action: Option<ComposerAction>,
     pub(crate) context: crate::features::session::context::History,
@@ -152,11 +163,12 @@ pub(crate) struct Model {
 impl Default for Model {
     fn default() -> Self {
         Self {
+            seat: Seat::default(),
             selection: None,
-            team: None,
-            team_status: None,
+            folder: None,
             response: permission::Response::default(),
             draft: TextEdit::new(""),
+            editing: None,
             suggest: suggest::Suggest::default(),
             voice: crate::shell::voice::Dictation::default(),
             pending: false,
@@ -165,6 +177,7 @@ impl Default for Model {
             expanded_outputs: HashSet::new(),
             copied: None,
             picker: None,
+            effort: effort::slider::Slide::default(),
             custom_id: TextEdit::new(""),
             pending_action: None,
             context: crate::features::session::context::History::default(),
@@ -180,6 +193,13 @@ impl Default for Model {
 }
 
 impl Model {
+    pub(crate) fn at(seat: Seat) -> Self {
+        Self {
+            seat,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn reset_timeline(&mut self) {
         self.selection = None;
         self.attachment_owner = std::sync::Arc::default();
@@ -217,6 +237,13 @@ impl Model {
     ) -> String {
         self.suggest.message(harness, settings, text)
     }
+    #[cfg(debug_assertions)]
+    pub(crate) fn snapshot_modes(&mut self) {
+        self.picker = Some(Picker::Mode(0));
+    }
+    pub(crate) fn draft_mut(&mut self) -> &mut TextEdit {
+        &mut self.draft
+    }
     pub(crate) fn draft_text(&self) -> &str {
         &self.draft.text
     }
@@ -230,6 +257,9 @@ impl Model {
         if !number.is_some_and(|number| pictures::fill(&mut self.draft, number, id)) {
             pictures::insert(&mut self.draft, id, name);
         }
+    }
+    pub(crate) fn restore_picture(&mut self, number: usize, id: &str) {
+        pictures::fill(&mut self.draft, number, id);
     }
     pub(crate) fn drop_picture(&mut self, number: usize) {
         pictures::drop_number(&mut self.draft, number);
@@ -249,7 +279,7 @@ impl Model {
             "\n"
         };
         pictures::append(&mut self.draft, &format!("{separator}{text}"));
-        tx.focus(composer::DRAFT, false);
+        tx.focus(self.seat.key(composer::DRAFT), false);
     }
 
     pub(crate) fn take_action(&mut self) -> Option<ComposerAction> {
@@ -282,8 +312,19 @@ impl Model {
         }
     }
 
+    pub(crate) fn is_picking_model(&self) -> bool {
+        matches!(self.picker, Some(Picker::Agent | Picker::Model))
+    }
+
+    pub(crate) fn toggle_agents(&mut self) {
+        let is_open = matches!(self.picker, Some(Picker::Agent));
+        self.close_popovers();
+        self.picker = (!is_open).then_some(Picker::Agent);
+    }
+
     pub(crate) fn close_popovers(&mut self) -> bool {
         let was_open = self.picker.take().is_some();
+        self.effort = effort::slider::Slide::default();
         self.custom_id.replace_text("");
         was_open
     }
@@ -360,13 +401,15 @@ pub(crate) fn ring(size: f32, running: bool) -> El {
 
 mod composer;
 mod conversation;
+mod seat;
+pub(crate) use seat::Seat;
+pub(crate) mod editing;
 pub(crate) mod pictures;
 mod selection;
 pub(crate) use selection::{append_quote, selection_menu};
 mod permission;
 mod stream;
-pub(crate) use composer::ask_card;
-use composer::dock;
+pub(crate) use composer::dock;
 pub(crate) use composer::{
     format_label, pasted, pick_images, Offer, ATTACH_HELP, ATTACH_LABEL, IMAGE_EXTENSIONS,
 };
@@ -380,21 +423,23 @@ pub(crate) fn draft_only(model: &Model) -> El {
         .padding(10.)
         .gap(6.)
         .child(
-            pictures::field(rune::text_input(
-                &model.draft,
-                TextStyle::new(14., 400.).lh(20.),
-            ))
-            .key(composer::DRAFT)
-            .label("Message draft")
-            .read_only(model.pending)
-            .h(62.)
-            .px(12.)
-            .pt(8.)
+            crate::ui::field::growing(
+                pictures::field(rune::text_input(
+                    &model.draft,
+                    TextStyle::new(14., 400.).lh(20.),
+                ))
+                .key(composer::DRAFT)
+                .label("Message draft")
+                .read_only(model.pending)
+                .px(12.)
+                .color(ink(FG))
+                .placeholder("Draft a message…", ink(DIM))
+                .on_edit(|s: &mut State| &mut s.home.chat.draft),
+                DRAFT_ONLY_HEIGHT,
+                DRAFT_ONLY_TOP,
+            )
             .radius(8.)
-            .fill(ink(RAISED))
-            .color(ink(FG))
-            .placeholder("Draft a message…", ink(DIM))
-            .on_edit(|s: &mut State| &mut s.home.chat.draft),
+            .fill(ink(RAISED)),
         )
         .child(label(
             "Draft only · Sending requires a live connection",
@@ -461,7 +506,9 @@ pub(crate) use composer::DRAFT;
 use conversation::tool_group_summary;
 pub(crate) use conversation::{adjacent_message, assistant_text, Place};
 use permission::permission;
-pub(crate) use permission::{ask_details, permission_commands, valid_answer};
+pub(crate) use permission::{
+    agent_options, ask_details, open_link, permission_commands, valid_answer, Weight,
+};
 
 #[cfg(test)]
 pub(crate) fn view(
@@ -504,6 +551,15 @@ pub(crate) fn live_view(
     asks: &[ChatAsk],
     meta: &Meta<'_>,
 ) -> El {
+    let conversation = match meta.status {
+        Some(status) => col()
+            .grow(1.)
+            .min_h(0.)
+            .center()
+            .px(12.)
+            .child(label(status, 13., DIM).wrap()),
+        None => timeline(m, messages, busy, meta.earlier, meta.reduced),
+    };
     let mut body = col()
         .grow(1.)
         .min_w(0.)
@@ -512,7 +568,7 @@ pub(crate) fn live_view(
         .px(12.)
         .pb(12.)
         .gap(8.)
-        .child(timeline(m, messages, busy, meta.earlier, meta.reduced));
+        .child(conversation);
     if let Some(problem) = problem.or_else(|| m.voice.problem()) {
         body = body.child(
             label(problem, 13., ERROR)
@@ -521,14 +577,8 @@ pub(crate) fn live_view(
                 .selectable(true),
         );
     }
-    if let Some(hint) = meta
-        .listing_hint
-        .filter(|_| matches!(m.picker, Some(Picker::Model(_))))
-    {
+    if let Some(hint) = meta.listing_hint.filter(|_| m.is_picking_model()) {
         body = body.child(label(hint, 13., SOFT).max_w(COMPOSER_WIDTH).truncate_fade());
-    }
-    if let Some(TeamStatus::Working(status) | TeamStatus::Idle(status)) = m.team_status {
-        body = body.child(label(status, 13., SOFT).wrap());
     }
     body.child(dock(m, busy, asks, meta))
 }

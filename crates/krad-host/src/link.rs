@@ -1,4 +1,4 @@
-use krad_domain::{ExtensionMachine, Host, SshDestination};
+use krad_domain::{Host, SshDestination};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -38,10 +38,10 @@ fn mux_tools(context: &HostContext) -> MuxTools {
     }
 }
 
-fn machine_args(machine: &ExtensionMachine, context: &HostContext) -> SshArgs {
+fn channel_args(name: &str, context: &HostContext) -> SshArgs {
     let label = SshDestination {
         user: None,
-        host: machine.id.clone(),
+        host: name.to_owned(),
         port: None,
     };
     SshArgs::new(label, context.config_dir.as_deref())
@@ -62,7 +62,9 @@ impl PartialEq for HostLink {
             (Self::Local, Self::Local) => true,
             (Self::Remote(left), Self::Remote(right)) => {
                 Arc::ptr_eq(left, right)
-                    || (left.args == right.args && left.machine() == right.machine())
+                    || (left.args == right.args
+                        && left.machine() == right.machine()
+                        && left.distro() == right.distro())
             }
             _ => false,
         }
@@ -87,12 +89,28 @@ impl HostLink {
             }
             Host::Extension { machine } => Self::Remote(Arc::new(
                 RemoteLink::for_machine(
-                    machine_args(machine, context),
+                    channel_args(&machine.id, context),
                     context.install_id.clone(),
                     machine.clone(),
                 )
                 .with_tools(mux_tools(context)),
             )),
+            Host::Wsl { distro } => Self::Remote(Arc::new(
+                RemoteLink::for_wsl(
+                    channel_args(distro.as_str(), context),
+                    context.install_id.clone(),
+                    distro.clone(),
+                )
+                .with_tools(mux_tools(context)),
+            )),
+        }
+    }
+
+    #[must_use]
+    pub fn path_text(&self, path: &Path) -> String {
+        match self {
+            Self::Local => path.to_string_lossy().into_owned(),
+            Self::Remote(_) => remote_path(path),
         }
     }
 
@@ -113,14 +131,7 @@ impl HostLink {
     pub fn host(&self) -> Host {
         match self {
             Self::Local => Host::Local,
-            Self::Remote(ssh) => ssh.machine().map_or_else(
-                || Host::Ssh {
-                    destination: ssh.args.destination.clone(),
-                },
-                |machine| Host::Extension {
-                    machine: machine.clone(),
-                },
-            ),
+            Self::Remote(link) => link.host(),
         }
     }
 

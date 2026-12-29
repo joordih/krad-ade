@@ -52,7 +52,7 @@ impl Agent {
         };
         let (opened, group, session, id) =
             empty_session(client, environment.into(), root, self.preset, title.into())?;
-        let mut node = pane_node(id, group, None, ChatChoice::default());
+        let mut node = pane_node(id, group, None, ChatChoice::default(), None);
         node.title = TerminalNode::first_title(title, id);
         edit(
             client,

@@ -18,7 +18,7 @@ const WORKSPACE: &str = "workspace";
 const DEADLINE: Duration = Duration::from_secs(30);
 
 struct Setup {
-    rt: Runtime<State>,
+    rt: Box<Runtime<State>>,
     first: TerminalId,
     session: SessionId,
     index: usize,
@@ -63,7 +63,7 @@ fn setup_with_client(
         .group()
         .and_then(|group| group.sessions.iter().position(|s| s.id == Some(session)))
         .ok_or("missing saved session")?;
-    let mut rt = Runtime::new(
+    let mut rt = Box::new(Runtime::new(
         state,
         crate::view,
         (1440., 900.),
@@ -71,7 +71,7 @@ fn setup_with_client(
             system_dark: true,
             scale: 1.,
         },
-    );
+    ));
     let started = Instant::now();
     while !rt.state.home.bridge.connected() {
         assert!(started.elapsed() < DEADLINE, "runtime never connected");
@@ -296,15 +296,6 @@ fn the_terminal_drawer_opens_a_single_shell_beside_the_chat(
     rt.frame(0.01);
     assert!(rt.find("terminal-content").is_some());
     assert!(rt.find("terminal-empty").is_none());
-    assert!(rt.find("add-terminal").is_some());
-    assert_eq!(
-        rt.state.home.group().ok_or("missing group")?.sessions[index]
-            .panes
-            .len(),
-        1
-    );
-    press(&mut rt, "add-terminal");
-    rt.update(|s, _| s.home.add_terminal());
     let started = Instant::now();
     while rt.find("terminal-running").is_none() {
         assert!(started.elapsed() < DEADLINE, "terminal never became ready");

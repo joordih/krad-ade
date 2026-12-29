@@ -138,29 +138,40 @@ fn every_view_shows_the_same_tabs_in_the_same_order() {
     rt.frame(STEP);
     let places = presented(&rt);
     assert_eq!(places.len(), all.len());
-    for page in [
-        Page::Editor,
-        Page::Notes,
-        Page::Review,
-        Page::Session,
-        Page::NewChat,
-    ] {
+    for page in [Page::Notes, Page::Review, Page::Session, Page::NewChat] {
         rt.update(|s, _| s.home.navigate(page));
         rt.settle_all();
         rt.frame(STEP);
         assert_eq!(ids(&rt), all, "{page:?}");
         assert_eq!(presented(&rt), places, "{page:?}");
     }
+    rt.update(|s, _| s.home.navigate(Page::Editor));
+    rt.frame(STEP);
+    assert_eq!(ids(&rt), all);
+    for id in all {
+        assert!(rt.find(&key(&rt, id)).is_none(), "{id} in the editor");
+    }
+}
+
+fn open_tab(rt: &Runtime<State>, id: u64) -> Result<crate::shell::OpenTab, &'static str> {
+    rt.state
+        .home
+        .open_tabs()
+        .into_iter()
+        .find(|tab| tab.id() == Some(TerminalId(id)))
+        .ok_or("the tab is not open")
 }
 
 #[test]
-fn a_tab_in_the_editor_changes_its_chat_without_leaving_it() {
+fn a_tab_in_the_editor_changes_its_chat_without_leaving_it() -> Result<(), &'static str> {
     let mut rt = opened();
     rt.update(|s, _| s.home.navigate(Page::Editor));
     rt.frame(STEP);
     assert_eq!(active(&rt), Some(31));
     for id in [21, 12, 31] {
-        press_tab(&mut rt, id);
+        let tab = open_tab(&rt, id)?;
+        rt.update(|s, tx| s.home.open_tab(tab, tx));
+        rt.frame(STEP);
         assert_eq!(rt.state.home.page, Page::Editor);
         assert_eq!(active(&rt), Some(id));
         assert_eq!(ids(&rt), [11, 12, 21, 31]);
@@ -168,6 +179,7 @@ fn a_tab_in_the_editor_changes_its_chat_without_leaving_it() {
     rt.update(|s, _| s.home.navigate(Page::Session));
     rt.frame(STEP);
     assert_eq!(active(&rt), Some(31));
+    Ok(())
 }
 
 #[test]
@@ -213,14 +225,14 @@ fn closing_a_tab_moves_to_its_neighbour_even_in_another_session() {
 }
 
 #[test]
-fn closing_tabs_in_the_editor_never_leaves_it() {
+fn closing_tabs_in_the_editor_never_leaves_it() -> Result<(), &'static str> {
     let mut rt = opened();
     rt.update(|s, _| s.home.navigate(Page::Editor));
     rt.frame(STEP);
     for left in [vec![11, 12, 21], vec![11, 12], vec![11], vec![]] {
         let id = active(&rt).unwrap_or_default();
-        let close = format!("close-{}", key(&rt, id));
-        press(&mut rt, &close);
+        let tab = open_tab(&rt, id)?;
+        rt.update(|s, tx| s.home.close_open_tab(&tab, tx));
         rt.frame(STEP);
         assert_eq!(ids(&rt), left);
         assert_eq!(rt.state.home.page, Page::Editor);
@@ -228,6 +240,7 @@ fn closing_tabs_in_the_editor_never_leaves_it() {
     rt.update(|s, _| s.home.navigate(Page::Session));
     rt.frame(STEP);
     assert_eq!(active(&rt), Some(11));
+    Ok(())
 }
 
 #[test]

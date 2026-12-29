@@ -239,7 +239,10 @@ pub(crate) fn view(
         .px(14.)
         .gap(10.)
         .center_y()
-        .child(rune::icon(&crate::ui::SEARCH, 16.).color(ink(DIM)))
+        .child(
+            rune::icon(crate::ui::glyphs::Glyph::Search.or(&crate::ui::SEARCH), 16.)
+                .color(ink(DIM)),
+        )
         .child(search)
         .child(mono("esc", 12., DIM));
     let dialog = col()

@@ -40,6 +40,84 @@ impl Drop for TestProfile {
     }
 }
 
+fn enable_bridge_wake(s: &mut crate::State, wake: rune::Waker) {
+    s.home.bridge.enable(wake);
+}
+
+fn quit_app(state: crate::State) -> rune::Runtime<crate::State> {
+    let mut spec = rune::AppSpec::without_init("Krad test", crate::WINDOW, crate::app::view);
+    spec.setup = Some(enable_bridge_wake);
+    rune::App::new(spec)
+        .with_state(state)
+        .on_quit_cleanup(crate::app::QUIT_CLEANUP_TIMEOUT, crate::app::quit_cleanup)
+        .headless_runtime(
+            crate::WINDOW,
+            rune::Env {
+                system_dark: true,
+                scale: 1.,
+            },
+        )
+}
+
+#[test]
+fn giving_up_the_bridge_link_lets_the_runtime_stop() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = TestProfile::create()?;
+    let connection = connect_in(&dir.0)?.ok_or("busy")?;
+    let mut bridge = crate::runtime::bridge::Bridge::for_connection(connection)?;
+    let worker = bridge.give_up().ok_or("missing bridge worker")?;
+    worker.join().map_err(|_| "bridge worker panicked")?;
+    let reopened = dir.once_free(connect_in)?;
+    drop(reopened);
+    Ok(dir.wait_for_shutdown()?)
+}
+
+#[test]
+fn quit_cleanup_without_a_bridge_link_finishes_at_once() {
+    let mut rt = quit_app(crate::State::default());
+    rt.frame(0.0);
+    assert_eq!(rt.quit_cleanup_status(), rune::QuitCleanupStatus::Idle);
+    assert_eq!(
+        rt.request_quit(rune::QuitReason::User),
+        rune::QuitResponse::Quit
+    );
+    assert_eq!(rt.quit_cleanup_status(), rune::QuitCleanupStatus::Completed);
+    assert!(rt.window_closed());
+}
+
+#[test]
+fn quit_cleanup_waits_for_the_runtime_to_stop() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = TestProfile::create()?;
+    let connection = connect_in(&dir.0)?.ok_or("busy")?;
+    let mut state = crate::State::default();
+    state.home.bridge = crate::runtime::bridge::Bridge::for_connection(connection)?;
+    let mut rt = quit_app(state);
+    rt.frame(0.0);
+    assert_eq!(
+        rt.request_quit(rune::QuitReason::User),
+        rune::QuitResponse::Quit
+    );
+    assert_eq!(rt.quit_cleanup_status(), rune::QuitCleanupStatus::Waiting);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let home = &mut rt.state.home;
+        assert!(!home.bridge.poll(&mut home.chat, None, true));
+        assert!(!home.bridge.linked());
+        if rt.quit_cleanup_status() != rune::QuitCleanupStatus::Waiting {
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err("quit cleanup did not finish".into());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        rt.frame(0.0);
+    }
+    assert_eq!(rt.quit_cleanup_status(), rune::QuitCleanupStatus::Completed);
+    assert!(rt.window_closed());
+    let reopened = dir.once_free(connect_in)?;
+    drop(reopened);
+    Ok(dir.wait_for_shutdown()?)
+}
+
 #[test]
 fn lock_survives_the_window_until_the_last_client_shuts_down() -> io::Result<()> {
     let dir = TestProfile::create()?;
@@ -430,4 +508,114 @@ fn only_a_manual_save_adds_a_kraddie_to_the_profile() -> Result<(), Box<dyn std:
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].kraddie.id(), id);
     Ok(())
+}
+
+#[test]
+fn a_served_phone_connection_lets_the_runtime_stop() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::runtime::connect::{Host, Order, Place, Reach, Update};
+    use krad_web_listener::{write_web_access, WebAccess};
+
+    let dir = TestProfile::create()?;
+    let connection = connect_in(&dir.0)?.ok_or("busy")?;
+    let served = dir.0.join("runtime");
+    fs::create_dir_all(&served)?;
+    let access = WebAccess {
+        bind: "127.0.0.1:0".parse()?,
+        tls: None,
+        names: Vec::new(),
+    };
+    write_web_access(&served, &access)?;
+    let host = Host::start(&connection.client, &dir.0);
+    host.order(&Order::Invite)
+        .map_err(|_| "the host stopped early")?;
+    let deadline = Instant::now() + SETTLE_TIMEOUT;
+    let mut heard = Vec::new();
+    while heard.len() < 2 {
+        assert!(Instant::now() < deadline, "heard only {heard:?}");
+        heard.extend(host.updates());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let [Update::Status(status), Update::Invited(invite)] = heard.as_slice() else {
+        return Err("a status and a code were expected".into());
+    };
+    assert_eq!(
+        status.reach,
+        Reach::Serving(Place::ThisComputer, invite.address.clone())
+    );
+    drop(host);
+    let address = invite.address.trim_start_matches("http://");
+    let deadline = Instant::now() + SETTLE_TIMEOUT;
+    while std::net::TcpStream::connect(address).is_ok() {
+        assert!(Instant::now() < deadline, "the address stayed open");
+    }
+    drop(connection);
+    Ok(dir.wait_for_shutdown()?)
+}
+
+#[test]
+fn a_browser_on_this_computer_is_served_on_loopback_only() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::runtime::connect::{Host, Operation, Order, Place, Reach, Update};
+    use krad_web_listener::{read_web_access, write_web_access, TlsFiles, WebAccess};
+
+    fn next_update(host: &Host) -> Result<Update, Box<dyn std::error::Error>> {
+        let deadline = Instant::now() + SETTLE_TIMEOUT;
+        while Instant::now() < deadline {
+            if let Some(update) = host.updates().next() {
+                return Ok(update);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err("no update was heard".into())
+    }
+
+    fn next_reach(host: &Host) -> Result<Reach, Box<dyn std::error::Error>> {
+        match next_update(host)? {
+            Update::Status(status) => Ok(status.reach),
+            other => Err(format!("heard {other:?}").into()),
+        }
+    }
+
+    let dir = TestProfile::create()?;
+    let connection = connect_in(&dir.0)?.ok_or("busy")?;
+    let served = dir.0.join("runtime");
+    fs::create_dir_all(&served)?;
+    let tailnet = WebAccess {
+        bind: "100.101.102.103:7421".parse()?,
+        tls: Some(TlsFiles {
+            certificate: served.join("missing.crt"),
+            key: served.join("missing.key"),
+        }),
+        names: vec!["laptop.tailnet.ts.net".to_owned()],
+    };
+    write_web_access(&served, &tailnet)?;
+    let host = Host::start(&connection.client, &dir.0);
+    let send = |order| host.order(&order).map_err(|_| "the host stopped early");
+    send(Order::Report)?;
+    assert!(matches!(
+        next_reach(&host)?,
+        Reach::Waiting(Place::Tailnet, _)
+    ));
+    send(Order::TurnOnLocal)?;
+    match next_reach(&host)? {
+        Reach::Serving(Place::ThisComputer, address) => {
+            assert_eq!(address, "http://127.0.0.1:7421");
+        }
+        Reach::Waiting(Place::ThisComputer, problem) => {
+            assert!(problem.starts_with("could not listen on 127.0.0.1:7421"));
+            assert_eq!(
+                next_update(&host)?,
+                Update::Failed(Operation::Serving, problem)
+            );
+        }
+        other => return Err(format!("unexpected {other:?}").into()),
+    }
+    let saved = read_web_access(&served)?.ok_or("nothing was saved")?;
+    assert!(saved.bind.ip().is_loopback() && saved.tls.is_none() && saved.names.is_empty());
+    send(Order::TurnOff)?;
+    assert_eq!(next_reach(&host)?, Reach::Off);
+    assert_eq!(read_web_access(&served)?, None);
+    drop(host);
+    drop(connection);
+    Ok(dir.wait_for_shutdown()?)
 }

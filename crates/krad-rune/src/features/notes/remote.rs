@@ -7,7 +7,7 @@ pub(crate) fn load_remote(
     root: &Path,
     visible: &std::sync::Weak<()>,
 ) -> Result<Model, String> {
-    if link.is_local() || !root.is_absolute() {
+    if link.is_local() || !krad_domain::is_rooted(root) {
         return Err("Remote project unavailable".into());
     }
     read_vault(link, root, visible)

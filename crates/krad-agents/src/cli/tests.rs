@@ -102,7 +102,7 @@ fn spawn_starts_a_worker_on_the_model_it_names() -> Result<(), CliError> {
 fn the_usage_names_every_public_verb_under_the_invoked_name() {
     assert_eq!(
         usage(CLI_NAME),
-        "Usage: krad <list|agents|status|send|check|wait|read|spawn|close|move|sessions|session|worktree|open|changes|diff|kraddie|automation|variants|code|tools|tool|commands|do|api|help> [args] [--json]"
+        "Usage: krad <list|agents|status|send|check|wait|read|spawn|close|move|sessions|session|worktree|open|changes|diff|kraddie|automation|variants|artifact|code|tools|tool|commands|do|api|help> [args] [--json]"
     );
     assert_eq!(program_name(OsStr::new("/usr/local/bin/krad")), CLI_NAME);
     assert_eq!(program_name(OsStr::new("krad.exe")), CLI_NAME);

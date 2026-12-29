@@ -1,5 +1,5 @@
-use krad_chat::{AcpEvent, Catalog, ChatEvent, LiveEvent, ResumeRefused, Rewound};
-use krad_domain::{ChatEntry, ChatMessage, ModelOffer, Speaker};
+use krad_chat::{AcpEvent, Catalog, ChatEvent, LiveEvent, ResumeRefused, Rewound, ToolAsk};
+use krad_domain::{AskVerdict, ChatEntry, ChatMessage, ModelOffer, Speaker};
 use krad_protocol::{AgentRef, ChatAsk, ChatAskId, EventKind, UsageNews};
 
 use super::chat::{Batch, Chat};
@@ -70,7 +70,11 @@ fn retry(
         return;
     }
     chat.closes_turn(true);
-    chat.cancel_asks(work.outbox);
+    if chat.cancel_asks(work.outbox, true) {
+        work.effects.push(ChatEffect::ReconcileAsks {
+            chat: chat.id.clone(),
+        });
+    }
     chat.fold(&ChatEntry::Event(failure), work.outbox);
 }
 
@@ -88,20 +92,56 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
             chat: chat.id.clone(),
             title,
         }),
+        LiveEvent::UserMessage(text) => {
+            chat.fold(
+                &ChatEntry::User {
+                    text,
+                    preset: chat.harness,
+                    model: None,
+                    images: Vec::new(),
+                },
+                work.outbox,
+            );
+        }
+        LiveEvent::ReplayEnded => {
+            if chat.is_importing() {
+                chat.finish_import(work.outbox);
+            } else {
+                chat.fold(&ChatEntry::Event(ChatEvent::Done), work.outbox);
+            }
+        }
         LiveEvent::Ask(held) => {
             let kind = held.kind.clone();
+            if let Some(old) = chat
+                .pending_answers
+                .iter()
+                .find_map(|(id, pending)| pending.ask.same_request(&held).then_some(*id))
+            {
+                chat.pending_answers.remove(&old);
+            }
             work.outbox.push(EventKind::ChatAsk(ChatAsk {
                 chat: chat.id.clone(),
                 ask,
                 kind: kind.clone(),
                 can_allow_always: held.can_allow_always(),
             }));
-            work.effects.push(ChatEffect::Raise {
+            work.effects.push(ChatEffect::RaiseAsk {
                 chat: chat.id.clone(),
+                ask,
                 kind: kind.attention(),
             });
             chat.asks.insert(ask, *held);
             return Outcome::Asked;
+        }
+        LiveEvent::Withdrawn(ask) => {
+            if withdrawn(chat, &ask, work.outbox) {
+                work.effects.push(ChatEffect::ReconcileAsks {
+                    chat: chat.id.clone(),
+                });
+            }
+        }
+        LiveEvent::Answered { ask, outcome } => {
+            chat.confirm_answer(&ask, outcome, work.outbox);
         }
         LiveEvent::Spent(report) => {
             let report = Chats::spent(chat, report);
@@ -127,6 +167,37 @@ fn hear_one(chat: &mut Chat, event: LiveEvent, ask: ChatAskId, work: &mut ChatWo
     Outcome::Applied
 }
 
+fn withdrawn(chat: &mut Chat, ask: &ToolAsk, outbox: &mut Vec<EventKind>) -> bool {
+    let Some(found) = chat
+        .asks
+        .iter()
+        .find_map(|(id, held)| held.same_request(ask).then_some(*id))
+    else {
+        return false;
+    };
+    let Some(held) = chat.asks.remove(&found) else {
+        return false;
+    };
+    chat.dismissed_asks.remove(&found);
+    chat.fold(
+        &ChatEntry::Asked(held.kind.outcome(AskVerdict::Cancelled)),
+        outbox,
+    );
+    outbox.push(EventKind::ChatAskSettled {
+        chat: chat.id.clone(),
+        ask: found,
+    });
+    true
+}
+
+fn drop_rewind(chat: &mut Chat, event: &ChatEvent) {
+    if let ChatEvent::Error(error) = event {
+        if chat.rewinding.take().is_some() {
+            chat.problem = Some(error.clone());
+        }
+    }
+}
+
 fn hear_chat(
     chat: &mut Chat,
     event: ChatEvent,
@@ -146,13 +217,30 @@ fn hear_chat(
             }
         }
         event @ (ChatEvent::Done | ChatEvent::Error(_)) => {
-            if let Some(batch) = refused.and_then(|refused| chat.retries(&refused)) {
+            if chat.is_importing() {
+                if let ChatEvent::Error(error) = event {
+                    chat.fail_import(error, work.outbox);
+                    return Outcome::Applied;
+                }
+            }
+            if let Some(batch) = refused.and_then(|refused| chat.retries(&refused, work.outbox)) {
                 return Outcome::Retry(batch, event);
             }
+            let event = chat.settle_stop(event);
             let failed = matches!(&event, ChatEvent::Error(_));
             let ended = chat.live().is_none();
             if chat.closes_turn(ended) {
-                chat.cancel_asks(work.outbox);
+                if ended {
+                    drop_rewind(chat, &event);
+                }
+                if ended {
+                    chat.resolve_pending_answers(work.outbox);
+                }
+                if chat.cancel_asks(work.outbox, ended) {
+                    work.effects.push(ChatEffect::ReconcileAsks {
+                        chat: chat.id.clone(),
+                    });
+                }
                 chat.fold(&ChatEntry::Event(event), work.outbox);
                 super::quota::turn_ended(chat, failed, work);
             } else if let ChatEvent::Error(error) = event {
@@ -192,7 +280,7 @@ fn rewound(
         }
         Ok(Rewound::Restart(session)) => {
             chat.session = session;
-            chat.live = None;
+            chat.retire_live(outbox);
         }
         Ok(Rewound::InPlace) => {}
     }
@@ -214,11 +302,35 @@ fn ready(chat: &mut Chat, catalog: Catalog, work: &mut ChatWork<'_>) {
 }
 
 fn acp_heard(chat: &mut Chat, event: AcpEvent, work: &mut ChatWork<'_>) {
+    if let AcpEvent::Titled { request, outcome } = event {
+        if let Ok(title) = outcome {
+            work.effects.push(ChatEffect::AcpTitled {
+                chat: chat.id.clone(),
+                request,
+                title,
+            });
+        }
+        return;
+    }
+    let auth = match &event {
+        AcpEvent::AuthStatus { status, can_logout } => Some((status.clone(), *can_logout)),
+        _ => None,
+    };
     let Some(acp) = chat.acp.as_mut() else {
         return;
     };
     let models = matches!(event, AcpEvent::Models(_));
+    let mode_reported = matches!(event, AcpEvent::Modes(_));
     let early = acp.reported(event);
+    if let Some(mode) = acp.mode().filter(|_| mode_reported && early.is_empty()) {
+        if let Some(permission) = mode.permission() {
+            chat.choices.permission_mode = Some(permission);
+        }
+        work.effects.push(ChatEffect::AcpModeRuns {
+            chat: chat.id.clone(),
+            mode: mode.clone(),
+        });
+    }
     let offered = models.then(|| acp.models());
     if let Some(live) = chat.live() {
         for choice in early {
@@ -227,6 +339,16 @@ fn acp_heard(chat: &mut Chat, event: AcpEvent, work: &mut ChatWork<'_>) {
     }
     if let Some(offered) = offered {
         keep_models(chat, offered, work);
+    }
+    if let Some((status, can_logout)) = auth {
+        if let Some(agent) = chat.harness.acp_agent() {
+            work.effects.push(super::ChatEffect::AcpAuth {
+                host: chat.place.host.clone(),
+                agent,
+                status,
+                can_logout,
+            });
+        }
     }
 }
 

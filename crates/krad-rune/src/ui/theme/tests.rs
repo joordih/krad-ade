@@ -135,6 +135,28 @@ fn workspace_overrides_are_scoped_and_missing_themes_use_the_builtin() {
 }
 
 #[test]
+fn the_interface_draws_from_the_chosen_icon_library() {
+    let mut rt = Runtime::new(
+        State::default(),
+        |s: &State, cx| {
+            s.home
+                .display
+                .view(cx, |_| el().key(super::icon_set().label()).size(10., 10.))
+        },
+        WINDOW,
+        Env::new(true, 1.),
+    );
+    for icon_set in krad_domain::IconSet::ALL {
+        let settings = Settings {
+            icon_set,
+            ..Settings::default()
+        };
+        show(&mut rt, &settings, "work");
+        assert!(rt.find(icon_set.label()).is_some());
+    }
+}
+
+#[test]
 fn reduced_transparency_suppresses_materials() {
     let mut rt = runtime();
     rt.set_system_reduced_transparency(true);
@@ -201,8 +223,7 @@ fn cached_diff_lines_repaint_when_the_palette_changes() -> Result<(), &'static s
     Ok(())
 }
 
-#[test]
-fn applied_arcade_visibility_tracks_settings_without_a_theme_change() {
+fn new_chat_runtime() -> Runtime<State> {
     use crate::runtime::profile::{Environment, Group, Profile};
     let mut state = State::default();
     state.home.set_test_profile(Profile {
@@ -215,6 +236,28 @@ fn applied_arcade_visibility_tracks_settings_without_a_theme_change() {
     state.home.navigate(crate::Page::NewChat);
     let mut rt = Runtime::new(state, crate::view, crate::WINDOW, Env::new(true, 1.));
     rt.frame(0.);
+    rt
+}
+
+#[test]
+fn the_new_home_appears_and_leaves_with_its_beta_setting() {
+    let mut rt = new_chat_runtime();
+    assert!(rt.find("new-chat-headline").is_none());
+    let mut settings = Settings::default();
+    let source = Source::read(&settings);
+    settings.beta.home = krad_domain::HomeDesign::Immersive;
+    assert!(!source.matches(&settings));
+    show(&mut rt, &settings, "work");
+    assert!(rt.find("new-chat-headline").is_some());
+    assert!(rt.find("home-arcade").is_some());
+    settings.beta.home = krad_domain::HomeDesign::Classic;
+    show(&mut rt, &settings, "work");
+    assert!(rt.find("new-chat-headline").is_none());
+}
+
+#[test]
+fn applied_arcade_visibility_tracks_settings_without_a_theme_change() {
+    let mut rt = new_chat_runtime();
     assert!(rt.find("home-arcade").is_some());
     let mut settings = Settings::default();
     let source = Source::read(&settings);
@@ -231,4 +274,43 @@ fn applied_arcade_visibility_tracks_settings_without_a_theme_change() {
     show(&mut rt, &settings, "work");
     assert!(rt.state.home.display.arcade_enabled());
     assert!(rt.find("home-arcade").is_some());
+}
+
+#[test]
+fn the_interface_scale_follows_the_settings() {
+    let mut rt = runtime();
+    assert!((rt.state.home.display.scale() - 1.).abs() < f32::EPSILON);
+    let mut settings = Settings::default();
+    settings.theme_tuning.interface_scale = InterfaceScale::new(130);
+    show(&mut rt, &settings, "main");
+    assert!((rt.state.home.display.scale() - 1.3).abs() < f32::EPSILON);
+}
+
+#[test]
+fn a_bigger_interface_scale_zooms_the_whole_window() -> Result<(), &'static str> {
+    const WIDTH: f32 = 1200.;
+    let state = Box::<State>::default();
+    let mut rt = Runtime::new(*state, crate::view, (WIDTH, 900.), Env::new(true, 1.));
+    rt.set_system_reduced_motion(true);
+    settle(&mut rt);
+    let right = |rt: &Runtime<State>| {
+        rt.presented("workspace-frame")
+            .map(|(bounds, _)| bounds[0] + bounds[2])
+            .ok_or("missing frame")
+    };
+    let normal = right(&rt)?;
+    let mut settings = Settings::default();
+    let scale = InterfaceScale::new(InterfaceScale::MAX);
+    settings.theme_tuning.interface_scale = scale;
+    let source = Arc::new(Source::read(&settings));
+    rt.update(move |s, tx| {
+        s.home.display.apply(&source, None, tx);
+    });
+    settle(&mut rt);
+    let narrower = normal - right(&rt)?;
+    assert!(
+        (narrower - (WIDTH - WIDTH / scale.factor())).abs() < 1.,
+        "{narrower}"
+    );
+    Ok(())
 }

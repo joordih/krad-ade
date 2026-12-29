@@ -1,4 +1,5 @@
 use super::{
+    accounts::Accounts,
     adapter::{Integration, Update},
     edit_settings, Action, Model, SaveStatus, HARNESSES,
 };
@@ -49,15 +50,17 @@ impl Model {
                 self.checking_health = self.any_checking();
                 self.gateway = loaded.gateway;
                 self.runners.load(loaded.runners);
-                self.defaults.listed = loaded.models.into_iter().collect();
+                self.defaults.listed = loaded
+                    .models
+                    .into_iter()
+                    .map(|listed| ((listed.host, listed.harness), listed.models))
+                    .collect();
                 self.defaults.asked.clear();
-                if let Some(agents) = loaded.agents {
-                    self.defaults.agents = agents;
-                }
+                self.defaults.agents = loaded.agents.into_iter().collect();
                 self.adopt(loaded.settings, false);
                 if self.current_section() == Some(HARNESSES) {
                     self.request_integration_status();
-                    self.request_models();
+                    self.ask_host();
                 }
             }
             Update::Changed(settings) => {
@@ -68,6 +71,7 @@ impl Model {
             }
             Update::Saved(settings) => {
                 let sent = self.submitted.take();
+                self.uncommitted = None;
                 self.save_status = if sent.is_some() {
                     SaveStatus::Confirmed
                 } else {
@@ -80,11 +84,14 @@ impl Model {
                         self.queue(Action::Runner(command));
                     }
                 }
-                let follow = sent.is_some_and(|sent| *sent == self.settings);
+                self.installer.saved(&settings.extensions);
+                let follow =
+                    !self.windows.invalid() && sent.is_some_and(|sent| *sent == self.settings);
                 self.adopt(*settings, follow);
             }
             Update::NotSaved(error) => {
                 self.save_status = SaveStatus::Failed;
+                self.uncommitted = None;
                 self.fail(error);
             }
             Update::Refused(error) => self.fail(error),
@@ -99,13 +106,21 @@ impl Model {
                 }
                 self.checking_health = self.any_checking();
             }
+            Update::Connect(update) => self.hear_connect(update),
             Update::Runner(shown) => self.runners.state_changed(shown),
             Update::RunnerLogins(logins) => self.runners.logins_changed(logins),
             Update::RunnerGone(runner) => self.runners.forget(runner),
             Update::Gateway(state) => self.gateway = state,
             Update::Integration(state) => self.integration = IntegrationView::Known(state),
-            Update::Models(harness, models) => self.listed(harness, models),
-            Update::Agents(agents) => self.defaults.agents = agents,
+            Update::Models(listed) => self.listed(listed),
+            Update::Agents(host, agents) => self.agents_found(host, agents),
+            Update::AcpAuth(shown) => self.acp_auth_heard(shown),
+            Update::AcpAuthAnswered(spot, agent, listing) => {
+                self.acp_auth_answered(&spot, agent, listing);
+            }
+            Update::AcpLogoutFailed(spot, agent, error) => {
+                self.acp_logout_failed(&spot, agent, error);
+            }
         }
     }
 
@@ -114,9 +129,13 @@ impl Model {
         self.access = Access::ReadOnly(reason.into());
         self.pending.clear();
         self.submitted = None;
+        self.roll_back();
         self.checking_health = false;
+        *self.connect = super::connect::Phones::default();
         self.integration = IntegrationView::Unknown;
+        *self.accounts = Accounts::default();
         self.defaults.chooser = None;
+        self.icons = super::icons::Picker::Closed;
         self.defaults.asked.clear();
         self.clear_confirmation();
         self.discard();
@@ -127,6 +146,8 @@ impl Model {
         self.problem = None;
         self.clear_confirmation();
         self.defaults.asked.clear();
+        *self.accounts = Accounts::default();
+        self.roll_back();
         self.pending.clear();
         self.pending.push_back(Action::Subscribe);
     }
@@ -195,11 +216,39 @@ impl Model {
         }
     }
 
+    pub(super) fn can_commit(&self) -> bool {
+        self.editable() && self.save_status != SaveStatus::Conflict
+    }
+
+    pub(super) fn commit(&mut self, edit: impl Fn(&mut Settings)) {
+        if !self.can_commit() {
+            return;
+        }
+        let before = Box::new(self.saved.clone());
+        edit(&mut self.saved);
+        edit(&mut self.settings);
+        let sent = Box::new(self.saved.clone());
+        if self.queue(Action::Save(sent.clone())) {
+            self.problem = None;
+            self.submitted = Some(sent);
+            self.uncommitted = Some(before);
+        }
+        self.clear_confirmation();
+        self.refresh();
+    }
+
+    fn roll_back(&mut self) {
+        if let Some(before) = self.uncommitted.take() {
+            self.saved = *before;
+        }
+    }
+
     pub(super) fn discard(&mut self) {
         self.extensions = super::extensions::Browser::default();
         if self.submitted.is_some() {
             return;
         }
+        self.installer.keep_all();
         self.windows = super::windows::Windows::default();
         self.mcp.forget_orphans(&self.settings.mcp, &self.saved.mcp);
         self.settings = self.saved.clone();
@@ -215,10 +264,10 @@ impl Model {
         }
     }
 
-    fn any_checking(&self) -> bool {
+    pub(super) fn any_checking(&self) -> bool {
         self.health
             .iter()
-            .any(|item| item.check == HarnessCheck::Checking)
+            .any(|item| item.check == HarnessCheck::Checking && self.is_shown(&item.place))
     }
 
     fn adopt(&mut self, settings: Settings, follow: bool) {
@@ -232,6 +281,12 @@ impl Model {
             if self.settings.appearance == self.saved.appearance {
                 self.settings.appearance = settings.appearance;
                 self.saved.appearance = settings.appearance;
+            }
+            let scale = settings.theme_tuning.interface_scale;
+            if self.settings.theme_tuning.interface_scale == self.saved.theme_tuning.interface_scale
+            {
+                self.settings.theme_tuning.interface_scale = scale;
+                self.saved.theme_tuning.interface_scale = scale;
             }
             if self.saved != settings
                 && self.settings != settings
@@ -250,6 +305,7 @@ impl Model {
     fn fail(&mut self, error: String) {
         self.problem = Some(error);
         self.submitted = None;
+        self.roll_back();
         self.clear_confirmation();
         self.defaults.asked.clear();
         self.checking_health = false;
@@ -349,7 +405,7 @@ fn problem_line(m: &Model) -> Option<El> {
 mod tests {
     use super::{super::adapter::Loaded, *};
     use krad_domain::{AgentPreset, AppearanceMode, HarnessHealth};
-    use krad_protocol::{GatewayState, HarnessChecked, HealthPlace};
+    use krad_protocol::{GatewayState, HarnessChecked, HarnessSpot, HealthPlace};
 
     fn live(settings: Settings) -> Model {
         let mut model = Model::from_settings(Settings::default());
@@ -360,7 +416,7 @@ mod tests {
             health: Vec::new(),
             gateway: GatewayState::Unset,
             models: Vec::new(),
-            agents: None,
+            agents: Vec::new(),
         })));
         model
     }
@@ -386,6 +442,23 @@ mod tests {
         model.settings.appearance = AppearanceMode::Light;
         model.apply(Update::Changed(Box::new(initial)));
         assert_eq!(model.settings.appearance, AppearanceMode::Light);
+    }
+
+    #[test]
+    fn a_new_interface_scale_reaches_a_draft_without_a_conflict() {
+        let initial = Settings::default();
+        let mut model = live(initial.clone());
+        model.settings.interface_font.family = Some("Draft".into());
+        let mut changed = initial.clone();
+        changed.theme_tuning.interface_scale = initial
+            .theme_tuning
+            .interface_scale
+            .stepped(krad_domain::ScaleStep::Bigger);
+        let scale = changed.theme_tuning.interface_scale;
+        model.apply(Update::Changed(Box::new(changed)));
+        assert_eq!(model.settings.theme_tuning.interface_scale, scale);
+        assert!(model.save_status != SaveStatus::Conflict);
+        assert!(model.dirty());
     }
 
     fn dark(settings: &mut Settings) {
@@ -543,7 +616,10 @@ mod tests {
     fn failures_surface_and_clear_transient_states() {
         let mut model = live(Settings::default());
         model.request_health_check();
-        assert_eq!(model.take_action(), Some(Action::CheckHealth));
+        assert_eq!(
+            model.take_action(),
+            Some(Action::CheckHealth(HarnessSpot::default()))
+        );
         model.apply(Update::Health(HarnessChecked {
             place: HealthPlace::ThisComputer,
             harness: AgentPreset::Codex,

@@ -1,4 +1,5 @@
 use super::api_info::TokenDisplay;
+use super::artifacts::{artifact_request, SourceError};
 use super::memory::{chat_request, memory_request, share_request};
 use super::variants::{variants_request, FLAG_MODEL};
 use super::verb::{AutomationAction, KraddieAction, SessionAction, Verb, CREATE, REMEMBER, RUN};
@@ -137,6 +138,10 @@ pub(super) enum CliError {
     FlagBeforeVariant(String),
     #[error("variants pick needs a run id and a variant number")]
     PickNeedsVariant,
+    #[error("artifact needs create <title> <folder|file|->, update <number> [folder|file|-] [--title TEXT] [--remove PATH]... or read <number> [--version N]")]
+    ArtifactNeedsAction,
+    #[error(transparent)]
+    ArtifactSource(#[from] SourceError),
     #[error("do needs an app command id; list them with commands")]
     DoNeedsCommand,
     #[error("picking a winner discards the other variants and removes their worktrees; add --yes")]
@@ -159,7 +164,7 @@ pub(super) struct Options {
     lines: Option<usize>,
     agent: Option<String>,
     worktree: Option<String>,
-    title: Option<String>,
+    pub(super) title: Option<String>,
     pub(super) group: Option<String>,
     environment: Option<String>,
     runner: Option<String>,
@@ -248,6 +253,7 @@ pub(super) fn build_request(verb: Verb, options: &Options) -> Result<Option<Requ
         Verb::Automation => automation_request(options)?,
         Verb::Open => open_request(options)?,
         Verb::Variants => variants_request(options)?,
+        Verb::Artifact => artifact_request(options)?,
         Verb::Changes | Verb::Diff => Request::Changes {
             session: options
                 .positional
@@ -321,7 +327,7 @@ fn spawn_request(options: &Options) -> Result<Request, CliError> {
     }
     let agent = match (&options.agent, &model) {
         (None, Some(_)) => None,
-        (agent, _) => Some(spawned_agent(agent.as_deref())?),
+        (agent, _) => Some(subagent_named(agent.as_deref())?),
     };
     Ok(Request::Spawn {
         agent,
@@ -481,6 +487,13 @@ pub(super) fn file_location(text: &str) -> (PathBuf, Option<FilePosition>) {
         }
     }
     (PathBuf::from(text), None)
+}
+
+pub(super) fn subagent_named(name: Option<&str>) -> Result<AgentPreset, CliError> {
+    name.and_then(preset_by_bus_name)
+        .or_else(|| name.and_then(preset_by_display_name))
+        .filter(|preset| *preset == AgentPreset::Gateway)
+        .map_or_else(|| spawned_agent(name), Ok)
 }
 
 pub(super) fn spawned_agent(name: Option<&str>) -> Result<AgentPreset, CliError> {

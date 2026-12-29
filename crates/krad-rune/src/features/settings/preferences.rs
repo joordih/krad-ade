@@ -2,15 +2,16 @@ use super::{
     appearance_label, card, cycle_finished, cycle_permissions, divider, dropdown, edit_settings,
     finished_label,
     fonts::{self, Zone},
-    heading_block, material_label, next_appearance, next_material, next_sound, permissions_label,
-    setting_row, sound_label, themes, Model, DEFAULT_CODE_FONT_SIZE, HOVER, INPUT_BORDER,
+    heading_block, icons, material_label, next_appearance, next_material, next_sound,
+    permissions_label, setting_row, sound_label, themes, Model, DEFAULT_CODE_FONT_SIZE, HOVER,
+    INPUT_BORDER,
 };
 use crate::{
     ui::widgets::{c, font, label, mono, strip, WHITE},
     ui::widgets::{switch, MUTED, SUB},
     State,
 };
-use krad_domain::FontSize;
+use krad_domain::{FontSize, SidebarSurface};
 use rune::{col, row, text_input, El, Family, TextEdit};
 
 fn time_field(
@@ -148,7 +149,37 @@ fn dock_badge(enabled: bool) -> El {
     )
 }
 
-fn stepper(size: u8, prefix: &'static str, step: fn(&mut Model, i16)) -> El {
+fn sidebar_island(surface: SidebarSurface) -> El {
+    setting_row(
+        "Sidebar island",
+        "Show the sidebar as a card like the other panels",
+        switch(surface.is_island(), false)
+            .role("switch")
+            .checked(surface.is_island())
+            .label("Sidebar island")
+            .key("pref-sidebar-island")
+            .focusable(true)
+            .press_on_return()
+            .on_press(|s: &mut State| {
+                edit_settings(s, |model| {
+                    model.mutate(|settings| {
+                        settings.sidebar.surface = settings.sidebar.surface.toggled();
+                    });
+                });
+            }),
+    )
+}
+
+fn font_stepper(size: u8, prefix: &'static str, step: fn(&mut Model, i16)) -> El {
+    stepper(
+        &format!("{size} pt"),
+        &format!("{prefix}-font"),
+        &format!("{prefix} font size"),
+        step,
+    )
+}
+
+fn stepper(value: &str, prefix: &str, name: &str, step: fn(&mut Model, i16)) -> El {
     let step_btn = |key: &str, glyph: &'static str, title: &str, delta: i16| {
         row()
             .size(30., 30.)
@@ -156,8 +187,8 @@ fn stepper(size: u8, prefix: &'static str, step: fn(&mut Model, i16)) -> El {
             .radius(6.)
             .border(1., crate::ui::theme::overlay(INPUT_BORDER))
             .hover_fill(crate::ui::theme::overlay(HOVER))
-            .key(format!("{prefix}-font-{key}"))
-            .label(format!("{title} {prefix} font size"))
+            .key(format!("{prefix}-{key}"))
+            .label(format!("{title} {name}"))
             .role("button")
             .focusable(true)
             .on_press(move |s: &mut State| {
@@ -167,12 +198,7 @@ fn stepper(size: u8, prefix: &'static str, step: fn(&mut Model, i16)) -> El {
     };
     strip(10.)
         .child(step_btn("dec", "−", "Decrease", -1))
-        .child(
-            row()
-                .min_w(48.)
-                .center()
-                .child(mono(&format!("{size} pt"), 13., WHITE)),
-        )
+        .child(row().min_w(48.).center().child(mono(value, 13., WHITE)))
         .child(step_btn("inc", "+", "Increase", 1))
 }
 
@@ -215,6 +241,25 @@ pub(super) fn appearance_view(m: &Model) -> El {
             ),
         ))
         .child(divider())
+        .child(sidebar_island(m.settings.sidebar.surface))
+        .child(divider())
+        .child(setting_row(
+            "Interface scale",
+            "Size of the whole interface, also with ⌘ or Ctrl and the mouse wheel",
+            stepper(
+                &format!("{}%", m.settings.theme_tuning.interface_scale.percent()),
+                "interface-scale",
+                "interface scale",
+                Model::step_interface_scale,
+            ),
+        ))
+        .child(divider())
+        .child(setting_row(
+            "Icons",
+            "The library the interface draws its icons from",
+            icons::control(m),
+        ))
+        .child(divider())
         .child(setting_row(
             "UI font",
             "Used throughout the interface",
@@ -230,14 +275,14 @@ pub(super) fn appearance_view(m: &Model) -> El {
         .child(setting_row(
             "Code font size",
             "Font size in file tabs and diffs",
-            stepper(code_size, "code", Model::step_code_font_size),
+            font_stepper(code_size, "code", Model::step_code_font_size),
         ));
     col()
         .grow(1.)
         .min_w(0.)
         .child(heading_block(
             "Appearance",
-            "Theme, window material and fonts",
+            "Theme, window material, icons and fonts",
         ))
         .child(themes::view(m))
         .child(list)
@@ -301,7 +346,7 @@ pub(super) fn terminal_view(m: &Model) -> El {
         .child(setting_row(
             "Terminal font size",
             "Base size before tab zoom",
-            stepper(size, "terminal", Model::step_terminal_font_size),
+            font_stepper(size, "terminal", Model::step_terminal_font_size),
         ));
     col()
         .grow(1.)

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-exclude = ["sdk/rust"]
+exclude = ["artifact-engine", "sdk/rust"]
 
 [workspace.package]
 version = "0.6.0"
@@ -14,6 +14,9 @@ rune-notify = { git = "https://github.com/anomalyco/rune", rev = "1755fada47bec7
 rune = { features = [
   "native-file-dialog",
 ], git = "https://github.com/anomalyco/rune", rev = "1755fada47bec71a7f64ff97f2ad99df8b3f8780" }
+agent-client-protocol-schema = { version = "=1.26.1", default-features = false, features = [
+  "unstable_session_fork",
+] }
 base64 = "0.22"
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 cpal = "0.18"
@@ -39,6 +42,7 @@ pet-core = { git = "https://github.com/microsoft/python-environment-tools", rev 
 pet-poetry = { git = "https://github.com/microsoft/python-environment-tools", rev = "02dd29e49e3c71d4ec06e1072d6331494a12e01d" }
 pet-reporter = { git = "https://github.com/microsoft/python-environment-tools", rev = "02dd29e49e3c71d4ec06e1072d6331494a12e01d" }
 portable-pty = "0.9"
+qrcode = { version = "0.14", default-features = false }
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = [
   "ring",
@@ -62,6 +66,7 @@ ureq = { version = "3.5", default-features = false, features = [
   "rustls",
 ] }
 whisper-rs = { version = "0.16", features = ["tracing_backend"] }
+krad-artifacts = { path = "crates/krad-artifacts" }
 krad-agents = { path = "crates/krad-agents" }
 krad-chat = { path = "crates/krad-chat" }
 krad-client = { path = "crates/krad-client" }
@@ -90,4 +95,11 @@ krad-voice = { path = "crates/krad-voice" }
 whisper-rs-sys = { git = "https://github.com/raloonsoc/whisper-rs", rev = "00e0c77ae9a34e9c7adc030b682b6d7cdc67a4b6" }
 
 [profile.dev.package]
+harfrust = { opt-level = 3 }
+rune-codecs = { opt-level = 3 }
+rune-deflate = { opt-level = 3 }
+rune-image = { opt-level = 3 }
+rune-jpeg = { opt-level = 3 }
+rune-webp = { opt-level = 3 }
+taffy = { opt-level = 3 }
 whisper-rs-sys = { opt-level = 3 }

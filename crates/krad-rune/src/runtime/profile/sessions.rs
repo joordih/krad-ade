@@ -88,10 +88,8 @@ impl Pane {
                 .file
                 .as_ref()
                 .filter(|_| {
-                    matches!(
-                        data.host,
-                        krad_domain::Host::Local | krad_domain::Host::Ssh { .. }
-                    ) && node.kind == krad_domain::NodeKind::File
+                    (data.host.is_local() || data.host.is_remote_shell())
+                        && node.kind == krad_domain::NodeKind::File
                         && node.cloud.is_none()
                         && session.cloud.is_none()
                 })
@@ -103,6 +101,7 @@ impl Pane {
                     }))
                 }),
             transcript: Transcript::for_pane(data, session, node, root),
+            extension: node.extension.clone().map(Box::new),
             lines,
         }
     }

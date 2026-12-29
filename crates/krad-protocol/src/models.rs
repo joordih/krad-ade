@@ -1,4 +1,4 @@
-use krad_domain::{AcpAgentId, AcpOffered, AgentPreset, Host, ModelOffer};
+use krad_domain::{AcpAgentId, AcpAuthStatus, AcpOffered, AgentPreset, Host, ModelOffer};
 use serde::{Deserialize, Serialize};
 
 use crate::spots::HarnessSpot;
@@ -58,6 +58,32 @@ pub enum AcpListing {
     Failed {
         error: String,
     },
+    NotInstalled,
+    #[cfg_attr(feature = "ts", ts(skip))]
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct AcpAuthShown {
+    pub host: Host,
+    pub agent: AcpAgentId,
+    pub auth: AcpAuthListing,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(tag = "listing", rename_all = "snake_case")]
+pub enum AcpAuthListing {
+    Read {
+        status: Option<AcpAuthStatus>,
+        can_logout: bool,
+    },
+    Failed {
+        error: String,
+    },
+    NotInstalled,
     #[cfg_attr(feature = "ts", ts(skip))]
     #[serde(other)]
     Unknown,
@@ -109,6 +135,36 @@ mod tests {
     }
 
     #[test]
+    fn acp_auth_events_round_trip_and_unknown_listings_read_as_unknown() -> serde_json::Result<()> {
+        let event = Event {
+            seq: Seq(1),
+            kind: EventKind::AcpAuth(AcpAuthShown {
+                host: Host::Local,
+                agent: "codex-acp".parse().map_err(serde::de::Error::custom)?,
+                auth: AcpAuthListing::Read {
+                    status: Some(krad_domain::AcpAuthStatus {
+                        state: krad_domain::AcpAuthState::Authenticated,
+                        accounts: vec![krad_domain::AcpAccount {
+                            label: "Claude Max".to_owned(),
+                            description: None,
+                            active: Some(true),
+                            name: None,
+                            email: None,
+                            organization: None,
+                        }],
+                    }),
+                    can_logout: true,
+                },
+            }),
+        };
+        let json = serde_json::to_string(&event)?;
+        assert_eq!(serde_json::from_str::<Event>(&json)?, event);
+        let newer: AcpAuthListing = serde_json::from_str(r#"{"listing":"future"}"#)?;
+        assert_eq!(newer, AcpAuthListing::Unknown);
+        Ok(())
+    }
+
+    #[test]
     fn model_events_round_trip_with_their_offers() -> serde_json::Result<()> {
         let events = [
             EventKind::ModelsListed {
@@ -126,7 +182,7 @@ mod tests {
             },
             EventKind::AcpOffers(AcpOffers {
                 host: Host::Local,
-                agent: "gemini-cli".parse().map_err(serde::de::Error::custom)?,
+                agent: "antigravity".parse().map_err(serde::de::Error::custom)?,
                 listing: AcpListing::Offered {
                     offered: AcpOffered {
                         models: vec![offer()],

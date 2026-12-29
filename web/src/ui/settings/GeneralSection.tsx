@@ -65,7 +65,7 @@ export function GeneralSection({
   }
 
   return (
-    <SettingsCard title="Composer (beta)" hint="Try the redesigned composer and model picker. Every feature stays, and you can switch back at any time.">
+    <SettingsCard title="Composer (beta)" hint="Try the redesigned composer. Every feature stays, and you can switch back at any time.">
       <SelectRow
         label="Composer"
         value={beta.composer}
@@ -74,15 +74,6 @@ export function GeneralSection({
           { value: "tray", label: "Tray" },
         ]}
         onChange={(composer) => onChange({ beta: { ...beta, composer: composer as typeof beta.composer } })}
-      />
-      <SelectRow
-        label="Model picker"
-        value={beta.model_picker}
-        options={[
-          { value: "side", label: "Side by side" },
-          { value: "stacked", label: "Stacked" },
-        ]}
-        onChange={(model_picker) => onChange({ beta: { ...beta, model_picker: model_picker as typeof beta.model_picker } })}
       />
       <SettingsRow label="Every other feature" hint="The beta changes only the look of the composer.">
         <span className="settings-note">Stays the same</span>

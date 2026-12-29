@@ -95,11 +95,19 @@ impl Bridge {
         }
     }
 
-    pub(crate) fn refresh_usage(&self) {
+    pub(crate) fn renew_usage(&self) {
         if let (Some(link), Some(target)) = (&self.link, &self.composer.placed) {
             if self.connected() && !self.read_only() {
                 let spot = Some(HarnessSpot::at(target.environment.clone(), None));
                 let _ = link.send.send(Request::Usage(UsageCommand::Place { spot }));
+            }
+        }
+    }
+
+    pub(crate) fn refresh_usage(&self) {
+        self.renew_usage();
+        if let (Some(link), Some(_)) = (&self.link, &self.composer.placed) {
+            if self.connected() && !self.read_only() {
                 let _ = link.send.send(Request::Usage(UsageCommand::Refresh));
             }
         }

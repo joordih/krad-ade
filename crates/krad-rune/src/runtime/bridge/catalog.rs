@@ -1,15 +1,15 @@
-use crate::features::chat::{ModelChoice, WorkerInfo};
+use crate::features::chat::{effort, ModelChoice, WorkerInfo};
 use crate::features::subagents::Subagent;
 use crate::runtime::chat::feed::SharedChat;
 use futures::{FutureExt, StreamExt as _};
 use krad_client::{Feeds, InProcess, RuntimeClient};
 use krad_domain::{
-    snap_effort, AgentPreset, Effort, EffortSnap, EnvironmentData, EnvironmentName, GroupGit, Host,
-    ModelId, ModelOffer, ModelSource,
+    snap_effort, AcpAgentId, AcpEffort, AgentPreset, Effort, EffortSnap, EnvironmentData,
+    EnvironmentName, GroupGit, Host, ModelId, ModelOffer, ModelSource, ResumeId,
 };
 use krad_protocol::{
-    AgentRef, ChatAskId, ChatState, Command, EventKind, Feed, HarnessSpot, ListedModels,
-    ModelsCommand, Reply, Snapshot,
+    AgentRef, ChatAskId, ChatState, Command, EventKind, Feed, HarnessSpot, HostCommand,
+    ListedModels, ModelsCommand, Reply, Snapshot,
 };
 use krad_runtime::{CloseMode, WaitError};
 use std::{
@@ -38,6 +38,7 @@ use listing::{Asked, Listings};
 const BATCH: usize = 512;
 const PACE: Duration = Duration::from_millis(250);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+const DETECT_PACE: Duration = Duration::from_secs(15);
 const UNCONFIRMED: &str = "The runtime did not confirm the model listing.";
 const FREE: &str = "Free";
 
@@ -50,10 +51,12 @@ pub(super) struct Catalog {
     hosts: HashMap<EnvironmentName, Host>,
     subagents: HashMap<AgentRef, Vec<Subagent>>,
     worker_sessions: HashMap<String, HashSet<krad_domain::SessionId>>,
+    nests: HashMap<String, krad_domain::WorkerNest>,
     linked: HashMap<LedSession, Vec<krad_domain::TerminalId>>,
     usage: usage::Readings,
     git: git::Reads,
     save_error: Option<String>,
+    used_resumes: HashMap<EnvironmentName, HashSet<ResumeId>>,
     listings: Listings,
 }
 
@@ -62,11 +65,12 @@ pub(super) struct Shown {
     usage_changed: bool,
     usage_environment: Option<String>,
     placed: Option<usage::Target>,
-    catalog: Catalog,
+    pub(super) catalog: Catalog,
     generation: Arc<()>,
     pending_fonts: Option<(String, String)>,
     chat: Option<(AgentRef, AgentPreset)>,
     asked: HashMap<Key, Asked>,
+    detected: HashMap<EnvironmentName, std::time::Instant>,
     pub(super) models: Vec<ModelChoice>,
     pub(super) workers: Vec<WorkerInfo>,
     pub(super) subagents: Vec<Subagent>,
@@ -79,6 +83,10 @@ impl super::Bridge {
             .worker_sessions
             .get(env)
             .is_some_and(|sessions| sessions.contains(&session))
+    }
+
+    pub(crate) fn worker_nest(&self, env: &str) -> Option<&krad_domain::WorkerNest> {
+        self.composer.catalog.nests.get(env)
     }
 
     pub(crate) fn linked_chats(
@@ -126,10 +134,9 @@ impl super::Bridge {
 
     pub(crate) fn terminal_agents(&self) -> impl Iterator<Item = AgentPreset> + '_ {
         let listing = &self.composer.catalog.listings;
-        AgentPreset::NATIVE.into_iter().filter(|agent| {
-            agent.program().is_some()
-                && (listing.local_agents().contains(agent) || listing.configured.contains(agent))
-        })
+        AgentPreset::NATIVE
+            .into_iter()
+            .filter(|agent| agent.program().is_some() && listing.local_agents().contains(agent))
     }
 
     pub(crate) fn sync_defaults(&self, model: &mut crate::features::chat::start::Model) -> bool {
@@ -164,6 +171,19 @@ impl super::Bridge {
             .map_or(krad_domain::DEFAULT_CHAT_HARNESS, |defaults| {
                 defaults.workspace_harness(listings.agents(self.workspace_host(environment)))
             })
+    }
+
+    pub(crate) fn offered_agents(
+        &self,
+        environment: &str,
+        current: AgentPreset,
+    ) -> Vec<(AgentPreset, String)> {
+        let listings = &self.composer.catalog.listings;
+        let available = listings.agents(self.workspace_host(environment));
+        listings.defaults.as_ref().map_or_else(
+            || crate::features::chat::start::Defaults::default().offered(current, available),
+            |defaults| defaults.offered(current, available),
+        )
     }
 
     pub(crate) fn sync_workspace_defaults(
@@ -204,7 +224,7 @@ impl super::Bridge {
     }
 
     pub(crate) fn chat_model_listing(&self, key: &AgentRef) -> ModelListing<'_> {
-        let Some(chat) = self.summary.as_ref().filter(|chat| &chat.tail.chat == key) else {
+        let Some(chat) = self.live_chat(key) else {
             return ModelListing::Unavailable;
         };
         self.composer
@@ -220,10 +240,7 @@ impl super::Bridge {
         self.ask_models(HarnessSpot::default(), (Host::Local, harness));
     }
 
-    pub(super) fn request_chat_models(&mut self) {
-        let Some(chat) = self.summary.as_ref() else {
-            return;
-        };
+    pub(super) fn request_models_of(&mut self, chat: &SharedChat) {
         let environment = chat.tail.chat.environment.clone();
         let harness = chat.state.harness;
         let Some(host) = self.composer.catalog.hosts.get(&environment).cloned() else {
@@ -233,7 +250,7 @@ impl super::Bridge {
     }
 
     fn request_at(&mut self, environment: EnvironmentName, host: Host, harness: AgentPreset) {
-        if matches!(host, Host::Ssh { .. })
+        if host.is_remote_shell()
             && !self
                 .composer
                 .catalog
@@ -243,12 +260,38 @@ impl super::Bridge {
         {
             return;
         }
+        if self.composer.catalog.listings.is_missing(&host, harness) {
+            self.detect_agents(environment);
+            return;
+        }
         self.ask_models(HarnessSpot::at(environment, None), (host, harness));
     }
 
     pub(super) fn models_refused(&mut self, key: Key, error: String) {
         if self.composer.asked.contains_key(&key) {
             self.composer.asked.insert(key, Asked::Refused(error));
+        }
+    }
+
+    fn detect_agents(&mut self, environment: EnvironmentName) {
+        let recent = self
+            .composer
+            .detected
+            .get(&environment)
+            .is_some_and(|at| at.elapsed() < DETECT_PACE);
+        if recent || !self.connected {
+            return;
+        }
+        let Some(link) = &self.link else {
+            return;
+        };
+        let command = HostCommand::DetectAgents {
+            environment: environment.clone(),
+        };
+        if link.send.send(super::Request::Connect(command)).is_ok() {
+            self.composer
+                .detected
+                .insert(environment, std::time::Instant::now());
         }
     }
 
@@ -270,6 +313,34 @@ impl super::Bridge {
         }
     }
 
+    pub(crate) fn resume_in_use(&self, environment: &str, resume: &ResumeId) -> bool {
+        self.composer
+            .catalog
+            .used_resumes
+            .get(&EnvironmentName::new(environment.to_owned()))
+            .is_some_and(|used| used.contains(resume))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_archive_agents(&mut self, agents: Vec<(AcpAgentId, String)>) {
+        self.archive_agents = Some(agents);
+    }
+
+    pub(crate) fn acp_agents(&self, environment: &str) -> Vec<(AcpAgentId, String)> {
+        #[cfg(test)]
+        if let Some(agents) = &self.archive_agents {
+            return agents.clone();
+        }
+        let host = self.workspace_host(environment);
+        let listing = &self.composer.catalog.listings;
+        listing
+            .acp_agents
+            .iter()
+            .filter(|(id, _)| listing.installed(host, AgentPreset::Acp(*id)))
+            .cloned()
+            .collect()
+    }
+
     pub(crate) fn project_git(&self, environment: &str, root: &Path) -> Option<&Arc<GroupGit>> {
         let catalog = &self.composer.catalog;
         let (_, host) = catalog
@@ -281,12 +352,6 @@ impl super::Bridge {
 }
 
 impl Shown {
-    pub(super) fn fitted_effort(&self, chat: &SharedChat, model: &ModelId) -> EffortSnap {
-        let state = &chat.state;
-        self.catalog
-            .fitted_effort(&chat.tail.chat, state.harness, model, state.effort)
-    }
-
     pub(super) fn replace(&mut self, catalog: Catalog, chat: Option<&SharedChat>) {
         if self.catalog.listings.families != catalog.listings.families {
             self.pending_fonts.clone_from(&catalog.listings.families);
@@ -319,6 +384,46 @@ impl Shown {
             key,
             self.catalog.is_listed(host, *harness),
         )
+    }
+
+    pub(super) fn effort(&self, chat: &SharedChat) -> (Option<Effort>, Vec<Effort>) {
+        let state = &chat.state;
+        let options = state.acp.as_ref().map(|acp| acp.options.as_slice());
+        if let Some(reported) = options.and_then(AcpEffort::of) {
+            return (reported.current.or(state.effort), reported.levels);
+        }
+        let model = state
+            .chosen_model
+            .as_ref()
+            .map(ModelId::as_str)
+            .or(state.model.as_deref());
+        (
+            state.effort,
+            effort::offered(state.harness, model, self.offers(chat)),
+        )
+    }
+
+    pub(super) fn effort_for(&self, chat: &SharedChat, model: &ModelId) -> EffortSnap {
+        let harness = chat.state.harness;
+        let model = model.as_str();
+        let offers = self.offers(chat);
+        let listed = offers.iter().any(|offer| offer.answers_to(model));
+        if harness.acp_agent().is_some() || !listed {
+            return EffortSnap::Kept;
+        }
+        snap_effort(
+            chat.state.effort,
+            &effort::offered(harness, Some(model), offers),
+        )
+    }
+
+    fn offers(&self, chat: &SharedChat) -> &[ModelOffer] {
+        self.catalog
+            .hosts
+            .get(&chat.tail.chat.environment)
+            .map_or(&[][..], |host| {
+                self.catalog.offers(host, chat.state.harness)
+            })
     }
 
     pub(super) fn show(&mut self, chat: Option<&SharedChat>) {
@@ -363,29 +468,7 @@ impl Catalog {
         }
     }
 
-    fn fitted_effort(
-        &self,
-        chat: &AgentRef,
-        harness: AgentPreset,
-        model: &ModelId,
-        effort: Option<Effort>,
-    ) -> EffortSnap {
-        if harness.acp_agent().is_some() {
-            return EffortSnap::Kept;
-        }
-        self.hosts
-            .get(&chat.environment)
-            .and_then(|host| {
-                self.listed(host, harness)
-                    .iter()
-                    .find(|offer| offer.answers_to(model.as_str()))
-            })
-            .map_or(EffortSnap::Kept, |offer| {
-                snap_effort(effort, &offer.efforts)
-            })
-    }
-
-    fn models(&self, chat: &AgentRef, harness: AgentPreset) -> Vec<ModelChoice> {
+    pub(super) fn models(&self, chat: &AgentRef, harness: AgentPreset) -> Vec<ModelChoice> {
         let Some(host) = self.hosts.get(&chat.environment) else {
             return Vec::new();
         };
@@ -641,6 +724,35 @@ impl Fold {
             .collect()
     }
 
+    fn used_resumes(&self) -> HashMap<EnvironmentName, HashSet<ResumeId>> {
+        let mut used: HashMap<EnvironmentName, HashSet<ResumeId>> = HashMap::new();
+        for env in &self.environments {
+            let entry = used.entry(env.name.clone()).or_default();
+            entry.extend(env.nodes.iter().filter_map(|node| node.resume.clone()));
+            entry.extend(
+                env.archive
+                    .chats
+                    .iter()
+                    .map(|chat| chat.chat.resume.clone()),
+            );
+            entry.extend(
+                env.archive
+                    .sessions
+                    .iter()
+                    .flat_map(krad_domain::ArchivedSession::all_chats)
+                    .map(|chat| chat.resume.clone()),
+            );
+        }
+        for (chat, state) in &self.chats {
+            if let Some(resume) = &state.resume {
+                used.entry(chat.environment.clone())
+                    .or_default()
+                    .insert(resume.clone());
+            }
+        }
+        used
+    }
+
     fn catalog(&self) -> Catalog {
         let subagents: HashMap<_, _> = self
             .environments
@@ -656,6 +768,12 @@ impl Fold {
         }
         Catalog {
             worker_sessions,
+            nests: self
+                .environments
+                .iter()
+                .map(|env| (env.name.as_str().to_owned(), env.worker_nest()))
+                .filter(|(_, nest)| !nest.leads.is_empty() || !nest.groups.is_empty())
+                .collect(),
             linked: self.linked(),
             ssh: self.ssh.clone(),
             listed: self.listed.clone(),
@@ -672,6 +790,7 @@ impl Fold {
                 .as_ref()
                 .or(self.save_error.as_ref())
                 .cloned(),
+            used_resumes: self.used_resumes(),
             listings: self.listings.clone(),
         }
     }

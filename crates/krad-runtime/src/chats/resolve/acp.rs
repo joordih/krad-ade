@@ -11,8 +11,8 @@ use super::super::{ChatPlace, ChatWork};
 use super::{
     local_home, problem, LaunchFacts, Offered, Resolved, NO_CONFIG_FOLDER_TEXT, NO_PROGRAM_TEXT,
 };
-use crate::adapters::{kept_package, AdapterLaunch};
-use crate::launches::{trusted_cli_names, BusReach};
+use crate::harnesses::adapters::{kept_package, AdapterLaunch};
+use crate::harnesses::launches::{trusted_cli_names, BusReach};
 
 const INSTALLING_TEXT: &str = "Installing";
 const INSTALLING_TAIL: &str = "for its first chat…";
@@ -126,8 +126,10 @@ pub(in crate::chats) fn resolve_acp(
             .model()
             .map(|model| AcpModelId(model.as_str().to_owned())),
         wanted: AcpWanted::default(),
+        permission: choices.permission_mode,
         system_prompt,
         trusted_commands,
+        import_history: false,
     };
     let model_dropped = matches!(offered, Offered::Dropped(_));
     Ok(Resolved {

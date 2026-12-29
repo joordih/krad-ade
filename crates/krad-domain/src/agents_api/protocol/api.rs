@@ -34,7 +34,7 @@ impl fmt::Display for ApiVersion {
 #[serde(transparent)]
 pub struct ApiRevision(pub u32);
 
-pub const API_REVISION: ApiRevision = ApiRevision(7);
+pub const API_REVISION: ApiRevision = ApiRevision(8);
 pub const API_MIN_REVISION: ApiRevision = ApiRevision(0);
 
 impl ApiRevision {

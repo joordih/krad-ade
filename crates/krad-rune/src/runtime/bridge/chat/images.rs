@@ -1,6 +1,6 @@
 use super::super::{lookup, Bridge, Request, Update};
 use crate::{
-    features::chat::{Model, Offer},
+    features::chat::{Model, Offer, Seat},
     runtime::chat::commands as chat_commands,
 };
 use futures::{FutureExt, StreamExt as _};
@@ -23,6 +23,7 @@ const STOPPED: &str = "The runtime stopped while attaching images.";
 pub(in crate::runtime::bridge) struct Attached {
     images: Vec<ChatImage>,
     waiting: VecDeque<Waiting>,
+    placed: Vec<(String, String)>,
     tickets: u64,
     first: Option<first::Submission>,
 }
@@ -30,6 +31,7 @@ pub(in crate::runtime::bridge) struct Attached {
 #[derive(Debug)]
 pub(in crate::runtime::bridge) struct Waiting {
     ticket: u64,
+    seat: Seat,
     pub(in crate::runtime::bridge) name: String,
     pub(in crate::runtime::bridge) number: Option<usize>,
 }
@@ -89,7 +91,7 @@ fn prompt(text: &str, images: Vec<ChatImage>) -> Result<Prompt, String> {
     Ok(prompt)
 }
 
-fn send(
+pub(in crate::runtime::bridge) fn send(
     client: &InProcess,
     environments: &[EnvironmentData],
     chat: AgentRef,
@@ -169,20 +171,25 @@ impl Bridge {
         &mut self,
         offers: Vec<Offer>,
         held: usize,
-        chat: &AgentRef,
+        (chat, seat): (&AgentRef, Seat),
     ) {
         for offer in offers {
             if held + self.attaching(chat) >= MAX_IMAGES {
                 self.errors.insert(chat.clone(), too_many());
                 return;
             }
-            if !self.offer_image(offer, None, chat) {
+            if !self.offer_image(offer, None, (chat, seat)) {
                 return;
             }
         }
     }
 
-    fn offer_image(&mut self, offer: Offer, number: Option<usize>, chat: &AgentRef) -> bool {
+    fn offer_image(
+        &mut self,
+        offer: Offer,
+        number: Option<usize>,
+        (chat, seat): (&AgentRef, Seat),
+    ) -> bool {
         if !self.images_supported {
             return false;
         }
@@ -201,6 +208,7 @@ impl Bridge {
         attached.tickets += 1;
         attached.waiting.push_back(Waiting {
             ticket,
+            seat,
             name,
             number,
         });
@@ -222,6 +230,10 @@ impl Bridge {
         };
         let id = image.path.to_string_lossy().into_owned();
         attached.images.push(image);
+        if waiting.seat == Seat::Subagent {
+            attached.placed.push((id, waiting.name));
+            return;
+        }
         self.draft_of(model, chat)
             .place_picture(waiting.number, &id, &waiting.name);
     }
@@ -262,6 +274,23 @@ impl Bridge {
     pub(in crate::runtime::bridge) fn images_delivered(&mut self, chat: &AgentRef, accepted: bool) {
         if let Some(attached) = self.attached.get_mut(chat).filter(|_| accepted) {
             attached.images.clear();
+        }
+    }
+
+    pub(in crate::runtime::bridge) fn take_placed(
+        &mut self,
+        chat: &AgentRef,
+    ) -> Vec<(String, String)> {
+        self.attached
+            .get_mut(chat)
+            .map_or_else(Vec::new, |attached| std::mem::take(&mut attached.placed))
+    }
+
+    pub(in crate::runtime::bridge) fn forget_images(&mut self, chat: &AgentRef, sent: &[String]) {
+        if let Some(attached) = self.attached.get_mut(chat) {
+            attached
+                .images
+                .retain(|image| !sent.iter().any(|id| image.path == Path::new(id)));
         }
     }
 

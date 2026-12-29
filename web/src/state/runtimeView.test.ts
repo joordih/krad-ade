@@ -3,6 +3,7 @@ import type { ChatMessage } from "../protocol/ChatMessage";
 import type { Event } from "../protocol/Event";
 import type { Snapshot } from "../protocol/Snapshot";
 import { answeredPatch, applyEvent, chatKey, EMPTY_VIEW, fromSnapshot, prependPage, type RuntimeView } from "./runtimeView";
+import { indexOfMessage } from "./chats";
 import { diagnosticsKey, folderKey } from "./files";
 import { acpSeedKey } from "./acp";
 import { reviewKey } from "./review";
@@ -33,6 +34,26 @@ function opened(): RuntimeView {
     chats: { [chatKey(chat)]: { chat, state: undefined, from: 10, messages: [message("hi", "user")], asks: [], attached: [] } },
   };
 }
+
+describe("the message being rewound", () => {
+  const target = opened().chats[chatKey(chat)]!.messages[0]!;
+  const start = { ...opened(), chats: { [chatKey(chat)]: { ...opened().chats[chatKey(chat)]!, messages: [target] } } };
+  const indexIn = (view: RuntimeView) => indexOfMessage(view.chats[chatKey(chat)]!, target);
+
+  it("keeps its index when an earlier page loads", () => {
+    expect(indexIn(prependPage(start, chat, 8, [message("a"), message("b")]))).toBe(10);
+  });
+
+  it("moves with the messages the runtime puts before it", () => {
+    expect(indexIn(applyEvent(start, event({ type: "chat_messages_prepended", chat, count: 3 })))).toBe(13);
+  });
+
+  it("is gone once replaced or cut, even by one that reads the same", () => {
+    const same = message("hi", "user");
+    expect(indexIn(applyEvent(start, event({ type: "chat_message_changed", chat, index: 10, message: same })))).toBeUndefined();
+    expect(indexIn(applyEvent(start, event({ type: "chat_messages_cut", chat, len: 10 })))).toBeUndefined();
+  });
+});
 
 describe("variant runs", () => {
   const runs = {
@@ -96,6 +117,18 @@ describe("chat events", () => {
     expect(view.chats[chatKey(chat)]!.messages).toHaveLength(1);
   });
 
+  it("forgets the answer a rewind erased and follows the chat from there", () => {
+    const key = chatKey(chat);
+    const answered = event({ type: "chat_message_added", chat, index: 11, message: message("Old answer") });
+    let view = applyEvent(opened(), answered);
+    expect(view.turns[key]?.line).toBe("Old answer");
+    view = applyEvent(view, event({ type: "chat_messages_cut", chat, len: 3 }));
+    expect(view.turns[key]?.line).toBe("");
+    expect(view.chats[key]).toMatchObject({ from: 3, messages: [] });
+    view = applyEvent(view, event({ type: "chat_message_added", chat, index: 3, message: message("New answer") }));
+    expect(view.turns[key]?.line).toBe("New answer");
+  });
+
   it("starts a new text part after a tool and keeps earlier pages in order", () => {
     let view = opened();
     const tool: ChatMessage = { ...message(""), parts: [{ tool: { name: "Bash", kind: "Shell", summary: "ls" } }] };
@@ -123,6 +156,18 @@ describe("chat events", () => {
     view = applyEvent(view, event({ type: "chat_image_attached", chat, image }));
     view = applyEvent(view, event({ type: "chat_image_attached", chat, image }));
     expect(view.chats[chatKey(chat)]!.attached).toEqual([image]);
+  });
+
+  it("keeps how long a chat took after it closes", () => {
+    const known = opened();
+    const state = known.chats[chatKey(chat)]!.state!;
+    const working_since = { secs_since_epoch: 40, nanos_since_epoch: 0 };
+    let view = applyEvent(known, event({ type: "chat_state", chat, state: { ...state, working: true, working_since } }));
+    expect(view.turns[chatKey(chat)]).toMatchObject({ since: 40_000 });
+    expect(view.turns[chatKey(chat)]!.until).toBeUndefined();
+    view = applyEvent(view, event({ type: "chat_closed", chat }));
+    expect(view.chats[chatKey(chat)]).toBeUndefined();
+    expect(view.turns[chatKey(chat)]!.until).toBeGreaterThan(40_000);
   });
 });
 
@@ -167,11 +212,11 @@ describe("acp offers", () => {
     const options = [{ id: "thought", name: "Thinking", description: null, category: "thought_level" as const, current: "high", choices: [] }];
     let view = applyEvent(
       EMPTY_VIEW,
-      event({ type: "acp_offers", host, agent: "gemini-cli", listing: { listing: "offered", offered: { models: [], modes, options } } }),
+      event({ type: "acp_offers", host, agent: "antigravity", listing: { listing: "offered", offered: { models: [], modes, options } } }),
     );
-    expect(view.acpSeeds[acpSeedKey(host, "gemini-cli")]).toEqual({ modes, options });
-    view = applyEvent(view, event({ type: "acp_offers", host, agent: "gemini-cli", listing: { listing: "waiting" } }, 2));
-    expect(view.acpSeeds[acpSeedKey(host, "gemini-cli")]?.options).toEqual(options);
+    expect(view.acpSeeds[acpSeedKey(host, "antigravity")]).toEqual({ modes, options });
+    view = applyEvent(view, event({ type: "acp_offers", host, agent: "antigravity", listing: { listing: "waiting" } }, 2));
+    expect(view.acpSeeds[acpSeedKey(host, "antigravity")]?.options).toEqual(options);
   });
 });
 

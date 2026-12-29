@@ -1,165 +1,71 @@
-use super::board::{Board, Dot, Heading, Ink, Play, Steer, COLS, MAX_STEP, ROWS};
-use std::f32::consts::FRAC_PI_2;
+mod level;
+mod pilot;
+mod rider;
+mod scene;
+
 use std::time::Duration;
 
-const PLAYER_X: f32 = 14.;
-const TILE_RADIUS: f32 = 2.;
-const RAIL: f32 = 1.;
-const HOME: f32 = RAIL + TILE_RADIUS + 1.;
-const FIRST_GATE: f32 = 60.;
-const LAUNCH_TIME: f32 = 0.42;
-const DEMO_LEAD: f32 = 0.31;
-const START_SPEED: f32 = 32.;
-const MAX_SPEED: f32 = 54.;
-const ACCELERATION: f32 = 0.65;
-const TOOTH_ROWS: i16 = 4;
-const DOUBLE_GAP: f32 = 8.;
-const PATTERN: [(f32, bool); 8] = [
-    (40., false),
-    (36., false),
-    (48., true),
-    (36., false),
-    (42., true),
-    (38., true),
-    (34., false),
-    (46., true),
-];
+use self::rider::{Fate, Rider, TICKS_PER_SECOND};
+use super::board::{Board, Dot, Heading, Play, Span, Steer, MAX_STEP};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Rail {
-    Floor,
-    Ceiling,
-}
-
-impl Rail {
-    fn opposite(self) -> Self {
-        match self {
-            Self::Ceiling => Self::Floor,
-            Self::Floor => Self::Ceiling,
-        }
-    }
-
-    fn row(self, distance: f32) -> f32 {
-        match self {
-            Self::Floor => ROWS - 1. - distance,
-            Self::Ceiling => distance,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Gate {
-    x: f32,
-    rail: Rail,
-    pattern: usize,
-}
-
-impl Gate {
-    fn teeth(&self) -> impl Iterator<Item = f32> {
-        std::iter::once(self.x).chain(PATTERN[self.pattern].1.then_some(self.x + DOUBLE_GAP))
-    }
-
-    fn next(&self) -> Self {
-        Self {
-            x: self.x + PATTERN[self.pattern].0,
-            rail: self.rail.opposite(),
-            pattern: (self.pattern + 1) % PATTERN.len(),
-        }
-    }
-
-    fn hit(&self, y: f32) -> bool {
-        let bottom = self.rail.row(y) - TILE_RADIUS;
-        self.teeth().any(|x| {
-            let distance = ((x - PLAYER_X).abs() - TILE_RADIUS).max(0.);
-            distance <= f32::from(TOOTH_ROWS)
-                && bottom <= RAIL + f32::from(TOOTH_ROWS) + 1. - distance
-        })
-    }
-
-    fn dots(&self, out: &mut Vec<Dot>) {
-        for x in self.teeth() {
-            for depth in 0..=TOOTH_ROWS {
-                for dx in -depth..=depth {
-                    let column = x.round() + f32::from(dx);
-                    if (0.0..COLS).contains(&column) {
-                        out.push(Dot {
-                            column,
-                            row: self
-                                .rail
-                                .row(RAIL + f32::from(TOOTH_ROWS) + 1. - f32::from(depth)),
-                            ink: Ink::Lit,
-                        });
-                    }
-                }
-            }
-        }
-    }
-}
+const TAP_TICKS: u8 = 14;
+const LAP_POINTS: u32 = 100;
 
 pub(super) struct Orbit {
     play: Play,
-    rail: Rail,
-    flight: f32,
-    speed: f32,
-    gate: Gate,
-    cleared: Option<Gate>,
-    points: u32,
+    span: Span,
+    rider: Rider,
+    tick: usize,
+    clock: f32,
+    pressed: bool,
+    tap: u8,
+    laps: u32,
 }
 
 impl Orbit {
     pub(super) fn new() -> Self {
+        Self::with_span(Span::default())
+    }
+
+    fn with_span(span: Span) -> Self {
         Self {
             play: Play::Demo,
-            rail: Rail::Floor,
-            flight: 0.,
-            speed: START_SPEED,
-            cleared: None,
-            gate: Gate {
-                x: FIRST_GATE,
-                rail: Rail::Floor,
-                pattern: 0,
-            },
-            points: 0,
+            span,
+            rider: Rider::new(),
+            tick: 0,
+            clock: 0.0,
+            pressed: false,
+            tap: 0,
+            laps: 0,
         }
     }
 
-    fn jump(&mut self) {
-        if self.flight <= 0. {
-            self.flight = LAUNCH_TIME;
+    fn holds(&self) -> bool {
+        match self.play {
+            Play::Demo => pilot::holds(self.tick),
+            Play::Playing | Play::Crashed => self.pressed || self.tap > 0,
         }
     }
 
-    fn progress(&self) -> f32 {
-        if self.flight > 0. {
-            1. - self.flight / LAUNCH_TIME
-        } else {
-            0.
-        }
-    }
-
-    fn center(&self) -> f32 {
-        let t = self.progress();
-        let eased = t * t * (3. - 2. * t);
-        self.rail.row(HOME + (ROWS - 1. - 2. * HOME) * eased)
-    }
-
-    fn tile(&self, out: &mut Vec<Dot>) {
-        let (sin, cos) = (self.progress() * FRAC_PI_2).sin_cos();
-        let center = self.center();
-        for row in -3_i16..=3 {
-            for column in -3_i16..=3 {
-                let (x, y) = (f32::from(column), f32::from(row));
-                let radius = (x * cos + y * sin).abs().max((y * cos - x * sin).abs());
-                if (TILE_RADIUS - 0.5..TILE_RADIUS + 0.5).contains(&radius) || radius == 0. {
-                    out.push(Dot {
-                        column: PLAYER_X + x,
-                        row: center.round() + y,
-                        ink: Ink::Player,
-                    });
-                }
+    fn advance(&mut self) {
+        let fate = self.rider.step(self.holds());
+        self.tick += 1;
+        self.tap = self.tap.saturating_sub(1);
+        match fate {
+            Fate::Alive => {}
+            Fate::Finished => {
+                self.laps += 1;
+                self.rider = Rider::new();
+                self.tick = 0;
             }
+            Fate::Crashed if self.play == Play::Demo => self.restart(Play::Demo),
+            Fate::Crashed => self.play = Play::Crashed,
         }
     }
+}
+
+const fn acts(steer: Steer) -> bool {
+    matches!(steer, Steer::Action | Steer::Turn(Heading::Up))
 }
 
 impl Board for Orbit {
@@ -168,127 +74,102 @@ impl Board for Orbit {
     }
 
     fn points(&self) -> u32 {
-        self.points
+        self.laps * LAP_POINTS + scene::percent(&self.rider)
     }
 
     fn restart(&mut self, play: Play) {
         *self = Self {
             play,
-            ..Self::new()
+            ..Self::with_span(self.span)
         };
     }
 
     fn steer(&mut self, steer: Steer) {
-        if matches!(steer, Steer::Action | Steer::Turn(Heading::Up)) {
-            self.jump();
+        if acts(steer) && !self.pressed {
+            self.pressed = true;
+            self.tap = TAP_TICKS;
         }
     }
 
+    fn release(&mut self, steer: Steer) {
+        if acts(steer) {
+            self.pressed = false;
+        }
+    }
+
+    fn resize(&mut self, span: Span) {
+        self.span = span;
+    }
+
     fn step(&mut self, elapsed: Duration) {
-        if self.play == Play::Crashed {
-            return;
-        }
-        let dt = elapsed.min(MAX_STEP).as_secs_f32();
-        self.speed = (self.speed + ACCELERATION * dt).min(MAX_SPEED);
-        self.gate.x -= self.speed * dt;
-        if let Some(gate) = &mut self.cleared {
-            gate.x -= self.speed * dt;
-        }
-        if self.play == Play::Demo
-            && self.gate.rail == self.rail
-            && self.gate.x <= PLAYER_X + self.speed * DEMO_LEAD
-        {
-            self.jump();
-        }
-        if self.flight > 0. {
-            self.flight = (self.flight - dt).max(0.);
-            if self.flight <= 0. {
-                self.rail = self.rail.opposite();
-            }
-        }
-        if self.gate.hit(self.center()) {
-            if self.play == Play::Demo {
-                self.restart(Play::Demo);
-            } else {
-                self.play = Play::Crashed;
-            }
-        } else if self
-            .gate
-            .teeth()
-            .all(|x| x + f32::from(TOOTH_ROWS) + TILE_RADIUS < PLAYER_X)
-        {
-            self.points += 1;
-            self.cleared = Some(self.gate);
-            self.gate = self.gate.next();
+        self.clock += elapsed.min(MAX_STEP).as_secs_f32() * f32::from(TICKS_PER_SECOND);
+        while self.clock >= 1.0 && self.play != Play::Crashed {
+            self.clock -= 1.0;
+            self.advance();
         }
     }
 
     fn dots(&self, out: &mut Vec<Dot>) {
-        for column in (0u8..).map(f32::from).take_while(|x| *x < COLS) {
-            for rail in [Rail::Floor, Rail::Ceiling] {
-                out.push(Dot {
-                    column,
-                    row: rail.row(RAIL),
-                    ink: Ink::Faint,
-                });
-            }
-        }
-        if let Some(gate) = self.cleared {
-            gate.dots(out);
-        }
-        let mut gate = self.gate;
-        while gate.x - f32::from(TOOTH_ROWS) < COLS {
-            gate.dots(out);
-            gate = gate.next();
-        }
-        self.tile(out);
+        scene::level(&self.rider, self.span, out);
+        scene::progress(&self.rider, self.span, out);
+        scene::rider(&self.rider, self.span, out);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::board::ROWS;
     use super::*;
 
     const FRAME: Duration = Duration::from_millis(16);
+    const FRAMES_PER_LAP: usize = 2_600;
 
     #[test]
-    fn demo_crosses_every_pattern_at_full_speed_without_leaving_the_board() {
+    fn the_demo_finishes_the_level_and_starts_another_lap_on_the_board() {
         let mut game = Orbit::new();
         let mut dots = Vec::new();
-        for _ in 0..2500 {
-            game.step(MAX_STEP);
+        for _ in 0..FRAMES_PER_LAP {
+            game.step(FRAME);
             dots.clear();
             game.dots(&mut dots);
             assert!(dots
                 .iter()
-                .all(|dot| (0.0..COLS).contains(&dot.column) && (0.0..ROWS).contains(&dot.row)));
+                .all(|dot| dot.row >= 0. && dot.row + dot.size <= ROWS));
         }
-        assert!(game.points > 130);
+        assert!(game.laps > 0 && game.points() >= LAP_POINTS);
     }
 
     #[test]
-    fn one_press_flips_the_tile_and_airborne_input_cannot_reverse_it() {
+    fn a_player_who_never_jumps_crashes_and_starts_again_from_zero() {
         let mut game = Orbit::new();
         game.restart(Play::Playing);
-        for _ in 0..70 {
-            game.step(FRAME);
-        }
-        game.steer(Steer::Action);
-        for _ in 0..26 {
-            game.step(FRAME);
-            game.steer(Steer::Action);
-        }
-        for _ in 0..30 {
-            game.step(FRAME);
-        }
-        assert_eq!(game.rail, Rail::Ceiling);
-        assert_eq!(game.points, 1);
-        assert_eq!(game.play, Play::Playing);
-        for _ in 0..80 {
+        for _ in 0..FRAMES_PER_LAP {
             game.step(FRAME);
         }
         assert_eq!(game.play, Play::Crashed);
+        assert!(game.points() > 0 && game.points() < LAP_POINTS);
         game.restart(Play::Playing);
-        assert_eq!((game.points, game.rail), (0, Rail::Floor));
+        assert_eq!((game.play, game.points()), (Play::Playing, 0));
+    }
+
+    #[test]
+    fn a_click_is_one_jump_and_a_held_key_keeps_jumping() {
+        let jumps = |released: bool| {
+            let mut game = Orbit::new();
+            game.restart(Play::Playing);
+            game.steer(Steer::Action);
+            if released {
+                game.release(Steer::Action);
+            }
+            let mut takeoffs = 0;
+            for _ in 0..220 {
+                let was = game.rider.velocity;
+                game.advance();
+                takeoffs += usize::from(game.rider.velocity > was);
+            }
+            takeoffs
+        };
+        assert_eq!(jumps(true), 2);
+        assert!(jumps(false) > 4);
     }
 }

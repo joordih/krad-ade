@@ -1,0 +1,43 @@
+plugins {
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.compose.compiler)
+}
+
+android {
+    namespace = 'dev.getkrad.ui'
+    compileSdk {
+        version = release(kradCompileSdk) {
+            minorApiLevel = kradCompileSdkMinor
+        }
+    }
+    defaultConfig {
+        minSdk = kradMinSdk
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    buildFeatures {
+        compose = true
+    }
+    compileOptions {
+        sourceCompatibility = kradJava
+        targetCompatibility = kradJava
+    }
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        targetSdk = kradTargetSdk
+    }
+    testOptions {
+        targetSdk = kradTargetSdk
+        unitTests.includeAndroidResources = true
+    }
+}
+
+dependencies {
+    api project(':presentation')
+    api libs.activity
+    implementation platform(libs.compose.bom)
+    implementation libs.activity.compose
+    implementation libs.compose.foundation
+    implementation libs.compose.livedata
+    implementation libs.compose.ui
+}

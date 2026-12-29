@@ -1,5 +1,9 @@
 use super::{lens, Model, Problem, UtilityTab};
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
+    features::extension_view::shape,
+    runtime::extensions::DockItem,
+    ui::plain_text::plain_title,
     ui::widgets::{
         c, clipped_panel as panel, dot, hair, heading, label, mono, strip, ACTIVE, BODY, GOLD,
         MUTED, SUB, WHITE,
@@ -9,6 +13,7 @@ use crate::{
 use rune::{col, El, FocusGroupAxis, ScrollSpec};
 const PROBLEM_HEIGHT: f32 = 44.;
 const TAB_HEIGHT: f32 = 28.;
+pub(crate) const CHAT_PANEL: &str = "editor-chat";
 const CHAT_HEADER: f32 = 44.;
 
 const TABS_LABEL: &str = "Utilities";
@@ -17,6 +22,8 @@ const ACTIVITY_LOG: &str = "Recent activity";
 const TERMINAL_KEY: &str = "editor-util-terminal";
 const PROBLEMS_KEY: &str = "editor-util-problems";
 const ACTIVITY_KEY: &str = "editor-util-activity";
+const EXTENSION_KEY: &str = "editor-util-extension";
+const EXTENSION_BODY: &str = "editor-util-body-extension";
 const TERMINAL_BODY: &str = "editor-util-body-terminal";
 const PROBLEMS_BODY: &str = "editor-util-body-problems";
 const ACTIVITY_BODY: &str = "editor-util-body-activity";
@@ -29,6 +36,7 @@ impl UtilityTab {
             Self::Terminal => TERMINAL_KEY,
             Self::Problems => PROBLEMS_KEY,
             Self::Activity => ACTIVITY_KEY,
+            Self::Extension => EXTENSION_KEY,
         }
     }
 
@@ -37,6 +45,7 @@ impl UtilityTab {
             Self::Terminal => TERMINAL_BODY,
             Self::Problems => PROBLEMS_BODY,
             Self::Activity => ACTIVITY_BODY,
+            Self::Extension => EXTENSION_BODY,
         }
     }
 
@@ -45,6 +54,7 @@ impl UtilityTab {
             Self::Terminal => "Terminal",
             Self::Problems => "Problems",
             Self::Activity => "Activity",
+            Self::Extension => "Extension",
         }
     }
 }
@@ -85,9 +95,11 @@ fn tab_button(m: &Model, target: UtilityTab, compact: bool) -> El {
     let tone = if active { WHITE } else { SUB };
     let mut content = strip(5.).px(6.).h(TAB_HEIGHT).child(if compact {
         let path = match target {
-            UtilityTab::Terminal => "M2 3H14V13H2ZM5 6L7 8L5 10M9 10H11",
-            UtilityTab::Problems => "M8 2L15 14H1ZM8 6V9M8 11V11.5",
-            UtilityTab::Activity => "M1 8H5L7 3L10 13L12 8H15",
+            UtilityTab::Terminal => Mark::new(Glyph::Command, "M2 3H14V13H2ZM5 6L7 8L5 10M9 10H11"),
+            UtilityTab::Problems => Mark::new(Glyph::Warning, "M8 2L15 14H1ZM8 6V9M8 11V11.5"),
+            UtilityTab::Activity | UtilityTab::Extension => {
+                Mark::new(Glyph::Pulse, "M1 8H5L7 3L10 13L12 8H15")
+            }
         };
         crate::ui::tokens::icon(path, 16., tone)
     } else {
@@ -105,16 +117,42 @@ fn tab_button(m: &Model, target: UtilityTab, compact: bool) -> El {
             );
         }
     }
-    let underline = rune::el().h(1.5).w_full();
-    tab.child(content).child(if active {
-        underline.fill(c(WHITE))
+    crate::ui::island::tab(tab.child(content), active)
+}
+
+fn extension_tab(m: &Model, item: &DockItem, compact: bool) -> El {
+    let is_active = m.utility_tab == UtilityTab::Extension && item.is_shown;
+    let tone = if is_active { WHITE } else { SUB };
+    let title = plain_title(&item.title);
+    let (extension, view) = (item.extension.clone(), item.view.clone());
+    let content = strip(5.).px(6.).h(TAB_HEIGHT).child(if compact {
+        rune::icon(shape(item.icon), 16.).color(c(tone))
     } else {
-        underline
-    })
+        label(&title, 12., tone)
+    });
+    let tab = col()
+        .key(extension_tab_key(item))
+        .label(title.clone())
+        .help(title)
+        .role("tab")
+        .checked(is_active)
+        .focusable(true)
+        .hover_fill(hair())
+        .on_press(move |s: &mut State| s.home.press_extension_item(&extension, &view))
+        .child(content);
+    crate::ui::island::tab(tab, is_active)
+}
+
+fn extension_tab_key(item: &DockItem) -> String {
+    format!("{EXTENSION_KEY}-{}-{}", item.extension, item.view)
 }
 
 fn tabs(m: &Model, compact: bool) -> El {
-    UtilityTab::ALL.into_iter().fold(
+    let shown = m.extension_tabs.iter().find(|item| item.is_shown);
+    let active = shown
+        .filter(|_| m.utility_tab == UtilityTab::Extension)
+        .map_or_else(|| m.utility_tab.key().to_owned(), extension_tab_key);
+    let list = UtilityTab::ALL.into_iter().fold(
         strip(2.)
             .key("editor-util-tabs")
             .label(TABS_LABEL)
@@ -122,9 +160,11 @@ fn tabs(m: &Model, compact: bool) -> El {
             .focus_group()
             .focus_group_axis(FocusGroupAxis::Horizontal)
             .no_focus_follows()
-            .focus_group_active(m.utility_tab.key()),
+            .focus_group_active(active),
         |list, target| list.child(tab_button(m, target, compact)),
-    )
+    );
+    let items = m.extension_tabs.iter();
+    list.children(items.map(|item| extension_tab(m, item, compact)))
 }
 
 fn tab_panel(tab: UtilityTab) -> El {
@@ -312,7 +352,11 @@ pub(crate) fn open_terminal_button() -> El {
         .help("Open terminal")
         .press_on_return()
         .size(26., 26.)
-        .child(crate::ui::tokens::icon("M8 2V14M2 8H14", 16., SUB))
+        .child(crate::ui::tokens::icon(
+            Mark::new(Glyph::Add, "M8 2V14M2 8H14"),
+            16.,
+            SUB,
+        ))
         .on_press(|s: &mut State, tx: &mut rune::Tx| {
             s.home.editor.set_utility_tab(UtilityTab::Terminal);
             s.home.new_editor_terminal(tx);
@@ -339,6 +383,9 @@ pub(super) fn drawer(
         UtilityTab::Terminal => terminal_body(terminal.map(|panel| panel.view(m, width))),
         UtilityTab::Problems => problems_body(m),
         UtilityTab::Activity => activity_body(activity),
+        UtilityTab::Extension => {
+            tab_panel(UtilityTab::Extension).children(terminal.map(|shown| shown.main))
+        }
     };
     panel()
         .key("editor-utilities")
@@ -372,7 +419,11 @@ pub(super) fn chat_panel(m: &Model, chat: El, width: f32) -> El {
                 .truncate(),
         );
     }
-    header = header.child(crate::ui::tokens::icon("M4 6l4 4 4-4", 14., MUTED));
+    header = header.child(crate::ui::tokens::icon(
+        Mark::new(Glyph::ChevronDown, "M4 6l4 4 4-4"),
+        14.,
+        MUTED,
+    ));
     let mut bar = strip(2.).h(CHAT_HEADER).px(8.).child(header);
     if m.chat_target.is_some() {
         bar = bar
@@ -382,7 +433,11 @@ pub(super) fn chat_panel(m: &Model, chat: El, width: f32) -> El {
                     .help("New chat in this session")
                     .size(28., 28.)
                     .press_on_return()
-                    .child(crate::ui::tokens::icon("M8 2V14M2 8H14", 16., SUB))
+                    .child(crate::ui::tokens::icon(
+                        Mark::new(Glyph::Add, "M8 2V14M2 8H14"),
+                        16.,
+                        SUB,
+                    ))
                     .on_press(|s: &mut State, tx: &mut rune::Tx| s.home.add_editor_chat(None, tx)),
             )
             .child(
@@ -391,11 +446,15 @@ pub(super) fn chat_panel(m: &Model, chat: El, width: f32) -> El {
                     .size(20., 28.)
                     .help("New chat with agent")
                     .press_on_return()
-                    .child(crate::ui::tokens::icon("M4 6l4 4 4-4", 14., SUB))
+                    .child(crate::ui::tokens::icon(
+                        Mark::new(Glyph::ChevronDown, "M4 6l4 4 4-4"),
+                        14.,
+                        SUB,
+                    ))
                     .on_press(|s: &mut State, tx: &mut rune::Tx| s.home.choose_editor_agent(tx)),
             );
     }
-    panel().key("editor-chat").w(width).child(bar).child(
+    panel().key(CHAT_PANEL).w(width).child(bar).child(
         col()
             .key("editor-chat-body")
             .grow(1.)

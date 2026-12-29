@@ -1,13 +1,13 @@
 use krad_domain::ArcadeGame;
 use rune::{canvas_with, col, el, row, spacer, Color, El, KeyEvent, PointerEvent, Shape, Tx};
 
-use super::board::{Dot, Ink, Play, COLS, ROWS};
+use super::board::{Dot, Ink, Play, Span, COLS, ROWS};
 use super::cabinet::{Cabinet, Game};
 use super::{Model, FOCUS_KEY, NEXT_GAME};
 use crate::ui::tokens::{button, ink, label, mono, DIM, FG, SOFT};
 use crate::State;
 
-const NAME: &str = "Arcade";
+pub(super) const NAME: &str = "Arcade";
 const NEXT_GAME_LABEL: &str = "next game ›";
 const CRASHED_LABEL: &str = "[ game over · click to play again ]";
 const SCORE_SEPARATOR: &str = " · best ";
@@ -27,6 +27,7 @@ const DOT_ROUNDING: f32 = 0.25;
 const GRID_ALPHA: f32 = 0.05;
 const FAINT_ALPHA: f32 = 0.14;
 const LIT_ALPHA: f32 = 0.32;
+const BRIGHT_ALPHA: f32 = 0.54;
 const PLAYER_ALPHA: f32 = 0.78;
 
 #[derive(Clone, Copy)]
@@ -46,13 +47,13 @@ impl Grid {
         }
     }
 
-    fn square(self, column: f32, row: f32) -> [f32; 4] {
-        let side = self.pitch * DOT_FILL;
+    fn square(self, column: f32, row: f32, size: f32) -> [f32; 4] {
+        let edge = self.pitch * size * DOT_FILL;
         [
             self.left + column * self.pitch,
             self.top + row * self.pitch,
-            side,
-            side,
+            edge,
+            edge,
         ]
     }
 
@@ -77,8 +78,8 @@ const fn demo_caption(game: Game) -> &'static str {
 
 const fn keys_label(game: Game) -> &'static str {
     match game {
-        Game::Orbit => "space or click to flip · esc to leave",
-        Game::Classic(ArcadeGame::ByteRun) => "space to jump · esc to leave",
+        Game::Orbit => "space or click to jump, hold to fly · esc to leave",
+        Game::Classic(ArcadeGame::ByteRun) => "space to jump · down to duck · esc to leave",
         Game::Classic(ArcadeGame::BugHunt) => "arrows to steer · esc to leave",
         Game::Classic(ArcadeGame::LineBreak) => "arrows or mouse to move · esc to leave",
         Game::Classic(ArcadeGame::TokenTrail) => "arrows to turn · esc to leave",
@@ -94,10 +95,11 @@ fn score_line(cabinet: &Cabinet) -> String {
     )
 }
 
-fn color_of(foreground: Color, ink_of: Ink) -> Color {
+pub(super) fn color_of(foreground: Color, ink_of: Ink) -> Color {
     let alpha = match ink_of {
         Ink::Faint => FAINT_ALPHA,
         Ink::Lit => LIT_ALPHA,
+        Ink::Bright => BRIGHT_ALPHA,
         Ink::Player => PLAYER_ALPHA,
     };
     foreground.alpha(alpha)
@@ -115,18 +117,19 @@ fn paint(dots: &[Dot], foreground: Color, width: f32, height: f32) -> Shape {
             .map(move |column| (column, row))
     });
     let shape = cells.fold(Shape::new(), |shape, (column, row)| {
-        shape.rounded_rect(grid.square(column, row), radius, blank)
+        shape.rounded_rect(grid.square(column, row, 1.), radius, blank)
     });
-    dots.iter().fold(shape, |shape, dot| {
+    let shown = dots.iter().filter(|dot| (0.0..COLS).contains(&dot.column));
+    shown.fold(shape, |shape, dot| {
         shape.rounded_rect(
-            grid.square(dot.column, dot.row),
+            grid.square(dot.column, dot.row, dot.size),
             radius,
             color_of(foreground, dot.ink),
         )
     })
 }
 
-fn header(cabinet: &Cabinet) -> El {
+pub(super) fn header(cabinet: &Cabinet) -> El {
     let play = cabinet.play();
     let mut header = row().h(HEADER_H).gap(HEADER_GAP).center_y();
     if play == Play::Playing {
@@ -150,7 +153,7 @@ fn header(cabinet: &Cabinet) -> El {
     )
 }
 
-fn start(s: &mut State, tx: &mut Tx) {
+pub(super) fn start(s: &mut State, tx: &mut Tx) {
     tx.focus(FOCUS_KEY, false);
     s.home.arcade.start();
 }
@@ -160,18 +163,21 @@ fn aim(s: &mut State, pointer: PointerEvent, _: &mut Tx) {
     s.home.arcade.cabinet.aim(column);
 }
 
-fn release(s: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
+pub(super) fn release(s: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
     s.home.arcade.release(event)
+}
+
+pub(super) fn caption_of(cabinet: &Cabinet) -> Option<&'static str> {
+    match cabinet.play() {
+        Play::Demo => Some(demo_caption(cabinet.game)),
+        Play::Playing => None,
+        Play::Crashed => Some(CRASHED_LABEL),
+    }
 }
 
 fn matrix(cabinet: &Cabinet, height: f32) -> El {
     let dots = cabinet.dots();
     let foreground = ink(FG);
-    let caption = match cabinet.play() {
-        Play::Demo => Some(demo_caption(cabinet.game)),
-        Play::Playing => None,
-        Play::Crashed => Some(CRASHED_LABEL),
-    };
     let mut matrix = col()
         .key(FOCUS_KEY)
         .label(NAME)
@@ -182,12 +188,15 @@ fn matrix(cabinet: &Cabinet, height: f32) -> El {
         .on_press(start)
         .on_pointer_move_local(aim)
         .on_key_up(release)
+        .on_layout_tx(|s: &mut State, _, _| {
+            s.home.arcade.cabinet.resize(Span::default());
+        })
         .child(
             canvas_with(move |[width, height], _| paint(&dots, foreground, width, height))
                 .w_full()
                 .h_full(),
         );
-    if let Some(caption) = caption {
+    if let Some(caption) = caption_of(cabinet) {
         matrix = matrix.child(
             el().absolute(0., 0.)
                 .w_full()

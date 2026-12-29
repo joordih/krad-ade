@@ -4,12 +4,12 @@ import type { PermissionMode } from "../../../protocol/PermissionMode";
 export const PERMISSION_MODES: readonly PermissionMode[] = ["manual", "acceptEdits", "plan", "auto"];
 
 const PERMISSION_LABEL: Record<PermissionMode, string> = {
-  manual: "Ask before edits",
+  manual: "Manual",
   acceptEdits: "Accept edits",
   plan: "Plan",
   auto: "Auto",
   dontAsk: "Don't ask",
-  bypassPermissions: "Bypass permissions",
+  bypassPermissions: "Bypass",
 };
 
 const EFFORT_LABEL: Record<Effort, string> = {
@@ -38,6 +38,8 @@ const WINDOW_MILLION = 1_000_000;
 const WINDOW_THOUSAND = 1_000;
 const CONTEXT_WARN_PERCENT = 80;
 
+export const EFFORT_BARS = 4;
+
 export type EffortTrigger = "hidden" | "disabled" | "enabled";
 export type SendState = "stop" | "idle" | "ready";
 
@@ -58,15 +60,13 @@ export function effortTrigger(offersEffort: boolean, steps: number): EffortTrigg
   return steps > 1 ? "enabled" : "disabled";
 }
 
-export function levelShare(step: number, steps: number): number {
-  if (steps <= 0) return 0;
-  if (steps === 1) return 1;
-  return Math.min(step, steps - 1) / (steps - 1);
+export function litBars(position: number | undefined, steps: number): number {
+  if (position === undefined) return 0;
+  return Math.max(1, Math.ceil((position * EFFORT_BARS) / Math.max(steps - 1, 1)));
 }
 
-export function meterStep(efforts: readonly Effort[], effort: Effort | null, fallback: Effort | null): number | undefined {
-  const shown = effort ?? fallback;
-  const at = shown ? efforts.indexOf(shown) : -1;
+export function meterStep(efforts: readonly Effort[], effort: Effort | null): number | undefined {
+  const at = effort ? efforts.indexOf(effort) : -1;
   return at >= 0 ? at : undefined;
 }
 

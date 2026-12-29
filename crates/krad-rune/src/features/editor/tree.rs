@@ -58,7 +58,7 @@ fn header(m: &Model) -> El {
         .key("project-path")
         .h(HEADER_HEIGHT)
         .px(8.)
-        .child(icon(&BRANCH, BRANCH_SIZE).color(c(SUB)))
+        .child(icon(crate::ui::glyphs::Glyph::Branch.or(&BRANCH), BRANCH_SIZE).color(c(SUB)))
         .child(
             mono(&branch, 12.5, SUB)
                 .grow(1.)
@@ -75,15 +75,21 @@ fn header(m: &Model) -> El {
         );
     }
     bar.child(
-        crate::ui::button(super::RELOAD, &REFRESH)
-            .role("button")
-            .help(super::RELOAD)
-            .on_press(|s: &mut State| s.home.reload_workspace()),
+        crate::ui::button(
+            super::RELOAD,
+            crate::ui::glyphs::Glyph::Refresh.or(&REFRESH),
+        )
+        .role("button")
+        .help(super::RELOAD)
+        .on_press(|s: &mut State| s.home.reload_workspace()),
     )
     .child(
-        crate::ui::button("Find in files", &crate::ui::SEARCH)
-            .role("button")
-            .on_press(|s: &mut State, tx: &mut rune::Tx| s.home.editor.find_in_files(tx)),
+        crate::ui::button(
+            "Find in files",
+            crate::ui::glyphs::Glyph::Search.or(&crate::ui::SEARCH),
+        )
+        .role("button")
+        .on_press(|s: &mut State, tx: &mut rune::Tx| s.home.editor.find_in_files(tx)),
     )
 }
 
@@ -103,7 +109,16 @@ fn tree_row(s: &State, index: usize) -> El {
         .pl(BASE_PAD_LEFT + INDENT * f32::from(node.depth))
         .pr(8.)
         .hover_fill(hair())
-        .on_press(move |s: &mut State| s.home.editor.activate(index, &s.home.drafts));
+        .on_press(move |s: &mut State| s.home.editor.activate(index, &s.home.drafts))
+        .on_secondary_press(move |s: &mut State, press, _: &mut rune::Tx| {
+            let editor = &s.home.editor;
+            let Some(node) = editor.tree.get(index) else {
+                return;
+            };
+            let path = editor.project_root().join(&node.path);
+            let is_folder = node.kind != Kind::File;
+            s.home.open_file_menu(path, is_folder, (press.x, press.y));
+        });
     if selected {
         item = item.fill(c(ACTIVE));
     }
@@ -116,11 +131,14 @@ fn tree_row(s: &State, index: usize) -> El {
                 0.
             };
             row().w(CHEVRON_SLOT).center().child(
-                icon(&CHEVRON, CHEVRON_SIZE)
-                    .key(format!("editor-chev-{index}"))
-                    .rotate(angle)
-                    .frame_motion(crate::ui::motion::FOLD)
-                    .color(c(MUTED)),
+                icon(
+                    crate::ui::glyphs::Glyph::ChevronRight.or(&CHEVRON),
+                    CHEVRON_SIZE,
+                )
+                .key(format!("editor-chev-{index}"))
+                .rotate(angle)
+                .frame_motion(crate::ui::motion::FOLD)
+                .color(c(MUTED)),
             )
         }
     };

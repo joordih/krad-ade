@@ -52,7 +52,7 @@ impl Broker {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let endpoint = listener.local_addr()?;
-        let token = new_token();
+        let token = random_hex(TOKEN_BYTES)?;
         let pending = Arc::new(Mutex::new(Pending::default()));
         let remote = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
@@ -140,7 +140,7 @@ fn serve_connection(shared: &Shared, stream: TcpStream) -> Result<(), MuxError> 
     }
     match (words.next(), words.next()) {
         (Some(EXEC_KIND), None) => {
-            stream.set_read_timeout(None)?;
+            read_without_deadline(&reader)?;
             serve_exec(shared, reader, stream)
         }
         (Some(ASKPASS_KIND), Some(len)) => {
@@ -155,6 +155,10 @@ fn serve_connection(shared: &Shared, stream: TcpStream) -> Result<(), MuxError> 
         }
         _ => Err(MuxError::Protocol),
     }
+}
+
+fn read_without_deadline(reader: &BufReader<TcpStream>) -> std::io::Result<()> {
+    reader.get_ref().set_read_timeout(None)
 }
 
 fn serve_exec(
@@ -215,10 +219,6 @@ fn same_token(given: &str, expected: &str) -> bool {
             == 0
 }
 
-fn new_token() -> String {
-    random_hex(TOKEN_BYTES)
-}
-
 pub(crate) fn exec_header(token: &str) -> String {
     format!("{token}{SPACE}{EXEC_KIND}\n")
 }
@@ -238,11 +238,12 @@ mod tests {
     }
 
     #[test]
-    fn tokens_compare_whole_and_differ_between_brokers() {
-        let token = new_token();
+    fn tokens_compare_whole_and_differ_between_brokers() -> io::Result<()> {
+        let token = random_hex(TOKEN_BYTES)?;
         assert!(same_token(&token, &token));
         assert!(!same_token(&token[..10], &token));
-        assert_ne!(new_token(), token);
+        assert_ne!(random_hex(TOKEN_BYTES)?, token);
+        Ok(())
     }
 
     #[test]
@@ -266,6 +267,27 @@ mod tests {
         stream.read_to_string(&mut answer)?;
         assert_eq!(answer, "ok 6\ns3cret");
         assert_eq!(answering.join().map_err(|_| "panicked")?, prompt);
+        Ok(())
+    }
+
+    #[test]
+    fn a_quiet_process_outlives_the_wait_for_its_request() -> Result<(), Box<dyn std::error::Error>>
+    {
+        const DEADLINE: Duration = Duration::from_millis(50);
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let mut peer = TcpStream::connect(listener.local_addr()?)?;
+        let (stream, _) = listener.accept()?;
+        stream.set_read_timeout(Some(DEADLINE))?;
+        let mut reader = BufReader::new(stream.try_clone()?);
+        read_without_deadline(&reader)?;
+        let speaking = thread::spawn(move || {
+            thread::sleep(DEADLINE * 6);
+            peer.write_all(b"late")
+        });
+        let mut said = [0; 4];
+        reader.read_exact(&mut said)?;
+        assert_eq!(&said, b"late");
+        speaking.join().map_err(|_| "panicked")??;
         Ok(())
     }
 

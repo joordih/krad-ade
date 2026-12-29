@@ -145,7 +145,7 @@ impl Model {
             let subtitle = if editor {
                 "Keep unsaved drafts"
             } else {
-                "Reopen from Chat tabs"
+                "Reopen from chat history"
             };
             palette.add_control(
                 "Close tab",
@@ -464,10 +464,10 @@ impl Model {
             }
             return false;
         }
-        let terminal = !mac
-            && (tx.focus_within(live_session::terminal::split::INPUT)
-                || tx.focus_within(live_session::terminal::INPUT_KEY)
-                || tx.focus_within(live_editor::SESSION_TERMINAL_KEY));
+        let in_terminal = tx.focus_within(live_session::terminal::split::INPUT)
+            || tx.focus_within(live_session::terminal::INPUT_KEY)
+            || tx.focus_within(live_editor::SESSION_TERMINAL_KEY);
+        let terminal = !mac && in_terminal;
         let new_tab = if terminal {
             primary('t').with(ChordMod::Shift)
         } else {
@@ -484,7 +484,12 @@ impl Model {
             all = all.with(ChordMod::Shift);
         }
         let close_all = all.matches_tx(event, tx);
-        if !close_all && (terminal || !primary('w').matches_tx(event, tx)) {
+        let close = primary('w').matches_tx(event, tx)
+            || (!in_terminal
+                && Chord::new(ChordKey::Char('w'))
+                    .with(ChordMod::Ctrl)
+                    .matches_tx(event, tx));
+        if !close_all && (terminal || !close) {
             return false;
         }
         if tx.key_repeat() {

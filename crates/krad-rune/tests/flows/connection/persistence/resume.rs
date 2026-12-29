@@ -2,8 +2,7 @@ use super::super::TestProfile;
 use crate::runtime::chat::commands::{self, Conversation};
 use crate::runtime::connection::{connect_in, Connection, SETTLE_TIMEOUT};
 use krad_domain::{
-    AgentPreset, ChatChoice, Effort, EnvironmentData, EnvironmentName, ResumeId, Settings,
-    TerminalId,
+    AgentPreset, ChatChoice, EnvironmentData, EnvironmentName, ResumeId, Settings, TerminalId,
 };
 use krad_protocol::{Command, EnvironmentCommand, Reply, Scope};
 use krad_store::{settings_file_in, LayoutFile};
@@ -274,7 +273,7 @@ fn sending_from_a_new_tab_resumes_only_that_tab_after_restart() -> Result<(), Bo
     let session = env.session_of(first).ok_or("missing session")?;
     let mut draft = crate::features::chat::start::Model::default();
     draft.follow_chat(AgentPreset::ClaudeCode, Some(model.clone()));
-    let (agent, choice) = (draft.harness, draft.chat_choice());
+    let (agent, choice) = (draft.harness, draft.chat_choice(&[]));
     let (updated, second) =
         crate::runtime::mutations::add(client, ENVIRONMENT, &project, session, agent, choice)?;
     commands::open(client, &updated, second)?;
@@ -307,121 +306,5 @@ fn sending_from_a_new_tab_resumes_only_that_tab_after_restart() -> Result<(), Bo
         .ok_or("missing tab")?;
     assert_eq!(tab.choice.model, Some(model));
     assert_eq!(tab.choice.mode, Some(PermissionMode::Manual));
-    Ok(())
-}
-
-#[test]
-fn team_orchestration_runs_all_roles_and_reports_back() -> Result<(), Box<dyn Error>> {
-    run_team(Some(Effort::High))
-}
-
-#[test]
-fn team_orchestration_without_a_leader_override_keeps_chat_effort() -> Result<(), Box<dyn Error>> {
-    run_team(None)
-}
-
-fn run_team(leader: Option<Effort>) -> Result<(), Box<dyn Error>> {
-    let dir = TestProfile::create()?;
-    let connection = workspace(&dir)?;
-    let (env, id) = crate::runtime::mutations::create(
-        &connection.client,
-        ENVIRONMENT,
-        &dir.0.join(PROJECT),
-        AgentPreset::ClaudeCode,
-        ChatChoice {
-            effort: Some(Effort::Medium),
-            ..ChatChoice::default()
-        },
-    )?;
-    commands::open(&connection.client, &env, id)?;
-    let chat = krad_protocol::AgentRef {
-        environment: env.name.clone(),
-        terminal: id,
-    };
-    let role = |name: &str, effort| krad_runtime::TeamRole {
-        effort,
-        agent: AgentPreset::ClaudeCode,
-        model: krad_domain::ModelId::parse(name),
-    };
-    let (events, rx) = std::sync::mpsc::channel();
-    let request = krad_runtime::TeamRequest {
-        chat: chat.clone(),
-        leader: role("", leader),
-        planner: role("plan", Some(Effort::Low)),
-        coder: role("code", Some(Effort::ExtraHigh)),
-        reviewer: role("review", None),
-        task: FIRST_MESSAGE.into(),
-        events,
-        cancel: std::sync::Arc::default(),
-    };
-    let runtime = connection.client.handle();
-    assert_eq!(
-        runtime.orchestrate(request).wait_timeout(WAIT)?,
-        Reply::Accepted
-    );
-    let mut ids = Vec::new();
-    loop {
-        match rx.recv_timeout(WAIT)? {
-            krad_runtime::TeamEvent::Worker(id) => ids.push(id),
-            krad_runtime::TeamEvent::Finished(result) => {
-                result?;
-                break;
-            }
-        }
-    }
-    assert_eq!(ids.len(), 3);
-    let data = runtime.snapshot(Scope::Runtime).wait_timeout(WAIT)?;
-    let env = &data.environments[0];
-    assert_eq!(env.session_led_by(id), env.session_of(id));
-    let chat_effort = |terminal| {
-        data.chats
-            .iter()
-            .find(|c| c.tail.chat.terminal == terminal)
-            .map(|c| c.state.effort)
-    };
-    assert_eq!(chat_effort(id), Some(leader.or(Some(Effort::Medium))));
-    for (id, (model, effort)) in ids.iter().zip([
-        ("plan", Some(Effort::Low)),
-        ("code", Some(Effort::ExtraHigh)),
-        ("review", None),
-    ]) {
-        assert_eq!(chat_effort(*id), Some(effort));
-        let node = env
-            .nodes
-            .iter()
-            .find(|node| node.id == *id)
-            .ok_or("missing worker")?;
-        assert_eq!(node.choice.effort, effort);
-        assert_eq!(
-            node.choice.model.as_ref().map(krad_domain::ModelId::as_str),
-            Some(model)
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn team_orchestration_profiles_round_trip_and_refuse_stale_updates() -> Result<(), Box<dyn Error>> {
-    let dir = TestProfile::create()?;
-    let mut profile = krad_store::TeamProfile {
-        name: "Delivery".into(),
-        efforts: [
-            Some(Effort::High),
-            None,
-            Some(Effort::Medium),
-            Some(Effort::Low),
-        ],
-        roles: ["lead", "plan", "build", "review"]
-            .map(|role| (AgentPreset::Codex, krad_domain::ModelId::parse(role))),
-    };
-    let list = krad_store::save_team(&dir.0, &[], profile.clone())?;
-    assert_eq!(krad_store::read_teams(&dir.0)?, list);
-    profile.name = "Quality".into();
-    assert!(krad_store::save_team(&dir.0, &[], profile.clone()).is_err());
-    let teams = krad_store::save_team(&dir.0, &list, profile.clone())?;
-    assert_eq!(teams.len(), 2);
-    profile.roles[0] = (AgentPreset::ClaudeCode, None);
-    let edited = krad_store::save_team(&dir.0, &teams, profile.clone())?;
-    assert_eq!(edited, [list[0].clone(), profile]);
     Ok(())
 }

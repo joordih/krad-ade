@@ -2,6 +2,7 @@ use super::{
     content::{caption, item, menu_surface},
     editor, Menu, Model,
 };
+use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
     runtime::profile::Session,
     ui::{self, INK, MUTED},
@@ -120,7 +121,11 @@ fn entry(m: &Model, (i, j, id): (usize, usize, TerminalId)) -> El {
         .checked(active)
         .press_on_return()
         .label(format!("{} · {}", session.title, pane.title))
-        .child(ui::tokens::icon("M2 3H14V12H7L4 14V12H2Z", 14., MUTED))
+        .child(ui::tokens::icon(
+            Mark::new(Glyph::Chat, "M2 3H14V12H7L4 14V12H2Z"),
+            14.,
+            MUTED,
+        ))
         .child(
             caption(&pane.title, INK)
                 .min_w(0.)
@@ -209,7 +214,10 @@ fn search(m: &Model, first: Option<TerminalId>) -> El {
         .h(34.)
         .radius(6.)
         .fill(ui::theme::wash().alpha(0.06))
-        .child(rune::icon(&ui::SEARCH, 14.).color(ui::theme::color(MUTED)))
+        .child(
+            rune::icon(crate::ui::glyphs::Glyph::Search.or(&ui::SEARCH), 14.)
+                .color(ui::theme::color(MUTED)),
+        )
         .child(
             rune::text_input(
                 &m.editor_chat_filter,

@@ -9,6 +9,8 @@ mod cloud;
 mod digest_source;
 mod handoff;
 mod heard;
+mod retiring;
+mod start;
 pub use handoff::ChatHandoff;
 mod history;
 mod mcp_prep;
@@ -22,26 +24,27 @@ mod summary;
 mod transcript_tail;
 mod workers;
 
-use krad_chat::LiveSession;
+use krad_chat::{LiveChat, LiveSession};
 use krad_domain::{
-    AcpAuthMethodId, AgentPreset, AttentionKind, ChatMessage, CloudPlacement, CloudRunnerId,
-    GitObjectId, Host, McpProjectTrust, ModelOffer, Prompt, RewindPoint, UsageReport,
+    AcpAgentId, AcpAuthMethodId, AcpAuthStatus, AcpModeId, AgentPreset, AttentionKind,
+    AttentionTarget, ChatMessage, CloudRunnerId, GitObjectId, Host, McpProjectTrust, ModelOffer,
+    RewindPoint, UsageReport,
 };
-use krad_host::HostLink;
-use krad_protocol::{AgentRef, ChatCommand, ErrorCode, EventKind, Reply, UsageNews};
+use krad_protocol::{AgentRef, ChatAskId, ChatCommand, ErrorCode, EventKind, Reply, UsageNews};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, SyncSender};
+use std::sync::Arc;
 
-use crate::adapters::AcpAdapters;
-use crate::cloud_runs::CloudRuns;
+use crate::cloud::runs::CloudRuns;
 use crate::environments::Environments;
-use crate::gateway::GatewayReached;
+use crate::harnesses::adapters::AcpAdapters;
+use crate::harnesses::gateway::GatewayReached;
+use crate::harnesses::opencode::OpencodeServers;
+use crate::harnesses::usage::Usage;
 use crate::input::Input;
 use crate::jobs::Jobs;
-use crate::opencode::OpencodeServers;
 use crate::runtime::refused;
-use crate::usage::Usage;
 use acp::AcpChoice;
 pub(crate) use acp::AcpSecretsRead;
 use backend::ensure_live;
@@ -59,8 +62,9 @@ use mentions::MentionIndexes;
 pub(crate) use mentions::{FilesIndexed, MentionQuery};
 use queue::{ChatQueue, Heard};
 pub(crate) use resolve::LaunchFacts;
+pub(crate) use retiring::{Retired, Shutdown};
+pub use start::{ChatPlace, ChatStart};
 pub(crate) use subagents_read::read_subagents;
-use summary::asks_of;
 pub(crate) use transcript_tail::read_tail;
 pub(crate) use workers::Launch;
 
@@ -69,39 +73,15 @@ pub(crate) const UNKNOWN_CHAT: &str = "no chat with this id";
 const NOT_ACP: &str = "only an ACP agent's chat takes this command";
 const NOT_STARTED: &str = "the agent has not started yet";
 
-#[derive(Clone, Debug)]
-pub struct ChatPlace {
-    pub host: Host,
-    pub link: HostLink,
-    pub root: Option<PathBuf>,
-    pub cloud: Option<CloudPlacement>,
-}
-
-pub struct ChatStart {
-    pub harness: AgentPreset,
-    pub brief: ChatBrief,
-    pub prepared: Option<PreparedLaunch>,
-    pub session: LiveSession,
-    pub messages: Vec<ChatMessage>,
-    pub queued: Vec<Prompt>,
-    pub notices: Vec<String>,
-}
-
-impl std::fmt::Debug for ChatStart {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ChatStart")
-            .field("harness", &self.harness)
-            .field("brief", &self.brief)
-            .finish_non_exhaustive()
-    }
-}
-
 #[derive(Debug)]
 pub(crate) enum ChatEffect {
-    Raise {
+    RaiseAsk {
         chat: AgentRef,
+        ask: ChatAskId,
         kind: AttentionKind,
+    },
+    ReconcileAsks {
+        chat: AgentRef,
     },
     Usage {
         host: Host,
@@ -130,10 +110,26 @@ pub(crate) enum ChatEffect {
         chat: AgentRef,
         title: String,
     },
+    AcpModeRuns {
+        chat: AgentRef,
+        mode: AcpModeId,
+    },
+    AcpTitled {
+        chat: AgentRef,
+        request: u64,
+        title: String,
+    },
+    AcpAuth {
+        host: Host,
+        agent: AcpAgentId,
+        status: AcpAuthStatus,
+        can_logout: bool,
+    },
 }
 
 pub(crate) struct Chats {
     open: HashMap<AgentRef, Chat>,
+    retired: Arc<Retired>,
     transcripts: Option<AcpTranscripts>,
     queue: ChatQueue,
     heard: Receiver<Heard>,
@@ -179,6 +175,7 @@ impl Chats {
         let (queue, heard) = ChatQueue::open(wake);
         Self {
             open: HashMap::new(),
+            retired: Arc::new(Retired::default()),
             transcripts: AcpTranscripts::spawn(),
             queue,
             heard,
@@ -197,6 +194,10 @@ impl Chats {
     #[tracing::instrument(skip_all, fields(environment = id.environment.as_str(), chat = id.terminal.0))]
     pub(crate) fn open(&mut self, id: &AgentRef, start: ChatStart, work: &mut ChatWork<'_>) {
         if self.rejoin(id, work.outbox) {
+            if let Some(chat) = self.open.get_mut(id) {
+                chat.allow_import_retry();
+            }
+            self.flush(id, work);
             return;
         }
         self.launch_chat(id, start, None, work);
@@ -221,7 +222,7 @@ impl Chats {
             tracing::warn!("a chat of an environment the runtime does not know was handed to it");
             return;
         };
-        let mut chat = Chat::new(id.clone(), start, place);
+        let mut chat = Chat::new(id.clone(), start, place, Arc::clone(&self.retired));
         chat.opened = self.next_generation();
         if chat.acp.is_some() {
             chat.transcript = acp_transcript_file(&id.environment, id.terminal)
@@ -253,14 +254,28 @@ impl Chats {
     }
 
     pub(crate) fn close(&mut self, id: &AgentRef, outbox: &mut Vec<EventKind>) {
-        let Some(chat) = self.open.remove(id) else {
+        let Some(mut chat) = self.open.remove(id) else {
             return;
         };
-        if let Some(live) = &chat.live {
-            live.stop();
-        }
+        chat.retire_live(outbox);
         self.ended.push(DigestSource::from(&chat));
         outbox.push(EventKind::ChatClosed { chat: id.clone() });
+    }
+
+    pub(crate) fn retire(&self, live: LiveChat) {
+        self.retired.add(live);
+    }
+
+    pub(crate) fn shutdown(&mut self, shutdown: &mut Shutdown, outbox: &mut Vec<EventKind>) {
+        for chat in self.open.values_mut() {
+            chat.resolve_pending_answers(outbox);
+            if let Some(live) = chat.live.take() {
+                shutdown.retire(live);
+            }
+        }
+        for live in self.retired.take() {
+            shutdown.retire(live);
+        }
     }
 
     pub(crate) fn close_environment(&mut self, environment: &str, outbox: &mut Vec<EventKind>) {
@@ -291,7 +306,14 @@ impl Chats {
             ChatCommand::Unqueue { index, .. } => self.unqueue(&id, index),
             ChatCommand::SendNow { index, .. } => self.send_now(&id, index, work.outbox),
             ChatCommand::ShowEarlier { .. } => self.show_earlier(&id, work.jobs),
-            ChatCommand::Interrupt { .. } => self.interrupt(&id),
+            ChatCommand::Interrupt { .. } => {
+                let (reply, changed) = self.interrupt(&id, work.outbox);
+                if changed {
+                    work.effects
+                        .push(ChatEffect::ReconcileAsks { chat: id.clone() });
+                }
+                reply
+            }
             ChatCommand::Rewind {
                 index,
                 prompt,
@@ -327,6 +349,10 @@ impl Chats {
             | ChatCommand::Transcript { .. }
             | ChatCommand::Subagents { .. }
             | ChatCommand::History { .. }
+            | ChatCommand::AcpSessions { .. }
+            | ChatCommand::DeleteAcpSession { .. }
+            | ChatCommand::AcpAuthStatus { .. }
+            | ChatCommand::AcpLogout { .. }
             | ChatCommand::AttachImage { .. }
             | ChatCommand::ForgetImages { .. }
             | ChatCommand::ForgetTranscript { .. }
@@ -350,6 +376,10 @@ impl Chats {
         self.flush(&read.chat, work);
     }
 
+    pub(crate) fn acp_mode(&self, id: &AgentRef) -> Option<AcpModeId> {
+        self.open.get(id)?.acp.as_ref()?.mode().cloned()
+    }
+
     fn choose_acp(&mut self, id: &AgentRef, choice: AcpChoice) -> Reply {
         let Some(chat) = self.open.get_mut(id) else {
             return refused(ErrorCode::NotFound, UNKNOWN_CHAT);
@@ -358,6 +388,9 @@ impl Chats {
             return refused(ErrorCode::Unsupported, NOT_ACP);
         };
         acp.chose(&choice);
+        if let AcpChoice::Mode(mode) = &choice {
+            chat.choices.permission_mode = mode.permission();
+        }
         if let Some(live) = chat.live.as_ref().filter(|live| live.is_alive()) {
             acp::tell(live, choice);
         }
@@ -435,17 +468,27 @@ impl Chats {
         let Some(chat) = self.open.get_mut(id) else {
             return;
         };
-        if chat.has_work() && ensure_live(chat, &self.queue, generation, work) {
+        let wants_import = chat.can_start_import();
+        let has_work = chat.has_work();
+        let rewinds = chat.waits_to_rewind();
+        if (has_work || wants_import || rewinds) && ensure_live(chat, &self.queue, generation, work)
+        {
             if chat.generation == generation {
                 self.next_generation = generation;
             }
-            let batch = chat.take_batch();
-            if let Some(prompt) = &batch.message {
-                chat.fold_sent(prompt, work.outbox);
+            if rewinds {
+                chat.start_rewind();
+            } else if !chat.holds_prompts() {
+                let batch = chat.take_batch();
+                if let Some(prompt) = &batch.message {
+                    chat.fold_sent(prompt, work.outbox);
+                }
+                if !checkpoints::take_first(chat, batch.clone(), work.jobs) {
+                    hand_over(chat, batch);
+                }
             }
-            if !checkpoints::take_first(chat, batch.clone(), work.jobs) {
-                hand_over(chat, batch);
-            }
+        } else if chat.problem.is_some() {
+            chat.drop_waiting_rewind();
         }
         chat.tell_state(work.outbox);
     }
@@ -453,6 +496,55 @@ impl Chats {
     fn spent(chat: &Chat, report: UsageReport) -> UsageReport {
         let model = chat.model.as_deref().and_then(krad_domain::ModelId::parse);
         report.or_model(model)
+    }
+
+    pub(crate) fn set_acp_title(&mut self, id: &AgentRef, title: &str) -> Option<u64> {
+        let chat = self.open.get_mut(id)?;
+        chat.harness.acp_agent()?;
+        chat.live()?;
+        chat.title_seq += 1;
+        let request = chat.title_seq;
+        chat.live()?.set_acp_title(title.to_owned(), request);
+        Some(request)
+    }
+
+    pub(crate) fn dismiss_attention(&mut self, target: &AttentionTarget) {
+        let id = AgentRef {
+            environment: target.environment.clone(),
+            terminal: target.terminal,
+        };
+        if let Some(chat) = self.open.get_mut(&id) {
+            chat.dismiss_asks();
+        }
+    }
+
+    pub(crate) fn ask_waits(&self, id: &AgentRef, ask: ChatAskId) -> bool {
+        self.open.get(id).is_some_and(|chat| chat.ask_waits(ask))
+    }
+
+    pub(crate) fn remaining_ask_kind(&self, id: &AgentRef) -> Option<AttentionKind> {
+        self.open.get(id).and_then(Chat::remaining_ask_kind)
+    }
+
+    pub(crate) fn accepts_title(&self, id: &AgentRef, request: u64) -> bool {
+        self.open
+            .get(id)
+            .is_some_and(|chat| chat.title_seq == request)
+    }
+
+    pub(crate) fn uses_resume(
+        &self,
+        environment: &krad_domain::EnvironmentName,
+        agent: krad_domain::AcpAgentId,
+        resume: &krad_domain::ResumeId,
+        except: Option<&AgentRef>,
+    ) -> bool {
+        self.open.iter().any(|(id, chat)| {
+            Some(id) != except
+                && &id.environment == environment
+                && chat.harness.acp_agent() == Some(agent)
+                && chat.resume.as_ref() == Some(resume)
+        })
     }
 }
 

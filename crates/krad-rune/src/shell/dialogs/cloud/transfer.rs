@@ -542,6 +542,7 @@ mod tests {
             lines: std::sync::Arc::default(),
             file: None,
             transcript: None,
+            extension: None,
         });
         session.last_chat = Some(id);
         let initial = rt.state.home.group().ok_or("project")?.sessions.len();

@@ -3,8 +3,10 @@ use super::{
     harnesses::{gateway_status, harnesses_view},
     heading_block,
     preferences::{appearance_view, notifications_view},
-    setting_row, status_bar, Control, Model, APPEARANCE, BACK, CHEVRON, CONTENT, GATEWAY, GUTTER,
-    HARNESSES, HOVER, INPUT_BORDER, NOTIFICATIONS, SIDEBAR,
+    setting_row, status_bar,
+    summaries::Category,
+    Control, Model, APPEARANCE, BACK, CHEVRON, CONTENT, GATEWAY, GUTTER, HARNESSES, HOVER,
+    INPUT_BORDER, NOTIFICATIONS, SIDEBAR,
 };
 use crate::{
     ui::widgets::{button, dot, switch, MUTED, SELECTED, SUB},
@@ -14,6 +16,10 @@ use crate::{
 };
 use rune::{col, el, icon, row, text_input, El, ScrollSpec};
 
+const ITEM_HEIGHT: f32 = 32.;
+const CATEGORY_HEIGHT: f32 = 24.;
+const CATEGORY_GAP: f32 = 12.;
+
 fn search(m: &Model) -> El {
     strip(8.)
         .h(36.)
@@ -21,7 +27,7 @@ fn search(m: &Model) -> El {
         .border(1., crate::ui::theme::overlay(INPUT_BORDER))
         .px(10.)
         .mb(12.)
-        .child(icon(&SEARCH, 14.).color(c(MUTED)))
+        .child(icon(crate::ui::glyphs::Glyph::Search.or(&SEARCH), 14.).color(c(MUTED)))
         .child(
             text_input(&m.query, font(14., 400.))
                 .key("settings-search")
@@ -57,6 +63,14 @@ pub(super) fn visible(m: &Model) -> Vec<usize> {
         .collect()
 }
 
+fn category_heading(category: Category) -> El {
+    strip(0.)
+        .key(format!("settings-category-{}", category.label()))
+        .h(CATEGORY_HEIGHT)
+        .px(10.)
+        .child(label(category.label(), 12., MUTED))
+}
+
 fn sidebar(m: &Model, indices: &[usize], active: Option<usize>) -> El {
     let back = strip(8.)
         .h(32.)
@@ -68,24 +82,28 @@ fn sidebar(m: &Model, indices: &[usize], active: Option<usize>) -> El {
         .focusable(true)
         .hover_fill(crate::ui::theme::overlay(HOVER))
         .radius(6.)
-        .child(icon(&BACK, 16.).color(c(SUB)))
+        .child(icon(crate::ui::glyphs::Glyph::ArrowLeft.or(&BACK), 16.).color(c(SUB)))
         .child(label("Back to app", 14., SUB))
         .on_press(|s: &mut State, tx: &mut rune::Tx| s.home.leave_settings(tx));
     let mut top = 0.;
+    let mut shown = None;
     let mut active_top = None;
     let mut rows = Vec::with_capacity(indices.len());
     for &index in indices {
-        let gap = if matches!(index, 2 | 7 | 10 | 13) && m.query.text.is_empty() {
-            12.
-        } else {
-            0.
-        };
-        top += gap;
+        let category = m.sections[index].category;
+        let opens = (shown != Some(category)).then_some(category);
+        if opens.is_some() {
+            if shown.is_some() {
+                top += CATEGORY_GAP;
+            }
+            top += CATEGORY_HEIGHT;
+        }
         if active == Some(index) {
             active_top = Some(top);
         }
-        rows.push((index, gap));
-        top += 32.;
+        rows.push((index, opens));
+        shown = Some(category);
+        top += ITEM_HEIGHT;
     }
     let mut entries = col()
         .key("settings-sections")
@@ -95,7 +113,7 @@ fn sidebar(m: &Model, indices: &[usize], active: Option<usize>) -> El {
         .scroll(ScrollSpec::default());
     if let Some(y) = active_top {
         entries = entries.child(
-            el().size(SIDEBAR, 32.)
+            el().size(SIDEBAR, ITEM_HEIGHT)
                 .absolute(0., y)
                 .radius(6.)
                 .fill(c(SELECTED))
@@ -103,16 +121,19 @@ fn sidebar(m: &Model, indices: &[usize], active: Option<usize>) -> El {
                 .frame_motion(crate::ui::motion::SNAP),
         );
     }
-    for (index, gap) in rows {
+    for (position, (index, opens)) in rows.into_iter().enumerate() {
+        if let Some(category) = opens {
+            let gap = if position == 0 { 0. } else { CATEGORY_GAP };
+            entries = entries.child(category_heading(category).mt(gap));
+        }
         let name = m.sections[index].name;
         let is_active = active == Some(index);
         let mut item = strip(0.)
             .key(name)
             .label(name)
             .focusable(true)
-            .h(32.)
+            .h(ITEM_HEIGHT)
             .px(10.)
-            .mt(gap)
             .radius(6.)
             .on_press(move |s: &mut State| {
                 edit_settings(s, |model| model.select(index));
@@ -159,7 +180,9 @@ fn standard_section_view(m: &Model, section_index: usize) -> El {
                 .hover_fill(crate::ui::theme::overlay(HOVER))
                 .on_press(move |s: &mut State| edit_settings(s, |model| model.mutate(action)))
                 .child(label(&item.value, 14., WHITE))
-                .child(icon(&CHEVRON, 12.).color(c(MUTED))),
+                .child(
+                    icon(crate::ui::glyphs::Glyph::ChevronDown.or(&CHEVRON), 12.).color(c(MUTED)),
+                ),
             Control::DefaultHarness => {
                 group = group.child(super::defaults::harness_row(m, item.title, item.detail));
                 continue;
@@ -215,10 +238,19 @@ pub(crate) fn view(m: &Model) -> El {
         Some(super::MCP_SERVERS) => standard_section_view(m, super::MCP_SERVERS)
             .gap(16.)
             .child(super::mcp::view(m)),
+        Some(super::KRAD_CONNECT) => super::connect::view(m),
         Some(super::CLOUD_RUNNERS) => standard_section_view(m, super::CLOUD_RUNNERS)
             .gap(16.)
             .child(super::runners::view(m)),
         Some(super::SKILLS) => super::skills::view(m),
+        Some(super::EXTENSIONS) if super::extensions::is_managing(m) => {
+            let section = &m.sections[super::EXTENSIONS];
+            col()
+                .grow(1.)
+                .min_w(0.)
+                .child(heading_block(section.name, section.subtitle))
+                .child(super::extensions::view(m))
+        }
         Some(super::EXTENSIONS) => standard_section_view(m, super::EXTENSIONS)
             .gap(16.)
             .child(super::extensions::view(m)),

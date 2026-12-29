@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::carry::{carry_chats, CarriedChat};
 use super::workspace::{placement_on, upload_commits, WorkspaceError, WorkspaceRequest};
-use crate::runners::{open_runner_line, RunnerLine, RunnerLineError};
+use crate::cloud::runners::{open_runner_line, RunnerLine, RunnerLineError};
 
 const FIRST_REQUEST: RequestId = RequestId(1);
 const NO_WELCOME: &str = "the runner's runtime did not welcome this computer";

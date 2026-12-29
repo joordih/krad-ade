@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn app_events_are_published_from_api_1_2() {
         let schema = api_schema();
-        assert_eq!(schema["api"], "1.2");
+        assert_eq!(schema["api"], "1.3");
         assert_eq!(schema["requests"]["events/subscribe"]["answered_by"], "app");
         assert_eq!(
             schema["notifications"]["events/event"]["received_by"],

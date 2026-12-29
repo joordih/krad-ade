@@ -80,7 +80,6 @@ fn edit_and_save_a_vault_note_and_a_file_through_the_local_runtime(
         rt.state.home.editor.selected_path(),
         Some(std::path::Path::new("file.txt"))
     );
-    press(&mut rt, "Edit");
     wait_for(&mut rt, "source-file.txt");
     press(&mut rt, "source-file.txt");
     rt.key(KeyEvent {
@@ -91,7 +90,13 @@ fn edit_and_save_a_vault_note_and_a_file_through_the_local_runtime(
     rt.update(|s, tx| {
         assert!(s.home.key(&command('s'), tx));
     });
-    wait_for(&mut rt, "Edit");
+    let start = std::time::Instant::now();
+    while rt.find("Save").is_some() || !fs::read_to_string(&plain)?.contains("changed") {
+        assert!(start.elapsed() < std::time::Duration::from_secs(3));
+        rt.frame(0.01);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(rt.find("source-file.txt").is_some());
     assert!(fs::read_to_string(&plain)?.contains("changed"));
     assert!(fs::read_to_string(&file)?.contains("edited"));
     Ok(())

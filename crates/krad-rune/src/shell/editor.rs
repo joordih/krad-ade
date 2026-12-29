@@ -1,4 +1,5 @@
 use super::{content::caption, Load, Model};
+use crate::runtime::extensions::Dock;
 use crate::{
     features::editor::{self as live_editor, LanguageSetup, UtilityTab},
     features::session as live_session,
@@ -113,18 +114,16 @@ impl Model {
         if self.page != Page::Editor || !self.bridge.connected() {
             return None;
         }
-        let (env, group) = self.local_project()?;
+        let (project, link) = self.project_files()?;
         let dir = self
             .bridge
             .profile_dir
             .clone()
             .or_else(krad_store::config_dir)?;
-        Some(LanguageSetup::local(
-            &env.id,
-            &group.root,
-            &dir,
-            model.applied(),
-        ))
+        Some(
+            LanguageSetup::local(&project.environment, &project.root, &dir, model.applied())
+                .on(link),
+        )
     }
 
     pub(crate) fn reload_workspace(&mut self) {
@@ -189,6 +188,9 @@ impl Model {
             changed = true;
         }
         self.editor.chat_subtitle = subtitle;
+        let ask = live_editor::Ask::offered(self.can_ask_agent());
+        changed |= self.editor.ask != ask;
+        self.editor.ask = ask;
         let target = self.editor_chat_target();
         changed |= self.editor.chat_target != target;
         self.editor.chat_target = target;
@@ -199,6 +201,12 @@ impl Model {
         }
         changed
     }
+}
+
+fn extension_drawer(m: &Model) -> Option<live_editor::TerminalBody> {
+    m.editor
+        .shows_utility(UtilityTab::Extension)
+        .then(|| super::extensions::page::docked(m, Dock::Utilities).into())
 }
 
 fn drawer_contents(
@@ -230,7 +238,7 @@ fn drawer_contents(
                     }),
             })
     } else {
-        None
+        extension_drawer(m)
     };
     let activity = if m.editor.shows_utility(UtilityTab::Activity) {
         m.editor_activity(session)
@@ -245,7 +253,9 @@ pub(super) fn view(m: &Model, reduced: bool, width: f32, height: f32) -> El {
         return live_editor::view_full(
             &m.editor,
             &m.drafts,
-            super::editor_terminals::empty(m).map(Into::into),
+            super::editor_terminals::empty(m)
+                .map(Into::into)
+                .or_else(|| extension_drawer(m)),
             super::editor_chat::empty_panel(m),
             &[],
             (width, height),
@@ -306,6 +316,7 @@ mod tests {
             kind,
             file: None,
             transcript: None,
+            extension: None,
             lines: std::sync::Arc::default(),
         }
     }

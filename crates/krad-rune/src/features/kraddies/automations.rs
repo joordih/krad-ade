@@ -362,22 +362,26 @@ pub(super) fn automations(m: &Model, records: &[KraddieRecord], width: f32) -> E
                 }),
         );
     }
-    panel().grow(1.).clip_rounded(10.).child(header).child(
-        scroll()
-            .mt(4.)
-            .px(20.)
-            .pb(20.)
-            .gap(12.)
-            .child(
-                caption(
-                    format!("{MANUAL_ONLY} · {TRIGGERS_NOT_IN_RUNE}"),
-                    13.,
-                    MUTED,
+    panel()
+        .grow(1.)
+        .clip_rounded(crate::ui::island::PANEL_RADIUS)
+        .child(header)
+        .child(
+            scroll()
+                .mt(4.)
+                .px(20.)
+                .pb(20.)
+                .gap(12.)
+                .child(
+                    caption(
+                        format!("{MANUAL_ONLY} · {TRIGGERS_NOT_IN_RUNE}"),
+                        13.,
+                        MUTED,
+                    )
+                    .key("automations-manual-note")
+                    .wrap()
+                    .w_full(),
                 )
-                .key("automations-manual-note")
-                .wrap()
-                .w_full(),
-            )
-            .child(grid::view(records, columns)),
-    )
+                .child(grid::view(records, columns)),
+        )
 }

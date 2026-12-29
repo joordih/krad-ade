@@ -2,7 +2,10 @@ use super::{
     content::{caption, item},
     Menu, Model, OpenTab, Page, TabItem,
 };
-use crate::{runtime::profile::Session, ui, State};
+use crate::{
+    runtime::{extensions::MenuPlace, profile::Session},
+    ui, State,
+};
 use krad_domain::{TabClosing, TerminalId};
 use rune::{El, ScrollSpec, Tx};
 
@@ -119,16 +122,14 @@ pub(super) fn view(m: &Model, x: f32, width: f32, height: f32) -> El {
         && session.placement.is_none()
         && !session.panes.iter().any(|pane| pane.cloud)
     {
-        for (label, mode) in [
-            ("Archive chat", krad_runtime::CloseMode::Archive),
-            ("Delete chat…", krad_runtime::CloseMode::Delete),
-        ] {
-            menu = menu.child(choice(label).on_press(move |s: &mut State, tx: &mut Tx| {
+        menu = menu.child(
+            choice("Delete chat…").on_press(|s: &mut State, tx: &mut Tx| {
                 if let Some((_, _, id)) = s.home.tab_target() {
-                    s.home.ask_close_item(Some(id), mode, tx);
+                    s.home
+                        .ask_close_item(Some(id), krad_runtime::CloseMode::Delete, tx);
                 }
-            }));
-        }
+            }),
+        );
     }
     let ids: Vec<_> = m.open_tabs().iter().filter_map(OpenTab::id).collect();
     let left = ids.first().is_some_and(|first| *first != id);
@@ -146,5 +147,9 @@ pub(super) fn view(m: &Model, x: f32, width: f32, height: f32) -> El {
             }));
         }
     }
-    menu
+    let place = MenuPlace::Tab {
+        title: session.panes[index].title.clone(),
+        terminal: id,
+    };
+    menu.children(super::extensions::menus::entries(m, &place))
 }

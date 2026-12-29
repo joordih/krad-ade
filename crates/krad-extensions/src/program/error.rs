@@ -8,6 +8,8 @@ pub enum ProgramError {
     Spawn(io::Error),
     #[error("the extension program stopped")]
     Stopped,
+    #[error("the extension program does not keep up with its messages")]
+    Busy,
     #[error("the extension program did not answer in time")]
     Timeout,
     #[error("the extension program refused the request: {}", .0.message)]
