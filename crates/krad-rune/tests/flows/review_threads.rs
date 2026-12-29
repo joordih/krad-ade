@@ -10,6 +10,8 @@ use crate::{
 use krad_protocol::{Fetched, ReviewAnswer, ReviewWrite};
 use rune::Runtime;
 
+const LONG_WORD: usize = 700;
+
 fn settle(rt: &mut Runtime<State>) {
     for _ in 0..30 {
         rt.frame(FRAME);
@@ -49,6 +51,32 @@ fn inline_reply_follows_the_thread_across_files_and_overview() {
     assert!(
         matches!(rt.state.home.review.take_action(),Some(Action::Write{write:ReviewWrite::Reply{discussion,body},..}) if discussion.0=="disc-1" && body=="Review this line")
     );
+}
+
+#[test]
+fn long_words_wrap_and_push_the_buttons_down_in_replies_and_comments() -> Result<(), &'static str> {
+    for (field, submit) in [
+        ("live-review-reply-input-0", "live-review-reply-submit-0"),
+        ("live-review-comment-input", "live-review-comment-submit"),
+    ] {
+        let mut rt = remote_runtime(&project_path());
+        press(&mut rt, "Overview");
+        settle(&mut rt);
+        press(&mut rt, "live-review-thread-reply-0");
+        settle(&mut rt);
+        let [_, _, _, empty] = rt.presented(field).ok_or("missing field")?.0;
+        rt.update(|s, _| {
+            let draft = &mut s.home.review.draft;
+            draft.reply.replace_text("a".repeat(LONG_WORD));
+            draft.comment.replace_text("a".repeat(LONG_WORD));
+        });
+        settle(&mut rt);
+        let [_, top, _, height] = rt.presented(field).ok_or("missing field")?.0;
+        let [_, button, _, _] = rt.presented(submit).ok_or("missing button")?.0;
+        assert!(height > empty, "{field}: {height} {empty}");
+        assert!(top + height <= button, "{field}: {top} {height} {button}");
+    }
+    Ok(())
 }
 
 #[test]

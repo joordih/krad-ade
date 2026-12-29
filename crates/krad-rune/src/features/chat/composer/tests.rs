@@ -7,6 +7,8 @@ use crate::{
 use krad_domain::ModelId;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
+mod growth;
+
 const WINDOW: (f32, f32) = (800., 600.);
 
 fn choice(provider: &str, name: &str, id: &str) -> Option<ModelChoice> {

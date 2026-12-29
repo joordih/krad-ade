@@ -144,14 +144,6 @@ const fn has_tray(meta: &Meta<'_>) -> bool {
     !meta.images.is_empty() || meta.attaching > 0
 }
 
-pub(super) const fn tray_height(meta: &Meta<'_>) -> f32 {
-    if has_tray(meta) {
-        thumbnail::TRAY_HEIGHT
-    } else {
-        0.
-    }
-}
-
 pub(super) fn paste(s: &mut State, content: &ClipboardContent) -> bool {
     s.home.chat.offer_paste(content)
 }

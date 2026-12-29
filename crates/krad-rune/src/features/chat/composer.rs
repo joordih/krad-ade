@@ -1,7 +1,6 @@
 use super::{
     permission, ring, suggest, ComposerAction, Meta, Model, Picker, SubagentAsk, WorkerInfo,
-    WorkerKind, COMPOSER_HEIGHT, COMPOSER_WIDTH, DARK, DISABLED, ERROR, GREEN, LIGHT, PLAN_HEIGHT,
-    SURFACE,
+    WorkerKind, COMPOSER_WIDTH, DARK, DISABLED, ERROR, GREEN, LIGHT, PLAN_HEIGHT, SURFACE,
 };
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
@@ -17,6 +16,7 @@ const WORKER_ROW_HEIGHT: f32 = 26.;
 const ROW_GAP: f32 = 4.;
 const CONTROL_HEIGHT: f32 = 32.;
 const INPUT_HEIGHT: f32 = 56.;
+const INPUT_TOP: f32 = 12.;
 const AMBER: u32 = 0xf2_cf76;
 const CONTROL_INK: u32 = 0xdb_dbdb;
 const WORKER_CHECK: Mark = Mark::new(Glyph::Check, "m1.5 5.5 2.2 2.2L8.5 2.5");
@@ -335,10 +335,6 @@ fn tight_toolbar(meta: &Meta<'_>) -> bool {
     width < needed
 }
 
-fn composer_height(meta: &Meta<'_>) -> f32 {
-    COMPOSER_HEIGHT + attach::tray_height(meta)
-}
-
 fn agent_control(mut bar: El, m: &Model, busy: bool, meta: &Meta<'_>) -> El {
     let compact = meta.panel_width.is_some();
     if let Some(harness) = meta.harness {
@@ -453,9 +449,7 @@ fn composer(m: &Model, busy: bool, meta: &Meta<'_>) -> El {
             ink(DIM),
         )
         .color(ink(FG))
-        .h(INPUT_HEIGHT)
-        .px(16.)
-        .pt(12.);
+        .px(16.);
     if meta.can_attach {
         input = input.on_input_paste(|s: &mut State, content, _| attach::paste(s, content));
     }
@@ -467,7 +461,6 @@ fn composer(m: &Model, busy: bool, meta: &Meta<'_>) -> El {
     let mut face = col()
         .key("chat-composer")
         .w_full()
-        .h(composer_height(meta))
         .padding(1.)
         .radius(10.)
         .fill(ink(RAISED))
@@ -475,7 +468,9 @@ fn composer(m: &Model, busy: bool, meta: &Meta<'_>) -> El {
     if let Some(tray) = attach::tray(m, meta) {
         face = face.child(tray);
     }
-    face = face.child(input).child(composer_toolbar(m, busy, meta));
+    face = face
+        .child(crate::ui::field::growing(input, INPUT_HEIGHT, INPUT_TOP))
+        .child(composer_toolbar(m, busy, meta));
     if !meta.can_attach {
         return face;
     }
@@ -545,13 +540,6 @@ const fn ask_height(kind: &AskKind) -> Option<f32> {
     }
 }
 
-fn dock_height(request: Option<&ChatAsk>, meta: &Meta<'_>) -> Option<f32> {
-    match request.map(|request| &request.kind) {
-        None => Some(composer_height(meta)),
-        Some(kind) => ask_height(kind),
-    }
-}
-
 pub(crate) fn ask_card(m: &Model, request: &ChatAsk, count: usize) -> El {
     permission(request, count, &m.response, ask_height(&request.kind))
 }
@@ -579,7 +567,7 @@ fn subagent_request(m: &Model, ask: &SubagentAsk<'_>) -> El {
 }
 
 pub(super) fn dock(m: &Model, busy: bool, asks: &[ChatAsk], meta: &Meta<'_>) -> El {
-    let height = dock_height(asks.first(), meta);
+    let height = asks.first().and_then(|request| ask_height(&request.kind));
     let motion = if asks.is_empty() {
         crate::ui::motion::MORPH_EXIT
     } else {

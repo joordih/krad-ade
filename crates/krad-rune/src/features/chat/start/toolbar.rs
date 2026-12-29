@@ -130,7 +130,7 @@ pub(super) fn send_button(enabled: bool) -> El {
     send
 }
 
-pub(super) fn stacked(m: &Model, width: f32) -> bool {
+fn stacked(m: &Model, width: f32) -> bool {
     m.switching() && width < 326.
 }
 

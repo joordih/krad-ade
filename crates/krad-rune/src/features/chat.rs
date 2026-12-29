@@ -19,7 +19,8 @@ use std::{
 
 pub(crate) const PAGE_SIZE: usize = 48;
 const COMPOSER_WIDTH: f32 = 644.;
-const COMPOSER_HEIGHT: f32 = 106.;
+const DRAFT_ONLY_HEIGHT: f32 = 62.;
+const DRAFT_ONLY_TOP: f32 = 8.;
 const PLAN_HEIGHT: f32 = 368.;
 const SPIN: f64 = 0.8;
 const COPY_FEEDBACK: Duration = Duration::from_secs(2);
@@ -393,21 +394,23 @@ pub(crate) fn draft_only(model: &Model) -> El {
         .padding(10.)
         .gap(6.)
         .child(
-            pictures::field(rune::text_input(
-                &model.draft,
-                TextStyle::new(14., 400.).lh(20.),
-            ))
-            .key(composer::DRAFT)
-            .label("Message draft")
-            .read_only(model.pending)
-            .h(62.)
-            .px(12.)
-            .pt(8.)
+            crate::ui::field::growing(
+                pictures::field(rune::text_input(
+                    &model.draft,
+                    TextStyle::new(14., 400.).lh(20.),
+                ))
+                .key(composer::DRAFT)
+                .label("Message draft")
+                .read_only(model.pending)
+                .px(12.)
+                .color(ink(FG))
+                .placeholder("Draft a message…", ink(DIM))
+                .on_edit(|s: &mut State| &mut s.home.chat.draft),
+                DRAFT_ONLY_HEIGHT,
+                DRAFT_ONLY_TOP,
+            )
             .radius(8.)
-            .fill(ink(RAISED))
-            .color(ink(FG))
-            .placeholder("Draft a message…", ink(DIM))
-            .on_edit(|s: &mut State| &mut s.home.chat.draft),
+            .fill(ink(RAISED)),
         )
         .child(label(
             "Draft only · Sending requires a live connection",

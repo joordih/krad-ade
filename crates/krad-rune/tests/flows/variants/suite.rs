@@ -604,6 +604,46 @@ fn repeated_harnesses_keep_their_own_models_after_removing_a_neighbor() -> TestR
 }
 
 #[test]
+fn long_words_wrap_and_grow_the_prompt_and_the_instructions_inside_the_form() -> TestResult {
+    let mut rt = scene(1200., false);
+    for (key, resting) in [("variant-prompt", 96.), ("attempt-0-instruction", 32.)] {
+        let [_, _, _, empty] = rt.presented(key).ok_or("missing field")?.0;
+        assert!((empty - resting).abs() < 0.5, "{key}: {empty}");
+        type_in(&mut rt, key, &"a".repeat(300));
+        rt.settle_all();
+        rt.frame(0.);
+        let [x, y, width, height] = rt.presented(key).ok_or("missing field")?.0;
+        let [form_x, _, form_width, _] = rt.presented("variant-form").ok_or("missing form")?.0;
+        assert!(height > empty, "{key}: {height} {empty}");
+        assert!(x >= form_x && x + width <= form_x + form_width, "{key}");
+        let [_, next, _, _] = rt.presented("attempt-1").ok_or("missing attempt")?.0;
+        assert!(y + height <= next, "{key}: {y} {height} {next}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_long_model_id_stays_on_one_line_inside_its_row() -> TestResult {
+    let mut rt = scene(1200., false);
+    let before = rt.presented("attempt-0-model").ok_or("missing field")?.0;
+    type_in(&mut rt, "attempt-0-model", &"a".repeat(300));
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: rune::Mods::default(),
+    });
+    rt.settle_all();
+    rt.frame(0.);
+    let after = rt.presented("attempt-0-model").ok_or("missing field")?.0;
+    assert_eq!(before, after);
+    let model = rt.state.home.variants.attempts[0]
+        .model()
+        .map_err(|_| "invalid model")?
+        .ok_or("missing model")?;
+    assert_eq!(model.as_str(), "a".repeat(300));
+    Ok(())
+}
+
+#[test]
 fn separate_instructions_follow_attempts_and_clear_only_after_acceptance() -> TestResult {
     let mut rt = scene(1200., false);
     feed(&mut rt, Update::Loaded(vec![mirror(&empty())]));

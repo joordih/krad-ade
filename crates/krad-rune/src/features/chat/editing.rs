@@ -14,6 +14,7 @@ use rune::{col, row, text_input, El, Key, KeyEvent, Mods, TextEdit, TextStyle, T
 
 pub(crate) const FIELD: &str = "message-edit";
 const MIN_HEIGHT: f32 = 62.;
+const PADDING: f32 = 10.;
 const MAX_HEIGHT: f32 = 240.;
 const BUTTON_HEIGHT: f32 = 26.;
 const FILES_CHANGED: &str = "The agent changed files after this message.";
@@ -194,21 +195,23 @@ fn controls(stage: Stage) -> El {
 }
 
 pub(super) fn view(editing: &Editing) -> El {
-    let input = pictures::field(text_input(
-        &editing.draft,
-        TextStyle::new(14., 400.).lh(20.),
-    ))
-    .key(FIELD)
-    .label("Edit message")
-    .read_only(editing.is_sent())
-    .on_edit_opt(|s: &mut State| s.home.chat.editing.as_mut().map(|edit| &mut edit.draft))
-    .on_input_key(|s: &mut State, event, _| keyboard(s, event))
-    .color(ink(FG))
-    .w_full()
-    .min_h(MIN_HEIGHT)
+    let input = crate::ui::field::growing(
+        pictures::field(text_input(
+            &editing.draft,
+            TextStyle::new(14., 400.).lh(20.),
+        ))
+        .key(FIELD)
+        .label("Edit message")
+        .read_only(editing.is_sent())
+        .on_edit_opt(|s: &mut State| s.home.chat.editing.as_mut().map(|edit| &mut edit.draft))
+        .on_input_key(|s: &mut State, event, _| keyboard(s, event))
+        .color(ink(FG))
+        .px(14.)
+        .pb(PADDING),
+        MIN_HEIGHT,
+        PADDING,
+    )
     .max_h(MAX_HEIGHT)
-    .px(14.)
-    .py(10.)
     .radius(10.)
     .fill(ink(BUBBLE));
     let mut body = col()

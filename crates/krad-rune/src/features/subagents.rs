@@ -27,6 +27,7 @@ const FOOTER: f32 = 36.;
 const SUBHEADER: f32 = 44.;
 const CONTROL: f32 = 28.;
 const INPUT: f32 = 52.;
+const INPUT_TOP: f32 = 12.;
 const SEND: f32 = 32.;
 const STOP: f32 = 10.;
 const MESSAGE_ESTIMATE: f32 = 72.;
@@ -365,15 +366,13 @@ fn composer(opened: &Opened<'_>) -> El {
         .radius(10.)
         .fill(ink(RAISED))
         .border(1., wash().alpha(0.1))
-        .child(
+        .child(crate::ui::field::growing(
             text_input(opened.draft, TextStyle::new(14., 400.).lh(20.))
                 .key(DRAFT)
                 .label("Message this subagent")
                 .placeholder("Message this subagent…", ink(DIM))
                 .color(ink(FG))
-                .h(INPUT)
                 .px(14.)
-                .pt(12.)
                 .on_edit(|s: &mut State| s.home.subagent_draft())
                 .on_input_key(|s: &mut State, event: &KeyEvent, _: &mut Tx| {
                     if event.key != Key::Enter || event.mods != Mods::default() {
@@ -382,7 +381,9 @@ fn composer(opened: &Opened<'_>) -> El {
                     s.home.send_to_subagent();
                     true
                 }),
-        )
+            INPUT,
+            INPUT_TOP,
+        ))
         .child(
             row()
                 .w_full()

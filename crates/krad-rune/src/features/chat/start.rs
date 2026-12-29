@@ -21,7 +21,7 @@ mod model_list;
 mod models;
 mod picker;
 mod toolbar;
-use toolbar::{controls, stacked};
+use toolbar::controls;
 
 use crate::runtime::model_id::CustomProblem;
 use models::ModelOption;
@@ -30,6 +30,8 @@ use picker::{Kind, Picker};
 pub(super) const DRAFT: &str = "new-chat-draft";
 const COMPOSER_WIDTH: f32 = 720.;
 const COMPOSER_HEIGHT: f32 = 114.;
+const INPUT_HEIGHT: f32 = 64.;
+const INPUT_TOP: f32 = 16.;
 const SIDE_PADDING: f32 = 16.;
 const PALETTE_NAME_WIDTH_MAC: f32 = 480.;
 const PALETTE_NAME_WIDTH: f32 = 560.;
@@ -183,16 +185,17 @@ fn message_field(m: &Model, pending: bool, connected: bool) -> El {
         })
         .placeholder(PLACEHOLDER, ink(DIM))
         .color(ink(FG))
-        .h(64.)
-        .px(16.)
-        .pt(16.);
-    attachments::input(input, connected && !pending && !m.switching())
+        .px(16.);
+    crate::ui::field::growing(
+        attachments::input(input, connected && !pending && !m.switching()),
+        INPUT_HEIGHT,
+        INPUT_TOP,
+    )
 }
 
 fn composer(m: &Model, offers: &[ModelOffer], pending: bool, connected: bool, width: f32) -> El {
     let mut face = col()
         .key("new-chat-composer")
-        .h(m.composer_height() + if stacked(m, width) { 36. } else { 0. })
         .padding(1.)
         .fill(ink(RAISED))
         .border(

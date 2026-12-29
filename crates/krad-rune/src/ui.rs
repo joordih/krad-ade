@@ -3,6 +3,7 @@ pub(crate) use load::Load;
 pub(crate) mod charts;
 pub(crate) mod chrome;
 pub(crate) mod drift;
+pub(crate) mod field;
 pub(crate) mod fps;
 pub(crate) mod glyphs;
 pub(crate) mod graph;
