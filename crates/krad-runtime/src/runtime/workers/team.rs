@@ -155,6 +155,7 @@ impl Runtime {
         let lead = LeadHandle {
             environment: environment.as_str().to_owned(),
             session: session.as_u64(),
+            chat: None,
         };
         let (sender, _) = futures::channel::oneshot::channel();
         self.start_worker(

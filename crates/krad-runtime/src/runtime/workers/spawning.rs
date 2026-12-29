@@ -2,17 +2,18 @@ use futures::channel::oneshot;
 use krad_agents::{ErrorCode, LeadHandle, Request, Response};
 use krad_chat::{new_session_id, LiveSession};
 use krad_domain::{
-    worker_mode, AgentPreset, EnvironmentData, EnvironmentName, GroupId, ModelId, NodeEdit,
-    NodeKind, NodePlace, Prompt, SessionEdit, SessionId, SessionLead, TerminalId,
+    worker_mode, AgentPreset, EnvironmentData, EnvironmentName, GroupId, Host, ModelId, ModelOffer,
+    NodeEdit, NodeKind, NodePlace, Prompt, SessionEdit, SessionId, SessionLead, TerminalId,
 };
 use krad_protocol::AgentRef;
+use std::borrow::Cow;
 
 use super::working::{agent, reply_with};
 use crate::chats::{ChatBrief, ChatRole, ChatStart};
 use crate::environments::UNKNOWN_ENVIRONMENT;
 use crate::runtime::Runtime;
 use crate::workers::{
-    harness_offering, lead_terminal, named_model, plan_worker, runs_as_worker, worker_node,
+    harness_offering, lead_terminal, named_model, plan_worker, runs_as_subagent, worker_node,
     PendingWorker, SpawnPlan, WorkerAsker, WorkerOrder, WorkerWish,
 };
 
@@ -22,6 +23,16 @@ const NAME_A_HARNESS: &str = "Name the harness the subagent runs on";
 pub(super) struct SpawnRefused {
     pub(super) reply: oneshot::Sender<Response>,
     pub(super) response: Response,
+}
+
+pub(super) fn subagent_harnesses(own: Option<AgentPreset>) -> impl Iterator<Item = AgentPreset> {
+    let others = AgentPreset::NATIVE
+        .into_iter()
+        .map(AgentPreset::as_subagent)
+        .filter(move |harness| {
+            Some(*harness) != own && *harness != AgentPreset::Gateway && runs_as_subagent(*harness)
+        });
+    own.into_iter().chain(others)
 }
 
 impl Runtime {
@@ -75,7 +86,7 @@ impl Runtime {
     pub(super) fn own_harness(&self, asker: &AgentRef) -> Option<AgentPreset> {
         let data = self.environments.data(&asker.environment)?;
         let node = data.nodes.iter().find(|node| node.id == asker.terminal)?;
-        node.harness.filter(|harness| runs_as_worker(*harness))
+        node.harness.filter(|harness| runs_as_subagent(*harness))
     }
 
     pub(super) fn spawned_harness(
@@ -85,7 +96,7 @@ impl Runtime {
         (named, model): (Option<AgentPreset>, Option<&ModelId>),
     ) -> Result<AgentPreset, Response> {
         if let Some(named) = named {
-            return Ok(named);
+            return Ok(named.as_subagent());
         }
         let data = self
             .environments
@@ -94,16 +105,31 @@ impl Runtime {
         let Some(model) = model else {
             return own.ok_or_else(|| Response::error(ErrorCode::NotFound, NAME_A_HARNESS));
         };
-        let others = AgentPreset::NATIVE
-            .into_iter()
-            .filter(|harness| Some(*harness) != own && runs_as_worker(*harness));
-        let listings: Vec<_> = own
-            .into_iter()
-            .chain(others)
-            .map(|harness| (harness, self.models.offers(&data.host, harness)))
+        let listings: Vec<_> = subagent_harnesses(own)
+            .map(|harness| (harness, self.subagent_offers(&data.host, harness)))
             .collect();
-        harness_offering(model, &listings)
+        let listings: Vec<_> = listings
+            .iter()
+            .map(|(harness, offers)| (*harness, offers.as_ref()))
+            .collect();
+        let gateway = if own == Some(AgentPreset::Gateway) {
+            Cow::default()
+        } else {
+            self.subagent_offers(&data.host, AgentPreset::Gateway)
+        };
+        harness_offering(model, &listings, &gateway)
             .map_err(|message| Response::error(ErrorCode::NotFound, message))
+    }
+
+    pub(super) fn subagent_offers(
+        &self,
+        host: &Host,
+        harness: AgentPreset,
+    ) -> Cow<'_, [ModelOffer]> {
+        if harness == AgentPreset::Gateway {
+            return self.gateway.offers().cloned().collect::<Vec<_>>().into();
+        }
+        self.models.offers(host, harness).into()
     }
 
     pub(super) fn worker_model(
@@ -111,9 +137,9 @@ impl Runtime {
         data: &EnvironmentData,
         wish: WorkerWish<'_>,
     ) -> Result<Option<ModelId>, Response> {
-        let offers = self.models.offers(&data.host, wish.preset);
+        let offers = self.subagent_offers(&data.host, wish.preset);
         wish.model
-            .map(|model| named_model(model, offers))
+            .map(|model| named_model(model, &offers))
             .transpose()
             .map_err(|message| Response::error(ErrorCode::NotFound, message))
     }
@@ -141,6 +167,7 @@ impl Runtime {
         Some(LeadHandle {
             environment: caller.environment.as_str().to_owned(),
             session: session.as_u64(),
+            chat: None,
         })
     }
 

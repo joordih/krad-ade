@@ -108,12 +108,14 @@ impl Archive {
             .flat_map(|id| self.delete_session(id))
             .collect();
         deleted.extend(self.drain_chats(|loose| loose.group == group));
+        self.drop_empty_projects();
         deleted
     }
 
     pub fn forget_all(&mut self) -> Vec<ArchivedChat> {
         let sessions = std::mem::take(&mut self.sessions);
         let chats = std::mem::take(&mut self.chats);
+        self.projects.clear();
         sessions
             .into_iter()
             .flat_map(|session| session.chats.into_iter().chain(session.workers))
@@ -147,6 +149,7 @@ impl Archive {
             self.rehome_chats(ChatHome::Archived(id), ChatHome::Gone);
         }
         deleted.extend(self.drain_chats(|loose| retention.has_expired(loose.closed, now)));
+        self.drop_empty_projects();
         deleted
     }
 

@@ -10,6 +10,8 @@ pub(in crate::shell) const WORKTREE: &str = "Remove worktree…";
 const DELETE: &str = "Remove worktree";
 const CANCEL: &str = "Cancel";
 const REMOVE_GROUP: &str = "Remove group…";
+const CLOSE_GROUP: &str = "Close project…";
+const CLOSE: &str = "Close project";
 const CONFIRM: &str = "Remove project";
 
 #[derive(Default)]
@@ -41,13 +43,15 @@ impl Removal {
 
 impl Model {
     pub(in crate::shell) fn can_remove_project(&self) -> bool {
-        self.can_create()
-            && self.can_close_workspace()
-            && self.group().is_some_and(|group| group.id.is_some())
+        self.can_close_workspace()
+            && self
+                .group()
+                .is_some_and(|group| group.id.is_some() && krad_domain::is_rooted(&group.root))
     }
 
     pub(in crate::shell) fn can_remove_worktree(&self) -> bool {
         self.can_remove_project()
+            && self.environment().is_some_and(|env| env.local)
             && self.group().is_some_and(|group| {
                 group.worktree.is_some() && krad_domain::parse_wsl_path(&group.root).is_none()
             })
@@ -71,7 +75,7 @@ impl Model {
         self.chat.close_popovers();
         self.detail.close_menu();
         self.menu = Menu::GroupRail { x, y };
-        tx.focus(REMOVE_GROUP, false);
+        tx.focus(CLOSE_GROUP, false);
     }
 
     fn removal_target(&self, id: krad_domain::GroupId) -> Option<Project> {
@@ -112,7 +116,7 @@ impl Model {
             result: if project.is_some() {
                 Load::Idle
             } else {
-                Load::Failed("Only local projects without cloud sessions can be removed.".into())
+                Load::Failed("Only projects without cloud sessions can be removed.".into())
             },
             project,
         };
@@ -183,13 +187,17 @@ impl Model {
             self.menu = Menu::RemoveProject;
             return true;
         }
-        let Some(target) = std::mem::take(&mut self.removal).project else {
+        let removal = std::mem::take(&mut self.removal);
+        let Some(target) = removal.project else {
             return true;
         };
         if self.menu == Menu::RemoveProject {
             self.menu = Menu::Closed;
         }
         self.forget_removed_group(&target.workspace, target.group, &target.root);
+        if removal.kind != RemovalKind::Close {
+            self.forget_group_archive(&target.workspace, target.group);
+        }
         true
     }
 
@@ -232,16 +240,41 @@ impl Model {
                 std::cmp::Ordering::Less => env.selected_group,
                 std::cmp::Ordering::Greater => env.selected_group - 1,
             };
-            std::sync::Arc::make_mut(&mut env.archive).forget_group(id);
             env.variants.forget_group(id);
         }
     }
+
+    pub(in crate::shell) fn forget_group_archive(
+        &mut self,
+        workspace: &str,
+        id: krad_domain::GroupId,
+    ) {
+        let Load::Ready(profile) = &mut self.profile else {
+            return;
+        };
+        if let Some(env) = profile.environments.iter_mut().find(|e| e.id == workspace) {
+            std::sync::Arc::make_mut(&mut env.archive).forget_group(id);
+        }
+    }
 }
+
+pub(in crate::shell) const GROUP_ACTIONS: [(&str, RemovalKind, u32); 2] = [
+    (CLOSE_GROUP, RemovalKind::Close, ui::tokens::FG),
+    (
+        REMOVE_GROUP,
+        RemovalKind::Project,
+        super::super::sidebar::FAILED,
+    ),
+];
 
 pub(in crate::shell) fn group_actions(m: &Model, popup: El) -> El {
     use super::super::content::{caption, item};
     let Some(group) = m.removal_group() else {
         return popup.child(caption("Group no longer available", ui::MUTED));
+    };
+    let place = crate::runtime::extensions::MenuPlace::Group {
+        name: group.name.clone(),
+        root: group.root.clone(),
     };
     popup
         .child(
@@ -250,23 +283,30 @@ pub(in crate::shell) fn group_actions(m: &Model, popup: El) -> El {
                 .h(super::super::sidebar::ROW)
                 .truncate_fade(),
         )
-        .child(
+        .children(GROUP_ACTIONS.map(|(name, kind, color)| {
             item(false)
-                .key(REMOVE_GROUP)
+                .key(name)
                 .role("menuitem")
-                .label(REMOVE_GROUP)
+                .label(name)
                 .press_on_return()
-                .child(caption(REMOVE_GROUP, ui::tokens::FG))
-                .on_press(|s: &mut State, tx: &mut Tx| {
+                .child(caption(name, color))
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    s.home.removal.kind = kind;
                     s.home.menu = Menu::RemoveProject;
                     tx.focus(CANCEL, true);
-                }),
-        )
+                })
+        }))
+        .children(super::super::extensions::menus::entries(m, &place))
 }
 
 pub(in crate::shell) fn form(m: &Model) -> El {
     let deleting = m.removal.kind == RemovalKind::Worktree;
-    let confirm = if deleting { DELETE } else { CONFIRM };
+    let closing = m.removal.kind == RemovalKind::Close;
+    let confirm = match m.removal.kind {
+        RemovalKind::Project => CONFIRM,
+        RemovalKind::Close => CLOSE,
+        RemovalKind::Worktree => DELETE,
+    };
     let mut body = col()
         .key("remove-project-dialog")
         .role("dialog")
@@ -276,6 +316,8 @@ pub(in crate::shell) fn form(m: &Model) -> El {
     if let Some(target) = &m.removal.project {
         let (question, warning) = if deleting {
             ("Delete this worktree folder?", "Git will remove this folder, including ignored files. The branch stays in Git. This also closes terminals and removes sessions, archived chats and variant history.")
+        } else if closing {
+            ("Close this project?", "This stops its agents and terminals and takes it out of the sidebar. Its chats stay in the history: add the same folder to this workspace to see them again. Variant history is removed. Files on disk stay in place.")
         } else if m.environment().is_some_and(|env| {
             m.variants.runs(env).all().iter().any(|run| {
                 run.variants.iter().any(|v| {
@@ -306,7 +348,8 @@ pub(in crate::shell) fn form(m: &Model) -> El {
                 .child(super::super::content::caption(warning, ui::MUTED).wrap());
     }
     if m.removal.pending() {
-        return body.child(ui::label("Removing…", ui::MUTED));
+        let progress = if closing { "Closing…" } else { "Removing…" };
+        return body.child(ui::label(progress, ui::MUTED));
     }
     if let Some(error) = m.removal.error() {
         body = body.child(

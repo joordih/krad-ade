@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::process::{git_path, host_path};
 pub use krad_domain::{sanitize_worktree_name, Worktree};
 use krad_domain::{Branch, BranchPlace};
-use krad_host::HostLink;
+use krad_host::{remote_path, HostLink};
 
 use crate::git::run_git;
 use crate::status::status;
@@ -43,9 +43,17 @@ pub fn worktree_path(repo_root: &Path, name: &str) -> PathBuf {
         .join(name)
 }
 
+fn placed(host: &HostLink, path: PathBuf) -> PathBuf {
+    if host.is_local() {
+        path
+    } else {
+        remote_path(&path).into()
+    }
+}
+
 /// # Errors
 pub fn add_worktree(host: &HostLink, repo_root: &Path, name: &str) -> Result<Worktree, RepoError> {
-    let path = worktree_path(repo_root, name);
+    let path = placed(host, worktree_path(repo_root, name));
     let target = git_path(host, repo_root, &path);
     let args: [&OsStr; 7] = [
         OsStr::new("worktree"),
@@ -75,7 +83,7 @@ pub fn add_branch_worktree(
 ) -> Result<Worktree, RepoError> {
     let name = sanitize_worktree_name(&branch.name)
         .ok_or_else(|| RepoError::InvalidName(branch.name.clone()))?;
-    let path = worktree_path(repo_root, &name);
+    let path = placed(host, worktree_path(repo_root, &name));
     let target = git_path(host, repo_root, &path);
     let tracked = branch.to_string();
     let mut args: Vec<&OsStr> = vec![OsStr::new("worktree"), OsStr::new("add")];

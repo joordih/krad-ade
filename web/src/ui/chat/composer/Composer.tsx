@@ -1,8 +1,9 @@
-import { useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent } from "react";
 import type { AgentRef } from "../../../protocol/AgentRef";
 import type { ChatImage } from "../../../protocol/ChatImage";
 import type { ChatState } from "../../../protocol/ChatState";
 import type { Command } from "../../../protocol/Command";
+import type { Effort } from "../../../protocol/Effort";
 import type { Host } from "../../../protocol/Host";
 import type { Mention } from "../../../protocol/Mention";
 import type { Session } from "../../../protocol/Session";
@@ -18,12 +19,10 @@ import {
   setEffortCommand,
   setPermissionModeCommand,
   setThinkingCommand,
-  sendNowCommand,
-  unqueueCommand,
 } from "../../../state/commands/chat";
+import { draftImages, draftKey, drafts } from "../../../state/drafts";
 import { hasRemote } from "../../../state/git";
-import { environmentNamed } from "../../../state/environments";
-import { harnessIcon, harnessTone, isAcpHarness } from "../../../state/harnesses";
+import { harnessIcon, harnessLabel, harnessTone, isAcpHarness } from "../../../state/harnesses";
 import { newResumeId } from "../../../state/ids";
 import type { RuntimeView } from "../../../state/runtimeView";
 import { seedFor } from "../../../state/acp";
@@ -39,7 +38,6 @@ import { EffortControl } from "./EffortControl";
 import { ModeControl } from "./ModeControl";
 import { ModelControl } from "./ModelControl";
 import { toggledPreferences, type ModelChoice, type ModelMark } from "./models";
-import { QueuedPrompts } from "./QueuedPrompts";
 import { HERE, hostLabel, runOnChoices, runOnOffered, type RunOn } from "./runOn";
 import { RunOnControl } from "./RunOnControl";
 import { SendButton } from "./SendButton";
@@ -49,9 +47,10 @@ import { accepted, mentionText, skillMessage } from "./suggestions";
 import { useSuggestions, type Suggestion } from "./useSuggestions";
 import { UsageRing } from "./UsageRing";
 import { useMedia } from "../../shell/useWide";
-import { OrchestratorToggle } from "../../workers/OrchestratorToggle";
+import { SubagentsToggle, type SubagentsControl } from "../../workers/SubagentsToggle";
 
-const PLACEHOLDER = "Ask anything…  @ for files, / for skills";
+const PLACEHOLDER = "Ask anything, / for commands, @ for context...";
+const COMPACT_PLACEHOLDER = "Ask anything, @ for context…";
 const DESCRIBED_QUERY = "(min-width: 1100px)";
 
 export type ComposerPlace = {
@@ -75,6 +74,7 @@ export function Composer({
   place,
   wide,
   send,
+  subagents,
 }: {
   store: AppStore;
   runtime: RuntimeKey;
@@ -83,19 +83,19 @@ export function Composer({
   attached: ChatImage[];
   place: ComposerPlace;
   wide: boolean;
-  send: (command: Command) => void;
+  send: (command: Command) => Promise<boolean>;
+  subagents?: SubagentsControl;
 }) {
-  const [text, setText] = useState("");
+  const draftId = draftKey(runtime, chat);
+  const draft = useSyncExternalStore(drafts.subscribe, () => drafts.of(draftId));
+  const { text, paths } = draft;
   const [cursor, setCursor] = useState(0);
-  const [paths, setPaths] = useState<string[]>([]);
-  const [removed, setRemoved] = useState<string[]>([]);
   const [runOn, setRunOn] = useState<RunOn>(HERE);
   const [thinking, setThinking] = useState(true);
   const field = useRef<HTMLTextAreaElement>(null);
   const described = useMedia(DESCRIBED_QUERY);
   const snapshot = place.view?.snapshot;
   const settings = snapshot?.settings;
-  const environment = environmentNamed(place.view?.environments, chat.environment);
   const harness = state?.harness;
   const working = state?.working ?? false;
   const facts = chatModelFacts(state, snapshot, {
@@ -126,11 +126,11 @@ export function Composer({
     remote: place.root !== null && place.host !== undefined && hasRemote(snapshot?.git ?? [], place.host, place.root),
   });
   const choices = offered ? runOnChoices(hostLabel(place.host), runners, snapshot?.runners.shown ?? []) : [];
-  const images = attached.filter((image) => !removed.includes(image.path));
+  const images = draftImages(draft, attached);
   const empty = text.trim().length === 0 && paths.length === 0 && images.length === 0;
 
   function edited(next: string, at: number) {
-    setText(next);
+    drafts.change(draftId, () => ({ text: next }));
     setCursor(at);
   }
 
@@ -142,10 +142,8 @@ export function Composer({
         ? sentToRunner(runOn.runner, body, mentions)
         : promptCommand(chat, body, mentions, working);
     if (!command) return;
-    send(command);
-    edited("", 0);
-    setPaths([]);
-    setRemoved((known) => [...known, ...images.map((image) => image.path)]);
+    setCursor(0);
+    void drafts.send(draftId, attached, () => send(command));
   }
 
   function sentToRunner(runner: number, body: string, mentions: Mention[]): Command | undefined {
@@ -201,12 +199,12 @@ export function Composer({
       try {
         const pasted = await pastedImageOf(file);
         if (pasted) {
-          send(attachImageCommand(chat, pasted));
+          await send(attachImageCommand(chat, pasted));
           continue;
         }
         if (root === null) continue;
         const path = await upload(chat.environment, root, file);
-        setPaths((known) => (known.includes(path) ? known : [...known, path]));
+        drafts.change(draftId, (known) => ({ paths: [...new Set([...known.paths, path])] }));
       } catch (error) {
         warn(error);
       }
@@ -236,6 +234,14 @@ export function Composer({
 
   const tray = settings?.beta?.composer === "tray";
 
+  function pickEffort(effort: Effort) {
+    if (acpOn && acp.effort) {
+      for (const pick of acpEffortPicks(acp.all, effort)) send(setAcpOptionCommand(chat, pick.option, pick.value));
+      return;
+    }
+    send(setEffortCommand(chat, effort));
+  }
+
   function toggleThinking() {
     const next = !thinking;
     setThinking(next);
@@ -248,15 +254,8 @@ export function Composer({
       images={images}
       store={store}
       runtime={runtime}
-      onRemovePath={(index) => setPaths((known) => known.filter((_, at) => at !== index))}
-      onRemoveImage={(path) => setRemoved((known) => [...known, path])}
-    />
-  );
-  const queued = (
-    <QueuedPrompts
-      queued={state?.queued ?? []}
-      onSendNow={state?.queue_delivery === "anytime" ? (index) => send(sendNowCommand(chat, index)) : undefined}
-      onCancel={(index) => send(unqueueCommand(chat, index))}
+      onRemovePath={(index) => drafts.change(draftId, (known) => ({ paths: known.paths.filter((_, at) => at !== index) }))}
+      onRemoveImage={(path) => drafts.change(draftId, (known) => ({ removed: [...known.removed, path] }))}
     />
   );
   const input = (
@@ -265,7 +264,7 @@ export function Composer({
       className="composer-input"
       value={text}
       rows={1}
-      placeholder={PLACEHOLDER}
+      placeholder={wide ? PLACEHOLDER : COMPACT_PLACEHOLDER}
       onChange={(event) => edited(event.target.value, event.target.selectionStart)}
       onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
       onKeyDown={keyDown}
@@ -277,110 +276,63 @@ export function Composer({
     <SuggestionMenu suggested={suggestions.suggested} onPick={pickSuggestion} onHover={suggestions.select} />
   ) : null;
   const sendButton = <SendButton state={sendState(empty, working)} onSend={submit} onStop={() => send(interruptCommand(chat))} />;
-  const primary = (
-    <div className="composer-primary">
-      {!tray && <AttachButton disabled={!place.canDrive} onFiles={(files) => void attach(files)} />}
-      {acpOn ? (
-        acp.modes && <AcpModeControl modes={acp.modes} wide={wide} onMode={(mode) => send(setAcpModeCommand(chat, mode))} />
-      ) : (
-        <ModeControl mode={state?.permission_mode} wide={wide} onMode={(mode) => send(setPermissionModeCommand(chat, mode))} />
-      )}
-      {place.canDrive && shownFacts.thinking !== null && <ThinkingControl thinking={thinking} onToggle={toggleThinking} />}
-      {environment && place.session && harness && (
-        <OrchestratorToggle
-          environment={environment}
-          session={place.session}
-          terminal={chat.terminal}
-          state={state}
-          harness={harness}
-          canDrive={place.canDrive}
-          send={send}
-        />
-      )}
-      {offered && <RunOnControl choices={choices} chosen={runOn} wide={wide} onChoose={setRunOn} />}
-    </div>
+  const harnessControls = harness && (
+    <>
+      <span className="composer-harness" title={facts.account || harnessLabel(settings, harness)}>
+        <Icon name={harnessIcon(harness)} size="sm" tone={harnessTone(harness)} />
+        <span className="composer-harness-name">{harnessLabel(settings, harness)}</span>
+        {facts.account && <span className="composer-account">{facts.account}</span>}
+      </span>
+      <ModelControl
+        facts={facts}
+        harness={harness}
+        settings={settings}
+        wide={wide}
+        described={described}
+        canMark={place.canAdmin}
+        onModel={pickModel}
+        onMark={mark}
+      />
+    </>
   );
-  const models = (
-    <div className="model-controls">
-      {harness && <Icon name={harnessIcon(harness)} size="xs" tone={harnessTone(harness)} />}
-      {facts.account && <span className="composer-account">{facts.account}</span>}
-      {harness && (
-        <ModelControl
-          facts={facts}
-          harness={harness}
-          settings={settings}
-          wide={wide}
-          described={described}
-          canMark={place.canAdmin}
-          onModel={pickModel}
-          onMark={mark}
-        />
-      )}
-      {acpOn &&
-        acp.options.map((option) => (
-          <AcpOptionControl
-            key={option.id}
-            option={option}
-            wide={wide}
-            onChoose={(id, value) => send(setAcpOptionCommand(chat, id, value))}
-          />
-        ))}
-      {place.canDrive && (
-        <EffortControl
-          facts={shownFacts}
-          wide={wide}
-          onEffort={(effort) => {
-            if (acpOn && acp.effort) {
-              for (const pick of acpEffortPicks(acp.all, effort)) {
-                send(setAcpOptionCommand(chat, pick.option, pick.value));
-              }
-              return;
-            }
-            send(setEffortCommand(chat, effort));
-          }}
-        />
-      )}
-      <UsageRing percent={facts.contextPercent} window={facts.contextWindow} />
-    </div>
-  );
-
-  if (tray)
-    return (
-      <div className="composer tray">
-        <div className="tray-shell">
-          <div className="tray-card">
-            {attachments}
-            {queued}
-            <div className="tray-field">
-              {input}
-              {suggestionsMenu}
-            </div>
-            <div className="tray-tools">
-              <AttachButton disabled={!place.canDrive} onFiles={(files) => void attach(files)} />
-              <span className="tray-spacer" />
-              {sendButton}
-            </div>
-            <div className="tray-foot">
-              {primary}
-              {models}
-            </div>
-          </div>
+  const card = (
+    <div className="composer-card">
+      {attachments}
+      {input}
+      <div className="composer-tools">
+        <AttachButton disabled={!place.canDrive} onFiles={(files) => void attach(files)} />
+        <div className="composer-controls">
+          {harnessControls}
+          {acpOn &&
+            acp.options.map((option) => (
+              <AcpOptionControl
+                key={option.id}
+                option={option}
+                wide={wide}
+                onChoose={(id, value) => send(setAcpOptionCommand(chat, id, value))}
+              />
+            ))}
+          {place.canDrive && <EffortControl facts={shownFacts} wide={wide} onEffort={pickEffort} />}
+          {acpOn ? (
+            acp.modes && <AcpModeControl modes={acp.modes} wide={wide} onMode={(mode) => send(setAcpModeCommand(chat, mode))} />
+          ) : (
+            <ModeControl mode={state?.permission_mode} wide={wide} onMode={(mode) => send(setPermissionModeCommand(chat, mode))} />
+          )}
+          {place.canDrive && shownFacts.thinking !== null && <ThinkingControl thinking={thinking} onToggle={toggleThinking} />}
+          {subagents && <SubagentsToggle {...subagents} />}
+          {offered && <RunOnControl choices={choices} chosen={runOn} wide={wide} onChoose={setRunOn} />}
         </div>
+        <UsageRing percent={facts.contextPercent} window={facts.contextWindow} />
+        {sendButton}
       </div>
-    );
+    </div>
+  );
 
   return (
-    <div className="composer">
-      {attachments}
-      {queued}
+    <div className={tray ? "composer tray" : "composer"}>
       <div className="composer-field">
-        {input}
-        {sendButton}
         {suggestionsMenu}
-      </div>
-      <div className="composer-settings">
-        {primary}
-        {models}
+        {tray ? <div className="tray-shell">{card}</div> : card}
       </div>
     </div>
   );

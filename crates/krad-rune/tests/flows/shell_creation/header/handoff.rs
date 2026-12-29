@@ -35,10 +35,12 @@ fn switch_agent_keeps_the_same_timeline_and_cancel_preserves_the_draft(
     });
     rt.frame(0.);
     press(&mut rt, "chat-harness");
+    assert!(rt.find("switch-dock").is_none());
+    press(&mut rt, "chat-agent-1");
     assert!(rt.find("switch-dock").is_some());
     assert!(rt.find("home-arcade").is_none());
-    assert!(!rt.state.home.start_chat.can_start(false));
-    press(&mut rt, "start-harness-1");
+    press(&mut rt, "start-model-0");
+    rt.settle_all();
     assert!(rt.find("handoff-preview").is_none());
     press(&mut rt, "handoff-review");
     assert!(rt.find("handoff-preview").is_some());
@@ -103,5 +105,109 @@ fn switch_agent_keeps_the_same_timeline_and_cancel_preserves_the_draft(
         assert_eq!(rt.find("restored-turn-1").is_some(), !earlier);
         assert!(rt.find("restored-turn-2").is_none());
     }
+    Ok(())
+}
+
+fn source_chat(key: krad_protocol::AgentRef, answers: usize, working: bool) -> SharedChat {
+    use krad_domain::{ChatMessage, Speaker};
+    let mut state = krad_protocol::ChatState::new(AgentPreset::Codex);
+    state.working = working;
+    let messages: Vec<ChatMessage> =
+        std::iter::once(ChatMessage::new(Speaker::User, "question".into()))
+            .chain(
+                (0..answers)
+                    .map(|index| ChatMessage::new(Speaker::Assistant, format!("answer {index}"))),
+            )
+            .collect();
+    SharedChat {
+        state,
+        asks: vec![],
+        tail: SharedPage {
+            chat: key,
+            from: 0,
+            len: messages.len(),
+            messages: messages.into_iter().collect(),
+        },
+    }
+}
+
+fn show(rt: &mut Runtime<State>, chat: SharedChat) {
+    rt.update(|s, _| {
+        let home = &mut s.home;
+        home.bridge.snapshot_chat(&mut home.chat, chat);
+        home.poll_switch();
+    });
+    rt.frame(0.);
+}
+
+#[test]
+fn a_switch_outlives_the_turn_its_chat_starts_and_carries_what_it_said(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Setup { mut rt, .. } = setup()?;
+    wait_for_chat(&mut rt);
+    let key = rt.state.home.chat_key().ok_or("no current chat")?;
+    show(&mut rt, source_chat(key.clone(), 1, false));
+    rt.update(|s, tx| {
+        s.home.chat.restore_draft("next question".into());
+        s.home.switch_agent(AgentPreset::ClaudeCode, tx);
+    });
+    rt.frame(0.);
+    press(&mut rt, "start-model-0");
+    assert_eq!(rt.state.home.start_chat.harness, AgentPreset::ClaudeCode);
+    assert!(rt.state.home.start_chat.can_start(false));
+
+    show(&mut rt, source_chat(key.clone(), 1, true));
+    assert!(rt.find("switch-dock").is_some());
+    assert_eq!(rt.state.home.start_chat.draft.text, "next question");
+    assert!(!rt.state.home.start_chat.can_start(false));
+
+    show(&mut rt, source_chat(key, 2, false));
+    assert!(rt.find("switch-dock").is_some());
+    let draft = &rt.state.home.start_chat;
+    assert!(draft.can_start(false));
+    assert!(draft.transfer_message(&[]).contains("answer 1"));
+    Ok(())
+}
+
+#[test]
+fn a_working_chat_can_prepare_its_switch() -> Result<(), Box<dyn std::error::Error>> {
+    let Setup { mut rt, .. } = setup()?;
+    wait_for_chat(&mut rt);
+    let key = rt.state.home.chat_key().ok_or("no current chat")?;
+    show(&mut rt, source_chat(key, 1, true));
+    press(&mut rt, "chat-harness");
+    press(&mut rt, "chat-agent-0");
+    assert!(rt.find("switch-dock").is_some());
+    assert_eq!(rt.state.home.start_chat.harness, AgentPreset::ClaudeCode);
+    Ok(())
+}
+
+#[test]
+fn a_switch_without_a_chosen_model_leaves_the_chat_with_its_agent(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Setup { mut rt, .. } = setup()?;
+    wait_for_chat(&mut rt);
+    let key = rt.state.home.chat_key().ok_or("no current chat")?;
+    show(&mut rt, source_chat(key, 1, false));
+    rt.update(|s, _| s.home.chat.restore_draft("next question".into()));
+    rt.frame(0.);
+
+    press(&mut rt, "chat-harness");
+    assert!(rt.find("chat-model-picker").is_some());
+    assert!(rt.find("switch-dock").is_none());
+    press(&mut rt, "chat-agent-0");
+    assert!(rt.find("switch-dock").is_some());
+    press(&mut rt, "start-agent-1");
+    assert!(rt.find("switch-dock").is_none());
+    assert!(rt.find("chat-model-picker").is_some());
+
+    press(&mut rt, "chat-agent-0");
+    rt.update(|s, tx| {
+        s.home.close_start_picker(tx);
+    });
+    rt.frame(0.);
+    assert!(rt.find("switch-dock").is_none());
+    assert!(rt.find("chat-harness").is_some());
+    assert_eq!(rt.state.home.chat.draft_text(), "next question");
     Ok(())
 }

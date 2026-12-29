@@ -87,6 +87,10 @@ pub(crate) fn wash() -> Color {
     color(WHITE)
 }
 
+pub(crate) fn on_accent() -> Color {
+    provided::<Paint>().map_or(Color::WHITE, |paint| Color::srgb(paint.palette.on_accent))
+}
+
 pub(crate) fn overlay(rgba: u32) -> Color {
     let source = Color::srgba(rgba);
     if rgba >> ALPHA_BITS == WHITE {

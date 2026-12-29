@@ -11,7 +11,7 @@ use crate::{
     ui::widgets::{switch, MUTED, SUB},
     State,
 };
-use krad_domain::FontSize;
+use krad_domain::{FontSize, SidebarSurface};
 use rune::{col, row, text_input, El, Family, TextEdit};
 
 fn time_field(
@@ -149,6 +149,27 @@ fn dock_badge(enabled: bool) -> El {
     )
 }
 
+fn sidebar_island(surface: SidebarSurface) -> El {
+    setting_row(
+        "Sidebar island",
+        "Show the sidebar as a card like the other panels",
+        switch(surface.is_island(), false)
+            .role("switch")
+            .checked(surface.is_island())
+            .label("Sidebar island")
+            .key("pref-sidebar-island")
+            .focusable(true)
+            .press_on_return()
+            .on_press(|s: &mut State| {
+                edit_settings(s, |model| {
+                    model.mutate(|settings| {
+                        settings.sidebar.surface = settings.sidebar.surface.toggled();
+                    });
+                });
+            }),
+    )
+}
+
 fn font_stepper(size: u8, prefix: &'static str, step: fn(&mut Model, i16)) -> El {
     stepper(
         &format!("{size} pt"),
@@ -219,6 +240,8 @@ pub(super) fn appearance_view(m: &Model) -> El {
                 },
             ),
         ))
+        .child(divider())
+        .child(sidebar_island(m.settings.sidebar.surface))
         .child(divider())
         .child(setting_row(
             "Interface scale",

@@ -12,6 +12,7 @@ fn with_worker() -> EnvironmentData {
         task: "Review implementation".into(),
         session: None,
         reports_to: None,
+        led_by: None,
         reopen: Some(krad_domain::WorkerReopen {
             group: Some(env.groups[1].id),
             harness: worker.harness,

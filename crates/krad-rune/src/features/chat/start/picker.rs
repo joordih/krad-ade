@@ -92,14 +92,6 @@ impl super::Model {
         self.picker_kind().map(Kind::owner)
     }
 
-    pub(super) fn toggle_picker(&mut self, kind: Kind, selected: usize, tx: &mut Tx) {
-        if self.opened_from() == Some(kind) {
-            self.close_picker(tx);
-        } else {
-            self.open_picker(kind, selected, tx);
-        }
-    }
-
     pub(super) fn open_picker(&mut self, kind: Kind, selected: usize, tx: &mut Tx) {
         self.picker = Some(Picker {
             kind,
@@ -124,6 +116,7 @@ impl super::Model {
 
     pub(super) fn settle(&mut self, tx: &mut Tx) {
         self.picker = None;
+        self.keep_destination();
         self.forget_custom();
         tx.focus(DRAFT, false);
     }
@@ -211,7 +204,11 @@ pub(super) fn trigger(
     item = item
         .focusable(true)
         .on_press(move |s: &mut State, tx: &mut Tx| {
-            s.home.start_chat.toggle_picker(kind, selected, tx);
+            if s.home.start_chat.opened_from() == Some(kind) {
+                s.home.close_start_picker(tx);
+            } else {
+                s.home.start_chat.open_picker(kind, selected, tx);
+            }
         })
         .on_key(move |s: &mut State, event: &KeyEvent, tx: &mut Tx| {
             if !matches!(event.key, Key::Down | Key::Up) || event.mods != rune::Mods::default() {
@@ -318,7 +315,7 @@ pub(super) fn anchored(popup: El, kind: Kind) -> El {
         .anchored_fit(kind.trigger(), rune::Side::Top, rune::Align::Start, GAP)
         .anchored_in(crate::features::editor::CHAT_PANEL)
         .on_escape(|s: &mut State, tx: &mut Tx| {
-            s.home.start_chat.close_picker(tx);
+            s.home.close_start_picker(tx);
         })
 }
 
@@ -356,6 +353,7 @@ pub(super) fn effort_card(model: &super::Model, levels: &[Effort], width: f32) -
             let start = &mut s.home.start_chat;
             if let Some(effort) = start.slide.apply(change) {
                 start.effort = Some(effort);
+                start.keep_destination();
             }
         },
     }
@@ -372,7 +370,7 @@ fn effort_slider(model: &super::Model, levels: &[Effort], width: f32) -> El {
             GAP,
         )
         .on_escape(|s: &mut State, tx: &mut Tx| {
-            s.home.start_chat.close_picker(tx);
+            s.home.close_start_picker(tx);
         })
 }
 

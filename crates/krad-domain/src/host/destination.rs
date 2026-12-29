@@ -76,7 +76,7 @@ impl Host {
 
     #[must_use]
     pub const fn is_remote_shell(&self) -> bool {
-        matches!(self, Self::Ssh { .. } | Self::Wsl { .. })
+        !self.is_local()
     }
 }
 
@@ -404,6 +404,7 @@ mod tests {
         );
         assert_eq!(serde_json::from_str::<Host>(&json)?, host);
         assert_eq!(host.to_string(), "web");
+        assert!(host.is_remote_shell());
         assert!(!host.is_local());
         assert_eq!(host.destination(), None);
         assert_eq!(

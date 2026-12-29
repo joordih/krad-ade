@@ -69,6 +69,7 @@ fn led_environment() -> Result<(EnvironmentData, SessionId), Box<dyn Error>> {
     }
     let spawn = WorkerSpawn {
         lead: Some(session),
+        led_by: None,
         task: "Print the answer".to_owned(),
     };
     data.open_worker_session(WORKER, spawn);

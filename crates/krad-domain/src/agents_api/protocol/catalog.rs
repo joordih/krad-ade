@@ -10,6 +10,7 @@ pub const TARGETS_SINCE: ApiRevision = ApiRevision(4);
 pub const PROMPT_SINCE: ApiRevision = ApiRevision(5);
 pub const APP_COMMANDS_SINCE: ApiRevision = ApiRevision(6);
 pub const ELSEWHERE_SINCE: ApiRevision = ApiRevision(7);
+pub const ARTIFACTS_SINCE: ApiRevision = ApiRevision(8);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -98,6 +99,9 @@ impl Request {
             Self::ShareKraddieMemory { .. } => "ShareKraddieMemory",
             Self::MemorySearch { .. } => "MemorySearch",
             Self::MemoryRead { .. } => "MemoryRead",
+            Self::CreateArtifact { .. } => "CreateArtifact",
+            Self::UpdateArtifact(_) => "UpdateArtifact",
+            Self::ReadArtifact { .. } => "ReadArtifact",
             Self::RunVariants(_) => "RunVariants",
             Self::Variants { .. } => "Variants",
             Self::PickVariant { .. } => "PickVariant",
@@ -149,6 +153,9 @@ impl Request {
             Self::ShareKraddieMemory { .. } => "Lets one Kraddie read another's memory, or stops it.",
             Self::MemorySearch { .. } => "Searches the memory the caller may read.",
             Self::MemoryRead { .. } => "Reads one memory entry in full.",
+            Self::CreateArtifact { .. } => "Creates a small web page the user opens beside the calling chat.",
+            Self::UpdateArtifact(_) => "Saves a new version of an artifact of the calling chat; files it leaves out stay as they were.",
+            Self::ReadArtifact { .. } => "Reads the files of an artifact of the calling chat, the latest version unless one is named.",
             Self::RunVariants(_) => "Gives one task to two to four variants, each in a worktree of its own.",
             Self::Variants { .. } => "The variant runs of the group, or the run named.",
             Self::PickVariant { .. } => "Keeps a variant run's winner and discards the others.",
@@ -193,6 +200,9 @@ impl Request {
             Self::Prompt(_) => PROMPT_SINCE,
             Self::AppCommands | Self::Do { .. } => APP_COMMANDS_SINCE,
             Self::Elsewhere { .. } | Self::ProposeMove { .. } => ELSEWHERE_SINCE,
+            Self::CreateArtifact { .. } | Self::UpdateArtifact(_) | Self::ReadArtifact { .. } => {
+                ARTIFACTS_SINCE
+            }
             _ => FIRST,
         }
     }

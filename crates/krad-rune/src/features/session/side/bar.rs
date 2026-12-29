@@ -1,8 +1,12 @@
 use super::{show, CLOSE, CLOSE_ICON, CONTROL, REFRESH_ICON};
 use crate::ui::glyphs::{Glyph, Mark};
 use crate::{
+    features::artifacts,
+    features::extension_view::shape,
     features::session::{context, in_side_panel, title as pane_title, Frame, Model},
+    runtime::extensions::DockItem,
     runtime::profile::Session,
+    ui::plain_text::plain_title,
     ui::tokens::{button, close_icon, icon, ink, label, mono, DIM, FG, SOFT},
     ui::widgets::WHITE,
     State as App,
@@ -25,13 +29,15 @@ const MENU_FILL: u32 = 0x1c_1c1c;
 pub(super) const ADD: &str = "Add to side panel";
 const ADD_ICON: Mark = Mark::new(Glyph::Add, "M8 3v10M3 8h10");
 const NEW_SHELL: &str = "New terminal";
+const EXTENSION: &str = "side-extension";
 const EMPTY: &str = "Choose what to keep here";
 
-const TABS: [SideTab; 5] = [
+const TABS: [SideTab; 6] = [
     SideTab::Changes,
     SideTab::Files,
     SideTab::Terminal,
     SideTab::Agents,
+    SideTab::Artifacts,
     SideTab::Context,
 ];
 
@@ -41,6 +47,7 @@ pub(super) const fn title(tab: SideTab) -> &'static str {
         SideTab::Files => "Project files",
         SideTab::Terminal => "Terminal",
         SideTab::Agents => "Subagents",
+        SideTab::Artifacts => "Artifacts",
         SideTab::Context => context::TAB,
     }
 }
@@ -49,7 +56,7 @@ const fn short(tab: SideTab) -> &'static str {
     match tab {
         SideTab::Changes => "Changes",
         SideTab::Files => "Files",
-        SideTab::Terminal | SideTab::Agents | SideTab::Context => title(tab),
+        SideTab::Terminal | SideTab::Agents | SideTab::Artifacts | SideTab::Context => title(tab),
     }
 }
 
@@ -62,6 +69,7 @@ const fn mark(tab: SideTab) -> Mark {
             Glyph::Graph,
             "M8 5v3M3.5 11V8h9v3M6 1.5h4V5H6zM1.5 11h4v3.5h-4zM10.5 11h4v3.5h-4z",
         ),
+        SideTab::Artifacts => artifacts::MARK,
         SideTab::Context => Mark::new(Glyph::Context, "M8 2a6 6 0 1 0 6 6M8 2v6h6"),
     }
 }
@@ -72,6 +80,7 @@ const fn letter(tab: SideTab) -> &'static str {
         SideTab::Files => "F",
         SideTab::Terminal => "T",
         SideTab::Agents => "A",
+        SideTab::Artifacts => "P",
         SideTab::Context => "C",
     }
 }
@@ -85,7 +94,7 @@ fn chip(tab: SideTab, count: Option<usize>, width: f32, selected: bool) -> El {
     let color = if selected { FG } else { SOFT };
     let name = title(tab);
     let is_tight = width < CHIP;
-    let mut chip = button(name)
+    let chip = button(name)
         .role("tab")
         .checked(selected)
         .h(CHIP_HEIGHT)
@@ -102,10 +111,8 @@ fn chip(tab: SideTab, count: Option<usize>, width: f32, selected: bool) -> El {
                 .shrink()
                 .truncate_fade(),
         )
-        .on_press(move |s: &mut App| s.home.detail.side.choice.show(tab));
-    if selected {
-        chip = chip.fill(ink(crate::ui::tokens::RAISED));
-    }
+        .on_press(move |s: &mut App| s.home.detail.side.show(tab));
+    let mut chip = crate::ui::island::tab(chip, selected);
     if let Some(value) = count {
         chip = chip
             .description(match value {
@@ -138,13 +145,59 @@ fn control(key: &'static str, path: Mark) -> El {
         .child(icon(path, 16., DIM))
 }
 
-pub(super) fn view(model: &Model, current: Option<SideTab>, width: f32, wide: bool) -> El {
+fn extension_chip(
+    name: &str,
+    mark: Option<krad_extensions::api::Icon>,
+    width: f32,
+    selected: bool,
+) -> El {
+    let color = if selected { FG } else { SOFT };
+    let chip = button(EXTENSION)
+        .label(name.to_owned())
+        .role("tab")
+        .checked(selected)
+        .h(CHIP_HEIGHT)
+        .max_w(width.min(CHIP))
+        .shrink()
+        .min_w(0.)
+        .px(8.)
+        .gap(6.)
+        .center_y()
+        .children(mark.map(|mark| rune::icon(shape(mark), 14.).color(ink(color))))
+        .child(label(name, 14., color).min_w(0.).shrink().truncate_fade())
+        .on_press(|s: &mut App| s.home.detail.show_extension());
+    let chip = crate::ui::island::tab(chip, selected);
+    if width < CLOSE_ROOM {
+        return chip;
+    }
+    chip.child(
+        el().key("close-side-extension")
+            .role("button")
+            .label(format!("Close {name}"))
+            .help("Remove from the side panel")
+            .size(20., 20.)
+            .center()
+            .radius(4.)
+            .hover_fill(crate::ui::theme::wash().alpha(0.1))
+            .child(close_icon(14., DIM))
+            .on_press(|s: &mut App| s.home.close_extension_aside()),
+    )
+}
+
+pub(super) fn view(
+    model: &Model,
+    current: Option<SideTab>,
+    (width, wide): (f32, bool),
+    frame: &Frame<'_>,
+) -> El {
     let changes = current == Some(SideTab::Changes);
     let files = current == Some(SideTab::Files);
     let refreshable = files || (changes && model.side.patches.loaded());
     let buttons = 2. + f32::from(u8::from(refreshable));
     let open = &model.side.choice.open;
-    let count = f32::from(u8::try_from(open.len().max(1)).unwrap_or(u8::MAX));
+    let aside = frame.aside.and_then(|aside| aside.shown.as_ref());
+    let shown = open.len() + usize::from(aside.is_some());
+    let count = f32::from(u8::try_from(shown.max(1)).unwrap_or(u8::MAX));
     let room = width - 2. * PAD - buttons * (CONTROL + GAP) - 2. * GAP;
     let chip_width = (room / count - GAP).clamp(0., CHIP);
     let mut list = row()
@@ -163,6 +216,14 @@ pub(super) fn view(model: &Model, current: Option<SideTab>, width: f32, wide: bo
     for &tab in open {
         let files = model.changes.count().filter(|_| tab == SideTab::Changes);
         list = list.child(chip(tab, files, chip_width, current == Some(tab)));
+    }
+    if let Some((name, _)) = aside {
+        let mut items = frame.aside.iter().flat_map(|aside| &aside.items);
+        let mark = items
+            .find(|item| item.is_shown && chip_width >= ICON_ROOM)
+            .map(|item| item.icon);
+        let selected = model.side.shows_extension;
+        list = list.child(extension_chip(name, mark, chip_width, selected));
     }
     let mut bar = row()
         .h(HEIGHT)
@@ -206,7 +267,7 @@ fn offered(model: &Model, session: &Session) -> Vec<SideTab> {
         .and_then(|index| session.panes.get(index))
         .is_some_and(|pane| pane.kind == krad_domain::NodeKind::Chat);
     TABS.into_iter()
-        .filter(|tab| *tab != SideTab::Context || has_chat)
+        .filter(|tab| !matches!(tab, SideTab::Context | SideTab::Artifacts) || has_chat)
         .collect()
 }
 
@@ -230,6 +291,27 @@ fn choice(tab: SideTab, is_open: bool, room: f32) -> El {
         .on_press(move |s: &mut App, tx: &mut Tx| open(tab, s, room, tx))
 }
 
+fn extension_choice(item: &DockItem) -> El {
+    let title = plain_title(&item.title);
+    let (extension, view) = (item.extension.clone(), item.view.clone());
+    row()
+        .key(format!("side-add-{extension}-{view}"))
+        .label(title.clone())
+        .role("menuitem")
+        .checked(item.is_shown)
+        .focusable(true)
+        .press_on_return()
+        .h(MENU_ROW)
+        .px(10.)
+        .gap(10.)
+        .radius(6.)
+        .center_y()
+        .hover_fill(crate::ui::theme::wash().alpha(0.06))
+        .child(rune::icon(shape(item.icon), 16.).color(ink(SOFT)))
+        .child(label(title, 14., FG).grow(1.).min_w(0.).truncate())
+        .on_press(move |s: &mut App| s.home.press_extension_item(&extension, &view))
+}
+
 fn choices(model: &Model, session: &Session, frame: &Frame<'_>) -> El {
     let tabs = offered(model, session);
     let room = frame.width;
@@ -238,6 +320,8 @@ fn choices(model: &Model, session: &Session, frame: &Frame<'_>) -> El {
         let is_open = model.side.choice.open.contains(&tab);
         list = list.child(choice(tab, is_open, room));
     }
+    let items = frame.aside.map_or(&[][..], |aside| &aside.items);
+    list = list.children(items.iter().map(extension_choice));
     list.on_key(move |s: &mut App, event: &KeyEvent, tx: &mut Tx| {
         let Key::Text(typed) = &event.key else {
             return false;

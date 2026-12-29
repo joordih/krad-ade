@@ -13,8 +13,12 @@ impl Runtime {
                 .checked(place, harness, health, &mut self.outbox),
             JobDone::ModelsListed { key, listed } => {
                 self.models.listed(key, listed, &mut self.outbox);
+                self.release_spawns();
             }
-            JobDone::AcpOffersRead(read) => self.models.acp_listed(read, &mut self.outbox),
+            JobDone::AcpOffersRead(read) => {
+                self.models.acp_listed(read, &mut self.outbox);
+                self.release_spawns();
+            }
             JobDone::AcpAuthDone(done) => self.acp_auth_done(done),
             JobDone::UsageRead { key, read } => self.usage.read(&key, read, &mut self.outbox),
             JobDone::Git(job) => self.git_job_done(job),

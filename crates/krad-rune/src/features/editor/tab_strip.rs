@@ -1,6 +1,7 @@
 use super::{filename, languages, tabs::has_draft, Model};
 use crate::{
     features::drafts,
+    ui::island,
     ui::widgets::{c, dot, font, hair, label, selection, strip, MUTED, SUB, WHITE},
     State,
 };
@@ -9,10 +10,9 @@ use rune::{icon, row, El, Icon, Key, KeyEvent, Tx};
 const TAB_BAR_HEIGHT: f32 = 44.;
 const TAB_WIDTH: f32 = 150.;
 const TAB_HEIGHT: f32 = 30.;
-const TAB_GAP: f32 = 2.;
+const TAB_GAP: f32 = 4.;
 const TAB_PAD_X: f32 = 8.;
 const TAB_PILL_Y: f32 = 7.;
-const TAB_RADIUS: f32 = 6.;
 const RING_WIDTH: f32 = 1.;
 const RING_ALPHA: f32 = 0.32;
 const CLOSE_BOX: f32 = 20.;
@@ -118,7 +118,7 @@ fn file_tab(m: &Model, edits: &drafts::Model, index: usize) -> Option<El> {
     let mut slot = strip(0.)
         .key(format!("editor-tab-slot-{index}"))
         .size(TAB_WIDTH, TAB_HEIGHT)
-        .radius(TAB_RADIUS)
+        .radius(island::RADIUS)
         .focus_ring_for(
             format!("editor-tab-{index}"),
             RING_WIDTH,
@@ -143,13 +143,13 @@ pub(crate) fn view(m: &Model, edits: &drafts::Model, room: f32) -> Option<El> {
         .px(TAB_PAD_X)
         .gap(TAB_GAP);
     if let Some(selected) = m.selected {
-        inner = inner.child(selection(
+        inner = inner.child(island::raised(selection(
             "editor-tab-pill",
             selected,
             [TAB_PAD_X, TAB_PILL_Y],
             [TAB_WIDTH + TAB_GAP, 0.],
             [TAB_WIDTH, TAB_HEIGHT],
-        ));
+        )));
     }
     for index in 0..m.tabs.len() {
         inner = inner.children(file_tab(m, edits, index));

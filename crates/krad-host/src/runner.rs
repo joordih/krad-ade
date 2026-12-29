@@ -11,7 +11,6 @@ mod commands;
 #[cfg(unix)]
 mod connect;
 mod events;
-#[cfg(unix)]
 mod folder;
 mod header;
 mod service;
@@ -32,7 +31,6 @@ pub use connect::bridge;
 pub use events::{events_file, take_events_command, webhooks_dir, webhooks_file};
 #[cfg(unix)]
 pub use events::{home_runner_dir, queue_events};
-#[cfg(unix)]
 pub use folder::{clients_dir, ensure_private_dir, paired_installs, pairing_file};
 pub use header::{InvalidJournalHeader, JournalHeader, PastEndNotice};
 pub use service::{

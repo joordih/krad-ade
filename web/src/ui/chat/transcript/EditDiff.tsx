@@ -1,5 +1,4 @@
 import type { FileEdit } from "../../../protocol/FileEdit";
-import { baseName } from "../../files/treeRows";
 import { lineNumber, numberedLines, shownEditLines, signOf } from "./diffs";
 
 const GAP_MARK = "⋯";
@@ -11,9 +10,7 @@ export function EditDiff({ edit, showPath }: { edit: FileEdit; showPath: boolean
   return (
     <div className="tool-diff">
       {showPath && (
-        <div className="edit-path" title={edit.path}>
-          {baseName(edit.path)}
-        </div>
+        <div className="edit-path">{edit.path}</div>
       )}
       {lines.map((line, at) =>
         line.change === "Gap" ? (

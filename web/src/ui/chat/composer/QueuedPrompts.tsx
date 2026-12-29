@@ -9,12 +9,12 @@ interface QueuedPromptsProps {
 export function QueuedPrompts({ queued, onSendNow, onCancel }: QueuedPromptsProps) {
   if (queued.length === 0) return null;
   return (
-    <div className="queued">
+    <div className="dock-strip queued">
       {queued.map((prompt, index) => (
         <div className="queued-row" key={`${index}/${prompt.text}`}>
           <span className="queued-text">{prompt.text}</span>
           <span className="queued-meta">
-            Queued
+            <span>Queued</span>
             {onSendNow && (
               <button className="link" onClick={() => onSendNow(index)} title="Send this prompt without waiting for the turn to end">
                 Send now

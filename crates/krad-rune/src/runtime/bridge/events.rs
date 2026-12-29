@@ -9,16 +9,18 @@ impl Bridge {
     pub(super) fn enter_read_only(&mut self, model: &mut chat_view::Model, reason: String) {
         self.prompts.clear();
         self.questions.clear();
+        self.extensions.clear();
         self.offline = Some(reason);
         self.link = None;
         self.connected = false;
         self.disconnect_neighbors();
         self.inbox = notices::Inbox::default();
         self.answering.clear();
-        self.reading = None;
+        self.reading.clear();
         self.summary = None;
         self.composer = composer::Shown::default();
         self.images_offline();
+        self.tells.interrupted();
         model.submission_finished(false);
         for draft in self.drafts.values_mut() {
             draft.submission_finished(false);
@@ -30,6 +32,7 @@ impl Bridge {
             Update::Neighbor(chat) => self.update_neighbor(*chat),
             Update::SignIn(change) => self.changed_prompt(change),
             Update::Question(change) => self.changed_question(change),
+            Update::Extension(change) => self.extensions.push(change),
             Update::CommandFinished(key, result) => {
                 if let Err(error) = result {
                     self.earlier_failed(&key);
@@ -54,6 +57,7 @@ impl Bridge {
             Update::Variant(update) => self.variants.updates.push(update),
             Update::Worktree(opened) => self.variants.opened = Some(*opened),
             Update::Kraddie(change) => self.companions.push(*change),
+            Update::Artifact(news) => self.artifacts.push(news),
             Update::Settings(update) => self.settings.push(update),
             Update::Inbox(inbox) => self.replace_inbox(inbox),
             Update::ProfileDir(dir) => self.profile_dir = Some(dir),
@@ -76,6 +80,7 @@ impl Bridge {
                     self.errors.remove(&key);
                 }
             }
+            Update::Told(key, result) => self.told(&key, result),
             Update::Failed(key, error) if self.active.as_ref() == Some(&key) => {
                 self.earlier_failed(&key);
                 self.problem = Some(error);
@@ -88,6 +93,7 @@ impl Bridge {
                     self.errors.insert(key, error);
                 }
             }
+            Update::Page(key, end, result) => self.beside_page(&key, end, result),
             Update::Chat(summary) if self.active.as_ref() == Some(&summary.tail.chat) => {
                 if !summary
                     .asks
@@ -108,6 +114,7 @@ impl Bridge {
             }
             Update::Composer(catalog) => {
                 self.composer.replace(*catalog, self.summary.as_deref());
+                self.list_beside();
             }
             Update::ImageAttached(key, image) => {
                 self.image_attached(model, &key, image);
@@ -162,8 +169,10 @@ impl Bridge {
             .cloned();
         if shown.is_some() {
             model.leave_saved_page();
-            self.request_chat_models();
-            self.restore_reading(model);
+            if let Some(summary) = self.summary.clone() {
+                self.request_models_of(&summary);
+                self.restore_reading(model, &summary);
+            }
         }
         if let Some(action) = model.take_action() {
             if let Some(chat) = &shown {
@@ -174,7 +183,7 @@ impl Bridge {
         let offers = model.take_offers();
         if !offers.is_empty() {
             if let Some(chat) = shown.as_ref().filter(|_| !model.sending()) {
-                self.offer_images(offers, model.pictures().len(), chat);
+                self.offer_images(offers, model.pictures().len(), (chat, model.seat));
             }
             changed = true;
         }
@@ -204,7 +213,7 @@ impl Bridge {
         if next != self.active {
             self.composer.show(None);
             self.active = next;
-            self.reading = None;
+            self.reading.clear();
             self.summary = None;
             self.problem = None;
             if let Some(link) = &self.link {
@@ -221,7 +230,7 @@ impl Bridge {
         }
         changed
     }
-    fn configure(&mut self, key: AgentRef, action: chat_view::ComposerAction) {
+    pub(super) fn configure(&mut self, key: AgentRef, action: chat_view::ComposerAction) {
         use chat_view::ComposerAction;
         let chat = key.clone();
         let command = match action {
@@ -246,7 +255,7 @@ impl Bridge {
     }
 
     fn fit_effort(&mut self, key: &AgentRef, model: &ModelId) {
-        let Some(chat) = self.summary.as_ref().filter(|chat| chat.tail.chat == *key) else {
+        let Some(chat) = self.live_chat(key) else {
             return;
         };
         let effort = match self.composer.effort_for(chat, model) {
@@ -312,6 +321,11 @@ impl Bridge {
         let images = self.shown_images(key, &model.pictures());
         let acp = chat.state.acp.as_ref();
         let (effort, efforts) = self.composer.effort(chat);
+        let agents = if model.is_picking_model() {
+            self.offered_agents(key.environment.as_str(), chat.state.harness)
+        } else {
+            Vec::new()
+        };
         (
             "Live",
             Some(chat_view::live_view(
@@ -324,6 +338,7 @@ impl Bridge {
                     panel_width,
                     reduced,
                     harness: Some(chat.state.harness),
+                    agents: &agents,
                     model_id: chat.state.chosen_model.as_ref(),
                     model_label: chat.state.model.as_deref().unwrap_or_default(),
                     effort,
@@ -336,6 +351,8 @@ impl Bridge {
                     models: &self.composer.models,
                     listing_hint: self.chat_model_listing(key).hint(),
                     workers: &self.composer.workers,
+                    queued: &[],
+                    status: None,
                     subagent_ask: self.subagent_ask(),
                     earlier: self.earlier(chat),
                     can_attach: self.images_supported,

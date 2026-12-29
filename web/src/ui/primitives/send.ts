@@ -1,4 +1,5 @@
 import type { Command } from "../../protocol/Command";
+import { closesMissingTerminal } from "../../state/commands/sessions";
 import type { AppStore, RuntimeKey } from "../../state/store";
 import { messageOf } from "../../state/toasts";
 
@@ -10,7 +11,7 @@ export async function sendCommand(store: AppStore, runtime: RuntimeKey, command:
   if (!command) return true;
   try {
     const reply = await store.send(runtime, command);
-    if (reply.outcome === "refused") {
+    if (reply.outcome === "refused" && !closesMissingTerminal(command, reply)) {
       store.notify(reply.message, reply.code);
       return false;
     }

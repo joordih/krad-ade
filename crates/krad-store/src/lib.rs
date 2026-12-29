@@ -2,6 +2,7 @@ mod acp_secret;
 mod acp_transcript;
 mod arcade;
 mod archive;
+mod artifacts;
 mod backdrop_image;
 mod chat_digests;
 mod chat_images;
@@ -35,6 +36,7 @@ pub use acp_transcript::{
 };
 pub use arcade::{read_arcade_scores, write_arcade_scores};
 pub use archive::ArchiveStoreError;
+pub use artifacts::{ArtifactError, Artifacts};
 pub use backdrop_image::{
     backdrop_image_dir, forget_backdrop_image, import_backdrop_image, BackdropImageError,
 };
@@ -48,10 +50,8 @@ pub use config_dir::{
     acp_adapters_dir, config_dir, gateway_sessions_dir, voice_models_dir, APP_NAME,
 };
 pub use event_journal::{events_dir, EventJournal, JournalSend};
-pub use extension_secret::{
-    delete_extension_secret, find_extension_secret, write_extension_secret,
-};
-pub use extension_settings::{read_extension_settings, write_extension_settings};
+pub use extension_secret::ExtensionVault;
+pub use extension_settings::{read_extension_settings_in, write_extension_settings_in};
 pub use folded_projects::{read_folded_projects, write_folded_projects, FoldedProjects};
 pub use github_login::read_github_login;
 pub use gitlab_login::read_gitlab_login;

@@ -657,7 +657,7 @@ fn workers_strip_and_composer_pickers_record_actions() {
     assert!(rt.find("chat-model-picker").is_some());
     assert_eq!(
         rt.state.home.chat.picker,
-        Some(crate::features::chat::Picker::Model(1))
+        Some(crate::features::chat::Picker::Model)
     );
     press(&mut rt, "chat-model-option-1");
     assert_eq!(

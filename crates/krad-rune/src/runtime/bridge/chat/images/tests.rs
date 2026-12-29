@@ -60,7 +60,7 @@ fn setup() -> (Bridge, Receiver<Request>, Sender<Update>) {
 }
 
 fn offer(bridge: &mut Bridge, chat: &str, offers: &[Offer]) {
-    bridge.offer_images(offers.to_vec(), 0, &key(chat));
+    bridge.offer_images(offers.to_vec(), 0, (&key(chat), chat_view::Seat::Main));
 }
 
 fn attaches(input: &Receiver<Request>) -> usize {
@@ -94,7 +94,11 @@ fn a_message_carries_at_most_the_image_limit() {
     assert_eq!(bridge.errors.get(&key("a")), Some(&too_many()));
 
     let (mut bridge, input, _output) = setup();
-    bridge.offer_images(vec![pasted(); 2], MAX_IMAGES - 1, &key("a"));
+    bridge.offer_images(
+        vec![pasted(); 2],
+        MAX_IMAGES - 1,
+        (&key("a"), chat_view::Seat::Main),
+    );
     assert_eq!(attaches(&input), 1);
 }
 

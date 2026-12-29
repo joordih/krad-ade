@@ -47,6 +47,7 @@ impl Runtime {
             Caller::Lead(LeadHandle {
                 environment,
                 session,
+                ..
             }) => {
                 let environment = EnvironmentName::new(environment.clone());
                 let data = self.environments.data(&environment)?;

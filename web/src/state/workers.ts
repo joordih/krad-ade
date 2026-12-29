@@ -10,9 +10,7 @@ import type { PendingAsk } from "../protocol/PendingAsk";
 import type { Session } from "../protocol/Session";
 import type { SessionLead } from "../protocol/SessionLead";
 import type { Spend } from "../protocol/Spend";
-import type { TerminalGroup } from "../protocol/TerminalGroup";
 import type { TerminalNode } from "../protocol/TerminalNode";
-import type { ToolCall } from "../protocol/ToolCall";
 import type { Worker } from "../protocol/Worker";
 import { chatKey, type ChatView } from "./chats";
 
@@ -31,12 +29,8 @@ export const STOP_WARNING =
   "Workers of this lead are still working. They stop and their sessions close; their chats can be reopened later from the lead.";
 export const CLOSE_SESSION_WARNING =
   "Workers of this lead are still working. They stop, and this session closes with all its terminals and chats.";
-export const ORCHESTRATOR_LABEL = "Orchestrator";
 export const DELEGATION_TOGGLE_LABEL = "Answer agent requests here";
 
-const HOST_CLI_PROGRAM = "krad-ade-agents";
-const SPAWN_VERB = " spawn ";
-const ESCAPE = "\\";
 const SUBJECT_SEPARATOR = ": ";
 const QUESTION_SEPARATOR = " · ";
 const NO_TASK = "No task";
@@ -69,9 +63,7 @@ export type WorkerItem = {
   reopenable: boolean;
 };
 
-export type WorkerSpot = { at: number; call: ToolCall; item: WorkerItem };
-
-export type LeadEndingKind = "dismiss" | "close_session" | "close_tab";
+export type LeadEndingKind = "close_session" | "close_tab";
 
 export type LeadEnding = {
   title: string;
@@ -119,7 +111,15 @@ export function leadTerminal(session: Session | undefined): number | undefined {
 }
 
 export function sessionLedBy(environment: EnvironmentData | undefined, terminal: number): Session | undefined {
-  return (environment?.sessions ?? []).find((session) => leadTerminal(session) === terminal);
+  return (environment?.sessions ?? []).find((session) => {
+    const lead = leadOf(session);
+    if (!lead) return false;
+    return lead.terminal === terminal || [...(lead.workers ?? []), ...(lead.away ?? [])].some((led) => led.led_by === terminal);
+  });
+}
+
+export function isLedBy(session: Session | undefined, led: { led_by?: number | null }, terminal: number): boolean {
+  return (led.led_by ?? leadTerminal(session)) === terminal;
 }
 
 export function workersOf(session: Session | undefined): Worker[] {
@@ -203,6 +203,12 @@ export function workerState(item: WorkerItem): AgentState | undefined {
   return item.ask ? "WaitingForInput" : item.state;
 }
 
+export function isReopenable(environment: EnvironmentData | undefined, worker: Worker): boolean {
+  if (!worker.reopen) return false;
+  const group = worker.reopen.group;
+  return group == null || (environment?.groups ?? []).some((known) => known.id === group);
+}
+
 export function workerItem(
   environment: EnvironmentData | undefined,
   worker: Worker,
@@ -226,7 +232,7 @@ export function workerItem(
     spent: spendCaption(worker.spent),
     group: worker.reopen?.group ?? session?.group ?? null,
     session,
-    reopenable: worker.reopen != null,
+    reopenable: isReopenable(environment, worker),
   };
 }
 
@@ -235,9 +241,11 @@ export function workerItems(
   session: Session | undefined,
   asks: readonly PendingAsk[],
   chats?: Record<string, ChatView>,
+  lead?: number,
 ): WorkerItem[] {
   if (!environment || !session) return [];
-  return workersOf(session).map((worker) => {
+  const workers = workersOf(session).filter((worker) => lead === undefined || isLedBy(session, worker, lead));
+  return workers.map((worker) => {
     const item = workerItem(environment, worker, asks);
     return chats ? withActivity(item, environment, chats) : item;
   });
@@ -259,12 +267,6 @@ export function groupWorkerItems(
   return (environment.sessions ?? [])
     .filter((session) => session.group === group)
     .flatMap((session) => workerItems(environment, session, asks, chats));
-}
-
-export function workerWorktree(environment: EnvironmentData | undefined, worker: Worker): TerminalGroup | undefined {
-  const session = sessionOf(environment, worker.session);
-  const group = worker.reopen?.group ?? session?.group ?? null;
-  return group == null ? undefined : environment?.groups.find((known) => known.id === group);
 }
 
 export function hasWorkingWorkers(environment: EnvironmentData | undefined, session: Session | undefined): boolean {
@@ -293,32 +295,13 @@ export function endingWarning(kind: LeadEndingKind): string {
   return kind === "close_session" ? CLOSE_SESSION_WARNING : STOP_WARNING;
 }
 
-function unescape(text: string): string {
-  return text.split(ESCAPE).join("");
-}
-
-function spawnedWorker(command: string, workers: readonly WorkerItem[]): WorkerItem | undefined {
-  if (workers.length === 0) return undefined;
-  const plain = unescape(command);
-  if (!plain.includes(HOST_CLI_PROGRAM) || !plain.includes(SPAWN_VERB)) return undefined;
-  return workers.find((worker) => plain.includes(unescape(worker.task.trim())));
-}
-
-export function workerCardSpots(message: ChatMessage, workers: readonly WorkerItem[]): WorkerSpot[] {
-  if (message.speaker === "user") return [];
-  const spots = new Map<number, WorkerSpot>();
-  message.parts.forEach((part, at) => {
-    if (!("tool" in part)) return;
-    const call = part.tool;
-    if (call.kind !== "Shell") return;
-    const output = call.id ? message.tool_outputs[call.id] : undefined;
-    if (output?.failure != null) return;
-    const item = spawnedWorker(call.summary, workers);
-    if (!item) return;
-    spots.delete([...spots.entries()].find(([, spot]) => spot.item.terminal === item.terminal)?.[0] ?? -1);
-    spots.set(at, { at, call, item });
-  });
-  return [...spots.values()];
+export function workerTitle(task: string): string {
+  return (
+    task
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? WORKER_LABEL
+  );
 }
 
 export function toolRequest(tool: string, kind: string): string {

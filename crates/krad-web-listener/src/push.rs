@@ -9,6 +9,7 @@ use ring::rand::SystemRandom;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -17,6 +18,7 @@ use ureq::Agent;
 use self::vapid::{origin_of, Vapid, VapidError};
 pub(crate) use self::watch::watch;
 
+const LOCAL_BOOK_FILE: &str = "web-push-local.json";
 const BOOK_FILE: &str = "web-push.json";
 const MAX_SUBSCRIPTIONS: usize = 16;
 const TIME_TO_LIVE: &str = "86400";
@@ -67,7 +69,7 @@ pub(crate) enum PushError {
 }
 
 pub(crate) struct Push {
-    root: PathBuf,
+    book_path: PathBuf,
     vapid: Vapid,
     random: SystemRandom,
     agent: Agent,
@@ -100,11 +102,20 @@ enum Sent {
     Failed,
 }
 
+fn book_file(address: IpAddr) -> &'static str {
+    if address.is_loopback() {
+        LOCAL_BOOK_FILE
+    } else {
+        BOOK_FILE
+    }
+}
+
 impl Push {
-    pub(crate) fn open(root: &Path) -> Result<Self, PushError> {
+    pub(crate) fn open(root: &Path, address: IpAddr) -> Result<Self, PushError> {
         let random = SystemRandom::new();
         let vapid = Vapid::open(root, &random)?;
-        let book = read_book(&root.join(BOOK_FILE))?;
+        let book_path = root.join(book_file(address));
+        let book = read_book(&book_path)?;
         let agent = Agent::config_builder()
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .timeout_per_read(Some(READ_TIMEOUT))
@@ -112,7 +123,7 @@ impl Push {
             .build()
             .new_agent();
         Ok(Self {
-            root: root.to_owned(),
+            book_path,
             vapid,
             random,
             agent,
@@ -125,7 +136,7 @@ impl Push {
     }
 
     fn keep(&self, book: &[Subscription]) -> Result<(), PushError> {
-        fs::write(self.root.join(BOOK_FILE), serde_json::to_vec_pretty(book)?)?;
+        fs::write(&self.book_path, serde_json::to_vec_pretty(book)?)?;
         Ok(())
     }
 
@@ -225,6 +236,18 @@ impl Push {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_notifications_do_not_reach_tailnet_subscribers() {
+        let local = book_file(IpAddr::from([127, 0, 0, 1]));
+        let tailnet = book_file(IpAddr::from([100, 64, 0, 1]));
+        assert_ne!(local, tailnet);
+        assert_eq!(tailnet, BOOK_FILE);
+        assert_eq!(
+            book_file(IpAddr::from(std::net::Ipv6Addr::LOCALHOST)),
+            local
+        );
+    }
 
     #[test]
     fn only_known_push_services_are_kept() {

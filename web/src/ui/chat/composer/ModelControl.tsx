@@ -2,6 +2,7 @@ import type { AgentPreset } from "../../../protocol/AgentPreset";
 import type { HarnessSource } from "../../../state/harnesses";
 import { Icon } from "../../primitives/Icon";
 import { useMenu } from "../../primitives/Menu";
+import { Mark } from "../marks";
 import { ControlPill } from "./ControlPill";
 import { ModelMenu } from "./ModelMenu";
 import type { ModelChoice, ModelFacts, ModelMark } from "./models";
@@ -34,7 +35,7 @@ export function ModelControl({
       <ControlPill title={facts.missing ? MISSING_TOOLTIP : MODEL_TOOLTIP} open={menu.open} onClick={menu.show}>
         {facts.missing && <Icon name="flag-02" size="xs" tone="warning" />}
         <span className="control-label">{facts.label}</span>
-        <Icon name="arrow-down-01" size="xs" tone="subtle" />
+        <Mark name="chevron-down" />
       </ControlPill>
       {menu.open && (
         <ModelMenu

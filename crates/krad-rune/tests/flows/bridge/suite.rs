@@ -287,7 +287,7 @@ fn show_earlier_is_dropped_for_another_chat_or_a_read_only_runtime() {
     assert!(matches!(input.try_recv(), Ok(Request::Configure(..))));
     bridge.poll(&mut model, Some(key("b")), true);
     assert!(matches!(input.try_recv(), Ok(Request::Select(Some(k))) if k == key("b")));
-    assert!(bridge.reading.is_none());
+    assert_eq!(bridge.reading.len(), 0);
     bridge.apply(&mut model, Update::Chat(with_earlier("b", 0)));
     bridge.apply(&mut model, Update::ReadOnly("Read only".into()));
     drop(output);

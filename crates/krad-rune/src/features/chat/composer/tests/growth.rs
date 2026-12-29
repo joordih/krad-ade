@@ -1,7 +1,7 @@
 use crate::{
     features::chat::{
         start::{home_view, Stage},
-        view,
+        view, view_with_meta, Meta, Seat,
     },
     test_support::press,
     ui::field::{MAX_TEXT_HEIGHT, VIEWPORT},
@@ -45,7 +45,9 @@ fn home(s: &State, design: HomeDesign) -> El {
     )
 }
 
-const SURFACES: [Surface; 3] = [
+const PANEL: f32 = 420.;
+
+const SURFACES: [Surface; 4] = [
     Surface {
         name: "session",
         view: |s, _| view(&s.home.chat, &[], false, None, &[]),
@@ -53,6 +55,20 @@ const SURFACES: [Surface; 3] = [
         input: "chat-draft",
         face: "chat-composer",
         send: "chat-send",
+    },
+    Surface {
+        name: "subagent",
+        view: |s, _| {
+            let meta = Meta {
+                panel_width: Some(PANEL),
+                ..Meta::default()
+            };
+            view_with_meta(Seat::Subagent.chat(s), &[], false, None, &[], &meta).w(PANEL)
+        },
+        draft: |s| &mut Seat::Subagent.chat_mut(s).draft,
+        input: "subagent-chat-draft",
+        face: "subagent-chat-composer",
+        send: "subagent-chat-send",
     },
     Surface {
         name: "classic home",

@@ -13,8 +13,12 @@ macro_rules! mux_protocol_version {
 }
 
 pub(crate) const MUX_PROTOCOL_VERSION: u16 = mux_protocol_version!();
-pub const HOST_CLI_BUILD: &str =
-    concat!(env!("CARGO_PKG_VERSION"), "+mux", mux_protocol_version!());
+pub const HOST_CLI_BUILD: &str = concat!(
+    env!("CARGO_PKG_VERSION"),
+    "+mux",
+    mux_protocol_version!(),
+    ".r8"
+);
 pub(crate) const BIN_DIR: &str = "bin";
 pub const HOST_CLI_PROGRAM: &str = "krad-ade-agents";
 const CLIENTS_DIR: &str = "clients";
@@ -109,6 +113,12 @@ mod tests {
     use super::*;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn host_cli_build_tracks_the_agents_api_revision() {
+        let revision = krad_domain::agents_api::API_REVISION;
+        assert!(HOST_CLI_BUILD.ends_with(&format!(".{revision}")));
+    }
 
     #[test]
     fn binaries_are_per_version_and_state_is_per_installation() -> TestResult {

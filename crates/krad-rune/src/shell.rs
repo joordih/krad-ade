@@ -2,7 +2,7 @@ mod dialogs;
 use crate::features::arcade;
 use dialogs::{
     activation, archive, close_terminal, close_workspace, cloud, question, remove_project, rename,
-    sign_in, team, templates, toolchain, workspace,
+    sign_in, templates, toolchain, workspace,
 };
 
 mod ssh;
@@ -16,6 +16,7 @@ mod creation;
 mod editor;
 mod editor_chat;
 mod editor_terminals;
+mod extensions;
 mod header;
 mod inbox;
 mod sidebar;
@@ -27,6 +28,7 @@ pub(crate) use workspace::FolderAction;
 #[path = "../tests/flows/shell/suite.rs"]
 mod tests;
 
+mod artifacts;
 pub(crate) mod commands;
 mod input;
 mod live_sessions;
@@ -72,7 +74,6 @@ enum Menu {
     Usage,
     Archive,
     Templates,
-    Team,
     Activation,
     Cloud,
     Transfer,
@@ -88,6 +89,10 @@ enum Menu {
     EditorTerminals,
     EditorAgents,
     GroupRail {
+        x: f32,
+        y: f32,
+    },
+    ExtensionFile {
         x: f32,
         y: f32,
     },
@@ -130,7 +135,7 @@ pub(crate) struct Model {
     navigation: navigation::Navigation,
     restore: Option<(String, std::path::PathBuf)>,
     remote_files: ssh::Files,
-    shown_distro: Option<String>,
+    shown_remote: Option<String>,
     notes: Load<live_notes::Model>,
     notes_owner: std::sync::Arc<()>,
     usage: usage::Panel,
@@ -142,7 +147,6 @@ pub(crate) struct Model {
     pub(crate) start_chat: crate::features::chat::start::Model,
     creation: creation::State,
     editor_chat_filter: rune::TextEdit,
-    teams: team::Teams,
     mark: review_marks::Mark,
     folder: workspace::Folder,
     archive: archive::Sheet,
@@ -162,6 +166,13 @@ pub(crate) struct Model {
     pub(crate) drafts: crate::features::drafts::Model,
     pub(crate) inbox: crate::features::attention::Model,
     pub(crate) bridge: crate::runtime::bridge::Bridge,
+    pub(crate) extensions: Box<crate::runtime::extensions::Host>,
+    pub(crate) extension_toasts: extensions::toasts::Toasts,
+    extension_edits: extensions::edits::Edits,
+    extension_terminals: extensions::terminals::Terminals,
+    extension_target: Option<crate::runtime::extensions::MenuPlace>,
+    extension_commands: Vec<crate::runtime::extensions::PaletteCommand>,
+    extension_machines: Vec<crate::runtime::extensions::HostKind>,
     recording: Option<voice::Active>,
     whisper: voice::Engine,
     pub(crate) chat: crate::features::chat::Model,
@@ -180,12 +191,13 @@ pub(crate) struct Model {
     side_panel: side_panel::Memory,
     folds: sidebar::fold::Folds,
     subagents: Box<subagents::Panel>,
+    pub(crate) artifacts: Box<crate::features::artifacts::Model>,
     search: Option<content::SessionSearch>,
 }
 impl Model {
     fn docked(&self, width: f32) -> bool {
         match self.page {
-            Page::NewChat | Page::Session => {
+            Page::NewChat | Page::Session | Page::Extension => {
                 self.workspace_width(width) + content::FRAME_INSET * 2. >= 700.
             }
             _ => false,
@@ -311,6 +323,10 @@ impl Model {
         self.session = Some(0);
         self.collapsed = true;
     }
+    #[cfg(debug_assertions)]
+    pub(crate) fn show_sidebar(&mut self) {
+        self.collapsed = false;
+    }
     fn local_chat_folder(&self) -> Option<&std::path::Path> {
         let (_, group) = self.local_project()?;
         let session = group.sessions.get(self.selected()?)?;
@@ -362,9 +378,7 @@ impl Model {
             })
     }
     pub(crate) fn interrupt(&self) {
-        if !self.cancel_team() {
-            self.bridge.interrupt(self.chat_key());
-        }
+        self.bridge.interrupt(self.chat_key());
     }
     pub(crate) fn answer(&mut self, command: krad_protocol::ChatCommand) -> bool {
         let own = matches!(
@@ -378,9 +392,6 @@ impl Model {
         }
     }
     pub(crate) fn submit(&mut self, text: String) -> bool {
-        if self.chat.team.is_some() {
-            return self.submit_team(text);
-        }
         let text = self
             .chat
             .skill_message(self.chat_harness(), &self.skill_settings(), text);

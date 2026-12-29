@@ -2,8 +2,26 @@ use super::{
     chevron_turn, factor, icon, label, mono, Messages, Model, State, CHEVRON_RIGHT, DIM, ERROR,
     GREEN, SOFT,
 };
-use krad_domain::{AgentTool, AnswerPart, ChatMessage, ShownOutput, ToolCall, ToolKind};
+use crate::features::artifacts;
+use krad_domain::{
+    AgentTool, AnswerPart, ArtifactTool, ChatMessage, ShownOutput, ToolCall, ToolKind,
+};
 use rune::{col, el, row, El};
+use std::collections::BTreeMap;
+
+const fn artifact_tool_label(tool: ArtifactTool) -> &'static str {
+    match tool {
+        ArtifactTool::Create => "Create artifact",
+        ArtifactTool::Update => "Update artifact",
+        ArtifactTool::Read => "Read artifact",
+    }
+}
+
+fn krad_tool_label(name: &str) -> Option<&'static str> {
+    AgentTool::called(name)
+        .map(agent_tool_label)
+        .or_else(|| ArtifactTool::called(name).map(artifact_tool_label))
+}
 
 const fn agent_tool_label(tool: AgentTool) -> &'static str {
     match tool {
@@ -17,8 +35,8 @@ const fn agent_tool_label(tool: AgentTool) -> &'static str {
 }
 
 pub(super) fn tool_verb(call: &ToolCall) -> &str {
-    if let Some(tool) = AgentTool::called(&call.name) {
-        return agent_tool_label(tool);
+    if let Some(label) = krad_tool_label(&call.name) {
+        return label;
     }
     match call.kind {
         ToolKind::Read => "Read",
@@ -42,12 +60,23 @@ fn plural_files(count: usize) -> String {
     }
 }
 
+pub(super) fn tool_line(call: &ToolCall) -> String {
+    let mut lines = call
+        .summary
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let verb = tool_verb(call);
+    let Some(first) = lines.next() else {
+        return verb.to_owned();
+    };
+    let more = if lines.next().is_some() { " …" } else { "" };
+    format!("{verb} {first}{more}")
+}
+
 pub(in crate::features::chat) fn tool_group_summary(calls: &[(usize, &ToolCall)]) -> String {
     if let [(_, single)] = calls {
-        return AgentTool::called(&single.name).map_or_else(
-            || single.name.clone(),
-            |tool| agent_tool_label(tool).to_owned(),
-        );
+        return krad_tool_label(&single.name).map_or_else(|| single.name.clone(), str::to_owned);
     }
     let mut explored = 0usize;
     let mut edited = 0usize;
@@ -117,6 +146,7 @@ fn tool_step(
     } else {
         call.summary.as_str()
     };
+    let seat = m.seat;
     let mut header = row()
         .gap(8.)
         .center_y()
@@ -149,7 +179,7 @@ fn tool_step(
             .expanded(m.expanded_outputs.contains(&key))
             .radius(4.)
             .hover_fill(crate::ui::theme::wash().alpha(0.05))
-            .on_press(move |s: &mut State| s.home.chat.toggle_output(key));
+            .on_press(move |s: &mut State| seat.chat_mut(s).toggle_output(key));
     }
     let show_details = single || m.expanded_outputs.contains(&key);
     let mut step = col().min_w(0.).gap(4.).child(header);
@@ -168,6 +198,7 @@ fn tool_group(m: &Model, source: &Messages, local: usize, calls: &[(usize, &Tool
     let open = m.expanded.contains(&group_key);
     let summary = tool_group_summary(calls);
     let single = calls.len() == 1;
+    let seat = m.seat;
     let title = row()
         .key(format!("chat-tool-{index}-{first_part}"))
         .min_h(24.)
@@ -183,7 +214,7 @@ fn tool_group(m: &Model, source: &Messages, local: usize, calls: &[(usize, &Tool
                 .rotate(chevron_turn(open))
                 .rotate_motion(crate::ui::motion::FOLD),
         )
-        .on_press(move |s: &mut State| s.home.chat.toggle(group_key));
+        .on_press(move |s: &mut State| seat.chat_mut(s).toggle(group_key));
     let mut steps = row()
         .key(format!("chat-tool-steps-{index}-{first_part}"))
         .animated_height_auto(open, crate::ui::motion::FOLD)
@@ -197,7 +228,7 @@ fn tool_group(m: &Model, source: &Messages, local: usize, calls: &[(usize, &Tool
         }
         steps = steps.on_drawn_layout_tx(move |s: &mut State, bounds, tx| {
             if bounds[3] <= 0. {
-                s.home.chat.closing.remove(&group_key);
+                seat.chat_mut(s).closing.remove(&group_key);
             } else {
                 tx.live_only();
             }
@@ -206,7 +237,7 @@ fn tool_group(m: &Model, source: &Messages, local: usize, calls: &[(usize, &Tool
     let message = source.at(local);
     let mut list = col().min_w(0.).grow(1.).pt(4.).pb(2.).gap(4.);
     if calls.len() > INLINE_STEPS {
-        list = windowed_steps(list, source.clone(), local, calls, open);
+        list = windowed_steps(seat, list, source.clone(), local, calls, open);
     } else {
         for &(part_index, call) in calls {
             list = list.child(tool_step(
@@ -226,6 +257,23 @@ fn tool_group(m: &Model, source: &Messages, local: usize, calls: &[(usize, &Tool
     )
 }
 
+fn artifact_cards(source: &Messages, local: usize, calls: &[(usize, &ToolCall)]) -> Vec<El> {
+    let message = source.at(local);
+    let index = source.from() + local;
+    let mut latest = BTreeMap::new();
+    for (_, call) in calls {
+        let Some(id) = &call.id else { continue };
+        let output = message.tool_outputs.get(id);
+        if let Some(info) = artifacts::saved(call, output) {
+            latest.insert(info.id, (id, info));
+        }
+    }
+    latest
+        .values()
+        .map(|(id, info)| artifacts::card(index, id, info))
+        .collect()
+}
+
 pub(super) fn flush_tools(
     body: El,
     m: &Model,
@@ -237,8 +285,12 @@ pub(super) fn flush_tools(
         return body;
     }
     let group = tool_group(m, source, local, pending_tools);
+    let cards = match m.seat {
+        super::Seat::Main => artifact_cards(source, local, pending_tools),
+        super::Seat::Subagent => Vec::new(),
+    };
     pending_tools.clear();
-    body.child(group)
+    body.child(group).children(cards)
 }
 
 // Keep small groups in the message row so they can use the normal scroll fast path.
@@ -246,6 +298,7 @@ const INLINE_STEPS: usize = 16;
 const STEP_HEIGHT: f32 = 20.;
 
 fn windowed_steps(
+    seat: crate::features::chat::Seat,
     list: El,
     source: Messages,
     local: usize,
@@ -270,7 +323,7 @@ fn windowed_steps(
                 let AnswerPart::Tool(call) = &message.parts[part] else {
                     return el();
                 };
-                tool_step(&s.home.chat, message, (index, part), call, false, open)
+                tool_step(seat.chat(s), message, (index, part), call, false, open)
             },
         )
 }

@@ -214,6 +214,39 @@ fn missing_sessions_are_opened_once_with_their_saved_scrollback() -> TestResult 
 }
 
 #[test]
+fn a_shell_opened_again_shows_what_it_had_on_screen_before_the_restart() -> TestResult {
+    let runtime = start(vec![environment("main", None, &[1])?], Settings::default())?;
+    let feed = follow(&runtime)?;
+    let open = TerminalCommand::Open {
+        terminal: terminal("main", 1),
+        intent: LaunchIntent::Preset {
+            preset: AgentPreset::Shell,
+        },
+        cwd: None,
+    };
+    assert_eq!(terminal_command(&runtime, open.clone())?, Reply::Accepted);
+    launched(&feed)?;
+    let view = runtime
+        .take_launched_view(&terminal("main", 1))
+        .ok_or(NO_VIEW)?;
+    let typed = TerminalCommand::Write {
+        terminal: terminal("main", 1),
+        bytes: format!("{AGENT_LINE}\n").into_bytes(),
+        by: krad_protocol::WriteBy::User,
+    };
+    assert_eq!(terminal_command(&runtime, typed)?, Reply::Accepted);
+    shows(&feed, &view, AGENT_OUTPUT)?;
+    block_on(runtime.settle())?;
+    assert_eq!(terminal_command(&runtime, open)?, Reply::Accepted);
+    launched(&feed)?;
+    let again = runtime
+        .take_launched_view(&terminal("main", 1))
+        .ok_or(NO_VIEW)?;
+    shows(&feed, &again, AGENT_OUTPUT)?;
+    Ok(())
+}
+
+#[test]
 fn an_agent_launch_types_the_line_from_the_settings_it_has_now() -> TestResult {
     let runtime = start(vec![environment("main", None, &[3])?], Settings::default())?;
     let feed = follow(&runtime)?;

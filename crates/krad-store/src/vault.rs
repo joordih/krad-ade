@@ -26,6 +26,7 @@ type Kept = HashMap<(&'static str, String), String>;
 #[derive(Clone)]
 pub struct Secrets {
     backend: Backend,
+    pub(crate) extensions: Option<Arc<crate::extension_secret::Installations>>,
 }
 
 #[derive(Clone)]
@@ -39,6 +40,7 @@ impl Secrets {
     pub const fn system() -> Self {
         Self {
             backend: Backend::System,
+            extensions: None,
         }
     }
 
@@ -46,6 +48,7 @@ impl Secrets {
     pub fn in_memory() -> Self {
         Self {
             backend: Backend::Memory(Arc::default()),
+            extensions: Some(Arc::default()),
         }
     }
 }
@@ -66,6 +69,8 @@ fn kept_in(kept: &Mutex<Kept>) -> std::sync::MutexGuard<'_, Kept> {
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoginStoreError {
+    #[error("The extension was removed")]
+    ExtensionRemoved,
     #[error("The system keyring failed: {0}")]
     Keyring(KeyringError),
     #[error("The saved login is unreadable; sign in again")]

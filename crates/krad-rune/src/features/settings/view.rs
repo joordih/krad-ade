@@ -243,6 +243,14 @@ pub(crate) fn view(m: &Model) -> El {
             .gap(16.)
             .child(super::runners::view(m)),
         Some(super::SKILLS) => super::skills::view(m),
+        Some(super::EXTENSIONS) if super::extensions::is_managing(m) => {
+            let section = &m.sections[super::EXTENSIONS];
+            col()
+                .grow(1.)
+                .min_w(0.)
+                .child(heading_block(section.name, section.subtitle))
+                .child(super::extensions::view(m))
+        }
         Some(super::EXTENSIONS) => standard_section_view(m, super::EXTENSIONS)
             .gap(16.)
             .child(super::extensions::view(m)),

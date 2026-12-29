@@ -1,5 +1,5 @@
 import type { DirEntry } from "../../protocol/DirEntry";
-import { parentOf } from "./treeRows";
+import { isInside, parentOf } from "../../state/paths";
 
 export type ClipboardMode = "cut" | "copy";
 
@@ -16,12 +16,11 @@ export type PastePlan = {
   invalid: number;
 };
 
-const PATH_SEPARATOR = "/";
 const COPY_STEM = " copy";
 const COPY_TRIES = 20;
 
 function within(parent: string, child: string): boolean {
-  return child === parent || child.startsWith(`${parent}${PATH_SEPARATOR}`);
+  return child === parent || isInside(parent, child);
 }
 
 export function pastePlan(clipboard: FileClipboard, target: string): PastePlan {

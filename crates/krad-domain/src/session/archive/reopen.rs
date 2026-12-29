@@ -98,12 +98,19 @@ impl EnvironmentData {
             }
         }
         if let Some(lead) = &mut lead {
-            lead.terminal = lead.terminal.and_then(|old| {
+            let now_at = |old: TerminalId| {
                 moved
                     .iter()
                     .find(|(was, _)| *was == old)
                     .map(|(_, now)| *now)
-            });
+            };
+            lead.terminal = lead.terminal.and_then(now_at);
+            for worker in &mut lead.workers {
+                worker.led_by = worker.led_by.and_then(now_at);
+            }
+            for away in &mut lead.away {
+                away.led_by = away.led_by.and_then(now_at);
+            }
         }
         let first = chats.first().map(|chat| chat.terminal);
         if let Some(session) = self.sessions.iter_mut().find(|found| found.id == id) {
@@ -217,6 +224,7 @@ mod tests {
             worker,
             WorkerSpawn {
                 lead: Some(lead),
+                led_by: None,
                 task: "Write the tests".to_owned(),
             },
         );

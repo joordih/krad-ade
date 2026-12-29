@@ -45,6 +45,7 @@ fn only_a_lead_may_start_or_direct_workers() {
     let lead = Caller::Lead(LeadHandle {
         environment: "main".to_owned(),
         session: 2,
+        chat: None,
     });
     for request in [&spawn, &send] {
         assert!(matches!(

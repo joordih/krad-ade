@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::EnvironmentData;
+use super::{EnvironmentData, TerminalMeta};
 use crate::agent::AgentPreset;
 use crate::ids::{ResumeId, TerminalId};
 
@@ -23,6 +23,18 @@ pub struct Relaunch {
     pub prefill: Vec<String>,
 }
 
+impl TerminalMeta {
+    #[must_use]
+    pub fn restored_lines(&self) -> Vec<String> {
+        self.scrollback
+            .iter()
+            .filter(|line| line.trim_end() != RESTORE_MARKER)
+            .cloned()
+            .chain((!self.scrollback.is_empty()).then(|| RESTORE_MARKER.to_owned()))
+            .collect()
+    }
+}
+
 impl EnvironmentData {
     #[must_use]
     pub fn relaunches(&self, running: impl Fn(TerminalId) -> bool) -> Vec<Relaunch> {
@@ -42,11 +54,7 @@ impl EnvironmentData {
                 let harness = node.harness.filter(|preset| preset.is_agent());
                 let prefill = meta
                     .filter(|_| harness.is_none())
-                    .map_or_else(Vec::new, |meta| {
-                        let mut lines = meta.scrollback.clone();
-                        lines.push(RESTORE_MARKER.to_owned());
-                        lines
-                    });
+                    .map_or_else(Vec::new, TerminalMeta::restored_lines);
                 let intent =
                     harness.map_or(RelaunchIntent::Shell, |preset| RelaunchIntent::Resume {
                         preset,

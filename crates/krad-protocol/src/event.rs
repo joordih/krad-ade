@@ -1,5 +1,5 @@
 use krad_domain::{
-    AgentPreset, AgentState, AttentionTarget, ChatImage, ChatMessage, CloudRunnerId,
+    AgentPreset, AgentState, ArtifactInfo, AttentionTarget, ChatImage, ChatMessage, CloudRunnerId,
     EnvironmentChange, EnvironmentData, EnvironmentName, EventRecord, GitObjectId, Host, KraddieId,
     RewindPoint, Settings, UsageReport,
 };
@@ -204,6 +204,10 @@ pub enum EventKind {
     ChatImageAttached {
         chat: AgentRef,
         image: ChatImage,
+    },
+    ArtifactSaved {
+        chat: AgentRef,
+        artifact: ArtifactInfo,
     },
     Problem(Problem),
     FolderChanged(Box<FolderChanged>),

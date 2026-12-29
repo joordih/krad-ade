@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import type { AgentPreset } from "../../protocol/AgentPreset";
 import type { TerminalNode } from "../../protocol/TerminalNode";
 import { fileTabId, type FileTab } from "../../state/fileTabs";
@@ -8,12 +9,13 @@ import {
   newTerminalCommands,
   renameNodeCommand,
 } from "../../state/commands/sessions";
+import { stopWorkerCommands } from "../../state/commands/workers";
 import { defaultChatHarness, harnessLabel } from "../../state/harnesses";
 import { newResumeId } from "../../state/ids";
 import { NEW_CHAT_EVENT, SPLIT_PANE_EVENT } from "../../state/keymap";
-import { fileIdOf, fileTabKey, nodeIdOf, nodeTabKey, type Pane, type TabKey } from "../../state/panes";
+import { fileIdOf, fileTabKey, MAX_PANES, nodeIdOf, nodeTabKey, type Pane, type TabKey } from "../../state/panes";
 import { jumpFor, type ProblemJump } from "../../state/problems";
-import { placedSession, sessionNodes, type SessionPlace } from "../../state/sessions";
+import { placedSession, sessionNodes, strongest, type SessionPlace } from "../../state/sessions";
 import {
   STOP_CANCEL,
   STOP_CONFIRM,
@@ -23,6 +25,7 @@ import {
   workersOf,
 } from "../../state/workers";
 import { confirmDialog } from "../../state/dialogs";
+import { baseName } from "../../state/paths";
 import type { AppState, AppStore } from "../../state/store";
 import { ChatView } from "../chat/ChatView";
 import { FileTabBody } from "../files/FileTabBody";
@@ -30,9 +33,12 @@ import type { FileTabsOf } from "../files/useFileTabs";
 import { Icon } from "../primitives/Icon";
 import { useMenu } from "../primitives/Menu";
 import { sendCommand, sendCommands } from "../primitives/send";
+import { noticeOf } from "../sidebar/SessionList";
 import { TerminalView } from "../terminal/TerminalView";
+import type { SubagentsPanelState } from "../workers/useSubagentsPanel";
 import { NewTabMenu } from "./NewTabMenu";
 import { PaneTree } from "./PaneSplit";
+import { SessionHeader, type SessionLinks } from "./SessionHeader";
 import { TabStrip, type StripTab } from "./TabStrip";
 import { usePanes } from "./usePanes";
 
@@ -49,7 +55,10 @@ export function SessionView({
   fileTabs,
   filesShown,
   filesHint,
+  tabSlot,
+  links,
   onFiles,
+  subagents,
   jump,
   onJump,
 }: {
@@ -63,7 +72,10 @@ export function SessionView({
   fileTabs: FileTabsOf;
   filesShown: boolean;
   filesHint: string;
+  tabSlot: HTMLElement | null;
+  links: SessionLinks;
   onFiles: () => void;
+  subagents: SubagentsPanelState;
   jump: ProblemJump | undefined;
   onJump: (path: string, line: number) => void;
 }) {
@@ -106,7 +118,7 @@ export function SessionView({
   if (!selected || !found) {
     newChatShortcut.current = NOOP;
     splitPaneShortcut.current = NOOP;
-    return <div className="empty">{selected ? "Opening this session…" : "Pick a session."}</div>;
+    return <div className="empty">Opening this session…</div>;
   }
   const { environment, session } = found;
   const { runtime } = selected;
@@ -115,7 +127,8 @@ export function SessionView({
   const group = environment.groups.find((known) => known.id === session.group);
   const root = group?.root ?? null;
   const key = `${runtime}/${name}`;
-  const firstPane = panes.panes[0]?.id;
+  const item = { runtime, environment: name, session, nodes, state: strongest(nodes), cloud: session.cloud != null };
+  const onlyPane = panes.panes.length === 1;
 
   function openTab(commands: ReturnType<typeof newChatCommands>, id: number) {
     if (environment.active_session !== session.id) {
@@ -153,11 +166,10 @@ export function SessionView({
         });
         if (!confirmed) return;
       }
-      for (const worker of workersOf(session)) {
-        if (worker.session != null) sendCommands(store, runtime, closeNodeCommands(name, worker.terminal));
-      }
+      sendCommands(store, runtime, stopWorkerCommands(environment, workersOf(session)));
     }
-    sendCommands(store, runtime, closeNodeCommands(name, id));
+    const node = nodes.find((known) => known.id === id);
+    if (node) sendCommands(store, runtime, closeNodeCommands(name, node));
     if (picked === id) onPick(undefined);
   }
 
@@ -270,8 +282,22 @@ export function SessionView({
     }
     const ref = { environment: name, terminal: node.id };
     if (node.kind === "Chat") {
-      return <ChatView key={`${key}/${node.id}`} store={store} state={state} runtime={runtime} chat={ref} node={node} root={root} wide={wide} onPick={pick} />;
+      return (
+        <ChatView
+          key={`${key}/${node.id}`}
+          store={store}
+          state={state}
+          runtime={runtime}
+          chat={ref}
+          node={node}
+          root={root}
+          wide={wide}
+          onPick={pick}
+          subagents={{ shown: subagents.shows(runtime, ref), onToggle: () => subagents.toggle(runtime, ref) }}
+        />
+      );
     }
+    if (node.kind && node.kind !== "Terminal") return <div className="empty">This tab is not available.</div>;
     return (
       <TerminalView
         key={`${key}/${node.id}`}
@@ -311,37 +337,35 @@ export function SessionView({
     );
   }
 
-  function renderPane(pane: Pane, global: boolean) {
+  function renderPane(pane: Pane) {
     const tabs = stripTabs(pane);
     const activeKey = pane.active ?? tabs[0]?.key;
+    const strip = (
+      <TabStrip
+        tabs={tabs}
+        activeKey={activeKey}
+        paneId={pane.id}
+        paneCount={panes.panes.length}
+        focused={panes.focused === pane.id}
+        wide={wide}
+        onShow={showKey}
+        onAdd={() => {
+          panes.focus(pane.id);
+          add.show();
+        }}
+        onRename={(id, title) => sendCommand(store, runtime, renameNodeCommand(name, id, title))}
+        onClose={closeKey}
+        onPin={pinKey}
+        onSplit={split}
+        onClosePane={panes.close}
+        onMove={(tabKey, index) => dropTab(pane.id, tabKey, index)}
+        onMoveOther={panes.moveOther}
+        onNudge={panes.nudge}
+      />
+    );
     return (
       <>
-        <TabStrip
-          tabs={tabs}
-          activeKey={activeKey}
-          paneId={pane.id}
-          paneCount={panes.panes.length}
-          focused={panes.focused === pane.id}
-          wide={wide}
-          global={global}
-          filesShown={filesShown}
-          filesHint={filesHint}
-          onBack={onBack}
-          onFiles={onFiles}
-          onShow={showKey}
-          onAdd={() => {
-            panes.focus(pane.id);
-            add.show();
-          }}
-          onRename={(id, title) => sendCommand(store, runtime, renameNodeCommand(name, id, title))}
-          onClose={closeKey}
-          onPin={pinKey}
-          onSplit={split}
-          onClosePane={panes.close}
-          onMove={(tabKey, index) => dropTab(pane.id, tabKey, index)}
-          onMoveOther={panes.moveOther}
-          onNudge={panes.nudge}
-        />
+        {wide && onlyPane && tabSlot ? createPortal(strip, tabSlot) : strip}
         <div className="pane-body">{activeKey === undefined ? emptyPane(pane) : renderBody(activeKey)}</div>
       </>
     );
@@ -357,7 +381,7 @@ export function SessionView({
     }
     const fileId = fileIdOf(activeKey);
     const tab = fileId === undefined ? undefined : fileTabs.tabs.find((known) => fileTabId(known) === fileId);
-    return tab ? tab.path.split("/").at(-1) ?? tab.path : "Empty pane";
+    return tab ? baseName(tab.path) : "Empty pane";
   }
 
   function mobile() {
@@ -365,11 +389,8 @@ export function SessionView({
     if (!focused) return null;
     return (
       <>
-        {panes.panes.length > 1 && (
+        {!onlyPane && (
           <div className="pane-switcher">
-            <button className="round back" onClick={onBack} title="Sessions">
-              <Icon name="arrow-left-01" size="sm" />
-            </button>
             <div className="pane-switch-list">
               {panes.panes.map((pane) => (
                 <button
@@ -381,18 +402,9 @@ export function SessionView({
                 </button>
               ))}
             </div>
-            <button
-              className={filesShown ? "round files-toggle on" : "round files-toggle"}
-              title={filesHint}
-              aria-label="Files"
-              aria-pressed={filesShown}
-              onClick={onFiles}
-            >
-              <Icon name="sidebar-right" size="sm" />
-            </button>
           </div>
         )}
-        <div className="pane-card mobile-pane">{renderPane(focused, panes.panes.length === 1)}</div>
+        <div className="pane-card mobile-pane">{renderPane(focused)}</div>
       </>
     );
   }
@@ -402,12 +414,27 @@ export function SessionView({
 
   return (
     <>
+      <SessionHeader
+        key={`${key}/${session.id}`}
+        store={store}
+        item={item}
+        group={group}
+        notice={noticeOf(state, item)}
+        links={links}
+        canSplit={panes.panes.length < MAX_PANES}
+        wide={wide}
+        filesShown={filesShown}
+        filesHint={filesHint}
+        onBack={onBack}
+        onFiles={onFiles}
+        onSplit={split}
+      />
       {wide ? (
-        <div className="pane-tree">
+        <div className={onlyPane ? "pane-tree" : "pane-tree split"}>
           <PaneTree
             node={panes.root}
             arrangement={panes}
-            renderPane={(pane) => renderPane(pane, pane.id === firstPane)}
+            renderPane={renderPane}
             onFocus={panes.focus}
             onResize={panes.resize}
           />

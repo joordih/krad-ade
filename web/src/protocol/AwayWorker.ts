@@ -2,4 +2,4 @@
 import type { EnvironmentName } from "./EnvironmentName";
 import type { TerminalId } from "./TerminalId";
 
-export type AwayWorker = { environment: EnvironmentName, terminal: TerminalId, task: string, owes_report: boolean, };
+export type AwayWorker = { environment: EnvironmentName, terminal: TerminalId, task: string, owes_report: boolean, led_by?: TerminalId | null, };

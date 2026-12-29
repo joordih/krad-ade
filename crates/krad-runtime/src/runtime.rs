@@ -1,6 +1,6 @@
 use krad_domain::{AcpAgentId, EnvironmentName, ResumeId};
 use krad_protocol::{EventKind, HarnessSpot, Problem, Seq};
-use krad_store::{ChatImages, Secrets};
+use krad_store::{Artifacts, ChatImages, Secrets};
 use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -61,6 +61,7 @@ mod workers;
 pub use crate::runtime::workers::team::{TeamEvent, TeamRequest, TeamRole};
 
 pub(crate) use crate::runtime::chats::acp_auth::AcpAuthDone;
+pub(crate) use crate::runtime::chats::artifacts::ArtifactSaved;
 pub(crate) use crate::runtime::chats::images::ChatImageDone;
 pub(crate) use crate::runtime::kraddies::following::LinesCounted;
 pub(crate) use crate::runtime::kraddies::runs::RunPlan;
@@ -118,6 +119,7 @@ pub struct Runtime {
     typist: Typist,
     secrets: Secrets,
     chat_images: Option<ChatImages>,
+    artifacts: Option<Artifacts>,
     uploads: Uploads,
     folders: FolderWatches,
     last_archive_sweep: Option<Instant>,

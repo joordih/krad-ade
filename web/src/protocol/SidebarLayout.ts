@@ -2,5 +2,6 @@
 import type { EnvironmentView } from "./EnvironmentView";
 import type { SidebarDensity } from "./SidebarDensity";
 import type { SidebarPart } from "./SidebarPart";
+import type { SidebarSurface } from "./SidebarSurface";
 
-export type SidebarLayout = { hidden?: Array<SidebarPart>, density: SidebarDensity, hidden_views?: Array<EnvironmentView>, };
+export type SidebarLayout = { hidden?: Array<SidebarPart>, density: SidebarDensity, hidden_views?: Array<EnvironmentView>, surface?: SidebarSurface, };

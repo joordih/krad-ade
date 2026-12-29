@@ -226,6 +226,7 @@ fn hear_chat(
             if let Some(batch) = refused.and_then(|refused| chat.retries(&refused, work.outbox)) {
                 return Outcome::Retry(batch, event);
             }
+            let event = chat.settle_stop(event);
             let failed = matches!(&event, ChatEvent::Error(_));
             let ended = chat.live().is_none();
             if chat.closes_turn(ended) {

@@ -4,7 +4,7 @@ use krad_chat::{
 };
 use krad_domain::{
     attach_line, parse_wsl_path, AgentPreset, AgentState, CodeTools, EnvironmentName,
-    ExtensionTools, Host, LaunchIntent, ModelId, ResumeId,
+    ExtensionTools, Host, LaunchIntent, ModelId, ResumeId, TerminalMeta,
 };
 use krad_host::HostLink;
 use krad_protocol::{
@@ -89,11 +89,22 @@ impl Runtime {
                 if !self.environments.knows(&terminal.environment) {
                     return Some(refused(ErrorCode::NotFound, UNKNOWN_ENVIRONMENT));
                 }
+                let is_shell = matches!(
+                    intent,
+                    LaunchIntent::Preset {
+                        preset: AgentPreset::Shell
+                    }
+                );
+                let prefill = if is_shell {
+                    self.saved_lines(&terminal)
+                } else {
+                    Vec::new()
+                };
                 self.launch(WaitingLaunch {
                     terminal,
                     intent,
                     cwd,
-                    prefill: Vec::new(),
+                    prefill,
                 });
                 Some(Reply::Accepted)
             }
@@ -120,6 +131,13 @@ impl Runtime {
             }
             command => self.terminals.execute(command, &mut self.outbox),
         }
+    }
+
+    fn saved_lines(&self, terminal: &AgentRef) -> Vec<String> {
+        self.environments
+            .data(&terminal.environment)
+            .and_then(|data| data.meta.get(&terminal.terminal))
+            .map_or_else(Vec::new, TerminalMeta::restored_lines)
     }
 
     pub(in crate::runtime) fn follow_connections(&mut self, connected: Vec<EnvironmentName>) {

@@ -7,14 +7,15 @@ use krad_domain::{
 };
 use krad_protocol::AgentRef;
 
-use super::runs_as_worker;
+use super::runs_as_subagent;
 use crate::harnesses::launches::cli_name;
 
 const NOT_A_LEAD_ANYMORE: &str = "This chat is no longer its session's lead";
 const NO_LEAD_GROUP: &str = "The lead's session belongs to no group, so it cannot start workers";
 const NO_GROUP: &str = "Run spawn from a terminal that belongs to a group";
 const NOT_A_WORKER: &str = "That agent cannot work as a worker";
-const UNKNOWN_ACP_AGENT: &str = "is not an ACP agent; add it in Settings, ACP agents";
+const UNKNOWN_ACP_AGENT: &str = "is not an ACP agent; add it in Settings, ACP agents. There are";
+const ID_SEPARATOR: &str = ", ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WorkerAsker {
@@ -91,6 +92,7 @@ fn lead_plan(
         group,
         spawn: WorkerSpawn {
             lead: Some(lead),
+            led_by: None,
             task: wish.name().to_owned(),
         },
         brief: chat_worker_brief(wish.task),
@@ -117,15 +119,21 @@ fn caller_plan(
         let in_wsl = parse_wsl_path(&group.root).is_some();
         worker_brief(caller.as_u64(), cli_name(in_wsl), wish.task)
     };
-    let cloud = data
+    let session = data
         .session_of(caller)
-        .and_then(|session| data.session(session))
-        .and_then(|session| session.cloud.clone());
+        .and_then(|session| data.session(session));
+    let cloud = session.and_then(|session| session.cloud.clone());
+    let led = session.filter(|session| from_chat && session.lead.is_some());
+    let task = match led {
+        Some(_) => wish.name().to_owned(),
+        None => wish.title.map_or_default(str::to_owned),
+    };
     Ok(SpawnPlan {
         group: group.id,
         spawn: WorkerSpawn {
-            lead: None,
-            task: wish.title.map_or_default(str::to_owned),
+            lead: led.map(|session| session.id),
+            led_by: led.map(|_| caller),
+            task,
         },
         brief,
         mode_of: Some(caller),
@@ -140,10 +148,22 @@ pub(crate) fn plan_worker(
 ) -> Result<SpawnPlan, Response> {
     can_work(acp, order.wish.preset)?;
     let wish = order.wish;
-    match order.asker {
+    let plan = match order.asker {
         WorkerAsker::Lead(lead) => lead_plan(data, lead, wish),
         WorkerAsker::Caller(caller) => caller_plan(data, caller, wish),
+    }?;
+    match wish.preset.unavailable_in_cloud() {
+        Some(reason) if plan.cloud.is_some() => Err(refused(ErrorCode::Unsupported, reason)),
+        _ => Ok(plan),
     }
+}
+
+fn known_agents(acp: &AcpSettings) -> String {
+    acp.all_agents()
+        .iter()
+        .map(|agent| agent.id.as_str())
+        .collect::<Vec<_>>()
+        .join(ID_SEPARATOR)
 }
 
 pub(crate) fn can_work(acp: &AcpSettings, preset: AgentPreset) -> Result<(), Response> {
@@ -153,10 +173,10 @@ pub(crate) fn can_work(acp: &AcpSettings, preset: AgentPreset) -> Result<(), Res
     {
         return Err(refused(
             ErrorCode::NotFound,
-            format!("{agent} {UNKNOWN_ACP_AGENT}"),
+            format!("{agent} {UNKNOWN_ACP_AGENT}: {}", known_agents(acp)),
         ));
     }
-    if !runs_as_worker(preset) {
+    if !runs_as_subagent(preset) {
         return Err(refused(ErrorCode::Unsupported, NOT_A_WORKER));
     }
     Ok(())

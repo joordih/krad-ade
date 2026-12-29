@@ -1,0 +1,419 @@
+{
+  "key": "root",
+  "type": "flex",
+  "direction": "column",
+  "align": "stretch",
+  "justify": "start",
+  "wrap": "no_wrap",
+  "style": {
+    "padding": "sm",
+    "gap": "sm",
+    "radius": "none",
+    "width": {
+      "fixed": 340
+    },
+    "height": "auto"
+  },
+  "children": [
+    {
+      "key": "sources",
+      "type": "flex",
+      "direction": "row",
+      "align": "center",
+      "justify": "start",
+      "wrap": "wrap",
+      "style": {
+        "padding": "none",
+        "gap": "xs",
+        "radius": "none",
+        "width": "fill",
+        "height": "auto"
+      },
+      "children": [
+        {
+          "key": "source-auto",
+          "type": "button",
+          "action": "source-auto",
+          "label": "Auto",
+          "variant": "primary",
+          "enabled": "yes",
+          "tooltip": "Follow whatever plays"
+        },
+        {
+          "key": "source:music",
+          "type": "button",
+          "action": "source:music",
+          "label": "Music",
+          "icon": "play",
+          "variant": "secondary",
+          "enabled": "yes",
+          "tooltip": "Pin Music"
+        },
+        {
+          "key": "source:browser",
+          "type": "button",
+          "action": "source:browser",
+          "label": "Browser",
+          "icon": "play",
+          "variant": "ghost",
+          "enabled": "yes",
+          "tooltip": "Pin Browser"
+        }
+      ]
+    },
+    {
+      "key": "now-playing",
+      "type": "flex",
+      "direction": "column",
+      "align": "stretch",
+      "justify": "start",
+      "wrap": "no_wrap",
+      "style": {
+        "padding": "md",
+        "gap": "sm",
+        "background": "panel",
+        "border": "border",
+        "radius": "lg",
+        "width": "fill",
+        "height": "auto"
+      },
+      "children": [
+        {
+          "key": "header",
+          "type": "flex",
+          "direction": "row",
+          "align": "center",
+          "justify": "between",
+          "wrap": "no_wrap",
+          "style": {
+            "padding": "none",
+            "gap": "sm",
+            "radius": "none",
+            "width": "fill",
+            "height": "auto"
+          },
+          "children": [
+            {
+              "key": "header-left",
+              "type": "flex",
+              "direction": "row",
+              "align": "center",
+              "justify": "start",
+              "wrap": "no_wrap",
+              "style": {
+                "padding": "none",
+                "gap": "sm",
+                "radius": "none",
+                "width": "auto",
+                "height": "auto"
+              },
+              "children": [
+                {
+                  "key": "status",
+                  "type": "badge",
+                  "text": "Playing",
+                  "tone": "success"
+                },
+                {
+                  "key": "source-name",
+                  "type": "text",
+                  "text": "Music",
+                  "style": {
+                    "size": "xs",
+                    "weight": "medium",
+                    "font": "interface",
+                    "color": "text_subtle",
+                    "wrap": "no_wrap"
+                  }
+                }
+              ]
+            },
+            {
+              "key": "open",
+              "type": "button",
+              "action": "open",
+              "icon": "open-external",
+              "variant": "ghost",
+              "enabled": "yes",
+              "tooltip": "Open Music"
+            }
+          ]
+        },
+        {
+          "key": "track",
+          "type": "flex",
+          "direction": "row",
+          "align": "center",
+          "justify": "start",
+          "wrap": "no_wrap",
+          "style": {
+            "padding": "none",
+            "gap": "md",
+            "radius": "none",
+            "width": "auto",
+            "height": "auto"
+          },
+          "children": [
+            {
+              "key": "cover",
+              "type": "image",
+              "source": {
+                "png": "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAB0klEQVR42u3Cg3UFAAADwIxT2/22jdq2bdu2NWU3yAS5dzBk/CkJY8avkjBl/igJc+a3krBkfSkJa9ankrBlfygJe/a7knDkvCkJZ86rknDlvigJd+6zkvDkPSkJb96jkvDlPygJf/69kggU3CmJYMGtkggV3iiJcOG1kogUXSmJaNGlkogVXyiJePG5kkiUnCmJZMmpkkiVniiJdOmxkqgpO1IStWWHSqKu/EBJ1JfvK4mGij0l0VixqySaKneURHPltpJoqdpSEq1Vm0qirXpDSbRXryuJDsOakug0rCqJLuOKkug2LiuJHtOSkug1LSqJPvOCkug3zyuJAcuckhi0zCqJIeuMkhi2TiuJEduUkhi1TSqJMfuEkhi3jyuJCceYkph0jCqJKeeIkph2DiuJGdeQkph1DSqJOfeAkph39yuJBU+fklj09CqJJW+Pklj2diuJFV+Xklj1dSqJNX+Hklj3tyuJjUCbktgMtCqJrWCLktgONiuJnVCTktgNNSqJvXCDktgP1yuJg0idkjiM1CqJo2iNkjiOppXESSylJE5jSSVxFk8oifN4XElcJGJK4jIRVRJXyYiSuE6GlcRNKqQkblNBJXGXDiiJ+7RfyX+3QUhovWE08wAAAABJRU5ErkJggg=="
+              },
+              "width": {
+                "fixed": 96
+              },
+              "height": {
+                "fixed": 96
+              }
+            },
+            {
+              "key": "track-info",
+              "type": "flex",
+              "direction": "column",
+              "align": "stretch",
+              "justify": "center",
+              "wrap": "no_wrap",
+              "style": {
+                "padding": "none",
+                "gap": "none",
+                "radius": "none",
+                "width": {
+                  "fixed": 190
+                },
+                "height": "auto"
+              },
+              "children": [
+                {
+                  "key": "title",
+                  "type": "text",
+                  "text": "Night Drive to the Coast, Extended Version",
+                  "style": {
+                    "size": "md",
+                    "weight": "bold",
+                    "font": "interface",
+                    "color": "text_strong",
+                    "wrap": "no_wrap"
+                  }
+                },
+                {
+                  "key": "artist",
+                  "type": "text",
+                  "text": "The Samples",
+                  "style": {
+                    "size": "sm",
+                    "weight": "regular",
+                    "font": "interface",
+                    "color": "text_subtle",
+                    "wrap": "no_wrap"
+                  }
+                },
+                {
+                  "key": "album",
+                  "type": "text",
+                  "text": "First Takes",
+                  "style": {
+                    "size": "xs",
+                    "weight": "regular",
+                    "font": "interface",
+                    "color": "text_muted",
+                    "wrap": "no_wrap"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "timeline-row",
+          "type": "flex",
+          "direction": "column",
+          "align": "stretch",
+          "justify": "start",
+          "wrap": "no_wrap",
+          "style": {
+            "padding": "none",
+            "gap": "none",
+            "radius": "none",
+            "width": "fill",
+            "height": "auto"
+          },
+          "children": [
+            {
+              "key": "seek",
+              "type": "slider",
+              "action": "seek",
+              "value": 50.0,
+              "min": 0.0,
+              "max": 200.0,
+              "step": 1.0,
+              "format": "duration",
+              "labels": "elapsed_remaining",
+              "enabled": "yes",
+              "advancing": {
+                "rate": 1.0
+              }
+            }
+          ]
+        },
+        {
+          "key": "controls",
+          "type": "flex",
+          "direction": "row",
+          "align": "center",
+          "justify": "center",
+          "wrap": "no_wrap",
+          "style": {
+            "padding": "none",
+            "gap": "md",
+            "radius": "none",
+            "width": "fill",
+            "height": "auto"
+          },
+          "children": [
+            {
+              "key": "shuffle",
+              "type": "button",
+              "action": "shuffle",
+              "icon": "exchange",
+              "variant": "secondary",
+              "enabled": "yes",
+              "tooltip": "Shuffle: on"
+            },
+            {
+              "key": "previous",
+              "type": "button",
+              "action": "previous",
+              "icon": "chevron-left",
+              "variant": "ghost",
+              "enabled": "yes",
+              "tooltip": "Previous"
+            },
+            {
+              "key": "playpause",
+              "type": "button",
+              "action": "playpause",
+              "icon": "stop",
+              "variant": "primary",
+              "enabled": "yes",
+              "tooltip": "Pause"
+            },
+            {
+              "key": "next",
+              "type": "button",
+              "action": "next",
+              "icon": "chevron-right",
+              "variant": "ghost",
+              "enabled": "yes",
+              "tooltip": "Next"
+            },
+            {
+              "key": "repeat",
+              "type": "button",
+              "action": "repeat",
+              "icon": "repeat",
+              "variant": "ghost",
+              "enabled": "yes",
+              "tooltip": "Repeat: off"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "volume-tile",
+      "type": "flex",
+      "direction": "column",
+      "align": "stretch",
+      "justify": "start",
+      "wrap": "no_wrap",
+      "style": {
+        "padding": "md",
+        "gap": "sm",
+        "background": "panel",
+        "border": "border",
+        "radius": "lg",
+        "width": "fill",
+        "height": "auto"
+      },
+      "children": [
+        {
+          "key": "volume-name",
+          "type": "text",
+          "text": "Volume",
+          "style": {
+            "size": "sm",
+            "weight": "medium",
+            "font": "interface",
+            "color": "text_strong",
+            "wrap": "no_wrap"
+          }
+        },
+        {
+          "key": "volume-controls",
+          "type": "flex",
+          "direction": "row",
+          "align": "center",
+          "justify": "between",
+          "wrap": "no_wrap",
+          "style": {
+            "padding": "none",
+            "gap": "sm",
+            "radius": "none",
+            "width": "auto",
+            "height": "auto"
+          },
+          "children": [
+            {
+              "key": "volume-down",
+              "type": "button",
+              "action": "volume-down",
+              "icon": "minus",
+              "variant": "ghost",
+              "enabled": "yes",
+              "tooltip": "Volume down"
+            },
+            {
+              "key": "volume-slider",
+              "type": "flex",
+              "direction": "column",
+              "align": "stretch",
+              "justify": "start",
+              "wrap": "no_wrap",
+              "style": {
+                "padding": "none",
+                "gap": "none",
+                "radius": "none",
+                "width": "fill",
+                "height": "auto"
+              },
+              "children": [
+                {
+                  "key": "volume",
+                  "type": "slider",
+                  "action": "volume",
+                  "value": 40.0,
+                  "min": 0.0,
+                  "max": 100.0,
+                  "step": 1.0,
+                  "format": "percent",
+                  "labels": "value",
+                  "enabled": "yes"
+                }
+              ]
+            },
+            {
+              "key": "volume-up",
+              "type": "button",
+              "action": "volume-up",
+              "icon": "add",
+              "variant": "ghost",
+              "enabled": "yes",
+              "tooltip": "Volume up"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

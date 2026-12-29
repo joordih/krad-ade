@@ -6,9 +6,11 @@ license.workspace = true
 publish = false
 
 [dependencies]
+base64.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 rune-notify.workspace = true
 futures.workspace = true
+krad-artifacts.workspace = true
 krad-chat.workspace = true
 krad-host.workspace = true
 krad-palette.workspace = true
@@ -22,10 +24,8 @@ krad-extensions.workspace = true
 krad-store.workspace = true
 krad-update.workspace = true
 krad-voice.workspace = true
+krad-web-listener.workspace = true
 qrcode.workspace = true
 rune.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-krad-web-listener.workspace = true

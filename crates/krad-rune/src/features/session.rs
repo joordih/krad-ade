@@ -319,13 +319,21 @@ fn history(model: &Model, chat: &crate::features::chat::Model, index: usize, pan
     )
 }
 
+pub(crate) struct Aside<'a> {
+    pub(crate) items: Vec<crate::runtime::extensions::DockItem>,
+    pub(crate) shown: Option<(String, &'a dyn Fn() -> El)>,
+}
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Frame<'a> {
     pub(crate) neighbors: Option<(&'a crate::shell::Model, &'a str, f32)>,
     pub(crate) split: Option<fn(&mut crate::shell::Model)>,
     pub(crate) file: Option<&'a dyn Fn(&krad_domain::OpenFile) -> El>,
+    pub(crate) extension: Option<&'a dyn Fn(krad_domain::TerminalId) -> El>,
+    pub(crate) aside: Option<&'a Aside<'a>>,
     pub(crate) mark: Option<&'a dyn Fn() -> Option<El>>,
-    pub(crate) agents: Option<&'a dyn Fn() -> El>,
+    pub(crate) agents: Option<&'a dyn Fn(f32) -> El>,
+    pub(crate) artifacts: Option<&'a dyn Fn() -> El>,
     pub(crate) files: Option<&'a dyn Fn(f32) -> El>,
     pub(crate) tools: Option<header::tools::Offer<'a>>,
     pub(crate) terminal_offer: Option<&'a dyn Fn() -> Option<El>>,
@@ -408,7 +416,11 @@ pub(crate) fn view<'a>(
     let attached = active.is_some_and(|index| {
         model.shell(session) == Some(index) && model.terminal.attached(session.panes[index].id)
     });
-    let (status, live) = if file.is_some() || attached {
+    let extension = active
+        .and_then(|index| session.panes.get(index))
+        .filter(|pane| pane.kind == NodeKind::Extension)
+        .zip(frame.extension);
+    let (status, live) = if file.is_some() || extension.is_some() || attached {
         (header::LIVE, None)
     } else {
         conversation()
@@ -440,11 +452,13 @@ pub(crate) fn view<'a>(
         ));
     if let Some(index) = active {
         let pane = &session.panes[index];
-        let is_draft = file.is_none() && live.is_none() && frame.can_draft;
+        let is_draft = file.is_none() && extension.is_none() && live.is_none() && frame.can_draft;
         let shows_terminal =
             !beside || !model.terminal_tab() || model.split_index(session).is_some();
         content = content.child(if let Some((path, view)) = file {
             view(path)
+        } else if let Some((pane, view)) = extension {
+            view(pane.id)
         } else if let Some(chat) = live {
             chat.key("session-live-chat")
         } else if shows_terminal && model.shell(session) == Some(index) {

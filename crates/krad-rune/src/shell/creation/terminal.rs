@@ -1,4 +1,5 @@
 mod editor;
+mod panel;
 use super::{Created, Load, Model, Page, Project, Session};
 use crate::features::session::{in_side_panel, terminal::Offer};
 use krad_domain::{SessionId, TerminalId};

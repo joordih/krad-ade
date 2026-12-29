@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::acp::{acp_stand_in_for, acp_stand_in_of};
-use crate::agent::AgentPreset;
+use crate::acp::{acp_keeping_history_of, acp_stand_in_for, acp_stand_in_of};
+use crate::agent::{AgentPreset, WorkerSurface};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -30,6 +30,14 @@ impl AgentPreset {
     #[must_use]
     pub fn native_twin(self) -> Self {
         self.acp_agent().and_then(acp_stand_in_for).unwrap_or(self)
+    }
+
+    #[must_use]
+    pub fn as_subagent(self) -> Self {
+        match self.worker_surface() {
+            WorkerSurface::Chat => self,
+            WorkerSurface::Terminal => acp_keeping_history_of(self).unwrap_or(self),
+        }
     }
 
     fn offered_instead(self, twin: OfferedTwin) -> Option<Self> {
@@ -131,6 +139,29 @@ mod tests {
             AgentPreset::ClaudeCode.as_offered(&available, OfferedTwin::Acp),
             AgentPreset::ClaudeCode
         );
+    }
+
+    #[test]
+    fn a_harness_without_a_chat_of_its_own_is_a_subagent_over_acp() {
+        for (harness, id) in [
+            (AgentPreset::Antigravity, "antigravity"),
+            (AgentPreset::CommandCode, "command-code"),
+        ] {
+            assert_eq!(
+                harness.as_subagent().acp_agent().map(|id| id.to_string()),
+                Some(id.to_owned())
+            );
+        }
+        for harness in [
+            AgentPreset::Shell,
+            AgentPreset::ClaudeCode,
+            AgentPreset::Codex,
+            AgentPreset::Opencode,
+            AgentPreset::Gateway,
+            claude_acp(),
+        ] {
+            assert_eq!(harness.as_subagent(), harness);
+        }
     }
 
     #[test]

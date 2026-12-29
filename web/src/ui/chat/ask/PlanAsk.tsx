@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { PermissionMode } from "../../../protocol/PermissionMode";
-import { FEEDBACK_PLACEHOLDER, PLAN_QUESTION } from "./askWording";
+import { AnswerText } from "../transcript/AnswerText";
+import { FEEDBACK_PLACEHOLDER } from "./askWording";
 import { NoteField } from "./NoteField";
 import type { AskProps } from "./types";
 
@@ -12,9 +13,10 @@ const APPROVALS: { mode: PermissionMode; label: string; primary: boolean }[] = [
 export function PlanAsk({ chat, ask, send, wide, plan }: AskProps & { plan: string }) {
   const [planning, setPlanning] = useState(false);
   return (
-    <div className="ask-card">
-      <span className="title">{PLAN_QUESTION}</span>
-      <pre>{plan}</pre>
+    <>
+      <div className="ask-plan">
+        <AnswerText text={plan} live={false} />
+      </div>
       <div className="choices">
         {APPROVALS.map((approval) => (
           <button
@@ -25,7 +27,7 @@ export function PlanAsk({ chat, ask, send, wide, plan }: AskProps & { plan: stri
             {approval.label}
           </button>
         ))}
-        <button className="button" onClick={() => setPlanning(true)}>
+        <button className="button quiet" aria-expanded={planning} onClick={() => setPlanning(!planning)}>
           No, keep planning…
         </button>
       </div>
@@ -40,6 +42,6 @@ export function PlanAsk({ chat, ask, send, wide, plan }: AskProps & { plan: stri
           }}
         />
       )}
-    </div>
+    </>
   );
 }

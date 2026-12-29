@@ -1,6 +1,6 @@
 use super::{
-    cloud, composer, earlier, files, images, kraddies, marks, notices, question, settings, sign_in,
-    variants, workspace, Request, Update, BUSY_PACE, IDLE_PACE,
+    artifacts, cloud, composer, earlier, extensions, files, images, kraddies, marks, notices,
+    question, settings, sign_in, variants, workspace, Request, Update, BUSY_PACE, IDLE_PACE,
 };
 use crate::{
     features::session::terminal, features::variants::run as run_variant,
@@ -8,6 +8,7 @@ use crate::{
     runtime::connection,
 };
 use krad_protocol::{AgentRef, ChatCommand};
+use krad_runtime::Delegated;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 
 pub(super) fn run(input: &Receiver<Request>, emit: impl Fn(Update) + Sync) -> Result<(), String> {
@@ -25,7 +26,13 @@ pub(super) fn serve_connected(
     let client = &connection.client;
     emit(Update::ProfileDir(connection.dir.clone()));
     let connect = connect::Host::start(client, &connection.dir);
-    serve_with(client, Some(connect), input, emit)
+    serve_with(
+        client,
+        Some(connect),
+        Some(&connection.tool_asks),
+        input,
+        emit,
+    )
 }
 
 #[cfg(test)]
@@ -34,12 +41,13 @@ pub(super) fn serve(
     input: &Receiver<Request>,
     emit: impl Fn(Update) + Sync,
 ) -> Result<(), String> {
-    serve_with(client, None, input, emit)
+    serve_with(client, None, None, input, emit)
 }
 
 fn serve_with(
     client: &krad_client::InProcess,
     connect: Option<connect::Host>,
+    tool_asks: Option<&Receiver<Delegated>>,
     input: &Receiver<Request>,
     emit: impl Fn(Update) + Sync,
 ) -> Result<(), String> {
@@ -52,7 +60,7 @@ fn serve_with(
                 emit(Update::Composer(Box::new(catalog)));
             });
         });
-        let served = dispatch(&queries, client, connect, input, emit);
+        let served = dispatch(&queries, client, (connect, tool_asks), input, emit);
         drop(queries);
         served
     })
@@ -119,7 +127,31 @@ fn send_chat(
     key: AgentRef,
     text: &str,
 ) -> Update {
-    let result = lookup(environments, &key).and_then(|env| {
+    let result = submit_text(client, environments, &key, text);
+    Update::Delivered(key, result)
+}
+
+fn tell_chat(
+    client: &krad_client::InProcess,
+    environments: &[krad_domain::EnvironmentData],
+    key: AgentRef,
+    super::chat::subagents::Said { text, images }: super::chat::subagents::Said,
+) -> Update {
+    let result = if images.is_empty() {
+        submit_text(client, environments, &key, &text)
+    } else {
+        images::send(client, environments, key.clone(), &text, images)
+    };
+    Update::Told(key, result)
+}
+
+fn submit_text(
+    client: &krad_client::InProcess,
+    environments: &[krad_domain::EnvironmentData],
+    key: &AgentRef,
+    text: &str,
+) -> Result<(), String> {
+    lookup(environments, key).and_then(|env| {
         chat_commands::send(
             client,
             env,
@@ -127,14 +159,16 @@ fn send_chat(
             text,
             chat_commands::Conversation::Existing,
         )
-    });
-    Update::Delivered(key, result)
+    })
 }
 
 fn configure_chat(
     client: &krad_client::InProcess,
     environments: &mut [krad_domain::EnvironmentData],
-    watch: &mut Option<(AgentRef, chat_feed::Watch)>,
+    (watch, neighbors): (
+        &mut Option<(AgentRef, chat_feed::Watch)>,
+        &mut super::neighbors::Observers,
+    ),
     key: AgentRef,
     command: ChatCommand,
 ) -> Update {
@@ -143,12 +177,15 @@ fn configure_chat(
     if earlier && result.is_ok() {
         if let Some((_, stream)) = watch.as_mut().filter(|(active, _)| *active == key) {
             stream.more();
+        } else if let Some(stream) = neighbors.watch(&key) {
+            stream.more();
         }
     }
     Update::CommandFinished(key, result)
 }
 
-struct WorkspaceWatch {
+struct WorkspaceWatch<'a> {
+    tool_asks: Option<&'a Receiver<Delegated>>,
     inbox: crate::runtime::attention_feed::Watch,
     marks: marks::Watch,
     sessions: workspace::sessions::Watch,
@@ -157,7 +194,7 @@ struct WorkspaceWatch {
     transfer: cloud::transfer::Pending,
 }
 
-impl WorkspaceWatch {
+impl<'a> WorkspaceWatch<'a> {
     fn publish(&mut self, client: &krad_client::InProcess, job: cloud::Job) {
         self.cloud.start(client, job, self.transfer.busy());
     }
@@ -165,8 +202,13 @@ impl WorkspaceWatch {
         self.transfer.start(client, job, self.cloud.busy());
     }
 
-    fn new(client: &krad_client::InProcess, environments: &[krad_domain::EnvironmentData]) -> Self {
+    fn new(
+        client: &krad_client::InProcess,
+        environments: &[krad_domain::EnvironmentData],
+        tool_asks: Option<&'a Receiver<Delegated>>,
+    ) -> Self {
         Self {
+            tool_asks,
             inbox: crate::runtime::attention_feed::watch(client),
             marks: marks::Watch::initial(environments),
             sessions: workspace::sessions::Watch::initial(environments),
@@ -185,6 +227,8 @@ impl WorkspaceWatch {
         if let Some(items) = self.inbox.poll_with(|feed| {
             sign_in::observe(feed, emit);
             question::observe(feed, emit);
+            artifacts::observe(feed, emit);
+            extensions::observe(feed, emit);
             self.checkout.observe(feed);
             self.cloud.observe(feed);
             self.transfer.observe(feed);
@@ -196,6 +240,7 @@ impl WorkspaceWatch {
                 &self.inbox,
             )));
         }
+        extensions::forward(self.tool_asks, emit);
         self.sessions.poll(client, environments, emit);
         self.cloud.poll(client, environments);
         self.transfer.poll(client, environments);
@@ -204,7 +249,7 @@ impl WorkspaceWatch {
     }
 }
 
-impl WorkspaceWatch {
+impl WorkspaceWatch<'_> {
     fn select(
         &mut self,
         client: &krad_client::InProcess,
@@ -227,12 +272,12 @@ fn interrupt_chat(client: &krad_client::InProcess, key: AgentRef) -> Update {
 fn dispatch(
     queries: &std::sync::mpsc::Sender<composer::usage::ChatSpend>,
     client: &krad_client::InProcess,
-    connect: Option<connect::Host>,
+    (connect, tool_asks): (Option<connect::Host>, Option<&Receiver<Delegated>>),
     input: &Receiver<Request>,
     emit: impl Fn(Update),
 ) -> Result<(), String> {
     let mut environments = workspace::snapshot(client)?;
-    let mut workspace_watch = WorkspaceWatch::new(client, &environments);
+    let mut workspace_watch = WorkspaceWatch::new(client, &environments, tool_asks);
     let watch_companions = || crate::features::kraddies::adapter::watch(client);
     let mut companions = crate::COMPANIONS_ENABLED.then(watch_companions);
     let mut variants = crate::features::variants::watch(client);
@@ -276,7 +321,7 @@ fn dispatch(
                 watch = workspace_watch.select(client, next, &mut environments, &emit);
             }
             Ok(request @ (Request::Seek(..) | Request::Window(..))) => {
-                earlier::read(client, &mut watch, request);
+                earlier::read(client, &mut watch, &mut neighbors, request);
             }
             Ok(Request::Appearance(command)) => emit(settings::appearance(client, command)),
             Ok(Request::Mark(job)) => job.run(client),
@@ -291,16 +336,18 @@ fn dispatch(
             Ok(Request::Transfer(job)) => workspace_watch.transfer(client, *job),
             Ok(Request::Checkout(job)) => workspace_watch.checkout.start(client, *job),
             Ok(Request::OpenFolder(job)) => job.run(client, &mut environments),
+            Ok(Request::NewMachine(job)) => job.run(client, &mut environments),
             Ok(Request::Activation(job)) => job.run(client, &mut environments),
             Ok(Request::Toolchain(job)) => job.run(client),
             Ok(Request::Prepare(job)) => job.start(client.clone()),
             Ok(Request::Create(job)) => job.run(client, &mut environments),
             Ok(Request::ProjectFiles(job)) => job.run(client, &environments),
+            Ok(Request::Extension(job)) => job.run(client, &environments),
             Ok(Request::Save(job)) => files::save(client, &environments, *job),
             Ok(Request::Configure(key, command)) => emit(configure_chat(
                 client,
                 &mut environments,
-                &mut watch,
+                (&mut watch, &mut neighbors),
                 key,
                 *command,
             )),
@@ -310,20 +357,18 @@ fn dispatch(
                 emit(Update::Answered(key, ask, result));
             }
             Ok(Request::Handoff(change)) => emit(handoff(client, &mut environments, *change)),
-            Ok(Request::Team(job)) => job.run(client, &mut environments, &emit),
             Ok(Request::Send(key, text)) => emit(send_chat(client, &environments, key, &text)),
+            Ok(Request::Tell(key, said)) => emit(tell_chat(client, &environments, key, said)),
             Ok(Request::Images(job)) => job.run(client, &environments, &emit),
             Ok(Request::Models(spot, key)) => list_models(client, spot, key, &emit),
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
             Err(RecvTimeoutError::Timeout) => {}
         }
-        for update in variants.poll()? {
-            emit(Update::Variant(update));
-        }
+        let updates = variants.poll()?.into_iter();
+        updates.map(Update::Variant).for_each(&emit);
         poll_companions(companions.as_mut(), &emit)?;
-        for update in settings.poll()? {
-            emit(Update::Settings(update));
-        }
+        let updates = settings.poll()?.into_iter();
+        updates.map(Update::Settings).for_each(&emit);
         reviews.retain_mut(|pending| !pending.done());
         shells.retain_mut(|watch| !watch.done(client));
         images.poll()?.into_iter().for_each(&emit);

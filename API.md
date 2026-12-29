@@ -41,7 +41,7 @@ used here (session, group, lead, Worker, Kraddie, keepsake) are defined in
 | Client | Reaches the bus through | Can |
 |---|---|---|
 | An agent or shell in one of the app's terminals | `KRAD_ADE_*` variables the app sets in that terminal | List and wait for the agents of its environment, read their screens, use sessions, worktrees, files, changes, Kraddies, automations, memory and variants |
-| A lead (the chat of a session the user made its orchestrator) | Its terminal's variables; the app recognises it | All of the above, plus start, direct and close its Workers, close sessions of its group and pick a variant winner |
+| A lead (the chat of a session the user made its lead, or one that started a Worker) | Its terminal's variables; the app recognises it | All of the above, plus start, direct and close its Workers, close sessions of its group and pick a variant winner |
 | A script, extension or tool outside the app | The [API discovery file](#finding-the-endpoint) | List and watch the agents of every environment |
 | A webhook receiver | An address added in Settings › Webhooks | Receive [app events](#app-events-the-event-journal-and-webhooks) as signed HTTP posts |
 
@@ -338,8 +338,8 @@ given and goes away in v2.
 
 **`Spawn`**: starts a Worker in a session of its own in the caller's group, as a chat, and
 answers once it has started. A chat that spawns becomes the lead of its session and is woken with
-the Worker's report when it finishes; any other caller gets a Worker without a lead. `agent` is a harness program (`claude`, `codex`, `opencode`) or
-`acp:<id>`. Leave it out to run on the harness that offers `model`, or on the caller's own when there
+the Worker's report when it finishes; any other caller gets a Worker without a lead. `agent` is a harness program (`claude`, `codex`, `opencode`), `gateway` or
+`acp:<id>`. `gateway` needs a reachable Gateway and does not run on a cloud runner. Leave it out to run on the harness that offers `model`, or on the caller's own when there
 is no `model` either. `model`, optional, may be written loosely, as in `gpt-6-luna` or `GPT6Luna`; a
 name that fits none or several is refused with the choices. `title`, optional, is the Worker's short
 name; without it, the first line of `task` is used. `worktree`, optional, names a new git worktree to
@@ -348,6 +348,45 @@ run it in.
 ```json
 {"Spawn":{"agent":"codex","worktree":"fix-login","title":"Fix the login","task":"Fix the login redirect. Done when ..."}}
 {"Spawned":{"terminal":12}}
+```
+
+#### The subagent tools
+
+The app gives the chats of Claude Code, Codex and the Gateway, and of ACP agents outside a cloud
+runner, these requests as MCP tools of its `krad_code` server. The other chats run the same requests
+with the `krad` CLI. There is no fixed team, role list or model list: the chat starts what the user
+asks for, in the roles, models, number and order the user gives, and starts nobody unasked.
+
+| Tool | Arguments | Request |
+|---|---|---|
+| `agent_spawn` | `task`; optional `title`, `role`, `agent`, `model`, `worktree` | `Spawn` |
+| `agent_list` | none | `List` |
+| `agent_wait` | `id` | `Wait` for one second: says whether the Worker has finished |
+| `agent_read` | `id`; optional `lines` | `Read` |
+| `agent_send` | `id`, `message` | `Send`: steers a working Worker or continues a finished one |
+| `agent_close` | `id`; optional `stop` | `Close` with `"when_working":"refuse"`, or `"cancel_turn"` when `stop` is `true`; the worktree is kept |
+
+Every tool also takes an optional `environment`, which sends the request inside `Elsewhere`.
+
+- **Roles.** `role` is free text in the user's words. It adds no field to `Spawn`: the tool opens the
+  Worker's `task` with `Your role: <role>`, and names the Worker after it when there is no `title`;
+  with neither, the first line of `task` names it.
+  A blank role is ignored. A role changes no permission.
+- **Harness and model.** Both are passed as the user named them and are never chosen from a list in
+  the tool. With a `model` and no `agent`, the caller's own harness is tried first, then the other
+  installed harnesses, and the Gateway last. A harness whose model list is not known yet is chosen by
+  the model's family (`gpt`, `claude`) only when the Gateway does not offer that model. A model nobody offers, an ambiguous one or a harness
+  that cannot start is refused with the reason; the app does not put another in its place.
+- **Independent tasks.** One `agent_spawn` per task. Each call answers once its Worker has started,
+  and the Workers run side by side.
+- **Dependent tasks.** The app keeps no task graph. It wakes the chat with each Worker's report when
+  it finishes, fails or is closed by the user, and the chat then starts the next step the user asked
+  for, such as a review, with that result in its `task`.
+- **Stopping.** `agent_close` without `stop` refuses a Worker that is still working with `busy`.
+
+```json
+{"name":"agent_spawn","arguments":{"title":"Audit the login","role":"security reviewer who only reports","model":"gpt 6 luna","task":"Read src/login.rs and report what an attacker could do."}}
+{"Spawn":{"worktree":null,"title":"Audit the login","task":"Your role: security reviewer who only reports\n\nRead src/login.rs and report what an attacker could do.","model":"gpt-6-luna"}}
 ```
 
 **`Elsewhere`** (revision 7): runs one request about a Worker in another environment of the app,
@@ -804,7 +843,7 @@ instead of text (for `status`, an object with `working`, `waiting_for_input`, `d
 | `krad check [--wait SECS]` | `Check`; deprecated, removed in v2: prints `No new messages` and the deprecation notice on stderr |
 | `krad wait <target> [--timeout SECS]` | `Wait`; 600 seconds by default, at most 1800. A target that is not a number (a tab title or `@n`) is resolved first with `Resolve`, as for `read`, `send`, `close`, `changes` and `diff` |
 | `krad read <id> [--lines N]` | `Read`; 40 lines by default |
-| `krad spawn --agent <claude\|codex\|opencode\|acp-id> [--model MODEL] [--worktree NAME] [--title NAME] <task>` | `Spawn` |
+| `krad spawn [--agent <claude\|codex\|opencode\|gateway\|acp-id>] [--model MODEL] [--worktree NAME] [--title NAME] <task>` | `Spawn`; needs `--agent`, `--model` or both. With `--model` alone, the Worker runs on the harness that offers it |
 | `krad spawn\|list\|wait\|read\|send\|close ... --environment NAME` | The same request inside `Elsewhere`, in the environment called `NAME` |
 | `krad close <id> [--force] [--remove-worktree]` | `Close` an agent; `--force` is `cancel_turn`, `--remove-worktree` is `remove` |
 | `krad close --session <id> [--force] [--remove-worktree]` | `Close` a session |
@@ -830,6 +869,9 @@ instead of text (for `status`, an object with `working`, `waiting_for_input`, `d
 | `krad variants run --variant <agent> [--model M] [--instruction TEXT] ... [--test TASK] [--group G] <task>` | `RunVariants`; two to four `--variant`, each followed by its own `--model` and `--instruction` |
 | `krad variants status [<run id>]` | `Variants` |
 | `krad variants pick <run id> <variant> [--apply] --yes` | `PickVariant`; refused without `--yes` |
+| `krad artifact create <title> <folder\|file\|->` | `CreateArtifact`, from a folder with an `index.html`, one file taken as `index.html`, or stdin. Hidden files are skipped; only chats can have artifacts |
+| `krad artifact update <number> [folder\|file\|-] [--title TEXT] [--remove PATH]...` | `UpdateArtifact`, with only the files that change |
+| `krad artifact read <number> [--version N]` | `ReadArtifact` |
 | `krad code <diagnostics\|definition\|references\|hover\|rename> FILE[:LINE:COLUMN] [NEW_NAME]` | `Code` |
 | `krad tools`, `krad tool <name> [JSON arguments]` | `Tools`, `ExtensionTool` |
 | `krad api` | `Hello`: the API version the app serves |

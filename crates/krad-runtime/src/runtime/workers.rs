@@ -1,4 +1,5 @@
 pub(super) mod agent_commands;
+pub(super) mod awaiting_models;
 pub(super) mod closing;
 pub(super) mod elsewhere;
 pub(super) mod following;

@@ -1,6 +1,6 @@
 use super::{label, row, El, Model, State, LOADING_EARLIER};
 use crate::{
-    features::chat::{Messages, PAGE_SIZE},
+    features::chat::{Messages, Seat, PAGE_SIZE},
     ui::tokens::{DIM, SOFT},
 };
 use krad_domain::ChatMessage;
@@ -30,7 +30,9 @@ impl Model {
     pub(crate) fn history_key(&self) -> String {
         match &self.reading.page {
             Page::Saved { start, .. } | Page::Ready { start, .. } => page_key(*start),
-            Page::Latest | Page::Requested(_) | Page::Loading(_) => super::HISTORY.to_owned(),
+            Page::Latest | Page::Requested(_) | Page::Loading(_) => {
+                self.seat.key(super::HISTORY).into_owned()
+            }
         }
     }
 
@@ -45,7 +47,7 @@ impl Model {
             self.show_message(index, start, usize::MAX, tx);
             return;
         }
-        let key = super::rows::message_key(index);
+        let key = super::rows::message_key(self.seat, index);
         if matches!(self.reading.page,Page::Saved{start:old,..} if old == start) {
             tx.scroll_key_to(key.clone(), 0.);
         }
@@ -63,7 +65,7 @@ impl Model {
         if index >= total {
             return;
         }
-        let key = super::rows::message_key(index);
+        let key = super::rows::message_key(self.seat, index);
         let mounted = matches!(self.reading.page, Page::Latest);
         self.reading.position = Some((key.clone(), 0.));
         if index >= from.max(total.saturating_sub(self.window())) {
@@ -115,6 +117,7 @@ impl Model {
 }
 
 fn action(
+    seat: Seat,
     key: &'static str,
     title: &'static str,
     press: impl Fn(&mut Model, &mut rune::Tx) + 'static,
@@ -131,7 +134,7 @@ fn action(
         .hover_fill(crate::ui::theme::wash().alpha(0.06))
         .child(label(title, 13., SOFT))
         .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-            let model = &mut s.home.chat;
+            let model = seat.chat_mut(s);
             model.selection = None;
             press(model, tx);
         })
@@ -154,24 +157,25 @@ pub(super) fn view(model: &Model, live: Option<(usize, usize)>) -> Option<El> {
         }
     };
     let end = start + messages.len();
+    let seat = model.seat;
     let mut bar = row().center().gap(4.);
     if let Some((from, total)) = live {
         if start > 0 {
-            bar = bar.child(action("chat-prev-page", "Earlier", move |m, _| {
+            bar = bar.child(action(seat, "chat-prev-page", "Earlier", move |m, _| {
                 m.reading = super::super::Reading::default();
                 m.reading.page = Page::Requested(start);
             }));
         }
         bar = bar.child(label(format!("{}–{} / {total}", start + 1, end), 12., DIM));
         if end < total {
-            bar = bar.child(action("chat-next-page", "Later", move |m, tx| {
+            bar = bar.child(action(seat, "chat-next-page", "Later", move |m, tx| {
                 m.show_message(end, from, total, tx);
             }));
         }
     } else {
         bar = bar.child(label("Saved messages", 12., DIM));
     }
-    bar = bar.child(action("chat-latest", "Latest", |m, _| {
+    bar = bar.child(action(seat, "chat-latest", "Latest", |m, _| {
         m.reading = super::super::Reading::default();
     }));
     let source = Messages::Saved(Arc::clone(messages), start);
@@ -179,7 +183,7 @@ pub(super) fn view(model: &Model, live: Option<(usize, usize)>) -> Option<El> {
         .w_full()
         .max_w(super::BODY_WIDTH + 2. * super::BODY_GUTTER)
         .px(super::BODY_GUTTER)
-        .child(super::rows::list(source, 0, true));
+        .child(super::rows::list(seat, source, 0, true));
     Some(
         rune::col()
             .key("chat-paged")

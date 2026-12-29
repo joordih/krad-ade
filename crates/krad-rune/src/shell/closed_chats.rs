@@ -34,7 +34,7 @@ pub(super) struct Planned {
 
 impl Model {
     fn closes_for_good(&self, tab: &OpenTab) -> Option<(Place, TerminalId)> {
-        let env = self.environment().filter(|env| env.local)?;
+        let env = self.environment()?;
         let session = self.tab_owner(tab)?;
         let id = session.id?;
         let pane = session
@@ -82,7 +82,7 @@ impl Model {
             else {
                 continue;
             };
-            let Some(id) = group.id.filter(|_| group.root.is_absolute()) else {
+            let Some(id) = group.id.filter(|_| krad_domain::is_rooted(&group.root)) else {
                 continue;
             };
             planned.push(Planned {

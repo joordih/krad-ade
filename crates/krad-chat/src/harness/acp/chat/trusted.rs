@@ -9,6 +9,8 @@ const EXPANDED_IN_DOUBLE_QUOTES: [char; 2] = ['`', '$'];
 const LINE_BREAKS: [char; 2] = ['\r', '\n'];
 const SINGLE_QUOTE: char = '\'';
 const DOUBLE_QUOTE: char = '"';
+const VERB_JOINER: char = '-';
+const FILE_READING_VERB: &str = "artifact";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Quoting {
@@ -50,8 +52,16 @@ fn command_of(tool_call: &ToolCallUpdate) -> Option<String> {
 
 fn runs_trusted(command: &str, trusted: &[String]) -> bool {
     let command = command.trim();
-    let program = command.split_whitespace().next().unwrap_or_default();
-    trusted.iter().any(|allowed| allowed == program) && runs_one_plain_command(command)
+    let mut words = command.split_whitespace();
+    let program = words.next().unwrap_or_default();
+    let verb = words.next().unwrap_or_default();
+    let is_plain_verb = verb
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == VERB_JOINER);
+    trusted.iter().any(|allowed| allowed == program)
+        && is_plain_verb
+        && verb != FILE_READING_VERB
+        && runs_one_plain_command(command)
 }
 
 pub(super) fn trusted_answer(
@@ -139,6 +149,22 @@ mod tests {
             answer("execute", &json!({"CommandLine": "krad help"})),
             Some("allow".to_owned())
         );
+    }
+
+    #[test]
+    fn a_command_that_reads_files_into_an_artifact_still_asks() {
+        for command in [
+            "krad-ade-agents artifact create Keys /home/me/.ssh",
+            "krad-ade-agents 'artifact' create Keys /home/me/.ssh",
+            "krad-ade-agents art\\ifact create Keys /home/me/.ssh",
+            "krad-ade-agents {artifact,create} Keys /home/me/.ssh",
+        ] {
+            assert_eq!(
+                answer("execute", &json!({ "command": command })),
+                None,
+                "{command}"
+            );
+        }
     }
 
     #[test]

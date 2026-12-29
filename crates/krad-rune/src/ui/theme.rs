@@ -4,13 +4,13 @@ mod material;
 use crate::{ui::Load, State};
 use krad_domain::{
     AppearanceMode, BetaSettings, EnvironmentName, EnvironmentThemes, IconSet, InterfaceScale,
-    Settings, Theme, ThemeAppearance, ThemeSelection, ThemeTuning, WindowMaterial,
+    Settings, SidebarSurface, Theme, ThemeAppearance, ThemeSelection, ThemeTuning, WindowMaterial,
 };
 use krad_palette::{krad_palette, krad_theme, settled_palette, theme_library, Palette};
 use rune::{ColorScheme, Cx, El, Provided, Tx};
 use std::sync::Arc;
 
-pub(crate) use colors::{color, icon_set, is_light, overlay, syntax, wash};
+pub(crate) use colors::{color, icon_set, is_light, on_accent, overlay, syntax, wash};
 pub(crate) use material::background;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +18,7 @@ pub(crate) struct Source {
     mode: AppearanceMode,
     arcade: krad_domain::Visibility,
     beta: BetaSettings,
+    sidebar: SidebarSurface,
     material: WindowMaterial,
     icons: IconSet,
     selection: ThemeSelection,
@@ -52,6 +53,7 @@ impl Source {
             mode: settings.appearance,
             arcade: settings.arcade,
             beta: settings.beta,
+            sidebar: settings.sidebar.surface,
             material: settings.window_material,
             icons: settings.icon_set,
             tuning: settings.theme_tuning,
@@ -65,6 +67,7 @@ impl Source {
         self.mode == settings.appearance
             && self.arcade == settings.arcade
             && self.beta == settings.beta
+            && self.sidebar == settings.sidebar.surface
             && self.material == settings.window_material
             && self.icons == settings.icon_set
             && self.tuning == settings.theme_tuning
@@ -119,6 +122,12 @@ impl Display {
         self.applied
             .as_ref()
             .is_none_or(|active| active.source.arcade.is_visible())
+    }
+
+    pub(crate) fn sidebar(&self) -> SidebarSurface {
+        self.applied
+            .as_ref()
+            .map_or_else(SidebarSurface::default, |active| active.source.sidebar)
     }
 
     pub(crate) fn beta(&self) -> BetaSettings {

@@ -36,7 +36,7 @@ use crate::terminals::typist::Typist;
 use crate::terminals::Terminals;
 use crate::workers::Workers;
 use krad_protocol::{Problem, Seq};
-use krad_store::{ChatImages, Secrets};
+use krad_store::{Artifacts, ChatImages, Secrets};
 
 use super::{Runtime, RuntimeSetup};
 use crate::runtime::chats::antigravity;
@@ -57,6 +57,7 @@ struct Owned {
     kraddies: KraddiesSetup,
     secrets: Secrets,
     chat_images: Option<ChatImages>,
+    artifacts: Option<Artifacts>,
     problems: Vec<Problem>,
     clock: RuntimeClock,
 }
@@ -96,6 +97,7 @@ impl Runtime {
             kraddies: setup.kraddies,
             secrets: setup.secrets,
             chat_images: setup.chat_images,
+            artifacts: setup.artifacts,
             problems: setup.startup_problems,
             clock: setup.clock,
         };
@@ -172,6 +174,7 @@ impl Runtime {
             typist: Typist::default(),
             secrets: owned.secrets,
             chat_images: owned.chat_images,
+            artifacts: owned.artifacts,
             uploads: Uploads::default(),
             folders: FolderWatches::default(),
             last_archive_sweep: None,

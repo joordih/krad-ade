@@ -23,6 +23,7 @@ struct Fixture {
 fn worker_of(lead: SessionId) -> WorkerSpawn {
     WorkerSpawn {
         lead: Some(lead),
+        led_by: None,
         task: "Fix the webhook retries".to_owned(),
     }
 }

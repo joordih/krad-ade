@@ -109,7 +109,16 @@ fn tree_row(s: &State, index: usize) -> El {
         .pl(BASE_PAD_LEFT + INDENT * f32::from(node.depth))
         .pr(8.)
         .hover_fill(hair())
-        .on_press(move |s: &mut State| s.home.editor.activate(index, &s.home.drafts));
+        .on_press(move |s: &mut State| s.home.editor.activate(index, &s.home.drafts))
+        .on_secondary_press(move |s: &mut State, press, _: &mut rune::Tx| {
+            let editor = &s.home.editor;
+            let Some(node) = editor.tree.get(index) else {
+                return;
+            };
+            let path = editor.project_root().join(&node.path);
+            let is_folder = node.kind != Kind::File;
+            s.home.open_file_menu(path, is_folder, (press.x, press.y));
+        });
     if selected {
         item = item.fill(c(ACTIVE));
     }

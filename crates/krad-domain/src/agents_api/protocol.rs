@@ -46,6 +46,10 @@ use crate::{
     ToolUseId, VariantRun, WhenNobody, WinnerOutcome, ASK_WAIT, DEFAULT_PROMPT_TIMEOUT,
     MAX_PROMPT_TIMEOUT,
 };
+use crate::{
+    ArtifactChange, ArtifactContent, ArtifactFiles, ArtifactId, ArtifactInfo, ArtifactTitle,
+    ArtifactVersion,
+};
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -222,6 +226,16 @@ pub enum Request {
     MemoryRead {
         id: String,
     },
+    CreateArtifact {
+        title: ArtifactTitle,
+        files: ArtifactFiles,
+    },
+    UpdateArtifact(ArtifactChange),
+    ReadArtifact {
+        artifact: ArtifactId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<ArtifactVersion>,
+    },
     RunVariants(VariantsRequest),
     Variants {
         run: Option<u64>,
@@ -281,6 +295,9 @@ impl Request {
             | Self::ShareKraddieMemory { .. }
             | Self::MemorySearch { .. }
             | Self::MemoryRead { .. }
+            | Self::CreateArtifact { .. }
+            | Self::UpdateArtifact(_)
+            | Self::ReadArtifact { .. }
             | Self::Variants { .. }
             | Self::SubscribeAgents(_) => DEFAULT_DEADLINE,
             Self::CreateWorktree { .. }
@@ -427,6 +444,8 @@ pub enum Response {
     KraddieShared(KraddieSharingInfo),
     MemoryHits(Vec<MemoryHitInfo>),
     MemoryEntry(Box<MemoryEntryInfo>),
+    ArtifactSaved(ArtifactInfo),
+    Artifact(Box<ArtifactContent>),
     VariantsStarted {
         run: u64,
     },

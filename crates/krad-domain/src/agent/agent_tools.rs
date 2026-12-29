@@ -49,12 +49,14 @@ impl AgentTool {
 
     #[must_use]
     pub fn called(name: &str) -> Option<Self> {
-        let tool = name
-            .strip_prefix(MCP_PREFIX)?
-            .strip_prefix(KRAD_TOOLS_SERVER)?
-            .strip_prefix(MCP_SEPARATOR)?;
-        Self::named(tool)
+        Self::named(krad_tool(name)?)
     }
+}
+
+pub(crate) fn krad_tool(name: &str) -> Option<&str> {
+    name.strip_prefix(MCP_PREFIX)?
+        .strip_prefix(KRAD_TOOLS_SERVER)?
+        .strip_prefix(MCP_SEPARATOR)
 }
 
 #[cfg(test)]

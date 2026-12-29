@@ -28,6 +28,7 @@ fn worker(terminal: TerminalId, task: &str, open: bool) -> Worker {
         session: open.then_some(krad_domain::SessionId(9)),
         reopen: None,
         reports_to: None,
+        led_by: None,
         spent: krad_domain::Spend::default(),
     }
 }
@@ -219,6 +220,7 @@ fn a_subagent_in_another_environment_shows_with_its_place_and_its_own_state() {
         terminal: BUSY,
         task: "Run the migration".to_owned(),
         owes_report: true,
+        led_by: None,
     };
     for session in &mut home.sessions {
         if let Some(lead) = &mut session.lead {
@@ -628,8 +630,8 @@ fn the_open_chat_asks_for_the_models_of_its_own_host_and_harness() {
     let (mut bridge, input) = linked(&fold);
     let chat = summary(AgentPreset::Codex);
     bridge.summary = Some(std::sync::Arc::new(chat.clone()));
-    bridge.request_chat_models();
-    bridge.request_chat_models();
+    bridge.request_models_of(&chat);
+    bridge.request_models_of(&chat);
     assert_eq!(
         asked(&input),
         [(

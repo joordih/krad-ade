@@ -5,6 +5,7 @@ impl Model {
         let (mut changed, opened) = self.bridge.poll_variants(&mut self.variants, tx);
         for (workspace, group) in self.variants.take_removed() {
             self.forget_removed_group(&workspace, group.id, &group.root);
+            self.forget_group_archive(&workspace, group.id);
         }
         if self.page == Page::Variants && self.bridge.connected() {
             changed |= self.variants.poll_diff(tx);
@@ -106,6 +107,7 @@ mod tests {
             lines: std::sync::Arc::default(),
             file: None,
             transcript: None,
+            extension: None,
         };
         let group = Group {
             sessions: vec![

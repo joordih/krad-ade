@@ -221,6 +221,7 @@ impl Runtime {
                 session,
                 spawn: WorkerSpawn {
                     lead: None,
+                    led_by: None,
                     task: plan.task.clone(),
                 },
                 cloud: None,

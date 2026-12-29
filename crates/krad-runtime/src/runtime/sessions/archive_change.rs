@@ -1,8 +1,8 @@
 use crate::runtime::workers::working::agent;
 use crate::runtime::Runtime;
 use krad_domain::{
-    Archive, ArchivedSessionId, Edited, EnvironmentData, EnvironmentEdit, EnvironmentName, GroupId,
-    NodeEdit, NodeKind, SessionEdit, SessionId, TerminalId,
+    Archive, ArchivedSessionId, Edited, EnvironmentData, EnvironmentEdit, EnvironmentName,
+    GroupEdit, GroupId, NodeEdit, NodeKind, SessionEdit, SessionId, TerminalId,
 };
 use krad_protocol::RequestId;
 use std::{path::PathBuf, sync::Arc};
@@ -40,6 +40,7 @@ pub enum ArchiveAction {
         mode: CloseMode,
     },
     CloseChats(Vec<TerminalId>),
+    CloseProject,
     DeleteSession(ArchivedSessionId),
     DeleteChat(TerminalId),
 }
@@ -55,12 +56,14 @@ pub struct ArchiveChange {
 
 impl ArchiveChange {
     fn validate(&self, data: &EnvironmentData) -> Result<Vec<TerminalId>, String> {
-        if !data.host.is_local()
-            || data
-                .group(self.group)
-                .is_none_or(|group| group.root != self.root)
-            || (data.archive != *self.archive
-                && !matches!(self.action, ArchiveAction::CloseChats(_)))
+        let keeps_archive = matches!(
+            self.action,
+            ArchiveAction::CloseChats(_) | ArchiveAction::CloseProject
+        );
+        if data
+            .group(self.group)
+            .is_none_or(|group| group.root != self.root)
+            || (data.archive != *self.archive && !keeps_archive)
         {
             return Err(STALE.into());
         }
@@ -158,6 +161,13 @@ impl Runtime {
         }
         let edit: EnvironmentEdit = match change.action {
             ArchiveAction::CloseChats(_) => return Err(STALE.into()),
+            ArchiveAction::CloseProject => {
+                self.close_sessions_of(name, change.group)?;
+                GroupEdit::Remove {
+                    group: change.group,
+                }
+                .into()
+            }
             ArchiveAction::DeleteSession(archived) => {
                 let saved = data
                     .archive
@@ -276,7 +286,11 @@ impl Runtime {
         Ok(())
     }
 
-    fn unlink_workers(&mut self, environment: &EnvironmentName, terminals: &[TerminalId]) {
+    pub(super) fn unlink_workers(
+        &mut self,
+        environment: &EnvironmentName,
+        terminals: &[TerminalId],
+    ) {
         for terminal in terminals {
             let Some((session, mut lead)) = self.environments.data(environment).and_then(|data| {
                 let (session, _) = data.worker(*terminal)?;

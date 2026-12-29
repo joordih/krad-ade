@@ -1,6 +1,7 @@
 use krad_domain::{PairingCode, PairingPermissions, Timestamp};
 use krad_host::new_pairing_code;
 use std::collections::{HashMap, VecDeque};
+use std::io;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -51,8 +52,16 @@ impl PairingCodes {
     pub(crate) fn offer(
         &self,
         permissions: PairingPermissions,
-    ) -> Option<(PairingCode, Timestamp)> {
-        let code = new_pairing_code()?;
+    ) -> io::Result<(PairingCode, Timestamp)> {
+        self.offer_with(permissions, new_pairing_code)
+    }
+
+    fn offer_with(
+        &self,
+        permissions: PairingPermissions,
+        fresh_code: impl FnOnce() -> io::Result<PairingCode>,
+    ) -> io::Result<(PairingCode, Timestamp)> {
+        let code = fresh_code()?;
         let now = Instant::now();
         let mut ledger = self.ledger();
         ledger.offered.retain(|_, offer| offer.until > now);
@@ -63,7 +72,7 @@ impl PairingCodes {
                 until: now + CODE_LIFETIME,
             },
         );
-        Some((code, Timestamp::from(SystemTime::now() + CODE_LIFETIME)))
+        Ok((code, Timestamp::from(SystemTime::now() + CODE_LIFETIME)))
     }
 
     pub(crate) fn redeem(&self, code: &PairingCode) -> Redeemed {
@@ -89,22 +98,31 @@ mod tests {
     use krad_domain::PairingPermission;
 
     #[test]
-    fn a_pairing_code_is_redeemed_once_with_the_permissions_it_was_made_with() {
+    fn a_pairing_code_is_redeemed_once_with_the_permissions_it_was_made_with() -> io::Result<()> {
         let codes = PairingCodes::default();
         let read: PairingPermissions = [PairingPermission::Read].into_iter().collect();
-        let offered = codes.offer(read.clone());
-        assert!(offered.is_some());
-        let Some((code, _)) = offered else { return };
+        let (code, _) = codes.offer(read.clone())?;
         assert_eq!(codes.redeem(&code), Redeemed::Granted(read));
         assert_eq!(codes.redeem(&code), Redeemed::Unknown);
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_random_source_offers_no_code() {
+        let codes = PairingCodes::default();
+        let broken = || Err(io::ErrorKind::PermissionDenied.into());
+        let refused = codes.offer_with(PairingPermissions::all(), broken);
+        assert_eq!(
+            refused.err().map(|error| error.kind()),
+            Some(io::ErrorKind::PermissionDenied)
+        );
+        assert!(codes.ledger().offered.is_empty());
     }
 
     #[test]
     fn too_many_wrong_codes_lock_out_even_a_right_one() -> Result<(), Box<dyn std::error::Error>> {
         let codes = PairingCodes::default();
-        let (code, _) = codes
-            .offer(PairingPermissions::all())
-            .ok_or("no pairing code was made")?;
+        let (code, _) = codes.offer(PairingPermissions::all())?;
         let wrong: PairingCode = "AAAAAAAA".parse()?;
         for _ in 0..MAX_FAILED_TRIES {
             assert_eq!(codes.redeem(&wrong), Redeemed::Unknown);
