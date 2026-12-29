@@ -1,0 +1,40 @@
+plugins {
+    alias(libs.plugins.android.library)
+}
+
+android {
+    namespace = 'dev.getkrad.data'
+    compileSdk {
+        version = release(kradCompileSdk) {
+            minorApiLevel = kradCompileSdkMinor
+        }
+    }
+    enableKotlin = false
+    defaultConfig {
+        minSdk = kradMinSdk
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    compileOptions {
+        sourceCompatibility = kradJava
+        targetCompatibility = kradJava
+    }
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        targetSdk = kradTargetSdk
+    }
+    testOptions {
+        targetSdk = kradTargetSdk
+        unitTests.includeAndroidResources = true
+    }
+}
+
+dependencies {
+    api project(':domain')
+    api project(':protocol')
+    implementation libs.okhttp
+    testImplementation libs.junit
+    testImplementation libs.okhttp.mockwebserver
+    testImplementation libs.okhttp.tls
+    testImplementation libs.robolectric
+}

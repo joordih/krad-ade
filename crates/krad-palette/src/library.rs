@@ -1,6 +1,6 @@
 use krad_domain::{
-    InterfaceColors, SyntaxColors, TerminalColors, Theme, ThemeAppearance, ThemeColor, ThemeId,
-    KRAD_DARK_THEME, KRAD_LIGHT_THEME,
+    AppearanceMode, InterfaceColors, Settings, SyntaxColors, TerminalColors, Theme,
+    ThemeAppearance, ThemeColor, ThemeId, KRAD_DARK_THEME, KRAD_LIGHT_THEME,
 };
 
 use crate::builtin::{DARK, LIGHT};
@@ -137,9 +137,109 @@ pub fn theme_library(user: Vec<Theme>) -> Vec<Theme> {
     .collect()
 }
 
+#[must_use]
+pub fn personal_themes(built_in: &[Theme], user: Vec<Theme>) -> Vec<Theme> {
+    let mut personal: Vec<Theme> = Vec::with_capacity(user.len());
+    for theme in user {
+        let taken = built_in
+            .iter()
+            .chain(&personal)
+            .any(|known| known.id == theme.id);
+        if !taken {
+            personal.push(theme);
+        }
+    }
+    personal
+}
+
+pub(crate) fn selected_theme<'a>(
+    settings: &Settings,
+    library: impl IntoIterator<Item = &'a Theme>,
+    appearance: ThemeAppearance,
+) -> Option<&'a Theme> {
+    let selection = settings.theme_selection(None);
+    let wanted = selection.for_appearance(appearance);
+    library.into_iter().find(|theme| &theme.id == wanted)
+}
+
+#[must_use]
+pub fn active_theme<'a>(
+    settings: &Settings,
+    library: &(impl IntoIterator<Item = &'a Theme> + Clone),
+) -> Option<ThemeId> {
+    let selected = |appearance| {
+        selected_theme(settings, library.clone(), appearance)
+            .map_or_else(|| krad_theme(appearance).id, |theme| theme.id.clone())
+    };
+    match settings.appearance {
+        AppearanceMode::Light => Some(selected(ThemeAppearance::Light)),
+        AppearanceMode::Dark => Some(selected(ThemeAppearance::Dark)),
+        AppearanceMode::System => {
+            let light = selected(ThemeAppearance::Light);
+            (light == selected(ThemeAppearance::Dark)).then_some(light)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use krad_domain::ThemeSelection;
+
+    const MINE: &str = "mine";
+    const SHIPPED: &str = "dracula";
+
+    fn named(id: &str, name: &str) -> Theme {
+        Theme {
+            id: ThemeId(id.to_owned()),
+            name: name.to_owned(),
+            ..krad_theme(ThemeAppearance::Dark)
+        }
+    }
+
+    fn settings(appearance: AppearanceMode, light: &str, dark: &str) -> Settings {
+        Settings {
+            appearance,
+            themes: Some(ThemeSelection {
+                light: ThemeId(light.to_owned()),
+                dark: ThemeId(dark.to_owned()),
+            }),
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn personal_themes_leave_out_the_ids_the_library_resolves_to_another_theme() {
+        let personal = personal_themes(
+            &theme_library(Vec::new()),
+            vec![
+                named(MINE, "First"),
+                named(MINE, "Second"),
+                named(SHIPPED, "Shadowed"),
+                named(KRAD_DARK_THEME, "Shadowed too"),
+            ],
+        );
+        assert_eq!(personal, [named(MINE, "First")]);
+    }
+
+    #[test]
+    fn the_active_theme_follows_the_appearance_and_falls_back_like_the_palette() {
+        let library = theme_library(vec![named(MINE, "Mine")]);
+        let active = |appearance, light, dark| {
+            active_theme(&settings(appearance, light, dark), &library.iter()).map(|id| id.0)
+        };
+        let cases = [
+            (AppearanceMode::Light, SHIPPED, MINE, Some(SHIPPED)),
+            (AppearanceMode::Dark, SHIPPED, MINE, Some(MINE)),
+            (AppearanceMode::Dark, MINE, "gone", Some(KRAD_DARK_THEME)),
+            (AppearanceMode::Light, "gone", MINE, Some(KRAD_LIGHT_THEME)),
+            (AppearanceMode::System, SHIPPED, MINE, None),
+            (AppearanceMode::System, MINE, MINE, Some(MINE)),
+        ];
+        for (appearance, light, dark, expected) in cases {
+            assert_eq!(active(appearance, light, dark).as_deref(), expected);
+        }
+    }
 
     const OWN_THEME_PREFIXES: [&str; 2] = ["xcode", "krad"];
 
