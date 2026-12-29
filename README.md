@@ -1,7 +1,7 @@
 <p align="center">
-  <img src="packaging/icon/png/krad-ade-128.png" width="72" alt="">
+  <img src="assets/screenshots/social-preview-readme.png" alt="Krad ADE: many coding agents, one native workspace" width="100%">
 </p>
-<h1 align="center">Krad ADE</h1>
+
 <p align="center">
   Run coding agents side by side, inspect their changes and pick up the same session from your phone.
 </p>
